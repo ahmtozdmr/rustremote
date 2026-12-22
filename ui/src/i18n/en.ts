@@ -254,7 +254,7 @@ const dict: Dict = {
   "broadcast.mirror_title": "Keys typed in one target tab are also sent to the others",
   "settings.section.logging": "SSH / Logging",
   "settings.log.auto": "Log SSH session output automatically",
-  "settings.log.auto.hint": "Only what the terminal shows is written; keystrokes (passwords) are never recorded. Applies to newly opened SSH tabs.",
+  "settings.log.auto.hint": "Only what the terminal shows is written; keystrokes (passwords) are never recorded. This is the default for newly opened SSH tabs; the LOG button on a tab switches it for that tab only.",
   "settings.log.dir": "Log folder",
   "settings.log.dir.hint": "Empty: logs folder in the app data folder (data\\logs in portable mode). File name: YYYY-MM-DD_HH-mm-ss_host.log",
   "settings.log.strip": "Plain text (remove ANSI codes)",
@@ -621,6 +621,13 @@ const dict: Dict = {
   "terminal.weak_crypto": "Outdated encryption, the server offers nothing newer: {algorithms}",
   "status.weak_crypto": "Outdated encryption",
   "status.weak_crypto_hint": "The server offers nothing newer than: {algorithms}",
+  "tabs.log": "LOG",
+  "tabs.log_off": "Log this session to a file from now on (output only)",
+  "tabs.log_on": "Logging to {path}. Click to stop.",
+  "tabmenu.log_start": "Start session log",
+  "tabmenu.log_stop": "Stop session log",
+  "log.saved": "{title}: session log saved to {path}",
+  "log.toggle_failed": "{title}: session log could not be switched ({error}); the connection stays open.",
 };
 
 export default dict;

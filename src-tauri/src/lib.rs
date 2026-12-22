@@ -107,6 +107,7 @@ pub fn run() {
             commands::terminal::ssh_trust_host,
             commands::terminal::terminal_write,
             commands::terminal::terminal_resize,
+            commands::terminal::terminal_set_log,
             commands::terminal::session_close,
             commands::display::display_open,
             commands::display::display_input,

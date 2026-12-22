@@ -85,7 +85,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Broadcast: send a command or your typing to several SSH tabs.
 - Snippets: save frequently used commands and run them in the active terminal.
-- SSH session logging: terminal output is written to a file, keyboard input is not recorded (off by default).
+- SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the LOG button on an SSH tab switches it on and off for that tab while it runs.
 
 </details>
 

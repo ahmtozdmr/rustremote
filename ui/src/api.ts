@@ -286,6 +286,7 @@ export type TerminalEvent =
   | { type: "closed" }
   | { type: "sftpSupport"; supported: boolean }
   | { type: "weakCrypto"; algorithms: string[] }
+  | { type: "logStarted"; path: string }
   | { type: "logError"; error: string };
 
 export interface RemoteEntry {
@@ -400,11 +401,14 @@ export const api = {
   changePassword: (oldPassword: string, newPassword: string) =>
     invoke<void>("vault_change_password", { oldPassword, newPassword }),
 
-  terminalOpen: (target: Target, cols: number, rows: number, onEvent: (e: TerminalEvent) => void) => {
+  /** `log`: the tab's own choice about session logging; null = the setting decides. */
+  terminalOpen: (target: Target, cols: number, rows: number, log: boolean | null, onEvent: (e: TerminalEvent) => void) => {
     const channel = new Channel<TerminalEvent>();
     channel.onmessage = onEvent;
-    return invoke<string>("terminal_open", { target, cols, rows, onEvent: channel });
+    return invoke<string>("terminal_open", { target, cols, rows, log, onEvent: channel });
   },
+  /** Session logging of a running terminal; resolves to the log file while it is on. */
+  terminalSetLog: (sessionId: string, enabled: boolean) => invoke<string | null>("terminal_set_log", { sessionId, enabled }),
   webOpen: (target: Target) =>
     invoke<{ mode: "external"; program: string } | { mode: "embedded" }>("web_open", { target }),
   /** Open a web connection in Chrome/Edge, whatever its engine setting says. */

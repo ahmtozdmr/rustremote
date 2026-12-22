@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustremote_core::app_settings::LoggingSettings;
 use rustremote_core::protocol::{SftpAccess, SshAuthMethod};
 use rustremote_core::Protocol;
 use rustremote_proto_ssh::{
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 use crate::dto::TerminalEventDto;
 use crate::error::{AppError, AppResult};
-use crate::session_log::SessionLog;
+use crate::session_log::TerminalLog;
 use crate::state::{parse_session, with_vault, AppState, SessionEntry};
 use crate::target::{Endpoint, TargetDto};
 
@@ -132,11 +133,15 @@ async fn connect_ssh(config: SshConnectConfig, state: &AppState) -> AppResult<Ss
 /// new host is pinned on first use, unless the user chose to confirm new keys; then
 /// it fails with `host_key_unknown`. A changed key always fails with
 /// `host_key_changed`. The UI asks the user and calls [`ssh_trust_host`].
+///
+/// `log` is the tab's own choice about session logging; without one the setting
+/// decides.
 #[tauri::command]
 pub async fn terminal_open(
     target: TargetDto,
     cols: u32,
     rows: u32,
+    log: Option<bool>,
     on_event: Channel<TerminalEventDto>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -160,15 +165,26 @@ pub async fn terminal_open(
                     algorithms: session.weak_algorithms().to_vec(),
                 });
             }
-            let mut log = if logging.ssh_auto_log {
-                open_log(&app, &logging, &host, &on_event)
-            } else {
-                None
-            };
+            let file = Arc::new(TerminalLog::new(host));
+            if log.unwrap_or(logging.ssh_auto_log) {
+                match start_log(&app, &logging, &file) {
+                    Ok(Some(path)) => {
+                        let _ = on_event.send(TerminalEventDto::LogStarted { path });
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::warn!("ssh session log could not be created: {err}");
+                        let _ = on_event.send(TerminalEventDto::LogError {
+                            error: err.to_string(),
+                        });
+                    }
+                }
+            }
             state.sessions().lock().await.insert(
                 session_id,
                 SessionEntry {
                     terminal: Some(terminal),
+                    log: Some(Arc::clone(&file)),
                     display: None,
                     ssh: Some(Arc::clone(&session)),
                     sftp: None,
@@ -189,14 +205,11 @@ pub async fn terminal_open(
                     let dto = match event {
                         TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes) => {
                             // Output only; a write error stops logging, not the session.
-                            if let Some(file) = &mut log {
-                                if let Err(err) = file.write(&bytes) {
-                                    log = None;
-                                    tracing::warn!("ssh session log write failed: {err}");
-                                    let _ = on_event.send(TerminalEventDto::LogError {
-                                        error: err.to_string(),
-                                    });
-                                }
+                            if let Err(err) = file.write(&bytes) {
+                                tracing::warn!("ssh session log write failed: {err}");
+                                let _ = on_event.send(TerminalEventDto::LogError {
+                                    error: err.to_string(),
+                                });
                             }
                             TerminalEventDto::Data { bytes }
                         }
@@ -208,10 +221,8 @@ pub async fn terminal_open(
                         break;
                     }
                 }
-                if let Some(file) = log {
-                    if let Err(err) = file.finish() {
-                        tracing::warn!("ssh session log close failed: {err}");
-                    }
+                if let Err(err) = file.end() {
+                    tracing::warn!("ssh session log close failed: {err}");
                 }
                 let _ = on_event.send(TerminalEventDto::Closed);
             });
@@ -221,32 +232,49 @@ pub async fn terminal_open(
     Ok(session_id.to_string())
 }
 
-/// Open the session log file; on failure tell the UI and go on without it.
-fn open_log(
+/// Start logging with the folder and format of the settings. Returns the file,
+/// or `None` if the terminal is already closed.
+fn start_log(
     app: &tauri::AppHandle,
-    logging: &rustremote_core::app_settings::LoggingSettings,
-    host: &str,
-    on_event: &Channel<TerminalEventDto>,
-) -> Option<SessionLog> {
+    logging: &LoggingSettings,
+    log: &TerminalLog,
+) -> std::io::Result<Option<String>> {
     use tauri::Manager as _;
-    let opened = app
-        .path()
-        .app_data_dir()
-        .map_err(|err| std::io::Error::other(err.to_string()))
-        .and_then(|data| {
-            let dir = crate::session_log::log_dir(logging.dir.as_deref(), &data);
-            SessionLog::create(&dir, host, logging.strip_ansi)
-        });
-    match opened {
-        Ok(log) => Some(log),
-        Err(err) => {
-            tracing::warn!("ssh session log could not be created: {err}");
-            let _ = on_event.send(TerminalEventDto::LogError {
-                error: err.to_string(),
-            });
-            None
-        }
+    let data = app.path().app_data_dir().map_err(std::io::Error::other)?;
+    let dir = crate::session_log::log_dir(logging.dir.as_deref(), &data);
+    let path = log.start(&dir, logging.strip_ansi)?;
+    Ok(path.map(|p| p.display().to_string()))
+}
+
+/// Switch session logging of one running terminal on or off. Returns the log
+/// file while logging is on.
+#[tauri::command]
+pub async fn terminal_set_log(
+    session_id: String,
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Option<String>> {
+    let sid = parse_session(&session_id)?;
+    let log = state
+        .sessions()
+        .lock()
+        .await
+        .get(&sid)
+        .and_then(|entry| entry.log.clone())
+        .ok_or(AppError::SessionNotFound)?;
+    if !enabled {
+        log.stop().map_err(|err| AppError::Io(err.to_string()))?;
+        return Ok(None);
     }
+    let logging = with_vault(state.vault_slot(), |vault| {
+        Ok(vault.load_app_settings()?.logging)
+    })
+    .await?;
+    start_log(&app, &logging, &log)
+        .map_err(|err| AppError::Io(err.to_string()))?
+        .ok_or(AppError::SessionNotFound)
+        .map(Some)
 }
 
 /// Pin (or replace) an SSH host key fingerprint after the user confirmed it.

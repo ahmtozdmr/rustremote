@@ -127,6 +127,12 @@ pub enum TerminalEventDto {
         /// SSH names of the outdated algorithms in use.
         algorithms: Vec<String>,
     },
+    /// Session logging is on from the start (default for new tabs, or the
+    /// tab's own choice after a reconnect).
+    LogStarted {
+        /// The log file.
+        path: String,
+    },
     /// The session log could not be created or written; logging stopped,
     /// the session goes on.
     LogError {

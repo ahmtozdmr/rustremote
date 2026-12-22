@@ -254,7 +254,7 @@ const dict: Dict = {
   "broadcast.mirror_title": "Hedef sekmelerden birine yazılan tuşlar diğerlerine de gönderilir",
   "settings.section.logging": "SSH / Kayıt",
   "settings.log.auto": "SSH oturum çıktısını otomatik kaydet",
-  "settings.log.auto.hint": "Yalnızca terminalde görünen çıktı yazılır; klavye girişi (parolalar) kaydedilmez. Yeni açılan SSH sekmelerinde geçerlidir.",
+  "settings.log.auto.hint": "Yalnızca terminalde görünen çıktı yazılır; klavye girişi (parolalar) kaydedilmez. Yeni açılan SSH sekmeleri için varsayılandır; sekmedeki KAYIT düğmesi yalnızca o sekme için açıp kapatır.",
   "settings.log.dir": "Kayıt dizini",
   "settings.log.dir.hint": "Boş: uygulama veri dizinindeki logs klasörü (portable modda data\\logs). Dosya adı: YYYY-MM-DD_HH-mm-ss_host.log",
   "settings.log.strip": "Düz metin (ANSI kodlarını temizle)",
@@ -621,6 +621,13 @@ const dict: Dict = {
   "terminal.weak_crypto": "Eski şifreleme, sunucu daha yenisini sunmuyor: {algorithms}",
   "status.weak_crypto": "Eski şifreleme",
   "status.weak_crypto_hint": "Sunucunun sunduğu en yeni algoritmalar: {algorithms}",
+  "tabs.log": "KAYIT",
+  "tabs.log_off": "Bu oturumu şu andan itibaren dosyaya kaydet (yalnızca çıktı)",
+  "tabs.log_on": "Kaydediliyor: {path}. Durdurmak için tıklayın.",
+  "tabmenu.log_start": "Oturum Kaydını Başlat",
+  "tabmenu.log_stop": "Oturum Kaydını Durdur",
+  "log.saved": "{title}: oturum kaydı şuraya yazıldı: {path}",
+  "log.toggle_failed": "{title}: oturum kaydı değiştirilemedi ({error}); bağlantı açık kalıyor.",
 };
 
 export default dict;

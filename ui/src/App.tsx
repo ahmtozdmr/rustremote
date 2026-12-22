@@ -47,6 +47,10 @@ interface Tab {
   sftpSupported: boolean | null;
   /** Outdated SSH algorithms in use because the server offers nothing newer. */
   weakCrypto: string[];
+  /** Session logging chosen on this tab, kept over reconnects; null = the setting decides. */
+  log: boolean | null;
+  /** File the session is being logged to; null while logging is off. */
+  logPath: string | null;
   /** Bumped by "Reconnect": the view is mounted again and opens a new session. */
   attempt: number;
   /** When the current connection came up (ms since the epoch). */
@@ -877,6 +881,8 @@ export default function App() {
       sftpOpen: TERMINAL_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
       sftpSupported: null,
       weakCrypto: [],
+      log: null,
+      logPath: null,
       attempt: 0,
       connectedAt: null,
       resolution: null,
@@ -1002,12 +1008,27 @@ export default function App() {
     patchTab(tab.key, { sftpOpen: !tab.sftpOpen });
   }
 
+  /** Session logging of this tab only, from now on. */
+  async function toggleLog(tab: Tab) {
+    if (!tab.sessionId) return;
+    const on = tab.logPath === null;
+    try {
+      const logPath = await api.terminalSetLog(tab.sessionId, on);
+      patchTab(tab.key, { log: on, logPath });
+      if (!on && tab.logPath) setNotice(t("log.saved", { title: tab.title, path: tab.logPath }));
+    } catch (err) {
+      // A file that could not be closed is no longer written to either.
+      if (!on) patchTab(tab.key, { log: on, logPath: null });
+      setNotice(t("log.toggle_failed", { title: tab.title, error: errorText(err) }));
+    }
+  }
+
   /** New session in the same tab; RDP picks up the current canvas size. */
   function restartTab(key: string) {
     const restart = (list: Tab[]) =>
       list.map((tb): Tab =>
         tb.key === key
-          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], connectedAt: null, resolution: null, stale: false }
+          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], logPath: null, connectedAt: null, resolution: null, stale: false }
           : tb,
       );
     tabsRef.current = restart(tabsRef.current);
@@ -1086,6 +1107,11 @@ export default function App() {
           patchTab(tab.key, { sftpOpen: true });
           setActiveTab(tab.key);
         },
+      });
+      items.push({
+        label: t(tab.logPath ? "tabmenu.log_stop" : "tabmenu.log_start"),
+        disabled: tab.status !== "connected" || !tab.sessionId,
+        run: () => void toggleLog(tab),
       });
     }
     items.push(
@@ -1397,7 +1423,7 @@ export default function App() {
           {sidebarOpen && narrowSidebar && historyButtons}
           <TabBar
             activeTab={activeTab}
-            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${g.tabs.map((tb) => tb.key + tb.title + tb.sftpSupported)}`).join() + settings.general.tab_show_protocol}
+            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${g.tabs.map((tb) => `${tb.key}${tb.title}${tb.sftpSupported}${tb.status}${!!tb.logPath}`)}`).join() + settings.general.tab_show_protocol}
             listOpen={popover?.kind === "tabs"}
             onList={(anchor) => togglePopover("tabs", anchor)}
           >
@@ -1465,6 +1491,21 @@ export default function App() {
                           }}
                         >
                           SFTP
+                        </button>
+                      )}
+                      {TERMINAL_PROTOCOLS.includes(tab.protocol) && tab.sessionId && tab.status === "connected" && (
+                        <button
+                          type="button"
+                          aria-pressed={tab.logPath !== null}
+                          className={`flex items-center gap-1 rounded px-1 text-[10px] font-bold ${tab.logPath ? "bg-red-900 text-red-200" : "text-slate-500 hover:text-red-300"}`}
+                          title={tab.logPath ? t("tabs.log_on", { path: tab.logPath }) : t("tabs.log_off")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleLog(tab);
+                          }}
+                        >
+                          {tab.logPath && <span className="h-1.5 w-1.5 rounded-full bg-red-400" />}
+                          {t("tabs.log")}
                         </button>
                       )}
                       <button
@@ -1560,11 +1601,13 @@ export default function App() {
                     target={tab.target}
                     visible={activeTab === tab.key}
                     prefs={termPrefs}
+                    log={tab.log}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
-                    onSession={(sessionId) => patchTab(tab.key, { sessionId })}
+                    onSession={(sessionId) => patchTab(tab.key, sessionId ? { sessionId } : { sessionId, logPath: null })}
                     onInput={(data) => mirrorInput(tab.key, data)}
                     onSftpSupport={(sftpSupported) => patchTab(tab.key, { sftpSupported })}
                     onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
+                    onLog={(logPath) => patchTab(tab.key, { logPath })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
                   />
                 )}

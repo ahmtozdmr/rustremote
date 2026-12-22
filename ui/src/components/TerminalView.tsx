@@ -29,6 +29,8 @@ interface Props {
   target: Target;
   visible: boolean;
   prefs: TerminalPrefs;
+  /** The tab's own choice about session logging; null = the setting decides. */
+  log: boolean | null;
   onStatus: (status: TabStatus) => void;
   onSession: (sessionId: string | null) => void;
   /** Keystrokes typed into this terminal (used to mirror input in broadcast mode). */
@@ -37,18 +39,22 @@ interface Props {
   onSftpSupport?: (supported: boolean) => void;
   /** The server only offers these outdated algorithms; sent once, before any output. */
   onWeakCrypto?: (algorithms: string[]) => void;
+  /** Session logging started (file path) or ended (null) by itself. */
+  onLog?: (path: string | null) => void;
   /** Short warning for the app's notice bar (e.g. session log write failed). */
   onWarning?: (message: string) => void;
 }
 
-export default function TerminalView({ target, visible, prefs, onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onWarning }: Props) {
+export default function TerminalView({ target, visible, prefs, log, onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onWarning });
-  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onWarning };
+  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning });
+  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning };
+  const logRef = useRef(log);
+  logRef.current = log;
   // Zoomed font size of this tab only; the setting stays the default (Ctrl+0).
   const fontSizeRef = useRef(prefs.fontSize);
   const [zoomHint, setZoomHint] = useState<{ size: number } | null>(null);
@@ -170,18 +176,24 @@ export default function TerminalView({ target, visible, prefs, onStatus, onSessi
     setFailure(null);
 
     api
-      .terminalOpen(target, term.cols, term.rows, (event) => {
+      .terminalOpen(target, term.cols, term.rows, logRef.current, (event) => {
         if (event.type === "data") term.write(new Uint8Array(event.bytes));
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
         } else if (event.type === "weakCrypto") {
           term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
           if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
-        } else if (event.type === "logError") callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
-        else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
+        } else if (event.type === "logStarted") {
+          if (!disposed) callbacks.current.onLog?.(event.path);
+        } else if (event.type === "logError") {
+          if (!disposed) callbacks.current.onLog?.(null);
+          callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
+        } else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
         else {
           term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
-          if (!disposed) callbacks.current.onStatus("closed");
+          if (disposed) return;
+          callbacks.current.onLog?.(null);
+          callbacks.current.onStatus("closed");
         }
       })
       .then((id) => {
