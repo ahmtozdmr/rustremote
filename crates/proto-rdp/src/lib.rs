@@ -1,0 +1,46 @@
+//! Hybrid RDP engine for RustRemote:
+//! - **Mode A**: Embedded pure-Rust client (`IronRDP` + `rustls-ring`).
+//! - **Mode B**: Native Windows / external client wrapper (`mstsc.exe`).
+
+mod clipboard;
+pub mod config;
+pub mod embedded;
+pub mod error;
+pub mod external;
+
+pub use clipboard::{FileTransfer, TransferDirection, TransferState};
+pub use config::RdpConnectConfig;
+pub use embedded::{EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton};
+pub use error::{ProtoRdpError, Result};
+pub use external::{build_mstsc_args, cmdkey_add_args, launch_mstsc, ExternalRdpSession};
+
+use rustremote_core::protocol::RdpMode;
+use tokio::sync::mpsc;
+
+/// Unified handle representing either a Mode A embedded or Mode B external RDP session.
+#[derive(Debug)]
+pub enum RdpSession {
+    /// Embedded pure-Rust `IronRDP` session streaming frames to the UI.
+    Embedded(EmbeddedRdpSession),
+    /// External native client process (`mstsc.exe`).
+    External(Box<ExternalRdpSession>),
+}
+
+/// Dispatch an RDP connection using the hybrid mode configured in `config.mode`.
+pub async fn connect_hybrid(
+    config: RdpConnectConfig,
+    viewport_width: u16,
+    viewport_height: u16,
+) -> Result<(RdpSession, Option<mpsc::Receiver<RdpEvent>>)> {
+    match config.mode {
+        RdpMode::Embedded => {
+            let (session, rx) =
+                EmbeddedRdpSession::connect(config, viewport_width, viewport_height).await?;
+            Ok((RdpSession::Embedded(session), Some(rx)))
+        }
+        RdpMode::ExternalMstsc => {
+            let session = launch_mstsc(&config).await?;
+            Ok((RdpSession::External(Box::new(session)), None))
+        }
+    }
+}

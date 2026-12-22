@@ -1,0 +1,229 @@
+//! Vault lifecycle commands: open, create master password, unlock, lock.
+
+use rustremote_crypto::SecretString;
+use rustremote_storage::Vault;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+
+use crate::error::{AppError, AppResult};
+use crate::state::{lock_vault, AppState};
+
+/// Vault status reported to the UI.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultStatus {
+    /// A master password has been set.
+    pub initialized: bool,
+    /// The vault is currently unlocked.
+    pub unlocked: bool,
+    /// A recovery key exists.
+    pub recovery: bool,
+    /// The vault opens without a master password.
+    pub passwordless: bool,
+}
+
+fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
+    Ok(VaultStatus {
+        initialized: vault.is_initialized()?,
+        unlocked: vault.is_unlocked(),
+        recovery: vault.has_recovery_key()?,
+        passwordless: vault.is_passwordless()?,
+    })
+}
+
+/// Open the vault database (creating it if needed) and report its status.
+#[tauri::command]
+pub async fn vault_status(app: AppHandle, state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|err| AppError::Io(err.to_string()))?;
+    let slot = state.vault_slot();
+    tokio::task::spawn_blocking(move || {
+        let mut guard = lock_vault(&slot);
+        if guard.is_none() {
+            std::fs::create_dir_all(&dir).map_err(|err| AppError::Io(err.to_string()))?;
+            let mut vault = Vault::open(dir.join("rustremote.db"))?;
+            // Passwordless mode: open straight away at application start.
+            vault.unlock_passwordless()?;
+            *guard = Some(vault);
+        }
+        let vault = guard.as_ref().ok_or(AppError::VaultClosed)?;
+        status_of(vault)
+    })
+    .await?
+}
+
+/// Initialize a new vault with a master password (also unlocks it).
+#[tauri::command]
+pub async fn vault_create(password: String, state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    let secret = SecretString::new(password);
+    if secret.expose().chars().count() < 8 {
+        return Err(AppError::Invalid(
+            "master password must be at least 8 characters".into(),
+        ));
+    }
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        vault.initialize(&secret)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// First run without a master password: the vault opens automatically.
+#[tauri::command]
+pub async fn vault_create_passwordless(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        vault.initialize_passwordless()?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Unlock an existing vault with the master password.
+#[tauri::command]
+pub async fn vault_unlock(password: String, state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    let secret = SecretString::new(password);
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        vault.unlock(&secret)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Unlock a passwordless vault (after a manual or idle lock).
+#[tauri::command]
+pub async fn vault_unlock_passwordless(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    crate::state::with_vault(state.vault_slot(), |vault| {
+        if !vault.unlock_passwordless()? {
+            return Err(AppError::Invalid("a master password is required".into()));
+        }
+        status_of(vault)
+    })
+    .await
+}
+
+/// Switch to passwordless mode after confirming the current master password.
+#[tauri::command]
+pub async fn vault_remove_password(
+    password: String,
+    state: State<'_, AppState>,
+) -> AppResult<VaultStatus> {
+    let current = SecretString::new(password);
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        if !vault.is_unlocked() {
+            return Err(AppError::VaultClosed);
+        }
+        vault.remove_password(&current)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Leave passwordless mode by setting a new master password.
+#[tauri::command]
+pub async fn vault_set_password(
+    password: String,
+    state: State<'_, AppState>,
+) -> AppResult<VaultStatus> {
+    let new = SecretString::new(password);
+    if new.expose().chars().count() < 8 {
+        return Err(AppError::Invalid(
+            "master password must be at least 8 characters".into(),
+        ));
+    }
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        if !vault.is_unlocked() {
+            return Err(AppError::VaultClosed);
+        }
+        vault.set_password_from_passwordless(&new)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Lock the vault and close every active session.
+#[tauri::command]
+pub async fn vault_lock(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    state.close_all().await;
+    crate::state::with_vault(state.vault_slot(), |vault| {
+        vault.lock();
+        status_of(vault)
+    })
+    .await
+}
+
+/// Generate or replace the recovery key (vault must be unlocked). The code
+/// is returned once and never stored.
+#[tauri::command]
+pub async fn vault_recovery_create(state: State<'_, AppState>) -> AppResult<String> {
+    crate::state::with_vault(state.vault_slot(), |vault| {
+        Ok(vault.create_recovery_key()?.expose().to_owned())
+    })
+    .await
+}
+
+/// Forgotten master password: unlock with the recovery key and set a new password.
+#[tauri::command]
+pub async fn vault_recover(
+    code: String,
+    new_password: String,
+    state: State<'_, AppState>,
+) -> AppResult<VaultStatus> {
+    let code = SecretString::new(code);
+    let new = SecretString::new(new_password);
+    if new.expose().chars().count() < 8 {
+        return Err(AppError::Invalid(
+            "master password must be at least 8 characters".into(),
+        ));
+    }
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        vault.recover_with_key(&code, &new)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Result of a vault reset.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetOutcome {
+    /// Where the old database was copied.
+    pub backup: String,
+    /// New (uninitialized) status.
+    pub status: VaultStatus,
+}
+
+/// Back up the database next to it and start a fresh, empty vault.
+/// `confirm` must be the literal word `SIFIRLA`.
+#[tauri::command]
+pub async fn vault_reset(
+    confirm: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<ResetOutcome> {
+    if confirm.trim() != "SIFIRLA" {
+        return Err(AppError::Invalid("confirmation text does not match".into()));
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|err| AppError::Io(err.to_string()))?;
+    state.close_all().await;
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        let mut backup = dir.join("rustremote.db.bak");
+        if backup.exists() {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            backup = dir.join(format!("rustremote-{stamp}.db.bak"));
+        }
+        vault.reset(&backup)?;
+        Ok(ResetOutcome {
+            backup: backup.display().to_string(),
+            status: status_of(vault)?,
+        })
+    })
+    .await
+}

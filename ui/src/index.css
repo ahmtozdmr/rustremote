@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+html {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+/* Tab strip: scrolls by wheel, arrows and the tab list instead of a scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Chromium/WebView2: keep tree rows draggable despite user-select: none. */
+[draggable="true"] {
+  -webkit-user-drag: element;
+}

@@ -1,0 +1,94 @@
+// Line icons of the app chrome (16x16 look, stroke=currentColor).
+import type { ReactElement } from "react";
+
+const DRAW = {
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  sidebar: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9.5 4v16" />
+    </>
+  ),
+  left: <path d="M14.5 6l-6 6 6 6" />,
+  right: <path d="M9.5 6l6 6-6 6" />,
+  down: <path d="M6 9.5l6 6 6-6" />,
+  servers: (
+    <>
+      <rect x="4" y="4" width="16" height="6.5" rx="1.5" />
+      <rect x="4" y="13.5" width="16" height="6.5" rx="1.5" />
+      <path d="M7.5 7.25h.01M7.5 16.75h.01" />
+    </>
+  ),
+  bolt: <path d="M13 3L5.5 13.5H12L11 21l7.5-10.5H12z" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </>
+  ),
+  refresh: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" />,
+  collapse: <path d="M7 4l5 5 5-5M7 20l5-5 5 5" />,
+  expand: <path d="M7 9l5-5 5 5M7 15l5 5 5-5" />,
+  palette: (
+    <>
+      <path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 1.9-.9 1.6-2-.4-1.5.5-2.5 2-2.5h2a2.9 2.9 0 0 0 2.9-2.9C20.5 7.5 16.7 3.5 12 3.5z" />
+      <path d="M8 12h.01M10 8h.01M14.5 8h.01" />
+    </>
+  ),
+  broadcast: (
+    <>
+      <circle cx="12" cy="12" r="1.8" />
+      <path d="M8 16a5.7 5.7 0 0 1 0-8M16 8a5.7 5.7 0 0 1 0 8M5.2 18.8a9.6 9.6 0 0 1 0-13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6" />
+    </>
+  ),
+} satisfies Record<string, ReactElement>;
+
+export type ChromeIconName = keyof typeof DRAW;
+
+export function ChromeIcon({ name, size = 16 }: { name: ChromeIconName; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      {DRAW[name]}
+    </svg>
+  );
+}
+
+interface ButtonProps {
+  icon: ChromeIconName;
+  label: string;
+  disabled?: boolean;
+  /** Menu trigger state (sets aria-expanded). */
+  open?: boolean;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+}
+
+/** Icon-only 28px button; `label` is both tooltip and accessible name. */
+export function IconButton({ icon, label, disabled, open, onClick }: ButtonProps) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:pointer-events-none disabled:opacity-40 ${
+        open ? "bg-slate-800 text-slate-200" : ""
+      }`}
+    >
+      <ChromeIcon name={icon} />
+    </button>
+  );
+}

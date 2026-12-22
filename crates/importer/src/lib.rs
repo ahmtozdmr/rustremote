@@ -1,0 +1,14 @@
+//! External connection importers: mRemoteNG `confCons.xml` and CSV.
+//!
+//! Legacy mRemoteNG decryption stays isolated inside this crate so
+//! `rustremote-crypto` remains free of weak/legacy algorithms (MD5, CBC, PBKDF2-SHA1).
+
+pub mod csv;
+pub mod error;
+pub mod legacy_crypto;
+pub mod mremoteng;
+
+pub use csv::{export_csv, import_csv, CSV_COLUMNS, CSV_TEMPLATE};
+pub use error::ImportError;
+pub use legacy_crypto::DEFAULT_PASSWORD;
+pub use mremoteng::{import_confcons, ImportResult, ImportedCredential};

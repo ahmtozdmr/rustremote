@@ -1,0 +1,86 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/crypto",
+    "crates/storage",
+    "crates/importer",
+    "crates/proto-ssh",
+    "crates/proto-rdp",
+    "crates/proto-vnc",
+    "src-tauri",
+]
+# Exclude src-tauri by default so headless WSL Debian 13 builds/tests target core crates only.
+# On Windows, use `--workspace` or `cargo tauri dev/build` to include the Tauri shell.
+default-members = [
+    "crates/core",
+    "crates/crypto",
+    "crates/storage",
+    "crates/importer",
+    "crates/proto-ssh",
+    "crates/proto-rdp",
+    "crates/proto-vnc",
+]
+
+[workspace.package]
+version = "0.1.9"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["RustRemote Contributors"]
+rust-version = "1.94"
+
+[workspace.dependencies]
+# Internal workspace crates
+rustremote-core = { path = "crates/core" }
+rustremote-crypto = { path = "crates/crypto" }
+rustremote-storage = { path = "crates/storage" }
+rustremote-proto-ssh = { path = "crates/proto-ssh" }
+rustremote-proto-rdp = { path = "crates/proto-rdp" }
+rustremote-proto-vnc = { path = "crates/proto-vnc" }
+rustremote-importer = { path = "crates/importer" }
+
+# Core dependencies (Phase 1)
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Crypto dependencies (Phase 2)
+argon2 = { version = "0.5", features = ["zeroize"] }
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+zeroize = { version = "1", features = ["derive"] }
+keyring = { version = "3", features = ["windows-native"] }
+
+# Storage dependencies (Phase 3)
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Importer dependencies (Phase 3) — pinned to the RustCrypto generation used by aes-gcm 0.10 (cipher 0.4 / digest 0.10)
+roxmltree = "0.20"
+base64 = "0.22"
+aes = "0.8"
+cbc = "0.1"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha1 = "0.10"
+md-5 = "0.10"
+
+# Async & SSH/SFTP dependencies (Phase 4)
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "process"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "tracing-log"] }
+russh = { version = "0.54", default-features = false, features = ["flate2", "ring", "rsa"] }
+russh-sftp = "4.0"
+
+# RDP & VNC dependencies (Phase 5)
+ironrdp = { version = "0.19", features = ["connector", "session", "graphics", "input", "svc", "cliprdr"] }
+ironrdp-tokio = "0.14"
+ironrdp-tls = { version = "0.3", features = ["rustls-ring"] }
+vnc-rs = "0.6"
+
+# Desktop shell dependencies (Phase 6)
+# `tauri` / `tauri-build` are declared directly in src-tauri/Cargo.toml so the Tauri CLI can manage their features.
+tauri-plugin-dialog = "2"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

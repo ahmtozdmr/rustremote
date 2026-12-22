@@ -1,0 +1,1538 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { api, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type Snippet, type Target, type Tree, type TreeNode, type VaultStatus } from "./api";
+import UnlockScreen from "./components/UnlockScreen";
+import TreeView, { type HostState } from "./components/TreeView";
+import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
+import TerminalView, { type TabStatus } from "./components/TerminalView";
+import SftpPanel from "./components/SftpPanel";
+import DisplayView from "./components/DisplayView";
+import QuickConnect from "./components/QuickConnect";
+import CommandPalette, { type PaletteItem } from "./components/CommandPalette";
+import ImportDialog from "./components/ImportDialog";
+import ContextMenu, { type MenuItem } from "./components/ContextMenu";
+import PasswordReveal from "./components/PasswordReveal";
+import PortTestDialog from "./components/PortTest";
+import SettingsDialog from "./components/SettingsDialog";
+import ThemeMenu from "./components/ThemeMenu";
+import { applyTheme, resolveTheme, SYSTEM_THEME } from "./themes";
+import CopyButton from "./components/CopyButton";
+import WebTab from "./components/WebTab";
+import TabBar from "./components/TabBar";
+import StatusBar, { type StatusBarTab } from "./components/StatusBar";
+import HostSearch, { MAX_ROWS } from "./components/HostSearch";
+import ToolsPanel, { type BroadcastState } from "./components/ToolsPanel";
+import { ChromeIcon, IconButton } from "./chromeIcons";
+import { installEscape, useEscape } from "./escape";
+import { ESC } from "./escapeStack";
+import { hostCounts, searchNodes } from "./search";
+import { openAction } from "./sessions";
+import { hasTransfers, mayStop } from "./stopTransfers";
+import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
+import { NodeIcon } from "./icons";
+import { detectLang, setLang, t, useLang } from "./i18n";
+
+interface Tab {
+  key: string;
+  target: Target;
+  title: string;
+  status: TabStatus;
+  protocol: Protocol;
+  sessionId: string | null;
+  sftpOpen: boolean;
+  /** Null until the SFTP probe (or the host's setting) has answered. */
+  sftpSupported: boolean | null;
+  /** Bumped by "Reconnect": the view is mounted again and opens a new session. */
+  attempt: number;
+  /** When the current connection came up (ms since the epoch). */
+  connectedAt: number | null;
+  /** Remote desktop size of an embedded RDP / VNC session. */
+  resolution: { w: number; h: number } | null;
+  /** The host's settings changed after the tab opened. */
+  stale: boolean;
+}
+
+/** Menus of the top bar; `anchor` is the button they hang from. */
+type Popover = { kind: "main" | "new" | "tabs" | "theme"; anchor: HTMLElement; x: number; y: number };
+
+type Overlay = "quick" | "palette" | "import" | "settings" | null;
+
+const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
+const DEFAULT_PORT: Partial<Record<Protocol, number>> = { ssh: 22, sftp: 22, rdp: 3389, vnc: 5900 };
+const DISPLAY_PROTOCOLS: Protocol[] = ["rdp", "vnc"];
+
+const STATUS_DOT: Record<TabStatus, string> = {
+  connecting: "bg-amber-400",
+  connected: "bg-emerald-400",
+  closed: "bg-slate-500",
+  error: "bg-red-500",
+};
+
+const GROUP_COLORS = [
+  { border: "border-sky-500", text: "text-sky-400", bg: "bg-sky-500/15" },
+  { border: "border-emerald-500", text: "text-emerald-400", bg: "bg-emerald-500/15" },
+  { border: "border-amber-500", text: "text-amber-400", bg: "bg-amber-500/15" },
+  { border: "border-violet-500", text: "text-violet-400", bg: "bg-violet-500/15" },
+  { border: "border-teal-500", text: "text-teal-400", bg: "bg-teal-500/15" },
+  { border: "border-red-500", text: "text-red-400", bg: "bg-red-500/15" },
+];
+const GENERAL_COLOR = { border: "border-slate-600", text: "text-slate-400", bg: "bg-slate-500/15" };
+
+interface TabGroup {
+  id: string;
+  label: string;
+  color: (typeof GROUP_COLORS)[number];
+  tabs: Tab[];
+}
+
+/** Group of a host's tab: its (inherited) panel, else its folder, else none. */
+function tabGroupOf(tab: Tab, nodes: Map<string, TreeNode>): { id: string; label: string } {
+  const node = tab.target.kind === "node" ? nodes.get(tab.target.id) : undefined;
+  if (node?.panel) return { id: `panel:${node.panel}`, label: node.panel };
+  const folder = node?.parent ? nodes.get(node.parent) : undefined;
+  // By id, not name: two customers can both have a "Linux" folder.
+  return folder ? { id: `folder:${folder.id}`, label: folder.name } : { id: "", label: "" };
+}
+
+/** Stable colour for a group, so it does not change as other groups come and go. */
+function groupColor(id: string) {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return GROUP_COLORS[hash % GROUP_COLORS.length];
+}
+
+/**
+ * Group open tabs by panel or folder, in the order the groups were opened.
+ * Root-level hosts and ad-hoc tabs come first, ungrouped (`id` "").
+ */
+function groupTabs(tabs: Tab[], nodes: Map<string, TreeNode>): TabGroup[] {
+  const groups = new Map<string, TabGroup>();
+  for (const tab of tabs) {
+    const { id, label } = tabGroupOf(tab, nodes);
+    let g = groups.get(id);
+    if (!g) {
+      g = { id, label, color: id ? groupColor(id) : GENERAL_COLOR, tabs: [] };
+      groups.set(id, g);
+    }
+    g.tabs.push(tab);
+  }
+  return [...groups.values()].sort((a, b) => Number(!!a.id) - Number(!!b.id));
+}
+
+/** Pause between the connections of "Open all", so they do not all start at once. */
+const OPEN_ALL_DELAY_MS = 300;
+
+/** Address and TCP port to test for a connection; web connections store a URL. */
+function servicePort(host: string, port: number | null, protocol: Protocol): { host: string; port: number | null } {
+  if (protocol !== "web") return { host, port: port ?? DEFAULT_PORT[protocol] ?? null };
+  try {
+    const url = new URL(host.includes("://") ? host : `https://${host}${port ? `:${port}` : ""}`);
+    return { host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port) || (url.protocol === "http:" ? 80 : 443) };
+  } catch {
+    return { host, port };
+  }
+}
+
+/** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
+function isTyping(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el || el === document.body) return false;
+  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || !!el.closest(".xterm, canvas");
+}
+
+export default function App() {
+  useLang();
+  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [tree, setTree] = useState<Tree>({ roots: [], nodes: [] });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [activeTab, setActiveTab] = useState<string | null>(null);
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
+  const closeTabMenu = useCallback(() => setTabMenu(null), []);
+  // Shown password (cleared when the dialog closes or the vault locks).
+  const [reveal, setReveal] = useState<({ nodeId: string; nodeName: string } & RevealedPassword) | null>(null);
+  const closeReveal = useCallback(() => setReveal(null), []);
+  const [pings, setPings] = useState<Record<string, PingResult>>({});
+  const [hostStatus, setHostStatus] = useState<Record<string, HostState>>({});
+  const [recent, setRecent] = useState<RecentEntry[]>([]);
+  const [treeFlash, setTreeFlash] = useState<{ id: string; n: number } | null>(null);
+  const hostStatusRef = useRef(hostStatus);
+  hostStatusRef.current = hostStatus;
+  const probing = useRef(false);
+  const lastProbe = useRef(0);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  /** Tabs are only remembered after the restore step of this unlock has run. */
+  const restoredRef = useRef(false);
+  const lastActivity = useRef(Date.now());
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  // UI language: the saved choice, else a suggestion from the OS language.
+  const language = settings.general.language ?? null;
+  useEffect(() => {
+    setLang(language ?? detectLang());
+  }, [language]);
+  const saveLanguage = useCallback(async (lang: string) => {
+    setLang(lang);
+    const prev = settingsRef.current;
+    try {
+      setSettings(await api.updateSettings({ ...prev, general: { ...prev.general, language: lang } }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, []);
+
+  // Theme: "system" follows the OS colour scheme live.
+  const [systemLight, setSystemLight] = useState(() => window.matchMedia("(prefers-color-scheme: light)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const on = (e: MediaQueryListEvent) => setSystemLight(e.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const changeTheme = useCallback(
+    async (next: string) => {
+      const prev = settingsRef.current;
+      const draft = { ...prev, general: { ...prev.general, theme: next } };
+      setSettings(draft);
+      try {
+        setSettings(await api.updateSettings(draft));
+      } catch (err) {
+        setSettings(prev);
+        setError(errorText(err));
+      }
+    },
+    [],
+  );
+  const theme = settings.general.theme;
+  const themeDef = resolveTheme(theme, systemLight);
+  useEffect(() => applyTheme(themeDef), [themeDef]);
+  // Native title bar. "system" clears the override: a forced window theme would
+  // also pin prefers-color-scheme and hide later OS changes from the listener above.
+  const windowTheme = theme === SYSTEM_THEME ? null : themeDef.mode;
+  useEffect(() => {
+    getCurrentWindow().setTheme(windowTheme).catch(() => undefined);
+  }, [windowTheme]);
+
+  const termPrefs = useMemo(
+    () => ({
+      fontFamily: settings.terminal.font_family,
+      fontSize: settings.terminal.font_size,
+      scrollback: settings.terminal.scrollback,
+      rightClickPaste: settings.terminal.right_click_paste,
+      theme: themeDef.terminal,
+      minContrast: themeDef.minContrast ?? 1,
+    }),
+    [settings.terminal, themeDef],
+  );
+  const sftpPrefs = useMemo(
+    () => ({
+      defaultLocalDir: settings.sftp.default_local_dir,
+      showHidden: settings.sftp.show_hidden,
+      overwrite: settings.sftp.overwrite,
+    }),
+    [settings.sftp],
+  );
+  const reconnectAttempts = settings.display.auto_reconnect ? settings.display.reconnect_attempts : 0;
+
+  // Hide the WebView's own menu (Reload/Inspect) outside text fields; the tree has its own.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, [contenteditable='true'], .xterm")) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
+
+  useEffect(() => {
+    api
+      .vaultStatus()
+      .then((st) => {
+        setStatus(st);
+        return api.getSettings().then((loaded) => {
+          // Same render as the settings, or the default language would be saved over the chosen one.
+          setSettingsLoaded(true);
+          setSettings(loaded);
+        });
+      })
+      .catch((err) => setError(errorText(err)));
+  }, []);
+
+  // Ask before closing the window while sessions are open.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        const keys = tabsRef.current.map((tb) => tb.key);
+        // Asked even without "confirm on close": files would be cut off.
+        if (hasTransfers(keys, "quit")) {
+          if (!(await mayStop(keys, "quit"))) event.preventDefault();
+          return;
+        }
+        if (tabsRef.current.length === 0 || !settingsRef.current.general.confirm_on_close) return;
+        const n = tabsRef.current.length;
+        const ok = await ask(t("app.quit_confirm", { n }), {
+          title: "RustRemote",
+          kind: "warning",
+          okLabel: t("app.quit"),
+          cancelLabel: t("common.cancel"),
+        });
+        if (!ok) event.preventDefault();
+      })
+      .then((fn) => (unlisten = fn));
+    return () => unlisten?.();
+  }, []);
+
+  useEffect(() => {
+    if (!status?.unlocked) return;
+    api
+      .treeLoad()
+      .then(async (loaded) => {
+        setTree(loaded);
+        api.recentList().then(setRecent).catch(() => undefined);
+        if (settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
+          const byId = new Map(loaded.nodes.map((n) => [n.id, n]));
+          for (const id of await api.lastSessionGet()) {
+            const node = byId.get(id);
+            // Two SSH tabs of one host were opened on purpose.
+            if (node) void openNode(node, { another: node.protocol === "ssh" });
+          }
+        }
+      })
+      .catch((err) => setError(errorText(err)))
+      .finally(() => {
+        restoredRef.current = true;
+      });
+    api.snippetList().then(setSnippets).catch((err) => setError(errorText(err)));
+    // openNode is stable (its deps never change).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.unlocked]);
+
+  // Remember open connection tabs for "restore last sessions".
+  useEffect(() => {
+    if (!status?.unlocked || !restoredRef.current) return;
+    const ids = tabs.flatMap((t) => (t.target.kind === "node" ? [t.target.id] : []));
+    api.lastSessionSet(ids).catch(() => undefined);
+  }, [tabs, status?.unlocked]);
+
+  // Auto-lock after the configured idle time.
+  useEffect(() => {
+    const mark = () => {
+      lastActivity.current = Date.now();
+    };
+    const events = ["keydown", "mousedown", "mousemove", "wheel"] as const;
+    for (const ev of events) window.addEventListener(ev, mark, { capture: true, passive: true });
+    return () => {
+      for (const ev of events) window.removeEventListener(ev, mark, { capture: true });
+    };
+  }, []);
+  useEffect(() => {
+    const minutes = settings.security.auto_lock_minutes;
+    if (!status?.unlocked || minutes <= 0) return;
+    lastActivity.current = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+    // lock only touches setters and the API.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.unlocked, settings.security.auto_lock_minutes]);
+
+  const run = useCallback(async (action: () => Promise<Tree>) => {
+    try {
+      setTree(await action());
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, []);
+
+  const toggleFolder = useCallback((id: string, expanded: boolean) => {
+    // Optimistic: flip locally, persist in the background.
+    setTree((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (n.id === id ? { ...n, expanded } : n)) }));
+    api.setExpanded(id, expanded).catch((err) => setError(errorText(err)));
+  }, []);
+
+  const anyExpanded = tree.nodes.some((n) => n.isFolder && n.expanded);
+  const toggleAllFolders = useCallback(() => {
+    const expand = !tree.nodes.some((n) => n.isFolder && n.expanded);
+    const changed = tree.nodes.filter((n) => n.isFolder && n.expanded !== expand).map((n) => n.id);
+    if (changed.length === 0) return;
+    const ids = new Set(changed);
+    setTree((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (ids.has(n.id) ? { ...n, expanded: expand } : n)) }));
+    Promise.all(changed.map((id) => api.setExpanded(id, expand))).catch((err) => setError(errorText(err)));
+  }, [tree]);
+
+  const duplicateNode = useCallback(async (id: string) => {
+    try {
+      const out = await api.duplicate(id);
+      setTree(out.tree);
+      setSelected(out.id);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, []);
+
+  async function removeNode(node: TreeNode) {
+    const msg = node.isFolder ? t("app.delete_folder_confirm", { name: node.name }) : t("app.delete_confirm", { name: node.name });
+    if (!(await confirmDelete(msg))) return;
+    void run(() => api.remove(node.id));
+    setSelected(null);
+  }
+
+  async function copyPassword(node: TreeNode) {
+    try {
+      const inherited = await api.copyNodePassword(node.id);
+      if (inherited === null) setNotice(t("app.no_password", { name: node.name }));
+      else setNotice(t(inherited ? "app.password_copied_inherited" : "app.password_copied", { name: node.name }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function showPassword(node: TreeNode) {
+    try {
+      const revealed = await api.revealNodePassword(node.id);
+      if (!revealed) setNotice(t("app.no_password", { name: node.name }));
+      else setReveal({ nodeId: node.id, nodeName: node.name, ...revealed });
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  function copyHost(node: TreeNode) {
+    if (!node.host) return;
+    navigator.clipboard
+      .writeText(node.host)
+      .then(() => setNotice(t("app.copied", { text: node.host ?? "" })))
+      .catch((err) => setError(errorText(err)));
+  }
+
+  async function pingNode(node: TreeNode) {
+    setNotice(t("app.ping_checking", { name: node.name }));
+    try {
+      const res = await api.ping(node.id);
+      setPings((prev) => ({ ...prev, [node.id]: res }));
+      setNotice(
+        res.up
+          ? t("app.ping_open", { name: node.name, addr: `${res.host}:${res.port}`, ms: res.latencyMs ?? 0 })
+          : t("app.ping_closed", { name: node.name, addr: `${res.host}:${res.port}`, reason: res.reason ? ` (${res.reason})` : "" }),
+      );
+      window.setTimeout(
+        () =>
+          setPings((prev) => {
+            if (prev[node.id] !== res) return prev;
+            const next = { ...prev };
+            delete next[node.id];
+            return next;
+          }),
+        15000,
+      );
+    } catch (err) {
+      setNotice(null);
+      setError(errorText(err));
+    }
+  }
+
+  // Properties panel under the tree: open/closed and height persist locally.
+  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem("rustremote.props.open") !== "0");
+  const [panelHeight, setPanelHeight] = useState(() => Number(localStorage.getItem("rustremote.props.height")) || 300);
+  function togglePanel() {
+    setPanelOpen((o) => {
+      localStorage.setItem("rustremote.props.open", o ? "0" : "1");
+      return !o;
+    });
+  }
+  function startPanelResize(e: React.PointerEvent) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = panelHeight;
+    if (!panelOpen) togglePanel();
+    const move = (ev: PointerEvent) => {
+      const h = Math.max(120, Math.min(window.innerHeight - 220, startH + (startY - ev.clientY)));
+      setPanelHeight(h);
+      localStorage.setItem("rustremote.props.height", String(Math.round(h)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("rustremote.sidebar.width"));
+    return saved >= 200 && saved <= 500 ? saved : 288;
+  });
+  function startSidebarResize(e: React.PointerEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+    const move = (ev: PointerEvent) => {
+      const w = Math.max(200, Math.min(500, startW + ev.clientX - startX));
+      setSidebarWidth(w);
+      localStorage.setItem("rustremote.sidebar.width", String(Math.round(w)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("rustremote.sidebar.open") !== "0");
+  const [sidebarView, setSidebarView] = useState<"servers" | "tools">("servers");
+  const showTools = () => {
+    setSidebarOpen(true);
+    setSidebarView("tools");
+  };
+  useEffect(() => localStorage.setItem("rustremote.sidebar.open", sidebarOpen ? "1" : "0"), [sidebarOpen]);
+  const [popover, setPopover] = useState<Popover | null>(null);
+  const closePopover = useCallback(() => setPopover(null), []);
+  const togglePopover = (kind: Popover["kind"], anchor: HTMLElement) =>
+    {
+    // Measured once: the tab list's button goes away when the tabs fit again.
+    const { left, bottom } = anchor.getBoundingClientRect();
+    setPopover((p) => (p?.kind === kind ? null : { kind, anchor, x: left, y: bottom + 4 }));
+  };
+  useEffect(() => {
+    if (tabs.length === 0) setPopover((p) => (p?.kind === "tabs" ? null : p));
+  }, [tabs.length]);
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    api.appInfo().then((i) => setVersion(i.version)).catch(() => undefined);
+  }, []);
+  // Back / forward between visited tabs.
+  const [history, setHistory] = useState(EMPTY_HISTORY);
+  useEffect(() => setHistory((h) => syncHistory(h, new Set(tabs.map((tb) => tb.key)), activeTab)), [tabs, activeTab]);
+  function visit(step: 1 | -1) {
+    const key = history.stack[history.pos + step];
+    if (!key) return;
+    setHistory({ ...history, pos: history.pos + step });
+    setActiveTab(key);
+  }
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  // Broadcast (multi-exec): send a line, or mirror keystrokes, to several SSH tabs.
+  const [broadcast, setBroadcast] = useState<BroadcastState>({
+    on: false,
+    scope: "all",
+    mirror: false,
+    text: "",
+  });
+  const toggleGroup = useCallback((id: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const nodesById = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
+  const panelNames = useMemo(
+    () => [...new Set(tree.nodes.flatMap((n) => (n.panel ? [n.panel] : [])))].sort((a, b) => a.localeCompare(b)),
+    [tree],
+  );
+  const tabGroups = useMemo(() => groupTabs(tabs, nodesById), [tabs, nodesById]);
+  // Selecting a tab (history, tab list, new connection) opens its collapsed group.
+  const tabGroupsRef = useRef(tabGroups);
+  tabGroupsRef.current = tabGroups;
+  useEffect(() => {
+    const group = tabGroupsRef.current.find((g) => g.tabs.some((tb) => tb.key === activeTab));
+    if (group) setCollapsedGroups((prev) => (prev.has(group.id) ? new Set([...prev].filter((id) => id !== group.id)) : prev));
+  }, [activeTab]);
+  const panelTarget = useMemo<EditorTarget | null>(() => (selected ? { mode: "edit", id: selected } : null), [selected]);
+
+  // Host online/offline dots: hosts whose folders are all expanded.
+  const visibleHostIds = useMemo(() => {
+    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
+    const out: string[] = [];
+    const walk = (ids: string[]) => {
+      for (const id of ids) {
+        const n = byId.get(id);
+        if (!n) continue;
+        if (n.isFolder) {
+          if (n.expanded) walk(n.children);
+        } else if (n.host) out.push(id);
+      }
+    };
+    walk(tree.roots);
+    // Favorites and recent hosts show a dot too, even inside collapsed folders.
+    const seen = new Set(out);
+    for (const id of [...tree.nodes.filter((n) => n.isFavorite).map((n) => n.id), ...recent.map((r) => r.nodeId)]) {
+      if (!seen.has(id) && byId.get(id)?.host) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }, [tree, recent]);
+  const visibleRef = useRef(visibleHostIds);
+  visibleRef.current = visibleHostIds;
+
+  const probeHosts = useCallback(async (ids: string[], showChecking: boolean) => {
+    if (ids.length === 0 || probing.current) return;
+    probing.current = true;
+    if (showChecking) {
+      setHostStatus((prev) => {
+        const next = { ...prev };
+        for (const id of ids) next[id] = "checking";
+        return next;
+      });
+    }
+    try {
+      const results = await api.probeBatch(ids);
+      setHostStatus((prev) => {
+        const next = { ...prev };
+        for (const r of results) next[r.nodeId] = { online: r.online, latencyMs: r.latencyMs };
+        return next;
+      });
+      lastProbe.current = Date.now();
+    } catch {
+      // Locked meanwhile or another transient error: leave the dots grey.
+      setHostStatus((prev) => {
+        const next = { ...prev };
+        for (const id of ids) if (next[id] === "checking") delete next[id];
+        return next;
+      });
+    } finally {
+      probing.current = false;
+    }
+  }, []);
+
+  // A click on a host re-checks just that host at once (independent of a
+  // running batch), so a dot that went red earlier can turn green again.
+  const probeOne = useCallback(async (id: string) => {
+    setHostStatus((prev) => ({ ...prev, [id]: "checking" }));
+    try {
+      const [r] = await api.probeBatch([id]);
+      setHostStatus((prev) => {
+        const next = { ...prev };
+        if (r) next[id] = { online: r.online, latencyMs: r.latencyMs };
+        else delete next[id];
+        return next;
+      });
+    } catch {
+      setHostStatus((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  }, []);
+  const selectNode = useCallback(
+    (id: string) => {
+      setSelected(id);
+      const node = tree.nodes.find((n) => n.id === id);
+      if (node && !node.isFolder && node.host) void probeOne(id);
+    },
+    [tree, probeOne],
+  );
+
+  const [searchText, setSearchText] = useState("");
+  const searchMatches = useMemo(() => searchNodes(tree.nodes, searchText), [tree, searchText]);
+  const folderCounts = useMemo(() => hostCounts(tree.nodes), [tree]);
+  const hostTotals = useMemo(() => {
+    const hosts = tree.nodes.filter((n) => !n.isFolder);
+    const states = hosts.map((n) => hostStatus[n.id]).filter((st) => st && st !== "checking");
+    return { total: hosts.length, checked: states.length, online: states.filter((st) => st.online).length };
+  }, [tree, hostStatus]);
+  /** Show a node in the tree: expand its folders (and itself, if it is one), select it (config panel), scroll and flash. */
+  const revealInTree = useCallback(
+    (id: string) => {
+      const byId = new Map(tree.nodes.map((n) => [n.id, n]));
+      const closed: string[] = [];
+      const target = byId.get(id);
+      if (target?.isFolder && !target.expanded) closed.push(id);
+      for (let cur = target?.parent ?? null; cur; cur = byId.get(cur)?.parent ?? null) {
+        if (!byId.get(cur)?.expanded) closed.push(cur);
+      }
+      if (closed.length > 0) {
+        const ids = new Set(closed);
+        setTree((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (ids.has(n.id) ? { ...n, expanded: true } : n)) }));
+        for (const folder of closed) void api.setExpanded(folder, true).catch(() => undefined);
+      }
+      setSidebarOpen(true);
+      setSidebarView("servers");
+      selectNode(id);
+      setTreeFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+    },
+    [tree, selectNode],
+  );
+
+  const unlocked = !!status?.unlocked;
+  // Opened without the lock screen (passwordless) before a language was chosen:
+  // keep the suggested one so it is not asked again.
+  useEffect(() => {
+    if (unlocked && settingsLoaded && language === null) void saveLanguage(detectLang());
+  }, [unlocked, settingsLoaded, language, saveLanguage]);
+  const autoProbeMs =
+    settings.general.host_status_auto && settings.general.host_status_interval_secs > 0
+      ? settings.general.host_status_interval_secs * 1000
+      : 0;
+  // Periodic checks only while unlocked and the window has focus.
+  useEffect(() => {
+    if (!unlocked) {
+      setHostStatus({});
+      return;
+    }
+    if (!autoProbeMs) return;
+    const tick = () => {
+      if (document.hasFocus()) void probeHosts(visibleRef.current, false);
+    };
+    tick();
+    const timer = window.setInterval(tick, autoProbeMs);
+    const onFocus = () => {
+      if (Date.now() - lastProbe.current >= autoProbeMs) tick();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [unlocked, autoProbeMs, probeHosts]);
+  // Hosts that just became visible (folder expanded, new node) get checked right away.
+  const visibleKey = visibleHostIds.join(",");
+  useEffect(() => {
+    if (!unlocked || !autoProbeMs || !document.hasFocus()) return;
+    const missing = visibleRef.current.filter((id) => !(id in hostStatusRef.current));
+    if (missing.length > 0) void probeHosts(missing, false);
+  }, [visibleKey, unlocked, autoProbeMs, probeHosts]);
+
+  // Search results may sit in collapsed folders: check the unknown ones once typing pauses.
+  const filterKey = searchMatches.filter((n) => !n.isFolder).slice(0, MAX_ROWS).map((n) => n.id).join(",");
+  useEffect(() => {
+    if (!unlocked || !autoProbeMs || !filterKey) return;
+    const timer = window.setTimeout(() => {
+      const missing = filterKey.split(",").filter((id) => !(id in hostStatusRef.current));
+      if (missing.length === 0) return;
+      api
+        .probeBatch(missing)
+        .then((results) =>
+          setHostStatus((prev) => ({ ...prev, ...Object.fromEntries(results.map((r) => [r.nodeId, { online: r.online, latencyMs: r.latencyMs }])) })),
+        )
+        .catch(() => undefined);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [filterKey, unlocked, autoProbeMs]);
+
+  const selectedNode = tree.nodes.find((n) => n.id === selected) ?? null;
+  useEffect(installEscape, []);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Lowest Esc layer: leave the properties panel, else close the selected folder.
+  useEscape(ESC.tree, () => {
+    const focused = document.activeElement as HTMLElement | null;
+    if (focused && panelRef.current?.contains(focused)) {
+      focused.blur();
+      return;
+    }
+    const inTree = !focused || focused === document.body || !!focused.closest("[data-tree]");
+    if (!inTree || sidebarView !== "servers" || !selectedNode?.isFolder || !selectedNode.expanded) return false;
+    toggleFolder(selectedNode.id, false);
+  });
+  // Folder choices for the panel's "Klasör" field (excluding the node itself and its subtree).
+  const folderOptions = useMemo(() => {
+    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
+    const out: { id: string | null; label: string }[] = [{ id: null, label: t("app.root_option") }];
+    const walk = (ids: string[], depth: number) => {
+      for (const id of ids) {
+        const n = byId.get(id);
+        if (!n?.isFolder || id === selected) continue;
+        out.push({ id, label: `${"\u00a0\u00a0".repeat(depth)}📁 ${n.name}` });
+        walk(n.children, depth + 1);
+      }
+    };
+    walk(tree.roots, 0);
+    return out;
+  }, [tree, selected]);
+  const targetFolder = selectedNode ? (selectedNode.isFolder ? selectedNode.id : selectedNode.parent) : null;
+  const active = tabs.find((t) => t.key === activeTab) ?? null;
+  const activeTerminal =
+    active && TERMINAL_PROTOCOLS.includes(active.protocol) && active.sessionId && active.status === "connected" ? active : null;
+
+  // Live SSH tabs the broadcast goes to; closed or failed tabs drop out on their own.
+  const broadcastTargets = useMemo(() => {
+    if (!broadcast.on) return [];
+    const live = (list: Tab[]) => list.filter((tb) => tb.protocol === "ssh" && tb.sessionId && tb.status === "connected");
+    if (broadcast.scope === "all") return live(tabs);
+    const group = tabGroups.find((g) => g.tabs.some((tb) => tb.key === activeTab));
+    if (!group) return [];
+    // Ungrouped tabs are not a group: only the active one counts.
+    return live(group.id ? group.tabs : group.tabs.filter((tb) => tb.key === activeTab));
+  }, [broadcast.on, broadcast.scope, tabs, tabGroups, activeTab]);
+  const statusTab = useMemo<StatusBarTab | null>(() => {
+    if (!active) return null;
+    const node = active.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
+    const { key, title, protocol, status: tabStatus, connectedAt, resolution, sftpSupported } = active;
+    return {
+      key,
+      title,
+      protocol,
+      status: tabStatus,
+      host: (active.target.kind === "adhoc" ? active.target.host : node?.host) ?? "",
+      port: protocol === "web" ? null : active.target.kind === "adhoc" ? active.target.port : (node?.port ?? null),
+      connectedAt,
+      resolution,
+      sftp: sftpSupported,
+    };
+  }, [active, nodesById]);
+  const broadcastRef = useRef({ broadcast, broadcastTargets });
+  broadcastRef.current = { broadcast, broadcastTargets };
+
+  const sendBroadcast = () => {
+    const text = broadcast.text;
+    for (const tb of broadcastTargets) {
+      if (tb.sessionId) void api.terminalWrite(tb.sessionId, `${text}\r`).catch(() => undefined);
+    }
+    setBroadcast((b) => ({ ...b, text: "" }));
+  };
+
+  /** Mirror what is typed in a broadcast tab to the other broadcast tabs. */
+  const mirrorInput = useCallback((fromKey: string, data: string) => {
+    const { broadcast: b, broadcastTargets: targets } = broadcastRef.current;
+    if (!b.on || !b.mirror || !targets.some((tb) => tb.key === fromKey)) return;
+    for (const tb of targets) {
+      if (tb.key !== fromKey && tb.sessionId) void api.terminalWrite(tb.sessionId, data).catch(() => undefined);
+    }
+  }, []);
+
+  const openTarget = useCallback(async (target: Target, title: string, protocol: Protocol, autoSftp = false) => {
+    if (protocol === "telnet") {
+      setNotice(t("app.telnet_removed", { title }));
+      return;
+    }
+    if (protocol === "web") {
+      try {
+        const opened = await api.webOpen(target);
+        if (opened.mode === "external") {
+          setNotice(t("app.opened_external", { title, program: opened.program }));
+          return;
+        }
+      } catch (err) {
+        setError(errorText(err));
+        return;
+      }
+    }
+    const key = crypto.randomUUID();
+    const tab: Tab = {
+      key,
+      target,
+      title,
+      status: "connecting",
+      protocol,
+      sessionId: null,
+      sftpOpen: TERMINAL_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
+      sftpSupported: null,
+      attempt: 0,
+      connectedAt: null,
+      resolution: null,
+      stale: false,
+    };
+    // At once, not with the next render: a second click must find it.
+    tabsRef.current = [...tabsRef.current, tab];
+    setTabs((prev) => [...prev, tab]);
+    setActiveTab(key);
+  }, []);
+
+  /** Bring a tab to the front and into view, also when its group is collapsed. */
+  const focusTab = useCallback((key: string) => {
+    setActiveTab(key);
+    const group = tabGroupsRef.current.find((g) => g.tabs.some((tb) => tb.key === key));
+    if (group) setCollapsedGroups((prev) => (prev.has(group.id) ? new Set([...prev].filter((id) => id !== group.id)) : prev));
+    window.setTimeout(() => document.querySelector(`[data-tab-key="${key}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }), 50);
+  }, []);
+
+  /** Hosts whose tab is still being decided (web connections ask the backend first). */
+  const opening = useRef(new Set<string>());
+  /** Show a host's tab, reconnect it or open it. `another`: a second tab (SSH only). Returns whether a session was started. */
+  const openNode = useCallback(
+    async (node: TreeNode, options: { sftp?: boolean; another?: boolean } = {}): Promise<boolean> => {
+      if (node.isFolder || opening.current.has(node.id)) return false;
+      const action = openAction(tabsRef.current, node, options.another);
+      if (action.kind !== "new") {
+        focusTab(action.key);
+        if (options.sftp) setTabs((prev) => prev.map((tb) => (tb.key === action.key ? { ...tb, sftpOpen: true } : tb)));
+        if (action.kind === "focus") return false;
+        restartTab(action.key);
+        return true;
+      }
+      opening.current.add(node.id);
+      try {
+        await openTarget({ kind: "node", id: node.id }, node.name, node.protocol, options.sftp || node.sftpBadge);
+      } finally {
+        opening.current.delete(node.id);
+      }
+      return true;
+    },
+    // restartTab only touches setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [openTarget, focusTab],
+  );
+
+  function patchTab(key: string, patch: Partial<Tab>) {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.key !== key) return tab;
+        const next = { ...tab, ...patch };
+        if (patch.status && patch.status !== tab.status) next.connectedAt = patch.status === "connected" ? Date.now() : null;
+        return next;
+      }),
+    );
+    if (patch.status === "connected") {
+      const tab = tabsRef.current.find((tb) => tb.key === key);
+      if (tab?.target.kind === "node" && tab.status !== "connected") {
+        api.recentRecord(tab.target.id).then(setRecent).catch(() => undefined);
+      }
+    }
+  }
+
+  function toggleFavorite(node: TreeNode) {
+    void run(() => api.setFavorite(node.id, !node.isFavorite));
+  }
+
+  /** `focus`: tab to show if the active one is among the closed. */
+  async function closeTabs(keys: string[], focus?: string) {
+    if (hasTransfers(keys, "tab") && !(await mayStop(keys, "tab"))) return;
+    const gone = new Set(keys);
+    setTabs((prev) => {
+      const next = prev.filter((t) => !gone.has(t.key));
+      setActiveTab((cur) => (cur && gone.has(cur) ? (focus ?? next.at(-1)?.key ?? null) : cur));
+      return next;
+    });
+  }
+
+  function closeTab(key: string) {
+    void closeTabs([key]);
+  }
+
+  /** The SFTP panel of a tab; closing it stops its transfers, so it asks first. */
+  async function toggleSftp(tab: Tab) {
+    if (tab.sftpOpen && !(await mayStop([tab.key], "panel"))) return;
+    patchTab(tab.key, { sftpOpen: !tab.sftpOpen });
+  }
+
+  /** New session in the same tab; RDP picks up the current canvas size. */
+  function restartTab(key: string) {
+    const restart = (list: Tab[]) =>
+      list.map((tb): Tab =>
+        tb.key === key
+          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, connectedAt: null, resolution: null, stale: false }
+          : tb,
+      );
+    tabsRef.current = restart(tabsRef.current);
+    setTabs(restart);
+  }
+
+  async function reconnectTab(tab: Tab) {
+    if (hasTransfers([tab.key], "reconnect") && !(await mayStop([tab.key], "reconnect"))) return;
+    restartTab(tab.key);
+    setActiveTab(tab.key);
+  }
+
+  /** After a save: tabs of that host (or of the folder's hosts) still run with the old settings. */
+  function markStale(id: string) {
+    const affected = (tab: Tab) => {
+      for (let cur = tab.target.kind === "node" ? tab.target.id : null; cur; cur = nodesById.get(cur)?.parent ?? null) if (cur === id) return true;
+      return false;
+    };
+    setTabs((prev) => prev.map((tb) => (affected(tb) ? { ...tb, stale: true } : tb)));
+  }
+
+  /** The tab closes: its automatic reconnect would throw the mstsc session out again. */
+  async function openInMstsc(tab: Tab) {
+    if (!(await mayStop([tab.key], "tab"))) return;
+    try {
+      const program = await displayApi.openMstsc(tab.target);
+      closeTab(tab.key);
+      setNotice(t("app.opened_external", { title: tab.title, program }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  function openPortTest(title: string, host: string, port: number | null, protocol: Protocol) {
+    setPortTest({ title, ...servicePort(host, port, protocol) });
+  }
+
+  /** Connections in a folder and its subfolders, in tree order. */
+  function connectionsIn(folder: TreeNode): TreeNode[] {
+    return folder.children.flatMap((id) => {
+      const node = nodesById.get(id);
+      if (!node) return [];
+      return node.isFolder ? connectionsIn(node) : [node];
+    });
+  }
+
+  async function openAll(folder: TreeNode) {
+    const nodes = connectionsIn(folder);
+    const ok = await ask(t("app.open_all_confirm", { n: nodes.length, name: folder.name }), {
+      title: "RustRemote",
+      kind: "info",
+      okLabel: t("menu.open_all"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!ok) return;
+    for (const node of nodes) {
+      // Cleared by lock(): stop opening tabs behind the lock screen.
+      if (!restoredRef.current) return;
+      if (await openNode(node)) await new Promise((resolve) => window.setTimeout(resolve, OPEN_ALL_DELAY_MS));
+    }
+  }
+
+  function tabMenuItems(tab: Tab): (MenuItem | "separator")[] {
+    const keys = tabGroups.flatMap((g) => g.tabs.map((tb) => tb.key));
+    const at = keys.indexOf(tab.key);
+    const host = tab.target.kind === "node" ? nodesById.get(tab.target.id)?.host : tab.target.host;
+    const items: (MenuItem | "separator")[] = [{ label: t("tabmenu.reconnect"), run: () => void reconnectTab(tab) }];
+    if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
+    const port = tab.target.kind === "node" ? nodesById.get(tab.target.id)?.port : tab.target.port;
+    items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
+    if (tab.protocol === "ssh" || tab.protocol === "sftp") {
+      items.push({
+        label: t("tabmenu.sftp"),
+        disabled: !tab.sftpSupported || !tab.sessionId,
+        run: () => {
+          patchTab(tab.key, { sftpOpen: true });
+          setActiveTab(tab.key);
+        },
+      });
+    }
+    items.push(
+      "separator",
+      { label: t("tabmenu.close"), hint: tab.key === activeTab ? "Ctrl+Shift+W" : undefined, run: () => closeTab(tab.key) },
+      { label: t("tabmenu.close_others"), disabled: keys.length < 2, run: () => void closeTabs(keys.filter((k) => k !== tab.key), tab.key) },
+      { label: t("tabmenu.close_right"), disabled: at === keys.length - 1, run: () => void closeTabs(keys.slice(at + 1), tab.key) },
+      { label: t("tabmenu.close_left"), disabled: at <= 0, run: () => void closeTabs(keys.slice(0, at), tab.key) },
+    );
+    return items;
+  }
+
+  function runSnippet(snippet: Snippet) {
+    if (!activeTerminal?.sessionId) {
+      setError(t("app.snippet_needs_terminal"));
+      return;
+    }
+    const text = snippet.command.replace(/\r?\n/g, "\r");
+    void api.terminalWrite(activeTerminal.sessionId, text.endsWith("\r") ? text : `${text}\r`).catch((err) => setError(errorText(err)));
+  }
+
+  function menuItems(node: TreeNode): (MenuItem | "separator")[] {
+    const items: (MenuItem | "separator")[] = [];
+    if (!node.isFolder) {
+      items.push({ label: t("menu.connect"), run: () => void openNode(node) });
+      if (node.protocol === "ssh") items.push({ label: t("menu.open_another"), run: () => void openNode(node, { another: true }) });
+      items.push({ label: node.isFavorite ? t("tree.unfavorite") : t("tree.favorite"), run: () => toggleFavorite(node) });
+      items.push({ label: t("palette.reveal"), run: () => revealInTree(node.id) });
+      if (node.protocol === "ssh" || node.protocol === "sftp") {
+        items.push({
+          label: t("menu.open_sftp"),
+          run: () => void openNode(node, { sftp: true }),
+        });
+      }
+      items.push("separator");
+    } else {
+      items.push({ label: t("menu.open_all"), disabled: connectionsIn(node).length === 0, run: () => void openAll(node) }, "separator");
+    }
+    items.push(
+      { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
+      { label: t("menu.rename"), run: () => setRenaming(node.id) },
+      { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
+    );
+    if (!node.isFolder) {
+      items.push(
+        "separator",
+        { label: t("menu.copy_host"), disabled: !node.host, run: () => copyHost(node) },
+        { label: t("menu.copy_password"), disabled: !node.hasCredential || !status?.unlocked, run: () => void copyPassword(node) },
+        { label: t("menu.show_password"), disabled: !node.hasCredential || !status?.unlocked, run: () => void showPassword(node) },
+        { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
+        { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
+      );
+    }
+    items.push("separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
+    return items;
+  }
+
+  function lock() {
+    restoredRef.current = false;
+    setTabs([]);
+    setOverlay(null);
+    setReveal(null);
+    setPortTest(null);
+    setPopover(null);
+    setTabMenu(null);
+    api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
+  }
+
+  // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab.
+  useEffect(() => {
+    if (!status?.unlocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOverlay((o) => (o === "palette" ? null : "palette"));
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
+        e.preventDefault();
+        setOverlay("quick");
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && !editor && !overlay && !renaming && !isTyping()) {
+        e.preventDefault();
+        void duplicateNode(selected);
+      } else if (mod && e.key === ",") {
+        e.preventDefault();
+        setOverlay((o) => (o === "settings" ? null : "settings"));
+      } else if (e.key === "F2" && selected && !editor) {
+        e.preventDefault();
+        setEditor({ mode: "edit", id: selected });
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "w" && activeTab) {
+        e.preventDefault();
+        closeTab(activeTab);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [status?.unlocked, selected, editor, activeTab, overlay, renaming, duplicateNode]);
+
+  const paletteItems: PaletteItem[] = (() => {
+    const items: PaletteItem[] = [];
+    for (const node of tree.nodes) {
+      if (node.isFolder) continue;
+      items.push({
+        id: `n-${node.id}`,
+        group: node.protocol.toUpperCase(),
+        label: node.name,
+        hint: node.host ?? undefined,
+        nodeId: node.id,
+        run: () => void openNode(node),
+        reveal: () => revealInTree(node.id),
+      });
+    }
+    if (activeTerminal) {
+      for (const sn of snippets) {
+        items.push({ id: `s-${sn.id}`, group: "Snippet", label: sn.name, hint: sn.command, run: () => runSnippet(sn) });
+      }
+    }
+    const actions: [string, string, () => void][] = [
+      ["quick", t("palette.quick"), () => setOverlay("quick")],
+      ["new-conn", t("palette.new_conn"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: false })],
+      ["new-folder", t("palette.new_folder"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: true })],
+      ["snippets", t("palette.snippets"), showTools],
+      ["import", t("palette.import"), () => setOverlay("import")],
+      ["settings", t("palette.settings"), () => setOverlay("settings")],
+      ["lock", t("palette.lock"), lock],
+    ];
+    for (const [id, label, fn] of actions) items.push({ id: `a-${id}`, group: t("palette.group_command"), label, run: fn });
+    return items;
+  })();
+
+  const newConnection = () => setEditor({ mode: "create", parent: targetFolder, isFolder: false });
+  const newFolder = () => setEditor({ mode: "create", parent: targetFolder, isFolder: true });
+  const popoverItems = (kind: Exclude<Popover["kind"], "theme">): (MenuItem | "separator")[] => {
+    const create: MenuItem[] = [
+      { label: t("palette.new_conn"), run: newConnection },
+      { label: t("palette.new_folder"), run: newFolder },
+    ];
+    switch (kind) {
+      case "new":
+        return create;
+      case "main":
+        return [
+          ...create,
+          "separator",
+          { label: t("menu.import_export"), run: () => setOverlay("import") },
+          { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
+          "separator",
+          { label: t("palette.lock"), run: lock },
+        ];
+      case "tabs":
+        return tabGroups.flatMap((g) =>
+          g.tabs.map((tb) => ({ label: tb.title, hint: g.label || undefined, checked: tb.key === activeTab, run: () => focusTab(tb.key), remove: { label: t("tabs.close_named", { name: tb.title }), run: () => closeTab(tb.key) } })),
+        );
+    }
+  };
+
+  if (!status) {
+    return <div className="flex h-full items-center justify-center text-slate-500">{error ?? t("app.loading")}</div>;
+  }
+  if (!status.unlocked)
+    return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
+
+  const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
+  const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={sidebarView === view}
+      onClick={() => setSidebarView(view)}
+      className={`flex h-6 w-7 items-center justify-center rounded-full ${
+        sidebarView === view ? "bg-slate-700 text-slate-100 shadow-sm" : "text-slate-500 hover:text-slate-300"
+      }`}
+    >
+      <ChromeIcon name={icon} size={14} />
+    </button>
+  );
+  // Six icons and the view switch need 240px; below that, back/forward sit next to the tabs.
+  const narrowSidebar = sidebarWidth < 244;
+  const historyButtons = (
+    <>
+      <IconButton icon="left" label={t("app.back")} disabled={history.pos <= 0} onClick={() => visit(-1)} />
+      <IconButton icon="right" label={t("app.forward")} disabled={history.pos >= history.stack.length - 1} onClick={() => visit(1)} />
+    </>
+  );
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex min-h-0 flex-1">
+      <aside className={`shrink-0 flex-col bg-slate-900 ${sidebarOpen ? "flex" : "hidden"}`} style={{ width: sidebarWidth }}>
+        <div className="flex h-10 shrink-0 items-center border-b border-slate-800 px-1.5">
+          <IconButton icon="menu" label={t("app.menu")} open={popover?.kind === "main"} onClick={(e) => togglePopover("main", e.currentTarget)} />
+          <IconButton icon="sidebar" label={t("app.sidebar_hide")} onClick={() => setSidebarOpen(false)} />
+          <IconButton icon="plus" label={t("app.new_more")} open={popover?.kind === "new"} onClick={(e) => togglePopover("new", e.currentTarget)} />
+          <IconButton icon="search" label={`${t("app.find")} (Ctrl+K)`} onClick={() => setOverlay("palette")} />
+          {!narrowSidebar && historyButtons}
+          <div role="group" aria-label={t("app.sidebar_view")} className="ml-auto flex shrink-0 items-center rounded-full bg-slate-800 p-0.5">
+            {pill("servers", "servers", t("app.view_servers"))}
+            {pill("tools", "bolt", t("app.view_tools"))}
+          </div>
+        </div>
+        {sidebarView === "tools" && (
+          <ToolsPanel
+            broadcast={broadcast}
+            targetCount={broadcastTargets.length}
+            onBroadcast={(patch) => setBroadcast((b) => ({ ...b, ...patch }))}
+            onSend={sendBroadcast}
+            onConnect={(target, title) => void openTarget(target, title, target.protocol)}
+            snippets={snippets}
+            canRunSnippet={!!activeTerminal}
+            onSnippets={setSnippets}
+            onRunSnippet={runSnippet}
+          />
+        )}
+        {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
+        <div className={`min-h-0 flex-1 flex-col ${sidebarView === "servers" ? "flex" : "hidden"}`}>
+        <div className="flex h-7 shrink-0 items-center pl-3.5 pr-1.5 text-[11px] uppercase tracking-wide text-slate-500">
+          <span className="truncate">{t("app.connections")}</span>
+          <span className="ml-1.5 mr-auto rounded-full bg-slate-800 px-1.5 text-[10px] leading-4 tabular-nums text-slate-400" title={t("tree.host_count", { n: hostTotals.total })}>
+            {hostTotals.total}
+          </span>
+          <span className="flex origin-right scale-[0.8] opacity-60 hover:opacity-100">
+            <IconButton icon="refresh" label={t("tree.refresh_status")} onClick={() => void probeHosts(visibleRef.current, true)} />
+            <IconButton icon={anyExpanded ? "collapse" : "expand"} label={anyExpanded ? t("tree.collapse_all") : t("tree.expand_all")} onClick={toggleAllFolders} />
+          </span>
+        </div>
+        <TreeView
+          tree={tree}
+          selected={selected}
+          renaming={renaming}
+          pings={pings}
+          hostStatus={hostStatus}
+          counts={folderCounts}
+          onSelect={selectNode}
+          onOpen={(node) => void openNode(node)}
+          onMove={(id, parent, index) => void run(() => api.move(id, parent, index))}
+          onToggle={toggleFolder}
+          onContextMenu={(node, x, y) => setMenu({ node, x, y })}
+          onRename={(id, name) => {
+            setRenaming(null);
+            void run(() => api.rename(id, name));
+          }}
+          onRenameCancel={() => setRenaming(null)}
+          recent={recent}
+          onToggleFavorite={toggleFavorite}
+          onReveal={revealInTree}
+          flash={treeFlash}
+        />
+        <HostSearch
+          query={searchText}
+          matches={searchMatches}
+          nodesById={nodesById}
+          hostStatus={hostStatus}
+          onQuery={setSearchText}
+          onPick={(node) => revealInTree(node.id)}
+        />
+        <div
+          className="h-1 shrink-0 cursor-row-resize border-t border-slate-800 hover:bg-sky-700"
+          title={t("app.resize")}
+          onPointerDown={startPanelResize}
+        />
+        <div className="flex shrink-0 items-center px-2 py-0.5 text-[11px] uppercase tracking-wide text-slate-500">
+          <span className="mr-auto">{t("app.properties")}</span>
+          <button className="rounded px-1 hover:bg-slate-800" title={panelOpen ? t("common.hide") : t("common.show")} onClick={() => togglePanel()}>
+            {panelOpen ? "▾" : "▸"}
+          </button>
+        </div>
+        {panelOpen && (
+          <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
+            {panelTarget && selectedNode ? (
+              <NodeEditor
+                key={`${selectedNode.id}:${selectedNode.name}:${selectedNode.host}:${selectedNode.port}:${selectedNode.protocol}:${selectedNode.parent}`}
+                variant="panel"
+                target={panelTarget}
+                folders={folderOptions}
+                panels={panelNames}
+                parent={selectedNode.parent}
+                revision={tree}
+                shortcutsEnabled={!editor && !overlay}
+                onClose={() => undefined}
+                onSaved={(next) => {
+                  setTree(next);
+                  markStale(selectedNode.id);
+                }}
+              />
+            ) : (
+              <p className="p-3 text-xs text-slate-500">{t("app.select_hint")}</p>
+            )}
+          </div>
+        )}
+        </div>
+      </aside>
+      <div
+        className={`w-1 shrink-0 cursor-col-resize border-r border-slate-800 hover:bg-sky-700 ${sidebarOpen ? "" : "hidden"}`}
+        title={t("app.resize_width")}
+        onPointerDown={startSidebarResize}
+      />
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-slate-800 bg-slate-900 px-1.5">
+          {!sidebarOpen && <IconButton icon="sidebar" label={t("app.sidebar_show")} onClick={() => setSidebarOpen(true)} />}
+          {sidebarOpen && narrowSidebar && historyButtons}
+          <TabBar
+            activeTab={activeTab}
+            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${g.tabs.map((tb) => tb.key + tb.title + tb.sftpSupported)}`).join() + settings.general.tab_show_protocol}
+            listOpen={popover?.kind === "tabs"}
+            onList={(anchor) => togglePopover("tabs", anchor)}
+          >
+            {tabGroups.map((group) => (
+              <div key={group.id} className={`flex h-8 shrink-0 items-center gap-0.5 rounded-lg ${group.id ? `px-1 ${group.color.bg}` : ""}`}>
+                {group.id && <div className={`group/chip flex h-6 shrink-0 items-center whitespace-nowrap text-[11px] font-semibold ${group.color.text}`}>
+                  <button
+                    type="button"
+                    className="flex h-6 items-center gap-1 rounded-full px-1.5 hover:bg-slate-800"
+                    title={`${group.label} — ${collapsedGroups.has(group.id) ? t("tabs.expand") : t("tabs.collapse")}`}
+                    aria-expanded={!collapsedGroups.has(group.id)}
+                    onClick={() => toggleGroup(group.id)}
+                  >
+                    <span className="max-w-32 truncate">{group.label}</span>
+                    <span className="rounded-full bg-slate-800 px-1.5 text-[10px] text-slate-300">{group.tabs.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded px-0.5 text-slate-500 opacity-0 hover:text-red-400 focus-visible:opacity-100 group-hover/chip:opacity-100"
+                    title={t("tabs.close_group")}
+                    aria-label={t("tabs.close_group")}
+                    onClick={() => void closeTabs(group.tabs.map((t) => t.key))}
+                  >
+                    ×
+                  </button>
+                </div>}
+                {!collapsedGroups.has(group.id) &&
+                  group.tabs.map((tab) => (
+                    <div
+                      key={tab.key}
+                      data-tab-key={tab.key}
+                      role="tab"
+                      aria-selected={activeTab === tab.key}
+                      title={tab.title}
+                      onClick={() => setActiveTab(tab.key)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setTabMenu({ key: tab.key, x: e.clientX, y: e.clientY });
+                      }}
+                      onAuxClick={(e) => e.button === 1 && closeTab(tab.key)}
+                      className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] ${
+                        activeTab === tab.key ? "bg-slate-950 text-slate-100 shadow-sm" : "text-slate-400 hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[tab.status]}`} />
+                      <NodeIcon
+                        icon={tab.target.kind === "node" ? nodesById.get(tab.target.id)?.icon : null}
+                        protocol={tab.protocol}
+                        size={13}
+                        className="shrink-0 text-slate-400"
+                      />
+                      {settings.general.tab_show_protocol && (
+                        <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
+                      )}
+                      <span className="max-w-40 truncate">{tab.title}</span>
+                      {tab.sftpSupported && (
+                        <button
+                          type="button"
+                          className={`rounded px-1 text-[10px] font-bold ${tab.sftpOpen ? "bg-teal-800 text-teal-200" : "text-slate-500 hover:text-teal-300"}`}
+                          title={t("tabs.sftp_panel")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleSftp(tab);
+                            setActiveTab(tab.key);
+                          }}
+                        >
+                          SFTP
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="text-slate-500 hover:text-slate-200"
+                        title={t("tabs.close")}
+                        aria-label={t("tabs.close")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(tab.key);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            ))}
+          </TabBar>
+          <div className="flex shrink-0 items-center gap-1">
+            {broadcast.on && (
+              <button
+                type="button"
+                title={t("broadcast.open_controls", { n: broadcastTargets.length })}
+                aria-label={t("broadcast.open_controls", { n: broadcastTargets.length })}
+                className="flex h-7 items-center gap-1 rounded-md bg-red-600 px-1.5 text-xs font-semibold text-white hover:bg-red-500"
+                onClick={showTools}
+              >
+                <ChromeIcon name="broadcast" />
+                {broadcastTargets.length}
+              </button>
+            )}
+            <IconButton icon="palette" label={t("settings.theme")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />
+          </div>
+        </div>
+        {broadcast.on && <div className="h-0.5 shrink-0 bg-red-600" />}
+        {error && (
+          <div className="flex items-center bg-red-950 px-3 py-1.5 text-sm text-red-300">
+            <span className="mr-auto max-h-40 select-text overflow-auto whitespace-pre-wrap">{error}</span>
+            <CopyButton text={error} />
+            <button className="ml-1" title={t("common.close")} aria-label={t("common.close")} onClick={() => setError(null)}>×</button>
+          </div>
+        )}
+        {notice && (
+          <div className="flex items-center bg-sky-950 px-3 py-1.5 text-sm text-sky-200">
+            <span className="mr-auto select-text">{notice}</span>
+            <button onClick={() => setNotice(null)}>×</button>
+          </div>
+        )}
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-slate-950">
+          {tabs.length === 0 && (
+            <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-600">
+              <p>{t("app.empty_hint")}</p>
+              <p className="text-sm">{t("app.empty_keys")}</p>
+            </div>
+          )}
+          {tabs.map((tab) => (
+            <div key={tab.key} className={`absolute inset-0 flex ${activeTab === tab.key ? "" : "invisible"}`}>
+              <div className="min-w-0 flex-1">
+                {tab.protocol === "web" ? (
+                  <WebTab
+                    key={tab.attempt}
+                    target={tab.target}
+                    visible={activeTab === tab.key && !overlay && !editor && !portTest && !reveal && !menu && !tabMenu && !popover}
+                    onStatus={(s) => patchTab(tab.key, { status: s })}
+                    onReconnect={() => void reconnectTab(tab)}
+                    onExternal={(program) => {
+                      closeTab(tab.key);
+                      setNotice(t("app.opened_external", { title: tab.title, program }));
+                    }}
+                  />
+                ) : DISPLAY_PROTOCOLS.includes(tab.protocol) ? (
+                  <DisplayView
+                    key={tab.attempt}
+                    tabKey={tab.key}
+                    target={tab.target}
+                    visible={activeTab === tab.key}
+                    reconnectAttempts={reconnectAttempts}
+                    onStatus={(s) => patchTab(tab.key, { status: s })}
+                    onTree={setTree}
+                    onOpenMstsc={tab.protocol === "rdp" ? () => void openInMstsc(tab) : undefined}
+                    onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
+                    onExternal={(program) => {
+                      closeTab(tab.key);
+                      setNotice(t("app.opened_external", { title: tab.title, program }));
+                    }}
+                  />
+                ) : (
+                  <TerminalView
+                    key={tab.attempt}
+                    target={tab.target}
+                    visible={activeTab === tab.key}
+                    prefs={termPrefs}
+                    onStatus={(s) => patchTab(tab.key, { status: s })}
+                    onSession={(sessionId) => patchTab(tab.key, { sessionId })}
+                    onInput={(data) => mirrorInput(tab.key, data)}
+                    onSftpSupport={(sftpSupported) => patchTab(tab.key, { sftpSupported })}
+                    onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
+                  />
+                )}
+              </div>
+              {tab.sftpOpen && tab.sessionId && tab.sftpSupported && (
+                <SftpPanel tabKey={tab.key} sessionId={tab.sessionId} prefs={sftpPrefs} onClose={() => void toggleSftp(tab)} />
+              )}
+            </div>
+          ))}
+        </div>
+      </main>
+      </div>
+      <StatusBar
+        tab={statusTab}
+        tabCount={tabs.length}
+        broadcast={broadcast.on ? broadcastTargets.length : null}
+        passwordless={status.passwordless}
+        hosts={hostTotals}
+      />
+
+      {editor && (
+        <NodeEditor
+          target={editor}
+          panels={panelNames}
+          onClose={() => setEditor(null)}
+          onSaved={(next, id) => {
+            setTree(next);
+            if (editor.mode === "edit") markStale(editor.id);
+            if (id) setSelected(id);
+          }}
+        />
+      )}
+      {overlay === "quick" && (
+        <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
+      )}
+      {overlay === "settings" && (
+        <SettingsDialog settings={settings} onSaved={setSettings} onTree={setTree} onVault={setStatus} onClose={() => setOverlay(null)} />
+      )}
+      {popover && (
+        <ContextMenu
+          key={popover.kind}
+          x={popover.x}
+          y={popover.y}
+          items={popover.kind === "theme" ? undefined : popoverItems(popover.kind)}
+          footer={popover.kind === "main" ? `RustRemote ${version}` : undefined}
+          anchor={popover.anchor}
+          onClose={closePopover}
+        >
+          {popover.kind === "theme" && <ThemeMenu value={theme} onPick={(id) => void changeTheme(id)} />}
+        </ContextMenu>
+      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.node)} onClose={closeMenu} />}
+      {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
+      {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
+      {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
+      {overlay === "import" && <ImportDialog onClose={() => setOverlay(null)} onImported={setTree} />}
+      {overlay === "palette" && <CommandPalette items={paletteItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
+    </div>
+  );
+}

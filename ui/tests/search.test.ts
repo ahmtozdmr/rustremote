@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { TreeNode } from "../src/api.ts";
+import { createEscapeStack, ESC } from "../src/escapeStack.ts";
+import { fold, fuzzyScore, hostCounts, searchNodes } from "../src/search.ts";
+
+function node(id: string, name: string, extra: Partial<TreeNode> = {}): TreeNode {
+  return {
+    id, name, parent: null, isFolder: false, children: [], host: null, port: null, protocol: "ssh", username: null,
+    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, ...extra,
+  };
+}
+
+test("search ignores case and treats every Turkish i alike", () => {
+  for (const text of ["LINUX", "linux", "Linux", "L\u0130NUX", "l\u0131nux"]) {
+    assert.equal(fold(text), "linux");
+    for (const query of ["linux", "LINUX", "L\u0130NUX", "l\u0131n"]) assert.equal(fuzzyScore(query, text), 0, `${query} in ${text}`);
+  }
+  assert.equal(fold("\u015e\u0130\u015eL\u0130 \u00c7\u00d6\u011e\u00dc"), "sisli cogu");
+  assert.equal(fuzzyScore("lnx", "LINUX") !== null, true);
+  assert.equal(fuzzyScore("xyz", "LINUX"), null);
+});
+
+test("quick search finds hosts by name or address and folders by name", () => {
+  const nodes = [
+    node("f", "Linux Servers", { isFolder: true }),
+    node("a", "db-linux", { parent: "f" }),
+    node("b", "LINUX-01", { parent: "f", host: "192.0.2.7" }),
+    node("c", "router", { host: "192.0.2.1" }),
+  ];
+  const ids = (q: string) => searchNodes(nodes, q).map((n) => n.id);
+  assert.deepEqual(ids("linux"), ["b", "f", "a"]);
+  assert.deepEqual(ids("192.0.2"), ["b", "c"]);
+  assert.deepEqual(ids("  "), []);
+});
+
+test("folder counts include subfolders", () => {
+  const counts = hostCounts([
+    node("top", "Top", { isFolder: true }),
+    node("sub", "Sub", { isFolder: true, parent: "top" }),
+    node("empty", "Empty", { isFolder: true }),
+    node("1", "a", { parent: "top" }),
+    node("2", "b", { parent: "sub" }),
+    node("3", "c"),
+  ]);
+  assert.deepEqual([...counts].sort(), [["empty", 0], ["sub", 1], ["top", 2]]);
+});
+
+test("Esc closes one layer: highest level first, newest within a level", () => {
+  const stack = createEscapeStack();
+  const log: string[] = [];
+  stack.push(ESC.tree, () => void log.push("tree"));
+  let query = "x";
+  stack.push(ESC.search, () => {
+    if (!query) return false;
+    query = "";
+    log.push("search");
+  });
+  stack.push(ESC.dialog, () => void log.push("settings"));
+  const closeDialog = stack.push(ESC.dialog, () => {
+    log.push("dialog");
+    closeDialog();
+  });
+  const closeMenu = stack.push(ESC.menu, () => {
+    log.push("menu");
+    closeMenu();
+  });
+  assert.equal(stack.run(), true);
+  stack.run();
+  stack.run();
+  assert.deepEqual(log, ["menu", "dialog", "settings"]);
+
+  const lower = createEscapeStack();
+  lower.push(ESC.search, () => false);
+  assert.equal(lower.run(), false);
+});

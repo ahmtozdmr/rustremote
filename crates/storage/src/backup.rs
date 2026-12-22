@@ -1,0 +1,149 @@
+//! Password-protected `.rustbackup` files.
+//!
+//! Layout: `RRBACKUP` magic, little-endian `u32` header length, JSON header
+//! (format version + Argon2id parameters), then an AES-256-GCM blob of the
+//! JSON [`BackupPayload`]. The header is authenticated as AAD.
+
+use rustremote_core::ConnectionTree;
+use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
+use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::error::{Result, StorageError};
+
+/// File signature; existing backups start with it, so it never changes.
+const MAGIC: &[u8; 8] = b"RRBACKUP";
+const FORMAT_VERSION: u32 = 1;
+
+/// One stored credential inside a backup.
+#[derive(Serialize, Deserialize)]
+pub struct BackupCredential {
+    /// Credential reference used by the tree's settings.
+    pub id: String,
+    /// Plaintext secret (zeroized on drop).
+    pub secret: String,
+}
+
+impl Drop for BackupCredential {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
+impl std::fmt::Debug for BackupCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackupCredential")
+            .field("id", &self.id)
+            .field("secret", &"***")
+            .finish()
+    }
+}
+
+/// Everything a backup restores: tree (folders, connections, inherited
+/// settings, icons, defaults) and the credentials it references.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BackupPayload {
+    /// Full connection tree including tree-wide defaults.
+    pub tree: ConnectionTree,
+    /// Secrets for every credential reference used in `tree`.
+    pub credentials: Vec<BackupCredential>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Header {
+    version: u32,
+    kdf: KdfParams,
+}
+
+/// Encrypt `payload` with a key derived from `password`.
+pub fn seal_backup(payload: &BackupPayload, password: &SecretString) -> Result<Vec<u8>> {
+    seal_backup_with_params(payload, password, KdfParams::generate())
+}
+
+/// [`seal_backup`] with explicit Argon2id parameters (fast tests).
+pub fn seal_backup_with_params(
+    payload: &BackupPayload,
+    password: &SecretString,
+    kdf: KdfParams,
+) -> Result<Vec<u8>> {
+    let header = serde_json::to_vec(&Header {
+        version: FORMAT_VERSION,
+        kdf: kdf.clone(),
+    })?;
+    let key = derive_master_key(password, &kdf)?;
+    let plain = Zeroizing::new(serde_json::to_vec(payload)?);
+    let blob = encrypt(&key, &plain, &header)?;
+    let header_len = u32::try_from(header.len())
+        .map_err(|_| StorageError::InvalidData("backup header too large".into()))?;
+    let mut out = Vec::with_capacity(12 + header.len() + blob.len());
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&header_len.to_le_bytes());
+    out.extend_from_slice(&header);
+    out.extend_from_slice(&blob);
+    Ok(out)
+}
+
+/// Decrypt a `.rustbackup` file. A wrong password yields [`StorageError::WrongPassword`].
+pub fn open_backup(bytes: &[u8], password: &SecretString) -> Result<BackupPayload> {
+    let invalid = || StorageError::InvalidData("not a RustRemote backup file".into());
+    let rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(invalid)?;
+    let (len_bytes, rest) = rest.split_first_chunk::<4>().ok_or_else(invalid)?;
+    let header_len = usize::try_from(u32::from_le_bytes(*len_bytes)).map_err(|_| invalid())?;
+    if rest.len() < header_len {
+        return Err(invalid());
+    }
+    let (header_raw, blob) = rest.split_at(header_len);
+    let header: Header = serde_json::from_slice(header_raw).map_err(|_| invalid())?;
+    if header.version != FORMAT_VERSION {
+        return Err(StorageError::InvalidData(format!(
+            "unsupported backup version {}",
+            header.version
+        )));
+    }
+    let key = derive_master_key(password, &header.kdf)?;
+    let plain = decrypt(&key, blob, header_raw).map_err(|_| StorageError::WrongPassword)?;
+    Ok(serde_json::from_slice(&plain)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustremote_core::Inheritable;
+
+    fn params() -> KdfParams {
+        KdfParams::with_costs(1024, 1, 1, [3; 16])
+    }
+
+    #[test]
+    fn round_trip_and_wrong_password() {
+        let mut tree = ConnectionTree::new();
+        tree.defaults_mut().username = Inheritable::Value(Some("root".into()));
+        let f = tree.add_folder(None, "Production").unwrap();
+        tree.get_mut(f).unwrap().icon = Some("firewall".into());
+        let payload = BackupPayload {
+            tree,
+            credentials: vec![BackupCredential {
+                id: "conn:1".into(),
+                secret: "p@ss".into(),
+            }],
+        };
+        let pw = SecretString::new("yedek-parola");
+        let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();
+        assert!(bytes.starts_with(b"RRBACKUP"));
+        assert!(!bytes.windows(4).any(|w| w == b"p@ss"));
+
+        let back = open_backup(&bytes, &pw).unwrap();
+        assert_eq!(back.tree, payload.tree);
+        assert_eq!(back.credentials[0].secret, "p@ss");
+
+        assert!(matches!(
+            open_backup(&bytes, &SecretString::new("wrong")),
+            Err(StorageError::WrongPassword)
+        ));
+        let mut tampered = bytes.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        assert!(open_backup(&tampered, &pw).is_err());
+        assert!(open_backup(b"garbage", &pw).is_err());
+    }
+}

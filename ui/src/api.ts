@@ -1,0 +1,522 @@
+import { ask } from "@tauri-apps/plugin-dialog";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n";
+
+/** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
+export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web";
+
+/** What to open: a saved node or an unsaved Quick Connect endpoint. */
+export type Target =
+  | { kind: "node"; id: string }
+  | {
+      kind: "adhoc";
+      protocol: Protocol;
+      host: string;
+      port: number | null;
+      username: string | null;
+      password: string | null;
+    };
+
+export interface Snippet {
+  id: string;
+  name: string;
+  command: string;
+  description: string | null;
+  tags: string[];
+  protocols: Protocol[];
+}
+
+export interface VaultStatus {
+  initialized: boolean;
+  unlocked: boolean;
+  recovery: boolean;
+  passwordless: boolean;
+}
+
+export interface TreeNode {
+  id: string;
+  parent: string | null;
+  name: string;
+  isFolder: boolean;
+  children: string[];
+  host: string | null;
+  port: number | null;
+  protocol: Protocol;
+  username: string | null;
+  hasCredential: boolean;
+  sftpBadge: boolean;
+  expanded: boolean;
+  icon: string | null;
+  isFavorite: boolean;
+  /** Effective tab panel; null = ungrouped tab. */
+  panel: string | null;
+}
+
+export interface RecentEntry {
+  nodeId: string;
+  /** Unix time in milliseconds. */
+  connectedAt: number;
+}
+
+export type OverwritePolicy = "ask" | "overwrite" | "skip";
+
+export interface AppSettings {
+  general: {
+    /** Id from `themes.ts`, or `system`. */
+    theme: string;
+    restore_sessions: boolean;
+    confirm_on_close: boolean;
+    tab_show_protocol: boolean;
+    host_status_auto: boolean;
+    /** 0 = manual only. */
+    host_status_interval_secs: number;
+    /** UI language code (`en`, `tr`, …); `null` until chosen on first run. */
+    language: string | null;
+  };
+  terminal: { font_family: string; font_size: number; scrollback: number; right_click_paste: boolean };
+  sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
+  display: { auto_reconnect: boolean; reconnect_attempts: number };
+  security: {
+    auto_lock_minutes: number;
+    /** Off: unknown SSH host keys are saved without asking. */
+    confirm_new_host_keys: boolean;
+  };
+  /** SSH session logging (terminal output only). */
+  logging: { ssh_auto_log: boolean; dir: string | null; strip_ansi: boolean };
+  /** Automatic encrypted backups; `keep` = number of files, `dir` null = `backups/` in the data folder. */
+  backup: { enabled: boolean; frequency: "daily" | "weekly"; keep: number; dir: string | null };
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  general: {
+    theme: "dark",
+    restore_sessions: false,
+    confirm_on_close: true,
+    tab_show_protocol: false,
+    host_status_auto: true,
+    host_status_interval_secs: 60,
+    language: null,
+  },
+  terminal: { font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true },
+  sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
+  display: { auto_reconnect: true, reconnect_attempts: 3 },
+  security: { auto_lock_minutes: 0, confirm_new_host_keys: false },
+  logging: { ssh_auto_log: false, dir: null, strip_ansi: true },
+  backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
+};
+
+/** Outcome of the last automatic (or "back up now") runs; times are Unix seconds. */
+export interface BackupRun {
+  lastSuccess: number | null;
+  lastFile: string | null;
+  lastErrorAt: number | null;
+  /** Message, or `no_password`. */
+  lastError: string | null;
+}
+
+export interface AutoBackupStatus extends BackupRun {
+  hasPassword: boolean;
+  defaultDir: string;
+}
+
+export interface AppInfo {
+  portable: boolean;
+  dataDir: string;
+  version: string;
+}
+
+export interface HostStatus {
+  nodeId: string;
+  online: boolean;
+  latencyMs: number | null;
+}
+
+export interface PortResult {
+  port: number;
+  state: "open" | "closed" | "timeout";
+  latencyMs: number | null;
+  reason: string | null;
+}
+
+export interface PingResult {
+  host: string;
+  port: number;
+  up: boolean;
+  latencyMs: number | null;
+  reason: string | null;
+}
+
+export interface ImportReport {
+  folder: string;
+  folders: number;
+  connections: number;
+  credentials: number;
+  warnings: string[];
+}
+
+export interface WebBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface CsvPreview {
+  folders: number;
+  connections: number;
+  credentials: number;
+  warnings: string[];
+}
+
+export interface Tree {
+  roots: string[];
+  nodes: TreeNode[];
+}
+
+export interface RevealedPassword {
+  password: string;
+  isInherited: boolean;
+  inheritedFrom: string | null;
+}
+
+export type Inh<T> = "inherit" | { value: T };
+export type SshAuth = "password" | "agent" | { private_key: { path: string } };
+export type SftpAccess = "auto" | "on" | "off";
+export type RdpMode = "embedded" | "external_mstsc";
+export type RdpResolution = "fit_to_window" | "fullscreen" | { fixed: { width: number; height: number } };
+export type WebEngine = "embedded_web_view" | "external_chrome";
+
+/** Sparse, inheritable settings layer (mirrors `rustremote_core::Settings`). */
+export interface Settings {
+  protocol: Inh<Protocol>;
+  username: Inh<string | null>;
+  domain: Inh<string | null>;
+  credential: Inh<string | null>;
+  ssh_auth: Inh<SshAuth>;
+  auto_open_sftp: Inh<boolean>;
+  sftp_access: Inh<SftpAccess>;
+  sftp_layout: Inh<unknown>;
+  reconnect: Inh<unknown>;
+  rdp_mode: Inh<RdpMode>;
+  rdp_resolution: Inh<RdpResolution>;
+  rdp_no_nla?: Inh<boolean>;
+  vnc_view_only: Inh<boolean>;
+  web_engine: Inh<WebEngine>;
+  web_ignore_cert_errors: Inh<boolean>;
+  web_auto_login: Inh<boolean>;
+  panel: Inh<string | null>;
+  health_check: Inh<unknown>;
+}
+
+export interface ResolvedSettings {
+  protocol: Protocol;
+  username: string | null;
+  domain: string | null;
+  credential: string | null;
+  ssh_auth: SshAuth;
+  auto_open_sftp: boolean;
+  sftp_access: SftpAccess;
+  rdp_mode: RdpMode;
+  rdp_resolution: RdpResolution;
+  rdp_no_nla?: boolean;
+  vnc_view_only: boolean;
+  web_engine: WebEngine;
+  web_ignore_cert_errors: boolean;
+  web_auto_login: boolean;
+  panel: string | null;
+}
+
+export interface NodeDetail {
+  id: string | null;
+  name: string;
+  isFolder: boolean;
+  host: string;
+  port: number | null;
+  description: string;
+  settings: Settings;
+  inherited: ResolvedSettings;
+  hasOwnPassword: boolean;
+  /** Where the effective password comes from. */
+  credentialState: "own" | "inherited" | "none";
+  icon: string | null;
+}
+
+export type PasswordChange = { action: "keep" } | { action: "clear" } | { action: "set"; value: string };
+
+export interface NodeInput {
+  name: string;
+  host: string;
+  port: number | null;
+  description: string;
+  settings: Settings;
+  password: PasswordChange;
+  icon?: string | null;
+}
+
+export type TerminalEvent =
+  | { type: "data"; bytes: number[] }
+  | { type: "exit"; code: number }
+  | { type: "closed" }
+  | { type: "sftpSupport"; supported: boolean }
+  | { type: "logError"; error: string };
+
+export interface RemoteEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  is_symlink: boolean;
+  size: number;
+  modified_unix: number | null;
+  permissions: number | null;
+}
+
+export interface TransferProgress {
+  transferred: number;
+  total: number | null;
+}
+
+/** Structured error returned by every Rust command. */
+export interface AppError {
+  code: string;
+  message: string;
+  host?: string;
+  port?: number;
+  fingerprint?: string;
+}
+
+export function isAppError(err: unknown): err is AppError {
+  return typeof err === "object" && err !== null && "code" in err && "message" in err;
+}
+
+function progressChannel(onProgress: (p: TransferProgress) => void) {
+  const channel = new Channel<TransferProgress>();
+  channel.onmessage = onProgress;
+  return channel;
+}
+
+/** Run a transfer command under a new id; aborting the signal stops it in Rust, which deletes partial files. */
+async function cancellable<T>(signal: AbortSignal, run: (transferId: string) => Promise<T>): Promise<T> {
+  const transferId = crypto.randomUUID();
+  const stop = () => void invoke<void>("sftp_cancel", { transferId }).catch(() => undefined);
+  signal.addEventListener("abort", stop);
+  try {
+    signal.throwIfAborted();
+    return await run(transferId);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+export const api = {
+  vaultStatus: () => invoke<VaultStatus>("vault_status"),
+  vaultCreate: (password: string) => invoke<VaultStatus>("vault_create", { password }),
+  vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
+  vaultLock: () => invoke<VaultStatus>("vault_lock"),
+  vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),
+  vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),
+  vaultRemovePassword: (password: string) => invoke<VaultStatus>("vault_remove_password", { password }),
+  vaultSetPassword: (password: string) => invoke<VaultStatus>("vault_set_password", { password }),
+  vaultRecoveryCreate: () => invoke<string>("vault_recovery_create"),
+  vaultRecover: (code: string, newPassword: string) => invoke<VaultStatus>("vault_recover", { code, newPassword }),
+  vaultReset: (confirm: string) => invoke<{ backup: string; status: VaultStatus }>("vault_reset", { confirm }),
+
+  treeLoad: () => invoke<Tree>("tree_load"),
+  addFolder: (parent: string | null, name: string) =>
+    invoke<Tree>("tree_add_folder", { parent, name }),
+  nodeGet: (id: string) => invoke<NodeDetail>("node_get", { id }),
+  nodeTemplate: (parent: string | null, isFolder: boolean) => invoke<NodeDetail>("node_template", { parent, isFolder }),
+  nodeCreate: (parent: string | null, isFolder: boolean, input: NodeInput) =>
+    invoke<{ id: string; tree: Tree }>("node_create", { parent, isFolder, input }),
+  nodeUpdate: (id: string, input: NodeInput) => invoke<Tree>("node_update", { id, input }),
+  /** Own or inherited password of a connection (`null` = none). Show briefly, never store. */
+  revealNodePassword: (id: string) => invoke<RevealedPassword | null>("reveal_node_password", { id }),
+  /** Copy the password to the clipboard in Rust (cleared after 30 s); returns "inherited" or `null` = none. */
+  copyNodePassword: (id: string) => invoke<boolean | null>("copy_node_password", { id }),
+  defaultsGet: () => invoke<Settings>("defaults_get"),
+  defaultsSet: (settings: Settings) => invoke<Tree>("defaults_set", { settings }),
+  /** Default password for hosts without one (`null` removes it). */
+  defaultsSetPassword: (password: string | null) => invoke<Tree>("defaults_set_password", { password }),
+  rename: (id: string, name: string) => invoke<Tree>("tree_rename", { id, name }),
+  move: (id: string, parent: string | null, index: number | null) =>
+    invoke<Tree>("tree_move", { id, parent, index }),
+  remove: (id: string) => invoke<Tree>("tree_remove", { id }),
+  duplicate: (id: string) => invoke<{ tree: Tree; id: string }>("tree_duplicate", { id }),
+  setExpanded: (id: string, expanded: boolean) => invoke<void>("tree_set_expanded", { id, expanded }),
+  /** Store a password typed at the connect prompt as the node's own. */
+  nodeSetPassword: (id: string, password: string) => invoke<Tree>("node_set_password", { id, password }),
+  setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),
+  recentList: () => invoke<RecentEntry[]>("recent_list"),
+  recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
+  /** Write a UI error to the app log. */
+  logFrontendError: (kind: string, message: string, stack: string | null) => invoke<void>("log_frontend_error", { kind, message, stack }),
+  /** Last ~100 lines of the app log, without sensitive values. */
+  logTail: () => invoke<string>("log_tail"),
+  logOpenFolder: () => invoke<void>("log_open_folder"),
+  appInfo: () => invoke<AppInfo>("app_info"),
+  ping: (id: string) => invoke<PingResult>("node_ping", { id }),
+  /** TCP-probe many connections (15 in parallel, 1.5 s timeout); refused while locked. */
+  probeBatch: (ids: string[]) => invoke<HostStatus[]>("probe_nodes_batch", { ids }),
+  /** TCP connect time of any host and port (footer latency); `null` port = protocol default. */
+  probeEndpoint: (protocol: Protocol, host: string, port: number | null) =>
+    invoke<{ online: boolean; latencyMs: number | null }>("probe_endpoint", { protocol, host, port }),
+  /** Test TCP ports of a host; `ports` as typed ("22, 80"). */
+  portTest: (host: string, ports: string) => invoke<PortResult[]>("port_test", { host, ports }),
+  getSettings: () => invoke<AppSettings>("get_settings"),
+  updateSettings: (settings: AppSettings) => invoke<AppSettings>("update_settings", { settings }),
+  lastSessionGet: () => invoke<string[]>("last_session_get"),
+  lastSessionSet: (ids: string[]) => invoke<void>("last_session_set", { ids }),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    invoke<void>("vault_change_password", { oldPassword, newPassword }),
+
+  terminalOpen: (target: Target, cols: number, rows: number, onEvent: (e: TerminalEvent) => void) => {
+    const channel = new Channel<TerminalEvent>();
+    channel.onmessage = onEvent;
+    return invoke<string>("terminal_open", { target, cols, rows, onEvent: channel });
+  },
+  webOpen: (target: Target) =>
+    invoke<{ mode: "external"; program: string } | { mode: "embedded" }>("web_open", { target }),
+  /** Open a web connection in Chrome/Edge, whatever its engine setting says. */
+  webOpenExternal: (target: Target) => invoke<string>("web_open_external", { target }),
+  webEmbedOpen: (target: Target, bounds: WebBounds) => invoke<string>("web_embed_open", { target, bounds }),
+  webEmbedBounds: (label: string, bounds: WebBounds) => invoke<void>("web_embed_bounds", { label, bounds }),
+  webEmbedVisible: (label: string, visible: boolean) => invoke<void>("web_embed_visible", { label, visible }),
+  webEmbedReload: (label: string) => invoke<void>("web_embed_reload", { label }),
+  webEmbedClose: (label: string) => invoke<void>("web_embed_close", { label }),
+  importMremoteng: (path: string, password: string | null, folderName: string) =>
+    invoke<{ tree: Tree; report: ImportReport }>("import_mremoteng", { path, password, folderName }),
+  importCsvPreview: (path: string) => invoke<CsvPreview>("import_csv_preview", { path }),
+  importCsvFile: (path: string) => invoke<{ tree: Tree; report: ImportReport }>("import_csv_file", { path }),
+  csvTemplateSave: (path: string) => invoke<void>("csv_template_save", { path }),
+  exportCsvFile: (path: string, includePasswords: boolean) => invoke<number>("export_csv_file", { path, includePasswords }),
+  backupExport: (path: string, password: string) => invoke<number>("backup_export", { path, password }),
+  backupImport: (path: string, password: string) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password }),
+  autoBackupStatus: () => invoke<AutoBackupStatus>("auto_backup_status"),
+  /** Stored encrypted in the vault. */
+  autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
+  autoBackupNow: (dir: string | null) => invoke<BackupRun>("auto_backup_now", { dir }),
+  snippetList: () => invoke<Snippet[]>("snippet_list"),
+  snippetSave: (snippet: Snippet) => invoke<Snippet[]>("snippet_save", { snippet }),
+  snippetDelete: (id: string) => invoke<Snippet[]>("snippet_delete", { id }),
+  trustHost: (host: string, port: number, fingerprint: string) =>
+    invoke<void>("ssh_trust_host", { host, port, fingerprint }),
+  terminalWrite: (sessionId: string, data: string) =>
+    invoke<void>("terminal_write", { sessionId, data }),
+  terminalResize: (sessionId: string, cols: number, rows: number) =>
+    invoke<void>("terminal_resize", { sessionId, cols, rows }),
+  sessionClose: (sessionId: string) => invoke<void>("session_close", { sessionId }),
+
+  sftpOpen: (sessionId: string) => invoke<string>("sftp_open", { sessionId }),
+  sftpList: (sessionId: string, path: string) => invoke<RemoteEntry[]>("sftp_list", { sessionId, path }),
+  sftpRealpath: (sessionId: string, path: string) => invoke<string>("sftp_realpath", { sessionId, path }),
+  sftpMkdir: (sessionId: string, path: string) => invoke<void>("sftp_mkdir", { sessionId, path }),
+  sftpRename: (sessionId: string, from: string, to: string) =>
+    invoke<void>("sftp_rename", { sessionId, from, to }),
+  sftpRemove: (sessionId: string, path: string, isDir: boolean) =>
+    invoke<void>("sftp_remove", { sessionId, path, isDir }),
+  sftpDownload: (sessionId: string, remote: string, local: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("sftp_download", { sessionId, remote, local, transferId, onProgress: progressChannel(onProgress) })),
+  sftpUpload: (sessionId: string, local: string, remoteDir: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("sftp_upload", { sessionId, local, remoteDir, transferId, onProgress: progressChannel(onProgress) })),
+  /** Upload a browser `File` (HTML5 drop) in chunks over a raw-body IPC call. */
+  sftpUploadFile: (sessionId: string, file: File, remoteDir: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, async (transferId) => {
+      const CHUNK = 1024 * 1024;
+      let offset = 0;
+      do {
+        const data = new Uint8Array(await file.slice(offset, offset + CHUNK).arrayBuffer());
+        await invoke<void>("sftp_write_chunk", data, {
+          headers: {
+            "x-session": encodeURIComponent(sessionId),
+            "x-dir": encodeURIComponent(remoteDir),
+            "x-name": encodeURIComponent(file.name),
+            "x-transfer": transferId,
+            "x-append": offset === 0 ? "0" : "1",
+          },
+        });
+        offset += data.byteLength;
+        onProgress({ transferred: offset, total: file.size });
+      } while (offset < file.size);
+      return offset;
+    }),
+};
+
+export function joinRemote(dir: string, name: string): string {
+  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
+}
+
+export function parentRemote(path: string): string {
+  const trimmed = path.replace(/\/+$/, "");
+  const idx = trimmed.lastIndexOf("/");
+  return idx <= 0 ? "/" : trimmed.slice(0, idx);
+}
+
+const ERROR_TEXT: Record<string, string> = {
+  wrong_password: "error.wrong_password",
+  vault_closed: "error.vault_closed",
+  session_not_found: "error.session_not_found",
+  host_not_found: "error.host_not_found",
+  invalid_ports: "error.invalid_ports",
+};
+
+export function errorText(err: unknown): string {
+  if (isAppError(err)) return ERROR_TEXT[err.code] ? t(ERROR_TEXT[err.code]) : err.message;
+  return typeof err === "string" ? err : err instanceof Error ? err.message : String(err);
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+}
+
+export type DisplayOpened = { kind: "embedded"; sessionId: string } | { kind: "external"; program: string };
+
+export type DisplayInput =
+  | { type: "move"; x: number; y: number; buttons: number }
+  | { type: "button"; x: number; y: number; button: "left" | "middle" | "right"; pressed: boolean; buttons: number }
+  | { type: "wheel"; x: number; y: number; delta: number }
+  | { type: "key"; scancode: number; extended: boolean; keysym: number; pressed: boolean }
+  /** RDP: offer the local clipboard text (read on the Rust side) to the remote. */
+  | { type: "clipboardSync" };
+
+export type RdpTransferDirection = "remoteToLocal" | "localToRemote";
+
+/** Progress of a file copy over the RDP clipboard; bytes count all files of the copy. */
+export interface RdpFileTransfer {
+  sessionId: string;
+  direction: RdpTransferDirection;
+  fileName: string;
+  /** From 1 to `fileCount`. */
+  fileIndex: number;
+  fileCount: number;
+  bytesTransferred: number;
+  totalBytes: number | null;
+  state: "started" | "progress" | "done" | "failed" | "cancelled";
+}
+
+export const displayApi = {
+  /** `password`: one-time password typed at the prompt (not stored). */
+  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, password?: string) => {
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = onFrame;
+    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, password: password ?? null });
+  },
+  /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
+  openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),
+  cancelTransfer: (sessionId: string, direction: RdpTransferDirection) => invoke<void>("display_cancel_transfer", { sessionId, direction }),
+  input: (sessionId: string, event: DisplayInput) => invoke<void>("display_input", { sessionId, event }),
+};
+
+/**
+ * Native yes/no confirmation for destructive actions. `window.confirm` is not
+ * reliable inside the WebView (WebKitGTK returns before the user answers).
+ */
+export function confirmDelete(message: string): Promise<boolean> {
+  return ask(message, { title: "RustRemote", kind: "warning", okLabel: t("common.delete"), cancelLabel: t("common.cancel") });
+}

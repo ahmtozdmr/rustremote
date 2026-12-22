@@ -1,0 +1,333 @@
+import { useState } from "react";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { api, errorText, type CsvPreview, type ImportReport, type Tree } from "../api";
+import { useLayer } from "../escape";
+import { ESC } from "../escapeStack";
+import { t } from "../i18n";
+
+interface Props {
+  onClose: () => void;
+  onImported: (tree: Tree) => void;
+}
+
+type Source = "mremoteng" | "csv" | "restore" | "export";
+
+const input = "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500";
+const secondary = "rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-50";
+
+function Warnings({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <>
+      <p className="text-amber-400">{t("import.warnings", { n: items.length })}</p>
+      <ul className="max-h-60 list-disc overflow-y-auto pl-5 text-xs text-slate-400">
+        {items.map((w, i) => (
+          <li key={i}>{w}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export default function ImportDialog({ onClose, onImported }: Props) {
+  const [source, setSource] = useState<Source>("mremoteng");
+  const [path, setPath] = useState("");
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
+  const [folder, setFolder] = useState("mRemoteNG");
+  const [includePasswords, setIncludePasswords] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // A running import or export is not interrupted.
+  useLayer(ESC.dialog, () => void (busy || onClose()));
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const [report, setReport] = useState<ImportReport | null>(null);
+
+  function switchSource(next: Source) {
+    setSource(next);
+    setPath("");
+    setPassword("");
+    setPassword2("");
+    setPreview(null);
+    setError(null);
+    setNotice(null);
+  }
+
+  async function loadPreview(p: string) {
+    setPreview(null);
+    setError(null);
+    if (!p.trim()) return;
+    try {
+      setPreview(await api.importCsvPreview(p));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function pick() {
+    const filters =
+      source === "csv"
+        ? [{ name: "CSV", extensions: ["csv", "txt"] }]
+        : source === "restore"
+          ? [{ name: t("import.backup_file"), extensions: ["rustbackup"] }]
+          : [{ name: "mRemoteNG", extensions: ["xml"] }];
+    const picked = await open({ multiple: false, directory: false, filters });
+    if (typeof picked === "string") {
+      setPath(picked);
+      if (source === "csv") void loadPreview(picked);
+    }
+  }
+
+  async function busyRun(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      setError(
+        code === "import_wrong_password"
+          ? t("import.wrong_password")
+          : code === "wrong_password"
+            ? t("import.wrong_backup_password")
+            : errorText(err),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveTemplate() {
+    const target = await save({ defaultPath: t("import.template_name"), filters: [{ name: "CSV", extensions: ["csv"] }] });
+    if (!target) return;
+    await busyRun(async () => {
+      await api.csvTemplateSave(target);
+      setNotice(t("import.template_saved", { path: target }));
+    });
+  }
+
+  async function exportCsv() {
+    if (includePasswords) {
+      const ok = await ask(t("export.plain_confirm"), {
+        title: t("export.include_passwords"),
+        kind: "warning",
+        okLabel: t("export.continue"),
+        cancelLabel: t("common.cancel"),
+      });
+      if (!ok) return;
+    }
+    const target = await save({ defaultPath: t("export.csv_name"), filters: [{ name: "CSV", extensions: ["csv"] }] });
+    if (!target) return;
+    await busyRun(async () => {
+      const n = await api.exportCsvFile(target, includePasswords);
+      setNotice(t("export.csv_done", { n, path: target }));
+    });
+  }
+
+  async function exportBackup() {
+    if (password.length < 8) return setError(t("export.password_short"));
+    if (password !== password2) return setError(t("export.password_mismatch"));
+    const target = await save({ defaultPath: "rustremote.rustbackup", filters: [{ name: t("import.backup_file"), extensions: ["rustbackup"] }] });
+    if (!target) return;
+    await busyRun(async () => {
+      const n = await api.backupExport(target, password);
+      setPassword("");
+      setPassword2("");
+      setNotice(t("export.backup_done", { n, path: target }));
+    });
+  }
+
+  function run() {
+    void busyRun(async () => {
+      const out =
+        source === "csv"
+          ? await api.importCsvFile(path)
+          : source === "restore"
+            ? await api.backupImport(path, password)
+            : await api.importMremoteng(path, password || null, folder);
+      onImported(out.tree);
+      setPassword("");
+      setReport(out.report);
+    });
+  }
+
+  const tabBtn = (s: Source, label: string) => (
+    <button
+      type="button"
+      onClick={() => switchSource(s)}
+      className={`rounded-md px-3 py-1 ${source === s ? "bg-sky-800 text-white" : "text-slate-400 hover:bg-slate-800"}`}
+    >
+      {label}
+    </button>
+  );
+
+  const fileLabel = t(source === "csv" ? "import.csv_file" : source === "restore" ? "import.restore_file" : "import.xml_file");
+  const placeholder =
+    source === "csv" ? "C:\\rustremote.csv" : source === "restore" ? "C:\\rustremote.rustbackup" : "%APPDATA%\\mRemoteNG\\confCons.xml";
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
+      <div className="flex max-h-[85vh] w-[40rem] flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+        <h2 className="mb-3 text-base font-semibold">{t("menu.import_export")}</h2>
+        {report ? (
+          <div className="flex min-h-0 flex-col gap-2">
+            <p className="text-emerald-400">
+              {t(report.folder ? "import.result_into" : "import.result", {
+                folder: report.folder ?? "",
+                connections: report.connections,
+                folders: report.folders,
+                credentials: report.credentials,
+              })}
+            </p>
+            <Warnings items={report.warnings} />
+            <div className="mt-2 flex justify-end">
+              <button className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600" onClick={onClose}>
+                {t("common.ok")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            className="flex min-h-0 flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (source !== "export") run();
+            }}
+          >
+            <div className="flex flex-wrap gap-1">
+              {tabBtn("mremoteng", "mRemoteNG")}
+              {tabBtn("csv", t("import.tab_csv"))}
+              {tabBtn("restore", t("import.tab_restore"))}
+              {tabBtn("export", t("import.tab_export"))}
+            </div>
+
+            {source !== "export" && (
+              <label className="flex flex-col gap-1">
+                <span className="text-slate-400">{fileLabel}</span>
+                <div className="flex gap-2">
+                  <input
+                    className={input}
+                    value={path}
+                    onChange={(e) => {
+                      setPath(e.target.value);
+                      setPreview(null);
+                    }}
+                    onBlur={() => source === "csv" && !preview && void loadPreview(path)}
+                    placeholder={placeholder}
+                  />
+                  <button type="button" className={secondary} onClick={() => void pick()}>
+                    {t("common.browse")}
+                  </button>
+                </div>
+              </label>
+            )}
+
+            {source === "mremoteng" && (
+              <>
+                <label className="flex flex-col gap-1">
+                  <span className="text-slate-400">{t("import.mremote_password")}</span>
+                  <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-slate-400">{t("import.target_folder")}</span>
+                  <input className={input} value={folder} onChange={(e) => setFolder(e.target.value)} />
+                </label>
+              </>
+            )}
+
+            {source === "csv" && (
+              <div className="flex flex-col gap-2 text-xs">
+                <p className="text-slate-500">
+                  {t("import.csv_help")}
+                </p>
+                <div>
+                  <button type="button" className={secondary} onClick={() => void saveTemplate()}>
+                    {t("import.template_button")}
+                  </button>
+                </div>
+                {preview && (
+                  <div className="flex min-h-0 flex-col gap-1 rounded-md border border-slate-800 p-2">
+                    <p className="text-slate-300">
+                      {t("import.preview", { folders: preview.folders, connections: preview.connections, credentials: preview.credentials })}
+                    </p>
+                    <Warnings items={preview.warnings} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {source === "restore" && (
+              <>
+                <label className="flex flex-col gap-1">
+                  <span className="text-slate-400">{t("import.backup_password")}</span>
+                  <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+                </label>
+                <p className="text-xs text-slate-500">
+                  {t("import.restore_help")}
+                </p>
+              </>
+            )}
+
+            {source === "export" && (
+              <div className="flex flex-col gap-4">
+                <section className="flex flex-col gap-2 rounded-md border border-slate-800 p-3">
+                  <h3 className="font-semibold">{t("export.csv_title")}</h3>
+                  <p className="text-xs text-slate-500">
+                    {t("export.csv_help")}
+                  </p>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={includePasswords} onChange={(e) => setIncludePasswords(e.target.checked)} />
+                    {t("export.include_passwords")}
+                  </label>
+                  {includePasswords && (
+                    <p className="rounded border border-red-800 bg-red-950/40 p-2 text-xs text-red-300">
+                      {t("export.plain_warning")}
+                    </p>
+                  )}
+                  <div>
+                    <button type="button" className={secondary} disabled={busy} onClick={() => void exportCsv()}>
+                      {t("export.csv_button")}
+                    </button>
+                  </div>
+                </section>
+                <section className="flex flex-col gap-2 rounded-md border border-slate-800 p-3">
+                  <h3 className="font-semibold">{t("export.backup_title")}</h3>
+                  <p className="text-xs text-slate-500">
+                    {t("export.backup_help")}
+                  </p>
+                  <input className={input} type="password" placeholder={t("export.password_new")} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+                  <input className={input} type="password" placeholder={t("export.password_again")} value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
+                  <div>
+                    <button type="button" className={secondary} disabled={busy || !password} onClick={() => void exportBackup()}>
+                      {t("export.backup_button")}
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {notice && <p className="text-xs text-emerald-400">{notice}</p>}
+            {error && <p className="text-red-400">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={onClose}>
+                {t(source === "export" ? "common.close" : "common.cancel")}
+              </button>
+              {source !== "export" && (
+                <button
+                  className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50"
+                  disabled={
+                    busy || !path.trim() || (source === "csv" && (!preview || preview.connections === 0)) || (source === "restore" && !password)
+                  }
+                >
+                  {t(busy ? "import.busy" : source === "restore" ? "import.restore" : "import.import")}
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,17 @@
+[package]
+name = "rustremote-proto-ssh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+russh = { workspace = true }
+russh-sftp = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+rustremote-core = { workspace = true }
+zeroize = { workspace = true }

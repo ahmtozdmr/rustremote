@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { TreeNode } from "../api";
+import { ChromeIcon } from "../chromeIcons";
+import { useEscape } from "../escape";
+import { ESC } from "../escapeStack";
+import { NodeIcon } from "../icons";
+import { t, useLang } from "../i18n";
+import { StatusDot, type HostState } from "./TreeView";
+
+/** Rows drawn at most; typing more is faster than scrolling further. */
+export const MAX_ROWS = 50;
+
+interface Props {
+  query: string;
+  matches: TreeNode[];
+  nodesById: Map<string, TreeNode>;
+  hostStatus: Record<string, HostState>;
+  onQuery: (query: string) => void;
+  /** Show the host or folder in the tree. */
+  onPick: (node: TreeNode) => void;
+}
+
+/** Quick search between the tree and the properties: results open above the box, the tree stays as it is. */
+export default function HostSearch({ query, matches, nodesById, hostStatus, onQuery, onPick }: Props) {
+  useLang();
+  const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
+  const rows = useMemo(() => matches.slice(0, MAX_ROWS), [matches]);
+  const at = Math.min(index, Math.max(0, rows.length - 1));
+  const showing = open && query.trim() !== "";
+
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView({ block: "nearest" });
+  }, [at, showing]);
+  useEffect(() => {
+    if (!showing) return;
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown, true);
+    return () => window.removeEventListener("mousedown", onDown, true);
+  }, [showing]);
+
+  useEscape(ESC.menu, () => setOpen(false), showing);
+  useEscape(ESC.search, () => {
+    const focused = document.activeElement === input.current;
+    if (!focused && !query) return false;
+    onQuery("");
+    input.current?.blur();
+  });
+
+  function pick(node: TreeNode | undefined) {
+    if (!node) return;
+    setOpen(false);
+    onQuery("");
+    input.current?.blur();
+    onPick(node);
+  }
+
+  return (
+    <div ref={box} className="relative flex h-8 shrink-0 items-center gap-1.5 border-t border-slate-800 px-2.5 text-slate-500 focus-within:text-slate-300">
+      {showing && (
+        <div
+          ref={list}
+          role="listbox"
+          className="absolute inset-x-1 bottom-full z-20 mb-1 max-h-72 overflow-y-auto rounded-md border border-slate-700 bg-slate-900 py-1 text-slate-200 shadow-xl"
+        >
+          {rows.length === 0 && <p className="px-3 py-2 text-[13px] text-slate-500">{t("filter.none")}</p>}
+          {rows.map((node, i) => {
+            const folder = node.parent ? nodesById.get(node.parent)?.name : undefined;
+            return (
+              <div
+                key={node.id}
+                role="option"
+                aria-selected={i === at}
+                onMouseEnter={() => setIndex(i)}
+                onClick={() => pick(node)}
+                className={`cursor-pointer px-2.5 py-1 ${i === at ? "bg-sky-900/60" : ""}`}
+              >
+                <div className="flex items-center gap-2 text-[13px]">
+                  <span className="flex w-3.5 shrink-0 justify-center">
+                    {node.isFolder ? <NodeIcon icon={node.icon} protocol={node.protocol} isFolder size={13} className="text-amber-400" /> : <StatusDot inline state={hostStatus[node.id]} />}
+                  </span>
+                  <span className="truncate">{node.name}</span>
+                  {node.host && <span className="ml-auto max-w-[55%] shrink-0 truncate pl-2 text-[11px] text-slate-500">{node.host}</span>}
+                </div>
+                {folder && <p className="truncate pl-[22px] text-[11px] leading-4 text-slate-500">{folder}</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <ChromeIcon name="search" size={13} />
+      <input
+        ref={input}
+        role="combobox"
+        aria-expanded={showing}
+        className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-200 outline-none placeholder:text-slate-500"
+        placeholder={t("filter.placeholder")}
+        aria-label={t("filter.placeholder")}
+        spellCheck={false}
+        value={query}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          onQuery(e.target.value);
+          setIndex(0);
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") pick(rows[at]);
+          else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+            setIndex(Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1))));
+          }
+        }}
+      />
+      {query && (
+        <button
+          type="button"
+          className="rounded px-1 leading-none hover:bg-slate-800 hover:text-slate-200"
+          title={t("filter.clear")}
+          aria-label={t("filter.clear")}
+          onClick={() => {
+            onQuery("");
+            input.current?.focus();
+          }}
+        >
+          ×
+        </button>
+      )}
+    </div>
+  );
+}

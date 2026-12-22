@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Bump the patch version for a new build and write it everywhere the version
+// lives, so every installer/portable package gets its own version and file
+// name and the app shows it (window title, lock screen, Settings > General).
+//
+//   node scripts/bump-version.mjs          -> 0.1.4 becomes 0.1.5
+//   node scripts/bump-version.mjs 0.2.0    -> set an explicit version
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const conf = join(root, "src-tauri", "tauri.conf.json");
+const current = JSON.parse(readFileSync(conf, "utf8")).version;
+
+const semver = /^(\d+)\.(\d+)\.(\d+)$/;
+let next = process.argv[2];
+if (next) {
+  if (!semver.test(next)) throw new Error(`invalid version "${next}" (expected X.Y.Z)`);
+} else {
+  const m = semver.exec(current);
+  if (!m) throw new Error(`cannot bump "${current}"`);
+  // MSI allows at most 65535 for the third field.
+  if (Number(m[3]) >= 65535) throw new Error("patch number exhausted; pass a new X.Y.0 version");
+  next = `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
+}
+
+/** Replace the first match of `pattern` in `file`, keeping everything else byte for byte. */
+function replaceIn(file, pattern, replacement) {
+  const path = join(root, file);
+  const text = readFileSync(path, "utf8");
+  if (!pattern.test(text)) throw new Error(`version not found in ${file}`);
+  writeFileSync(path, text.replace(pattern, replacement));
+}
+
+replaceIn("src-tauri/tauri.conf.json", /("version"\s*:\s*")[^"]+(")/, `$1${next}$2`);
+replaceIn("package.json", /("version"\s*:\s*")[^"]+(")/, `$1${next}$2`);
+replaceIn("ui/package.json", /("version"\s*:\s*")[^"]+(")/, `$1${next}$2`);
+// [workspace.package] version shared by every crate.
+replaceIn("Cargo.toml", /(\[workspace\.package\][^[]*?\nversion\s*=\s*")[^"]+(")/, `$1${next}$2`);
+
+console.log(`RustRemote version: ${current} -> ${next}`);

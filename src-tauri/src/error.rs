@@ -1,0 +1,149 @@
+//! IPC-facing error type. Messages never include secret material.
+
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
+
+/// Errors returned from Tauri commands to the UI.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    /// Storage / vault layer failure.
+    #[error(transparent)]
+    Storage(#[from] rustremote_storage::StorageError),
+    /// Domain model failure.
+    #[error(transparent)]
+    Core(#[from] rustremote_core::CoreError),
+    /// SSH / SFTP protocol failure.
+    #[error(transparent)]
+    Ssh(#[from] rustremote_proto_ssh::ProtoSshError),
+    /// RDP protocol failure.
+    #[error(transparent)]
+    Rdp(#[from] rustremote_proto_rdp::ProtoRdpError),
+    /// VNC protocol failure.
+    #[error(transparent)]
+    Vnc(#[from] rustremote_proto_vnc::ProtoVncError),
+    /// First connection to a host: the user must confirm its key.
+    #[error("unknown host key for {host}:{port}")]
+    HostKeyUnknown {
+        /// Host name.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// Presented SHA-256 fingerprint.
+        fingerprint: String,
+    },
+    /// The host presented a key different from the pinned one.
+    #[error("HOST KEY CHANGED for {host}:{port}")]
+    HostKeyChanged {
+        /// Host name.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// Presented SHA-256 fingerprint.
+        fingerprint: String,
+    },
+    /// mRemoteNG import failure.
+    #[error(transparent)]
+    Import(#[from] rustremote_importer::ImportError),
+    /// The vault database has not been opened yet.
+    #[error("vault is not open")]
+    VaultClosed,
+    /// The connection needs a password and none is stored (the UI asks for one).
+    #[error("no password is stored for this host")]
+    PasswordRequired,
+    /// No session with the requested identifier exists.
+    #[error("session not found")]
+    SessionNotFound,
+    /// Invalid request coming from the UI.
+    #[error("invalid request: {0}")]
+    Invalid(String),
+    /// Feature not available for the selected protocol yet.
+    #[error("unsupported: {0}")]
+    Unsupported(String),
+    /// Background task panicked or was cancelled.
+    #[error("background task failed")]
+    Join,
+    /// The port test got a list it cannot use.
+    #[error(transparent)]
+    InvalidPorts(#[from] rustremote_core::ports::PortListError),
+    /// A host name could not be resolved.
+    #[error("host not found: {0}")]
+    HostNotFound(String),
+    /// Filesystem / path resolution failure.
+    #[error("io: {0}")]
+    Io(String),
+}
+
+impl AppError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Storage(rustremote_storage::StorageError::WrongPassword) => "wrong_password",
+            Self::Storage(_) => "storage",
+            Self::Core(_) => "core",
+            Self::Import(rustremote_importer::ImportError::WrongPassword) => {
+                "import_wrong_password"
+            }
+            Self::Import(_) => "import",
+            Self::Rdp(rustremote_proto_rdp::ProtoRdpError::TlsHandshakeRefused(_)) => {
+                "rdp_legacy_tls"
+            }
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Cancelled) => "cancelled",
+            Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
+            Self::HostKeyUnknown { .. } => "host_key_unknown",
+            Self::HostKeyChanged { .. } => "host_key_changed",
+            Self::VaultClosed => "vault_closed",
+            Self::SessionNotFound => "session_not_found",
+            Self::PasswordRequired => "password_required",
+            Self::Invalid(_) => "invalid",
+            Self::Unsupported(_) => "unsupported",
+            Self::Join => "internal",
+            Self::InvalidPorts(_) => "invalid_ports",
+            Self::HostNotFound(_) => "host_not_found",
+            Self::Io(_) => "io",
+        }
+    }
+}
+
+/// Serialized as `{ code, message, host?, port?, fingerprint? }`.
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Every error the UI gets passes here once, so the app log has it too.
+        // Something the user stopped is no failure.
+        if self.code() != "cancelled" {
+            tracing::warn!("command failed [{}]: {self}", self.code());
+        }
+        let mut st = serializer.serialize_struct("AppError", 5)?;
+        st.serialize_field("code", self.code())?;
+        st.serialize_field("message", &self.to_string())?;
+        match self {
+            Self::HostKeyUnknown {
+                host,
+                port,
+                fingerprint,
+            }
+            | Self::HostKeyChanged {
+                host,
+                port,
+                fingerprint,
+            } => {
+                st.serialize_field("host", host)?;
+                st.serialize_field("port", port)?;
+                st.serialize_field("fingerprint", fingerprint)?;
+            }
+            _ => {
+                st.skip_field("host")?;
+                st.skip_field("port")?;
+                st.skip_field("fingerprint")?;
+            }
+        }
+        st.end()
+    }
+}
+
+impl From<tokio::task::JoinError> for AppError {
+    fn from(_: tokio::task::JoinError) -> Self {
+        Self::Join
+    }
+}
+
+/// Command result alias.
+pub type AppResult<T> = Result<T, AppError>;

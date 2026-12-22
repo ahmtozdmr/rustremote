@@ -1,0 +1,164 @@
+//! Inheritable connection settings and their resolved concrete values.
+
+use serde::{Deserialize, Serialize};
+
+use crate::health::HealthCheckConfig;
+use crate::inherit::Inheritable;
+use crate::protocol::{
+    Protocol, RdpMode, RdpResolution, SftpAccess, SftpLayout, SshAuthMethod, WebEngine,
+};
+
+/// Opaque reference to a credential stored in `rustremote-storage` / OS Keyring.
+///
+/// `rustremote-core` never holds plaintext passwords or private key material.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CredentialRef(pub String);
+
+/// Automatic reconnection policy for dropped sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconnectPolicy {
+    /// Whether auto-reconnect is active.
+    pub enabled: bool,
+    /// Maximum number of retry attempts before giving up.
+    pub max_attempts: u32,
+    /// Initial backoff delay in milliseconds.
+    pub initial_delay_ms: u32,
+    /// Upper bound for backoff delay in milliseconds.
+    pub max_delay_ms: u32,
+}
+
+impl Default for ReconnectPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_attempts: 5,
+            initial_delay_ms: 1000,
+            max_delay_ms: 30000,
+        }
+    }
+}
+
+/// Sparse inheritable settings attached to tree defaults, folders, and connections.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Connection protocol.
+    pub protocol: Inheritable<Protocol>,
+    /// Login username (`None` means prompt or use system default).
+    pub username: Inheritable<Option<String>>,
+    /// Windows / directory domain, primarily for RDP.
+    pub domain: Inheritable<Option<String>>,
+    /// Opaque reference to stored password or secret material.
+    pub credential: Inheritable<Option<CredentialRef>>,
+    /// SSH/SFTP authentication strategy.
+    pub ssh_auth: Inheritable<SshAuthMethod>,
+    /// Automatically open an SFTP channel when an SSH session connects.
+    pub auto_open_sftp: Inheritable<bool>,
+    /// Whether SFTP is offered on SSH tabs.
+    pub sftp_access: Inheritable<SftpAccess>,
+    /// Preferred layout for the embedded SFTP manager.
+    pub sftp_layout: Inheritable<SftpLayout>,
+    /// Auto-reconnect configuration.
+    pub reconnect: Inheritable<ReconnectPolicy>,
+    /// RDP engine mode (Mode A embedded vs. Mode B external wrapper).
+    pub rdp_mode: Inheritable<RdpMode>,
+    /// RDP display resolution.
+    pub rdp_resolution: Inheritable<RdpResolution>,
+    /// Turn off NLA (CredSSP) for embedded RDP and use plain TLS security.
+    pub rdp_no_nla: Inheritable<bool>,
+    /// Whether VNC sessions connect in view-only mode.
+    pub vnc_view_only: Inheritable<bool>,
+    /// Hosting engine for Web connections.
+    pub web_engine: Inheritable<WebEngine>,
+    /// Allow self-signed / invalid TLS certificates for WebView2 tabs.
+    pub web_ignore_cert_errors: Inheritable<bool>,
+    /// Fill and submit the login form of embedded Web tabs with the stored credentials.
+    pub web_auto_login: Inheritable<bool>,
+    /// Tab panel (group) name; `None` leaves the tab ungrouped.
+    pub panel: Inheritable<Option<String>>,
+    /// Periodic health-check configuration.
+    pub health_check: Inheritable<HealthCheckConfig>,
+}
+
+/// Concrete settings produced after walking defaults -> ancestors -> node.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ResolvedSettings {
+    /// Effective connection protocol.
+    pub protocol: Protocol,
+    /// Effective login username.
+    pub username: Option<String>,
+    /// Effective domain.
+    pub domain: Option<String>,
+    /// Effective credential reference.
+    pub credential: Option<CredentialRef>,
+    /// Effective SSH/SFTP authentication method.
+    pub ssh_auth: SshAuthMethod,
+    /// Effective automatic SFTP setting.
+    pub auto_open_sftp: bool,
+    /// Effective SFTP availability choice.
+    pub sftp_access: SftpAccess,
+    /// Effective SFTP UI layout.
+    pub sftp_layout: SftpLayout,
+    /// Effective auto-reconnect policy.
+    pub reconnect: ReconnectPolicy,
+    /// Effective RDP mode.
+    pub rdp_mode: RdpMode,
+    /// Effective RDP resolution.
+    pub rdp_resolution: RdpResolution,
+    /// Effective "NLA off" flag (default: NLA/CredSSP on).
+    pub rdp_no_nla: bool,
+    /// Effective VNC view-only flag.
+    pub vnc_view_only: bool,
+    /// Effective Web hosting engine.
+    pub web_engine: WebEngine,
+    /// Effective per-tab self-signed SSL bypass flag.
+    pub web_ignore_cert_errors: bool,
+    /// Effective Web auto-login flag.
+    pub web_auto_login: bool,
+    /// Effective tab panel name.
+    pub panel: Option<String>,
+    /// Effective health-check configuration.
+    pub health_check: HealthCheckConfig,
+}
+
+impl ResolvedSettings {
+    /// Overlay all explicitly set fields from `layer` onto `self`.
+    pub fn apply(&mut self, layer: &Settings) {
+        layer.protocol.apply_to(&mut self.protocol);
+        layer.username.apply_to(&mut self.username);
+        layer.domain.apply_to(&mut self.domain);
+        layer.credential.apply_to(&mut self.credential);
+        layer.ssh_auth.apply_to(&mut self.ssh_auth);
+        layer.auto_open_sftp.apply_to(&mut self.auto_open_sftp);
+        layer.sftp_access.apply_to(&mut self.sftp_access);
+        layer.sftp_layout.apply_to(&mut self.sftp_layout);
+        layer.reconnect.apply_to(&mut self.reconnect);
+        layer.rdp_mode.apply_to(&mut self.rdp_mode);
+        layer.rdp_resolution.apply_to(&mut self.rdp_resolution);
+        layer.rdp_no_nla.apply_to(&mut self.rdp_no_nla);
+        layer.vnc_view_only.apply_to(&mut self.vnc_view_only);
+        layer.web_engine.apply_to(&mut self.web_engine);
+        layer
+            .web_ignore_cert_errors
+            .apply_to(&mut self.web_ignore_cert_errors);
+        layer.web_auto_login.apply_to(&mut self.web_auto_login);
+        layer.panel.apply_to(&mut self.panel);
+        layer.health_check.apply_to(&mut self.health_check);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn empty_json_deserializes_to_all_inherit() {
+        let settings: Settings = serde_json::from_str("{}").expect("valid empty settings JSON");
+        assert_eq!(settings, Settings::default());
+        assert!(settings.protocol.is_inherit());
+        assert!(settings.auto_open_sftp.is_inherit());
+        assert!(settings.username.is_inherit());
+        assert!(settings.panel.is_inherit());
+    }
+}

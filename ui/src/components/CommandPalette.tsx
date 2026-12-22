@@ -1,0 +1,110 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayer } from "../escape";
+import { ESC } from "../escapeStack";
+import { t } from "../i18n";
+import { fuzzyScore } from "../search";
+import { StatusDot, type HostState } from "./TreeView";
+
+export interface PaletteItem {
+  id: string;
+  label: string;
+  hint?: string;
+  /** Hosts only: tree node whose online state is shown next to the address. */
+  nodeId?: string;
+  group: string;
+  run: () => void;
+  /** Show the item in the connection tree (hosts only). */
+  reveal?: () => void;
+}
+
+interface Props {
+  items: PaletteItem[];
+  hostStatus: Record<string, HostState>;
+  onClose: () => void;
+}
+
+export default function CommandPalette({ items, hostStatus, onClose }: Props) {
+  useLayer(ESC.dialog, onClose);
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const results = useMemo(() => {
+    return items
+      .map((item) => ({ item, s: fuzzyScore(query, `${item.label} ${item.hint ?? ""} ${item.group}`) }))
+      .filter((r): r is { item: PaletteItem; s: number } => r.s !== null)
+      .sort((a, b) => a.s - b.s)
+      .slice(0, 50)
+      .map((r) => r.item);
+  }, [items, query]);
+
+  useEffect(() => setIndex(0), [query]);
+  useEffect(() => {
+    listRef.current?.children[index]?.scrollIntoView({ block: "nearest" });
+  }, [index]);
+
+  function choose(item: PaletteItem | undefined, revealOnly = false) {
+    if (!item) return;
+    onClose();
+    if (!revealOnly) item.run();
+    item.reveal?.();
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 pt-20" onClick={onClose}>
+      <div className="w-[36rem] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          className="w-full border-b border-slate-800 bg-transparent px-4 py-3 outline-none"
+          placeholder={t("palette.placeholder")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setIndex((i) => Math.min(results.length - 1, i + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setIndex((i) => Math.max(0, i - 1));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              choose(results[index], e.shiftKey);
+            }
+          }}
+        />
+        <div ref={listRef} className="max-h-96 overflow-y-auto py-1 text-sm">
+          {results.map((item, i) => (
+            <div
+              key={item.id}
+              onMouseEnter={() => setIndex(i)}
+              onClick={() => choose(item)}
+              className={`flex cursor-pointer items-center gap-3 px-4 py-1.5 ${i === index ? "bg-sky-900/60" : ""}`}
+            >
+              <span className="w-20 shrink-0 text-xs text-slate-500">{item.group}</span>
+              <span className="truncate">{item.label}</span>
+              {item.hint && (
+                <span className="ml-auto flex min-w-0 items-center gap-1.5 pl-3 text-xs text-slate-500">
+                  {item.nodeId && <StatusDot inline state={hostStatus[item.nodeId]} />}
+                  <span className="truncate">{item.hint}</span>
+                </span>
+              )}
+              {item.reveal && (
+                <button
+                  className={`shrink-0 rounded px-1 text-xs text-slate-400 hover:bg-slate-700 hover:text-sky-300 ${item.hint ? "" : "ml-auto"}`}
+                  title={t("palette.reveal")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    choose(item, true);
+                  }}
+                >
+                  ⌖
+                </button>
+              )}
+            </div>
+          ))}
+          {results.length === 0 && <p className="px-4 py-3 text-slate-500">{t("palette.no_results")}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}

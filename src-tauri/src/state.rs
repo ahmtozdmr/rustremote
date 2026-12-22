@@ -1,0 +1,195 @@
+//! Shared application state: vault handle and active session registry.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use rustremote_proto_rdp::EmbeddedRdpSession;
+use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
+use rustremote_proto_vnc::VncSession;
+use rustremote_storage::Vault;
+use tokio::sync::Mutex as AsyncMutex;
+use uuid::Uuid;
+
+use crate::commands::web::WebTabs;
+use crate::error::{AppError, AppResult};
+
+/// Graphical remote desktop backend of a tab.
+#[derive(Clone)]
+pub enum DisplayHandle {
+    /// Embedded IronRDP session.
+    Rdp(EmbeddedRdpSession),
+    /// Embedded VNC session.
+    Vnc(VncSession),
+}
+
+/// An active tab and the protocol resources it owns.
+pub struct SessionEntry {
+    /// Terminal backend (SSH tabs).
+    pub terminal: Option<SshTerminal>,
+    /// Remote desktop backend (RDP / VNC tabs).
+    pub display: Option<DisplayHandle>,
+    /// SSH session (multiplexes the terminal and SFTP), if any.
+    pub ssh: Option<Arc<SshSession>>,
+    /// SFTP client opened over `ssh`, if the panel was opened.
+    pub sftp: Option<Arc<SftpClient>>,
+}
+
+impl SessionEntry {
+    /// Close every resource owned by this entry.
+    pub async fn shutdown(self) {
+        if let Some(sftp) = &self.sftp {
+            let _ = sftp.close().await;
+        }
+        if let Some(terminal) = &self.terminal {
+            let _ = terminal.close().await;
+        }
+        match &self.display {
+            Some(DisplayHandle::Rdp(rdp)) => {
+                let _ = rdp.disconnect().await;
+            }
+            Some(DisplayHandle::Vnc(vnc)) => {
+                let _ = vnc.disconnect().await;
+            }
+            None => {}
+        }
+        if let Some(ssh) = &self.ssh {
+            let _ = ssh.disconnect().await;
+        }
+    }
+}
+
+/// Global state managed by Tauri.
+#[derive(Default)]
+pub struct AppState {
+    vault: Arc<Mutex<Option<Vault>>>,
+    sessions: AsyncMutex<HashMap<Uuid, SessionEntry>>,
+    backup: AsyncMutex<()>,
+    web_tabs: AsyncMutex<WebTabs>,
+    transfers: Mutex<HashMap<String, CancelFlag>>,
+}
+
+/// A running SFTP transfer; dropping it forgets the transfer's id.
+pub struct RunningTransfer<'a> {
+    transfers: &'a Mutex<HashMap<String, CancelFlag>>,
+    id: String,
+    /// Cancelled by [`AppState::cancel_transfer`].
+    pub cancel: CancelFlag,
+}
+
+impl Drop for RunningTransfer<'_> {
+    fn drop(&mut self) {
+        lock_transfers(self.transfers).remove(&self.id);
+    }
+}
+
+fn lock_transfers(
+    slot: &Mutex<HashMap<String, CancelFlag>>,
+) -> MutexGuard<'_, HashMap<String, CancelFlag>> {
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl AppState {
+    /// Shared handle to the vault slot (used from `spawn_blocking`).
+    pub fn vault_slot(&self) -> Arc<Mutex<Option<Vault>>> {
+        Arc::clone(&self.vault)
+    }
+
+    /// Held while an automatic or "back up now" run writes its file.
+    pub fn backup_guard(&self) -> &AsyncMutex<()> {
+        &self.backup
+    }
+
+    /// Embedded web tabs; locked while one is opened or closed.
+    pub fn web_tabs(&self) -> &AsyncMutex<WebTabs> {
+        &self.web_tabs
+    }
+
+    /// Register a transfer under the id chosen by the UI.
+    pub fn start_transfer(&self, id: String) -> RunningTransfer<'_> {
+        let cancel = lock_transfers(&self.transfers)
+            .entry(id.clone())
+            .or_default()
+            .clone();
+        RunningTransfer {
+            transfers: &self.transfers,
+            id,
+            cancel,
+        }
+    }
+
+    /// Stop a transfer. One that has not started yet (or is between two chunks)
+    /// finds its flag already cancelled.
+    pub fn cancel_transfer(&self, id: String) {
+        lock_transfers(&self.transfers)
+            .entry(id)
+            .or_default()
+            .cancel();
+    }
+
+    /// Async session registry.
+    pub fn sessions(&self) -> &AsyncMutex<HashMap<Uuid, SessionEntry>> {
+        &self.sessions
+    }
+
+    /// Clone the terminal handle of a session.
+    pub async fn terminal(&self, id: Uuid) -> AppResult<SshTerminal> {
+        self.sessions
+            .lock()
+            .await
+            .get(&id)
+            .and_then(|entry| entry.terminal.clone())
+            .ok_or(AppError::SessionNotFound)
+    }
+
+    /// Close and drop every session.
+    pub async fn close_all(&self) {
+        let entries: Vec<_> = self.sessions.lock().await.drain().map(|(_, e)| e).collect();
+        for entry in entries {
+            entry.shutdown().await;
+        }
+    }
+}
+
+/// Parse a session id coming from the UI.
+pub fn parse_session(raw: &str) -> AppResult<Uuid> {
+    Uuid::parse_str(raw).map_err(|_| AppError::Invalid("bad session id".into()))
+}
+
+/// Lock the vault slot, recovering from a poisoned mutex.
+pub fn lock_vault(slot: &Mutex<Option<Vault>>) -> MutexGuard<'_, Option<Vault>> {
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Run `f` with the opened vault on a blocking thread.
+pub async fn with_vault<T, F>(slot: Arc<Mutex<Option<Vault>>>, f: F) -> AppResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Vault) -> AppResult<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let mut guard = lock_vault(&slot);
+        let vault = guard.as_mut().ok_or(AppError::VaultClosed)?;
+        f(vault)
+    })
+    .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppState;
+
+    #[test]
+    fn transfer_cancelled_before_it_starts_is_cancelled() {
+        let state = AppState::default();
+        state.cancel_transfer("a".into());
+        let first = state.start_transfer("a".into());
+        assert!(first.cancel.is_cancelled());
+        drop(first);
+        // Forgotten afterwards, and other transfers are not touched.
+        assert!(!state.start_transfer("a".into()).cancel.is_cancelled());
+        assert!(!state.start_transfer("b".into()).cancel.is_cancelled());
+        let running = state.start_transfer("c".into());
+        state.cancel_transfer("c".into());
+        assert!(running.cancel.is_cancelled());
+    }
+}

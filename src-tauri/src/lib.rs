@@ -1,0 +1,186 @@
+//! Thin Tauri v2 adapter for RustRemote.
+//!
+//! Responsibilities (Phase 6, native Windows):
+//! - IPC command bindings and event streaming to the React/TypeScript UI
+//! - Active session registry across SSH/SFTP, RDP, VNC, and Web tabs
+//! - WebView2 isolated tab hosting (per-tab self-signed SSL bypass)
+//! - External Google Chrome `--app=` launcher
+//!
+//! No domain or protocol business logic belongs in this crate.
+
+mod app_log;
+mod auto_backup;
+mod commands;
+mod dto;
+mod error;
+mod portable;
+mod session_log;
+mod state;
+mod target;
+
+use state::AppState;
+
+/// Build and run the Tauri application.
+pub fn run() {
+    let mut context = tauri::generate_context!();
+    // Show the build version in the window title ("RustRemote 0.1.3").
+    let title = format!("RustRemote {}", context.package_info().version);
+    for w in context.config_mut().app.windows.iter_mut() {
+        w.title = title.clone();
+    }
+    // This variable overrides the folder of *every* webview. Web tabs with other
+    // browser switches would then share the main window's folder, which WebView2
+    // refuses with 0x8007139F.
+    std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
+    let portable_dir = portable::detect();
+    let requested =
+        log_filter_from_env(["RUSTREMOTE_LOG", "RUST_LOG"].map(|name| std::env::var(name).ok()));
+    app_log::init(
+        portable_dir
+            .clone()
+            .or_else(|| app_log::default_data_dir(&context.config().identifier)),
+        requested.as_deref(),
+    );
+    tracing::info!(
+        "RustRemote {} started ({}{})",
+        context.package_info().version,
+        std::env::consts::OS,
+        if portable_dir.is_some() {
+            ", portable"
+        } else {
+            ""
+        }
+    );
+    if let Some(dir) = portable_dir {
+        // Vault, backups, logs and the main window's WebView2 data go to `<exe>/data`.
+        context.config_mut().app.app_directories_override =
+            Some(tauri::utils::config::AppDirectoriesOverride::Root(dir));
+    }
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
+        .setup(|app| {
+            auto_backup::spawn(app.handle().clone());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::vault::vault_status,
+            commands::vault::vault_create,
+            commands::vault::vault_create_passwordless,
+            commands::vault::vault_unlock,
+            commands::vault::vault_lock,
+            commands::vault::vault_unlock_passwordless,
+            commands::vault::vault_remove_password,
+            commands::vault::vault_set_password,
+            commands::vault::vault_recovery_create,
+            commands::vault::vault_recover,
+            commands::vault::vault_reset,
+            commands::tree::tree_load,
+            commands::tree::tree_add_folder,
+            commands::node::node_get,
+            commands::node::node_template,
+            commands::node::node_create,
+            commands::node::node_update,
+            commands::node::node_set_password,
+            commands::node::defaults_set_password,
+            commands::node::reveal_node_password,
+            commands::node::copy_node_password,
+            commands::node::defaults_get,
+            commands::node::defaults_set,
+            commands::tree::tree_rename,
+            commands::tree::tree_move,
+            commands::tree::tree_remove,
+            commands::terminal::terminal_open,
+            commands::terminal::ssh_trust_host,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::session_close,
+            commands::display::display_open,
+            commands::display::display_input,
+            commands::display::display_cancel_transfer,
+            commands::display::rdp_open_mstsc,
+            commands::snippet::snippet_list,
+            commands::snippet::snippet_save,
+            commands::snippet::snippet_delete,
+            commands::web::web_open,
+            commands::web::web_open_external,
+            commands::web::web_embed_open,
+            commands::web::web_embed_bounds,
+            commands::web::web_embed_visible,
+            commands::web::web_embed_reload,
+            commands::web::web_embed_close,
+            commands::import::import_mremoteng,
+            commands::import::import_csv_preview,
+            commands::import::import_csv_file,
+            commands::import::csv_template_save,
+            commands::import::export_csv_file,
+            commands::import::backup_export,
+            commands::import::backup_import,
+            commands::backup::auto_backup_status,
+            commands::backup::auto_backup_set_password,
+            commands::backup::auto_backup_now,
+            commands::sftp::sftp_write_chunk,
+            commands::settings::get_settings,
+            commands::settings::app_info,
+            commands::logs::log_frontend_error,
+            commands::logs::log_tail,
+            commands::logs::log_open_folder,
+            commands::settings::update_settings,
+            commands::settings::last_session_get,
+            commands::settings::last_session_set,
+            commands::settings::vault_change_password,
+            commands::tree::tree_duplicate,
+            commands::tree::tree_set_expanded,
+            commands::tree::node_set_favorite,
+            commands::tree::recent_list,
+            commands::tree::recent_record,
+            commands::tree::node_ping,
+            commands::tree::probe_nodes_batch,
+            commands::tree::probe_endpoint,
+            commands::port_test::port_test,
+            commands::sftp::sftp_open,
+            commands::sftp::sftp_list,
+            commands::sftp::sftp_realpath,
+            commands::sftp::sftp_mkdir,
+            commands::sftp::sftp_rename,
+            commands::sftp::sftp_remove,
+            commands::sftp::sftp_download,
+            commands::sftp::sftp_upload,
+            commands::sftp::sftp_cancel,
+        ])
+        .run(context);
+    if let Err(err) = result {
+        tracing::error!("RustRemote failed to start: {err}");
+        std::process::exit(1);
+    }
+}
+
+/// First non-empty value, in the order given.
+fn log_filter_from_env(values: [Option<String>; 2]) -> Option<String> {
+    values
+        .into_iter()
+        .flatten()
+        .map(|f| f.trim().to_owned())
+        .find(|f| !f.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::log_filter_from_env;
+
+    #[test]
+    fn log_filter_takes_the_first_non_empty_variable() {
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(
+            log_filter_from_env([some("a=debug"), some("b")]),
+            some("a=debug")
+        );
+        assert_eq!(
+            log_filter_from_env([some("  "), some("b=info")]),
+            some("b=info")
+        );
+        assert_eq!(log_filter_from_env([None, None]), None);
+        // The documented filter must parse.
+        assert!(tracing_subscriber::EnvFilter::try_new("rustremote_proto_rdp=debug").is_ok());
+    }
+}

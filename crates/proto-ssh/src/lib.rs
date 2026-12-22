@@ -1,0 +1,19 @@
+//! SSH2 (`russh`), multiplexed SFTP (`russh-sftp` over the existing SSH
+//! session with zero extra connection overhead), auto-reconnect backoff, and TCP/port
+//! health probing for RustRemote.
+
+pub mod error;
+pub mod health;
+pub mod log;
+pub mod reconnect;
+pub mod sftp;
+pub mod ssh;
+
+pub use error::{ProtoSshError, Result};
+pub use health::{probe_node, probe_tcp_port};
+pub use log::AnsiStripper;
+pub use reconnect::ReconnectState;
+pub use sftp::{CancelFlag, RemoteEntry, SftpClient, TransferProgress};
+pub use ssh::{
+    HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, SshTerminal, TerminalEvent,
+};

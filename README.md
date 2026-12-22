@@ -1,0 +1,150 @@
+# RustRemote
+
+RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. SSH, SFTP, RDP, VNC ve web bağlantılarını tek pencerede, sekmeler halinde açar; bağlantıları ve şifreleri şifreli bir kasada saklar. mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
+
+## Özellikler
+
+### Bağlantılar
+
+| Protokol | Nasıl çalışır |
+|---|---|
+| **SSH** | Yerleşik terminal (xterm.js, WebGL). Şifre veya özel anahtarla giriş. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. |
+| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, sürükle-bırak, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
+| **RDP** | Gömülü görüntüleyici (IronRDP) veya Windows'un kendi istemcisi (`mstsc.exe`). NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
+| **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
+| **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. |
+
+### Düzen ve arama
+
+- Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar, çevrimiçi/çevrimdışı noktaları.
+- Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
+- Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
+- Ağaçta, klasörlerde ve durum çubuğunda host sayıları.
+- Panele veya klasöre göre gruplanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
+- Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
+- Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
+- Bir klasördeki tüm bağlantıları tek seferde açma.
+- Durum çubuğu: bağlantı süresi, TCP gecikmesi, RDP çözünürlüğü, SFTP desteği.
+- Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
+
+### Araçlar
+
+- TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
+- Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
+- Snippet'ler: sık kullanılan komutları kaydedip etkin terminalde çalıştırma.
+- SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez (varsayılan kapalı).
+
+### Güvenlik ve yedekleme
+
+- Kasa anahtarı ana şifreden Argon2id ile türetilir, şifreler AES-256-GCM ile şifrelenir.
+- Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Şifresiz modda bilgisayara veya veritabanı dosyasına erişen herkes kayıtlı şifreleri açabilir.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Yedek parolası kasa şifresinden ayrıdır.
+
+### Aktarma ve görünüm
+
+- mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
+- CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme.
+- Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi.
+- Türkçe (`tr`) ve İngilizce (`en`) arayüz.
+
+## Kurulum
+
+Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Üç paket üretilir:
+
+| Paket | Dosya |
+|---|---|
+| MSI | `RustRemote_<sürüm>_x64_en-US.msi`, `RustRemote_<sürüm>_x64_tr-TR.msi` |
+| NSIS | `RustRemote_<sürüm>_x64-setup.exe` |
+| Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
+
+Paketler imzasızdır, bu yüzden Windows SmartScreen uyarı gösterebilir.
+
+### Veriler nerede durur
+
+- **Kurulu sürüm:** `%APPDATA%\org.rustremote.app\rustremote.db`
+- **Portable sürüm:** `rustremote.exe` yanındaki `data\` klasörü. Güncellerken bu klasörü yeni sürümün yanına kopyalayın.
+
+Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güvenlik) ve düzenli yedek alın (Ayarlar > Yedekleme).
+
+## CSV biçimi
+
+```csv
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
+```
+
+`folder` alanındaki `/` klasör düzeyidir. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
+
+## Kısayollar
+
+| Kısayol | İşlev |
+|---|---|
+| `Ctrl+K` | Komut paleti |
+| `Ctrl+Shift+Q` | Hızlı bağlan |
+| `Ctrl+,` | Ayarlar |
+| `Ctrl+S` | Özelliklerdeki değişiklikleri kaydet |
+| `Ctrl+D` | Seçili öğeyi klonla |
+| `F2` | Seçili öğeyi düzenle |
+| `Ctrl+Shift+W` | Etkin sekmeyi kapat |
+| `Ctrl` `+` / `-` / `0`, `Ctrl`+tekerlek | Terminal yazı boyutu |
+| `Esc` | En üstteki menüyü, pencereyi veya aramayı kapat (terminalde ve uzak masaüstünde sunucuya gider) |
+
+Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
+
+## Kaynaktan derleme
+
+Gereksinimler: Rust 1.94+ (MSVC araç zinciri, "Desktop development with C++" bileşeni) ve Node.js 20.19+ veya 22.12+.
+
+```powershell
+npm run setup     # bir kez: bağımlılıklar
+npm run dev       # geliştirme modu
+npm run build     # MSI ve NSIS paketleri
+powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1 -SkipBuild   # portable zip
+```
+
+Çıktılar `target\release\bundle\` altındadır. `npm run build` her seferinde yama sürümünü bir artırır; belirli bir sürüm için `node scripts/bump-version.mjs 0.2.0` çalıştırın.
+
+Denetimler:
+
+```powershell
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+npm --prefix ui run build
+npm --prefix ui run check
+npm --prefix ui test        # Node.js 22.18+
+```
+
+## Tanılama
+
+Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski iki dosya saklanır). Ayarlar > Yardım altında log klasörünü açabilir ve son satırları kopyalayabilirsiniz. Ayrıntılı günlük için uygulamayı `RUST_LOG` ile başlatın, ör. `$env:RUST_LOG="rustremote_proto_rdp=debug"; npm run dev`. Günlüğe şifre ve pano içeriği yazılmaz.
+
+## Proje yapısı
+
+| Yol | İçerik |
+|---|---|
+| `crates/core` | Ağaç, ayar devralma, protokol modelleri |
+| `crates/crypto` | Argon2id, AES-256-GCM, işletim sistemi anahtarlığı |
+| `crates/storage` | SQLite kasa ve `.rustbackup` biçimi |
+| `crates/importer` | mRemoteNG ve CSV |
+| `crates/proto-ssh` | SSH ve SFTP |
+| `crates/proto-rdp` | Gömülü RDP ve `mstsc.exe` |
+| `crates/proto-vnc` | VNC |
+| `src-tauri` | Tauri kabuğu ve IPC komutları |
+| `ui` | React ve TypeScript arayüzü |
+
+Mimari kurallar [AGENTS.md](AGENTS.md), geliştirme geçmişi [ROADMAP.md](ROADMAP.md) içindedir.
+
+## Bilinen sınırlamalar
+
+- Gömülü RDP'de ses, yazıcı ve sürücü yönlendirme yoktur; gerekirse `mstsc.exe` modunu kullanın.
+- Gömülü RDP'de uzak bilgisayarda kopyalanan dosyalar hemen indirilir; tek kopyada sınır 4 GB'tır.
+- Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa `mstsc.exe` ile açmayı önerir.
+- SSH agent ile giriş desteklenmez.
+- SFTP'de klasörler tek seferde yüklenemez.
+- Sekmeler yan yana bölünemez.
+
+## Lisans
+
+[MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE) (tercihinize göre). Kullanılan kütüphaneler ve lisansları Ayarlar > Hakkında ekranında listelenir.

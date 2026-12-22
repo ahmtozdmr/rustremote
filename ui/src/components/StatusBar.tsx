@@ -1,0 +1,141 @@
+import { useEffect, useState } from "react";
+import { api, type Protocol } from "../api";
+import { t, useLang } from "../i18n";
+import type { TabStatus } from "./TerminalView";
+
+/** Seconds between latency checks; each one is a TCP connect the server can log. */
+const LATENCY_INTERVAL_MS = 10_000;
+
+export interface StatusBarTab {
+  key: string;
+  title: string;
+  protocol: Protocol;
+  status: TabStatus;
+  host: string;
+  /** Null = the protocol's default port. */
+  port: number | null;
+  /** When the running connection was established (ms since the epoch). */
+  connectedAt: number | null;
+  /** Remote desktop size of an embedded RDP session. */
+  resolution: { w: number; h: number } | null;
+  /** Null until the server was checked. */
+  sftp: boolean | null;
+}
+
+interface Props {
+  tab: StatusBarTab | null;
+  tabCount: number;
+  /** Number of target tabs while broadcast is on. */
+  broadcast: number | null;
+  passwordless: boolean;
+  /** Saved hosts; `checked` of them were probed. */
+  hosts: { total: number; checked: number; online: number };
+}
+
+type Latency = { online: boolean; latencyMs: number | null };
+
+function duration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+}
+
+function Duration({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [since]);
+  return (
+    <span className="tabular-nums" title={t("status.duration")}>
+      {duration(now - since)}
+    </span>
+  );
+}
+
+/** TCP connect time to the active host, measured only while the window has focus. */
+function useLatency(protocol: Protocol | undefined, host: string | undefined, port: number | null | undefined): Latency | null {
+  const [latency, setLatency] = useState<Latency | null>(null);
+  useEffect(() => {
+    setLatency(null);
+    if (!protocol || !host) return;
+    let disposed = false;
+    let busy = false;
+    let last = 0;
+    const measure = async () => {
+      if (busy || !document.hasFocus()) return;
+      busy = true;
+      last = Date.now();
+      try {
+        const result = await api.probeEndpoint(protocol, host, port ?? null);
+        if (!disposed) setLatency(result);
+      } catch {
+        if (!disposed) setLatency(null);
+      } finally {
+        busy = false;
+      }
+    };
+    const onFocus = () => {
+      if (Date.now() - last >= LATENCY_INTERVAL_MS) void measure();
+    };
+    void measure();
+    const timer = window.setInterval(() => void measure(), LATENCY_INTERVAL_MS);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [protocol, host, port]);
+  return latency;
+}
+
+function latencyColor(l: Latency): string {
+  if (!l.online || l.latencyMs === null) return "text-red-400";
+  if (l.latencyMs <= 80) return "text-emerald-400";
+  return l.latencyMs <= 200 ? "text-amber-400" : "text-red-400";
+}
+
+/** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, hosts }: Props) {
+  useLang();
+  const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
+  const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
+  const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
+  return (
+    <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-slate-800 bg-slate-900 px-2.5 text-[11px] text-slate-400">
+      {tab && (
+        <>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-slate-300">{tab.title}</span>
+            {address !== tab.title && <span className="truncate text-slate-500">{address}</span>}
+          </span>
+          <span className="shrink-0 rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
+          {tab.status === "connected" && tab.connectedAt !== null && <Duration since={tab.connectedAt} />}
+          {tab.protocol === "rdp" && tab.resolution && (
+            <span className="tabular-nums" title={t("status.resolution")}>
+              {tab.resolution.w}×{tab.resolution.h}
+            </span>
+          )}
+        </>
+      )}
+      <span className="ml-auto flex shrink-0 items-center gap-3">
+        {latency && (
+          <span className={`tabular-nums ${latencyColor(latency)}`} title={t("status.latency")}>
+            {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
+          </span>
+        )}
+        {ssh && tab?.status === "connected" && tab.sftp !== null && (
+          <span className={tab.sftp ? "text-teal-300" : "text-slate-500"}>{t(tab.sftp ? "status.sftp_yes" : "status.sftp_no")}</span>
+        )}
+        {broadcast !== null && <span className="font-semibold text-red-400">{t("status.broadcast", { n: broadcast })}</span>}
+        <span className="tabular-nums" title={hosts.checked > 0 ? t("status.hosts_checked", { n: hosts.checked, total: hosts.total }) : undefined}>
+          {hosts.checked > 0 ? t("status.hosts_online", { n: hosts.online, total: hosts.total }) : t("status.hosts", { n: hosts.total })}
+        </span>
+        <span>{t("status.tabs", { n: tabCount })}</span>
+        <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
+      </span>
+    </footer>
+  );
+}

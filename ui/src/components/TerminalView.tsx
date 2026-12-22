@@ -1,0 +1,291 @@
+import { useEffect, useRef, useState } from "react";
+import { Terminal, type ITheme } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { t } from "../i18n";
+import CopyButton from "./CopyButton";
+import { api, errorText, isAppError, type AppError, type Target } from "../api";
+
+export type TabStatus = "connecting" | "connected" | "closed" | "error";
+
+export interface TerminalPrefs {
+  fontFamily: string;
+  fontSize: number;
+  scrollback: number;
+  rightClickPaste: boolean;
+  theme: ITheme;
+  /** xterm.js minimum contrast ratio; 1 leaves colours alone. */
+  minContrast: number;
+}
+
+const MIN_FONT = 8;
+const MAX_FONT = 32;
+/** Wheel travel for one step; a mouse notch is ~100, touchpads send many small deltas. */
+const ZOOM_WHEEL_STEP = 50;
+
+interface Props {
+  target: Target;
+  visible: boolean;
+  prefs: TerminalPrefs;
+  onStatus: (status: TabStatus) => void;
+  onSession: (sessionId: string | null) => void;
+  /** Keystrokes typed into this terminal (used to mirror input in broadcast mode). */
+  onInput?: (data: string) => void;
+  /** The server offers SFTP (or the user forced it on); sent once per connection. */
+  onSftpSupport?: (supported: boolean) => void;
+  /** Short warning for the app's notice bar (e.g. session log write failed). */
+  onWarning?: (message: string) => void;
+}
+
+export default function TerminalView({ target, visible, prefs, onStatus, onSession, onInput, onSftpSupport, onWarning }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWarning });
+  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onWarning };
+  // Zoomed font size of this tab only; the setting stays the default (Ctrl+0).
+  const fontSizeRef = useRef(prefs.fontSize);
+  const [zoomHint, setZoomHint] = useState<{ size: number } | null>(null);
+  useEffect(() => {
+    if (!zoomHint) return;
+    const timer = window.setTimeout(() => setZoomHint(null), 900);
+    return () => window.clearTimeout(timer);
+  }, [zoomHint]);
+  const [attempt, setAttempt] = useState(0);
+  /** Shown as an overlay, never written to the terminal buffer. */
+  const [connecting, setConnecting] = useState(true);
+  /** Why the connection could not be opened; a banner so it can be selected and copied. */
+  const [failure, setFailure] = useState<string | null>(null);
+  const [hostKey, setHostKey] = useState<AppError | null>(null);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const p = prefsRef.current;
+    const term = new Terminal({
+      cursorBlink: true,
+      fontFamily: p.fontFamily,
+      fontSize: fontSizeRef.current,
+      scrollback: p.scrollback,
+      theme: p.theme,
+      minimumContrastRatio: p.minContrast,
+      allowProposedApi: true,
+    });
+    termRef.current = term;
+    const fit = new FitAddon();
+    fitRef.current = fit;
+    term.loadAddon(fit);
+    term.open(el);
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      term.loadAddon(webgl);
+    } catch {
+      // GPU rendering unavailable: xterm falls back to the DOM renderer.
+    }
+    fit.fit();
+
+    // fit() changes cols/rows, and onResize below passes them on to the PTY.
+    const setFontSize = (size: number) => {
+      const next = Math.max(MIN_FONT, Math.min(MAX_FONT, size));
+      if (next !== fontSizeRef.current) {
+        fontSizeRef.current = next;
+        term.options.fontSize = next;
+        fit.fit();
+      }
+      setZoomHint({ size: next });
+    };
+    let travel = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      // Stops the WebView's page zoom and xterm's own scrolling.
+      e.preventDefault();
+      e.stopPropagation();
+      travel += e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY : Math.sign(e.deltaY) * ZOOM_WHEEL_STEP;
+      if (Math.abs(travel) < ZOOM_WHEEL_STEP) return;
+      setFontSize(fontSizeRef.current - Math.sign(travel));
+      travel = 0;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    term.attachCustomKeyEventHandler((e) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || !["+", "=", "-", "0"].includes(e.key)) return true;
+      e.preventDefault();
+      if (e.type === "keydown") {
+        if (e.key === "0") setFontSize(prefsRef.current.fontSize);
+        else setFontSize(fontSizeRef.current + (e.key === "-" ? -1 : 1));
+      }
+      return false;
+    });
+
+    let disposed = false;
+    let sessionId: string | null = null;
+    callbacks.current.onStatus("connecting");
+    setConnecting(true);
+    setFailure(null);
+
+    api
+      .terminalOpen(target, term.cols, term.rows, (event) => {
+        if (event.type === "data") term.write(new Uint8Array(event.bytes));
+        else if (event.type === "sftpSupport") {
+          if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
+        } else if (event.type === "logError") callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
+        else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
+        else {
+          term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
+          if (!disposed) callbacks.current.onStatus("closed");
+        }
+      })
+      .then((id) => {
+        if (disposed) {
+          void api.sessionClose(id);
+          return;
+        }
+        sessionId = id;
+        setConnecting(false);
+        callbacks.current.onSession(id);
+        callbacks.current.onStatus("connected");
+        term.focus();
+      })
+      .catch((err) => {
+        if (disposed) return;
+        setConnecting(false);
+        if (isAppError(err) && (err.code === "host_key_unknown" || err.code === "host_key_changed")) {
+          term.writeln(`\x1b[33m${t("hostkey.waiting")}\x1b[0m`);
+          setHostKey(err);
+        } else {
+          setFailure(t("terminal.failed", { error: errorText(err) }));
+        }
+        callbacks.current.onStatus("error");
+      });
+
+    const dataSub = term.onData((data) => {
+      if (sessionId) void api.terminalWrite(sessionId, data).catch(() => undefined);
+      callbacks.current.onInput?.(data);
+    });
+    const resizeSub = term.onResize(({ cols, rows }) => {
+      if (sessionId) void api.terminalResize(sessionId, cols, rows).catch(() => undefined);
+    });
+    const observer = new ResizeObserver(() => {
+      if (el.offsetWidth > 0) fit.fit();
+    });
+    observer.observe(el);
+
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      dataSub.dispose();
+      resizeSub.dispose();
+      if (sessionId) {
+        void api.sessionClose(sessionId);
+        callbacks.current.onSession(null);
+      }
+      termRef.current = null;
+      term.dispose();
+    };
+  }, [target, attempt]);
+
+  // Apply preference changes to the live terminal without reconnecting.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.fontFamily = prefs.fontFamily;
+    term.options.scrollback = prefs.scrollback;
+    term.options.theme = prefs.theme;
+    term.options.minimumContrastRatio = prefs.minContrast;
+    if (host.current && host.current.offsetWidth > 0) fitRef.current?.fit();
+  }, [prefs.fontFamily, prefs.scrollback, prefs.theme, prefs.minContrast]);
+  // A new size in the settings replaces the tab's zoom.
+  useEffect(() => {
+    fontSizeRef.current = prefs.fontSize;
+    if (!termRef.current) return;
+    termRef.current.options.fontSize = prefs.fontSize;
+    if (host.current && host.current.offsetWidth > 0) fitRef.current?.fit();
+  }, [prefs.fontSize]);
+
+  function onContextMenu(e: React.MouseEvent) {
+    if (!prefsRef.current.rightClickPaste) return;
+    e.preventDefault();
+    const term = termRef.current;
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text && term) term.paste(text);
+      })
+      .catch(() => undefined);
+  }
+
+  useEffect(() => {
+    if (visible) fitRef.current?.fit();
+  }, [visible]);
+
+  async function trust() {
+    if (!hostKey?.host || hostKey.port === undefined || !hostKey.fingerprint) return;
+    try {
+      await api.trustHost(hostKey.host, hostKey.port, hostKey.fingerprint);
+      setHostKey(null);
+      setAttempt((a) => a + 1);
+    } catch (err) {
+      setHostKey({ ...hostKey, message: errorText(err) });
+    }
+  }
+
+  const changed = hostKey?.code === "host_key_changed";
+  return (
+    <div className="relative h-full w-full">
+      {/* Padding on the wrapper: the fit addon counts the padding of its own host as usable rows. */}
+      <div className="h-full w-full p-1" onContextMenu={onContextMenu}>
+        <div ref={host} className="h-full w-full" />
+      </div>
+      {connecting && (
+        <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300 shadow">
+          <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
+          {t("terminal.connecting")}
+        </div>
+      )}
+      {failure && (
+        <div role="alert" className="absolute inset-x-0 top-0 z-10 flex items-start gap-2 bg-red-950 px-3 py-1.5 text-sm text-red-300">
+          <span className="mr-auto max-h-40 select-text overflow-auto whitespace-pre-wrap break-words">{failure}</span>
+          <CopyButton text={failure} />
+        </div>
+      )}
+      {zoomHint && (
+        <div role="status" className="pointer-events-none absolute bottom-4 right-6 z-10 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-sm text-slate-200 shadow">
+          {zoomHint.size}px
+        </div>
+      )}
+      {hostKey && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <div
+            className={`w-[30rem] space-y-3 rounded-xl border p-6 text-sm ${
+              changed ? "border-red-600 bg-red-950" : "border-slate-700 bg-slate-900"
+            }`}
+          >
+            <h2 className={`text-base font-semibold ${changed ? "text-red-300" : ""}`}>
+              {changed ? `⚠ ${t("hostkey.changed_title")}` : t("hostkey.new_title")}
+            </h2>
+            <p className="text-slate-300">
+              {t(changed ? "hostkey.changed_text" : "hostkey.new_text", { addr: `${hostKey.host}:${hostKey.port}` })}
+            </p>
+            <code className="block break-all rounded bg-black/40 p-2 text-xs text-sky-300">{hostKey.fingerprint}</code>
+            <div className="flex justify-end gap-2 pt-1">
+              <button className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={() => setHostKey(null)}>
+                {t("common.cancel")}
+              </button>
+              <button
+                className={`rounded-md px-4 py-1.5 font-medium text-white ${
+                  changed ? "bg-red-700 hover:bg-red-600" : "bg-sky-600 hover:bg-sky-500"
+                }`}
+                onClick={() => void trust()}
+              >
+                {t(changed ? "hostkey.accept_new" : "hostkey.trust")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

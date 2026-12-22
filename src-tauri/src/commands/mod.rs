@@ -1,0 +1,15 @@
+//! Tauri IPC command handlers.
+
+pub mod backup;
+pub mod display;
+pub mod import;
+pub mod logs;
+pub mod node;
+pub mod port_test;
+pub mod settings;
+pub mod sftp;
+pub mod snippet;
+pub mod terminal;
+pub mod tree;
+pub mod vault;
+pub mod web;

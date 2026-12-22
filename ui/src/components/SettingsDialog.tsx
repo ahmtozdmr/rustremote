@@ -1,0 +1,637 @@
+import { useEffect, useRef, useState } from "react";
+import { useLayer } from "../escape";
+import { ESC } from "../escapeStack";
+import { LOCALES, t, useLang } from "../i18n";
+import { SYSTEM_THEME, THEMES, selectedThemeId, themeName } from "../themes";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import AboutPanel from "./AboutPanel";
+import HelpPanel from "./HelpPanel";
+import FontPicker from "./FontPicker";
+import BackupSection from "./BackupSection";
+import { Check, input, Row } from "./settingsForm";
+import {
+  api,
+  errorText,
+  type AppInfo,
+  type AppSettings,
+  type AutoBackupStatus,
+  type OverwritePolicy,
+  type RdpMode,
+  type RdpResolution,
+  type Settings,
+  type Tree,
+  type VaultStatus,
+} from "../api";
+
+interface Props {
+  settings: AppSettings;
+  onSaved: (settings: AppSettings) => void;
+  onTree: (tree: Tree) => void;
+  /** Master password was set or removed. */
+  onVault: (status: VaultStatus) => void;
+  onClose: () => void;
+}
+
+type Section = "general" | "credentials" | "terminal" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
+
+const SECTIONS: [Section, string][] = [
+  ["general", "settings.section.general"],
+  ["credentials", "settings.section.credentials"],
+  ["terminal", "settings.section.terminal"],
+  ["logging", "settings.section.logging"],
+  ["sftp", "settings.section.sftp"],
+  ["display", "settings.section.display"],
+  ["security", "settings.section.security"],
+  ["backup", "settings.section.backup"],
+  ["help", "settings.section.help"],
+  ["about", "settings.section.about"],
+];
+
+/** Value of an inheritable tree-default field (root defaults are normally concrete). */
+function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
+  return field === "inherit" ? fallback : field.value;
+}
+
+export default function SettingsDialog({ settings, onSaved, onTree, onVault, onClose }: Props) {
+  useLang();
+  const [section, setSection] = useState<Section>("general");
+  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [defaults, setDefaults] = useState<Settings | null>(null);
+  const [rdpMode, setRdpMode] = useState<RdpMode>("embedded");
+  // Default credentials (tree defaults): hosts with an empty user / domain / password use these.
+  const [defUser, setDefUser] = useState("");
+  const [defDomain, setDefDomain] = useState("");
+  const [defPwStored, setDefPwStored] = useState(false);
+  const [defPwTyped, setDefPwTyped] = useState(false);
+  const defPwInput = useRef<HTMLInputElement>(null);
+  const [resolution, setResolution] = useState<RdpResolution>("fit_to_window");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [pw, setPw] = useState({ old: "", next: "", again: "" });
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [hasRecovery, setHasRecovery] = useState(false);
+  const [passwordless, setPasswordless] = useState(false);
+  const [removePw, setRemovePw] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [backup, setBackup] = useState<AutoBackupStatus | null>(null);
+
+  useEffect(() => {
+    api
+      .autoBackupStatus()
+      .then(setBackup)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    api
+      .appInfo()
+      .then(setInfo)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    api
+      .vaultStatus()
+      .then((st) => {
+        setHasRecovery(st.recovery);
+        setPasswordless(st.passwordless);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  async function createRecovery() {
+    if (hasRecovery) {
+      const ok = await ask(t("settings.recovery.renew_confirm"), {
+        title: t("settings.recovery.title"),
+        kind: "warning",
+        okLabel: t("common.renew"),
+        cancelLabel: t("common.cancel"),
+      });
+      if (!ok) return;
+    }
+    try {
+      setRecoveryCode(await api.vaultRecoveryCreate());
+      setHasRecovery(true);
+    } catch (err) {
+      setPwMsg({ ok: false, text: errorText(err) });
+    }
+  }
+
+  useEffect(() => {
+    api
+      .defaultsGet()
+      .then((d) => {
+        setDefaults(d);
+        setRdpMode(inhValue(d.rdp_mode, "embedded"));
+        setDefUser(inhValue(d.username, null) ?? "");
+        setDefDomain(inhValue(d.domain, null) ?? "");
+        setDefPwStored(inhValue(d.credential, null) !== null);
+        setResolution(inhValue(d.rdp_resolution, "fit_to_window"));
+      })
+      .catch((err) => setError(errorText(err)));
+  }, []);
+
+  useLayer(ESC.dialog, onClose);
+
+  function patch<K extends keyof AppSettings>(key: K, value: Partial<AppSettings[K]>) {
+    setDraft((d) => ({ ...d, [key]: { ...d[key], ...value } }));
+  }
+
+  async function save() {
+    if (draft.backup.enabled && backup && !backup.hasPassword) {
+      setSection("backup");
+      setError(t("backup.need_password"));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const stored = await api.updateSettings(draft);
+      if (defaults) {
+        const oldMode = inhValue(defaults.rdp_mode, "embedded");
+        const oldRes = inhValue(defaults.rdp_resolution, "fit_to_window");
+        const oldUser = inhValue(defaults.username, null) ?? "";
+        const oldDomain = inhValue(defaults.domain, null) ?? "";
+        if (
+          oldMode !== rdpMode ||
+          JSON.stringify(oldRes) !== JSON.stringify(resolution) ||
+          oldUser !== defUser.trim() ||
+          oldDomain !== defDomain.trim()
+        ) {
+          onTree(
+            await api.defaultsSet({
+              ...defaults,
+              rdp_mode: { value: rdpMode },
+              rdp_resolution: { value: resolution },
+              username: { value: defUser.trim() || null },
+              domain: { value: defDomain.trim() || null },
+            }),
+          );
+        }
+      }
+      const typed = defPwInput.current?.value ?? "";
+      if (typed) {
+        onTree(await api.defaultsSetPassword(typed));
+        if (defPwInput.current) defPwInput.current.value = "";
+      }
+      onSaved(stored);
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changePassword() {
+    setPwMsg(null);
+    if (pw.next.length < 8) return setPwMsg({ ok: false, text: t("settings.pw.too_short") });
+    if (pw.next !== pw.again) return setPwMsg({ ok: false, text: t("settings.pw.mismatch") });
+    try {
+      await api.changePassword(pw.old, pw.next);
+      setPw({ old: "", next: "", again: "" });
+      setPwMsg({ ok: true, text: t("settings.pw.changed") });
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      setPwMsg({ ok: false, text: code === "wrong_password" ? t("settings.pw.wrong") : errorText(err) });
+    }
+  }
+
+  async function removePassword() {
+    setPwMsg(null);
+    const sure = await ask(
+      t("settings.passwordless.confirm"),
+      { title: t("settings.passwordless.title"), kind: "warning", okLabel: t("common.remove"), cancelLabel: t("common.cancel") },
+    );
+    if (!sure) return;
+    try {
+      const st = await api.vaultRemovePassword(removePw);
+      setRemovePw("");
+      setPasswordless(st.passwordless);
+      onVault(st);
+      setPwMsg({ ok: true, text: t("settings.passwordless.done") });
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      setPwMsg({ ok: false, text: code === "wrong_password" ? t("settings.pw.wrong") : errorText(err) });
+    }
+  }
+
+  async function setNewPassword() {
+    setPwMsg(null);
+    if (pw.next.length < 8) return setPwMsg({ ok: false, text: t("settings.pw.too_short") });
+    if (pw.next !== pw.again) return setPwMsg({ ok: false, text: t("settings.pw.mismatch") });
+    try {
+      const st = await api.vaultSetPassword(pw.next);
+      onVault(st);
+      setPw({ old: "", next: "", again: "" });
+      setPasswordless(st.passwordless);
+      setPwMsg({ ok: true, text: t("settings.pw.set_done") });
+    } catch (err) {
+      setPwMsg({ ok: false, text: errorText(err) });
+    }
+  }
+
+  const fixed = typeof resolution === "object" ? resolution.fixed : null;
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
+      <div className="flex h-[34rem] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
+        <div className="flex min-h-0 flex-1">
+          <nav className="w-44 shrink-0 border-r border-slate-800 p-3">
+            <h2 className="mb-3 px-2 text-base font-semibold">{t("settings.title")}</h2>
+            {SECTIONS.map(([id, label]) => (
+              <button
+                key={id}
+                className={`block w-full rounded-md px-2 py-1.5 text-left ${section === id ? "bg-sky-900/60 text-sky-200" : "hover:bg-slate-800"}`}
+                onClick={() => setSection(id)}
+              >
+                {t(label)}
+              </button>
+            ))}
+          </nav>
+          <div className="min-w-0 flex-1 overflow-y-auto p-5">
+            {section === "general" && (
+              <>
+                <Row label={t("settings.theme")}>
+                  <select
+                    className={input}
+                    value={selectedThemeId(draft.general.theme)}
+                    onChange={(e) => patch("general", { theme: e.target.value })}
+                  >
+                    {(["dark", "light"] as const).map((mode) => (
+                      <optgroup key={mode} label={t(`theme.group_${mode}`)}>
+                        {THEMES.filter((d) => d.mode === mode).map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {themeName(d)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    <option value={SYSTEM_THEME}>{t("theme.system")}</option>
+                  </select>
+                </Row>
+                <Row label={t("settings.language")}>
+                  <select
+                    className={input}
+                    value={draft.general.language ?? ""}
+                    onChange={(e) => patch("general", { language: e.target.value || null })}
+                  >
+                    {Object.entries(LOCALES).map(([code, l]) => (
+                      <option key={code} value={code}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row label={t("settings.tab_protocol")} hint={t("settings.tab_protocol.hint")}>
+                  <Check checked={draft.general.tab_show_protocol} onChange={(v) => patch("general", { tab_show_protocol: v })} />
+                </Row>
+                <Row label={t("settings.restore")} hint={t("settings.restore.hint")}>
+                  <Check checked={draft.general.restore_sessions} onChange={(v) => patch("general", { restore_sessions: v })} />
+                </Row>
+                <Row label={t("settings.confirm_close")} hint={t("settings.confirm_close.hint")}>
+                  <Check checked={draft.general.confirm_on_close} onChange={(v) => patch("general", { confirm_on_close: v })} />
+                </Row>
+                <Row label={t("settings.host_status")} hint={t("settings.host_status.hint")}>
+                  <Check checked={draft.general.host_status_auto} onChange={(v) => patch("general", { host_status_auto: v })} />
+                </Row>
+                <Row label={t("settings.host_interval")} hint={t("settings.host_interval.hint")}>
+                  <select
+                    className={input}
+                    disabled={!draft.general.host_status_auto}
+                    value={draft.general.host_status_interval_secs}
+                    onChange={(e) => patch("general", { host_status_interval_secs: Number(e.target.value) })}
+                  >
+                    <option value={30}>{t("settings.seconds", { n: 30 })}</option>
+                    <option value={60}>{t("settings.seconds", { n: 60 })}</option>
+                    <option value={120}>{t("settings.seconds", { n: 120 })}</option>
+                    <option value={0}>{t("settings.manual_only")}</option>
+                  </select>
+                </Row>
+                {info && (
+                  <p className="mt-4 border-t border-slate-800 pt-3 text-xs text-slate-500">
+                    {t("settings.run_mode")} <span className="text-slate-300">{info.portable ? t("settings.portable") : t("settings.installed")}</span>
+                    {" · "}v{info.version}
+                    <br />
+                    {t("settings.data_dir")} <span className="select-all font-mono text-slate-400">{info.dataDir}</span>
+                  </p>
+                )}
+              </>
+            )}
+            {section === "credentials" && (
+              <>
+                <p className="mb-4 text-xs text-slate-500">{t("settings.cred.info")}</p>
+                <Row label={t("settings.cred.user")}>
+                  <input className={input} value={defUser} disabled={!defaults} onChange={(e) => setDefUser(e.target.value)} />
+                </Row>
+                <Row label={t("settings.cred.domain")}>
+                  <input className={input} value={defDomain} disabled={!defaults} onChange={(e) => setDefDomain(e.target.value)} />
+                </Row>
+                <Row label={t("settings.cred.password")} hint={defPwStored ? t("settings.cred.password.stored") : t("settings.cred.password.none")}>
+                  <input
+                    ref={defPwInput}
+                    type="password"
+                    autoComplete="off"
+                    className={input}
+                    disabled={!defaults}
+                    placeholder={defPwStored ? "••••••••" : ""}
+                    onChange={(e) => setDefPwTyped(e.target.value.length > 0)}
+                  />
+                  {defPwStored && !defPwTyped && (
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800"
+                      onClick={async () => {
+                        try {
+                          onTree(await api.defaultsSetPassword(null));
+                          setDefPwStored(false);
+                        } catch (err) {
+                          setError(errorText(err));
+                        }
+                      }}
+                    >
+                      {t("common.remove")}
+                    </button>
+                  )}
+                </Row>
+              </>
+            )}
+            {section === "terminal" && (
+              <>
+                <Row label={t("settings.font")} hint={t("settings.font.hint")}>
+                  <FontPicker value={draft.terminal.font_family} onChange={(font_family) => patch("terminal", { font_family })} />
+                </Row>
+                <Row label={t("settings.font_size")} hint={t("settings.font_size.hint")}>
+                  <input
+                    type="number"
+                    min={8}
+                    max={32}
+                    className={`${input} w-24`}
+                    value={draft.terminal.font_size}
+                    onChange={(e) => patch("terminal", { font_size: Number(e.target.value) })}
+                  />
+                </Row>
+                <Row label={t("settings.scrollback")} hint="100–100.000">
+                  <input
+                    type="number"
+                    min={100}
+                    max={100000}
+                    step={500}
+                    className={`${input} w-32`}
+                    value={draft.terminal.scrollback}
+                    onChange={(e) => patch("terminal", { scrollback: Number(e.target.value) })}
+                  />
+                </Row>
+                <Row label={t("settings.right_click_paste")}>
+                  <Check checked={draft.terminal.right_click_paste} onChange={(v) => patch("terminal", { right_click_paste: v })} />
+                </Row>
+                <div
+                  className="mt-3 truncate rounded-md border border-slate-800 bg-slate-950 p-3"
+                  style={{ fontFamily: draft.terminal.font_family || "monospace", fontSize: draft.terminal.font_size }}
+                >
+                  user@host:~$ ls -la
+                </div>
+              </>
+            )}
+            {section === "logging" && (
+              <>
+                <Row label={t("settings.log.auto")} hint={t("settings.log.auto.hint")}>
+                  <Check checked={draft.logging.ssh_auto_log} onChange={(v) => patch("logging", { ssh_auto_log: v })} />
+                </Row>
+                <Row label={t("settings.log.dir")} hint={t("settings.log.dir.hint")}>
+                  <input
+                    className={input}
+                    value={draft.logging.dir ?? ""}
+                    placeholder={info ? `${info.dataDir}${info.dataDir.includes("\\") ? "\\" : "/"}logs` : "logs"}
+                    onChange={(e) => patch("logging", { dir: e.target.value || null })}
+                  />
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800"
+                    onClick={async () => {
+                      const dir = await open({ directory: true, multiple: false, defaultPath: draft.logging.dir ?? undefined });
+                      if (typeof dir === "string") patch("logging", { dir });
+                    }}
+                  >
+                    {t("common.browse")}
+                  </button>
+                </Row>
+                <Row label={t("settings.log.strip")} hint={t("settings.log.strip.hint")}>
+                  <Check checked={draft.logging.strip_ansi} onChange={(v) => patch("logging", { strip_ansi: v })} />
+                </Row>
+              </>
+            )}
+            {section === "sftp" && (
+              <>
+                <Row label={t("settings.local_dir")} hint={t("settings.local_dir.hint")}>
+                  <input
+                    className={input}
+                    value={draft.sftp.default_local_dir ?? ""}
+                    placeholder={t("settings.system_default")}
+                    onChange={(e) => patch("sftp", { default_local_dir: e.target.value || null })}
+                  />
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800"
+                    onClick={async () => {
+                      const dir = await open({ directory: true, multiple: false, defaultPath: draft.sftp.default_local_dir ?? undefined });
+                      if (typeof dir === "string") patch("sftp", { default_local_dir: dir });
+                    }}
+                  >
+                    {t("common.browse")}
+                  </button>
+                </Row>
+                <Row label={t("settings.show_hidden")} hint={t("settings.show_hidden.hint")}>
+                  <Check checked={draft.sftp.show_hidden} onChange={(v) => patch("sftp", { show_hidden: v })} />
+                </Row>
+                <Row label={t("settings.overwrite")} hint={t("settings.overwrite.hint")}>
+                  <select
+                    className={input}
+                    value={draft.sftp.overwrite}
+                    onChange={(e) => patch("sftp", { overwrite: e.target.value as OverwritePolicy })}
+                  >
+                    <option value="ask">{t("settings.overwrite.ask")}</option>
+                    <option value="overwrite">{t("settings.overwrite.overwrite")}</option>
+                    <option value="skip">{t("settings.overwrite.skip")}</option>
+                  </select>
+                </Row>
+              </>
+            )}
+            {section === "display" && (
+              <>
+                <Row label={t("settings.rdp_mode")} hint={t("settings.rdp_mode.hint")}>
+                  <select className={input} value={rdpMode} onChange={(e) => setRdpMode(e.target.value as RdpMode)} disabled={!defaults}>
+                    <option value="embedded">{t("rdp.mode.embedded")}</option>
+                    <option value="external_mstsc">{t("rdp.mode.mstsc")}</option>
+                  </select>
+                </Row>
+                <Row label={t("settings.resolution")}>
+                  <select
+                    className={input}
+                    value={fixed ? "fixed" : (resolution as string)}
+                    disabled={!defaults}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setResolution(v === "fixed" ? { fixed: { width: 1920, height: 1080 } } : (v as RdpResolution));
+                    }}
+                  >
+                    <option value="fit_to_window">{t("res.fit")}</option>
+                    <option value="fullscreen">{t("res.fullscreen")}</option>
+                    <option value="fixed">{t("res.fixed")}</option>
+                  </select>
+                  {fixed && (
+                    <>
+                      <input
+                        type="number"
+                        className={`${input} w-24`}
+                        value={fixed.width}
+                        onChange={(e) => setResolution({ fixed: { ...fixed, width: Number(e.target.value) } })}
+                      />
+                      <span>×</span>
+                      <input
+                        type="number"
+                        className={`${input} w-24`}
+                        value={fixed.height}
+                        onChange={(e) => setResolution({ fixed: { ...fixed, height: Number(e.target.value) } })}
+                      />
+                    </>
+                  )}
+                </Row>
+                <Row label={t("settings.reconnect")} hint={t("settings.reconnect.hint")}>
+                  <Check checked={draft.display.auto_reconnect} onChange={(v) => patch("display", { auto_reconnect: v })} />
+                </Row>
+                <Row label={t("settings.attempts")} hint="0–10">
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    className={`${input} w-24`}
+                    disabled={!draft.display.auto_reconnect}
+                    value={draft.display.reconnect_attempts}
+                    onChange={(e) => patch("display", { reconnect_attempts: Number(e.target.value) })}
+                  />
+                </Row>
+              </>
+            )}
+            {section === "security" && (
+              <>
+                <Row label={t("settings.auto_lock")} hint={t("settings.auto_lock.hint")}>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    className={`${input} w-24`}
+                    value={draft.security.auto_lock_minutes}
+                    onChange={(e) => patch("security", { auto_lock_minutes: Number(e.target.value) })}
+                  />
+                  <span className="text-slate-500">{t("settings.minutes")}</span>
+                </Row>
+                <Row label={t("settings.confirm_host_keys")} hint={t("settings.confirm_host_keys.hint")}>
+                  <Check checked={draft.security.confirm_new_host_keys} onChange={(v) => patch("security", { confirm_new_host_keys: v })} />
+                </Row>
+                {passwordless ? (
+                  <>
+                    <h3 className="mt-5 mb-1 font-semibold">{t("settings.pw.set_title")}</h3>
+                    <p className="mb-2 max-w-md text-xs text-amber-400">{t("settings.passwordless.active")}</p>
+                    <div className="flex max-w-sm flex-col gap-2">
+                      <input className={input} type="password" placeholder={t("settings.pw.new")} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+                      <input className={input} type="password" placeholder={t("settings.pw.again")} value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} />
+                      <button
+                        type="button"
+                        className="self-start rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50"
+                        disabled={!pw.next}
+                        onClick={() => void setNewPassword()}
+                      >
+                        {t("settings.pw.set_button")}
+                      </button>
+                      {pwMsg && <p className={pwMsg.ok ? "text-emerald-400" : "text-red-400"}>{pwMsg.text}</p>}
+                    </div>
+                  </>
+                ) : (
+                <>
+                <h3 className="mt-5 mb-1 font-semibold">{t("settings.pw.change_title")}</h3>
+                <div className="flex max-w-sm flex-col gap-2">
+                  <input className={input} type="password" placeholder={t("settings.pw.current")} value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} />
+                  <input className={input} type="password" placeholder={t("settings.pw.new")} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+                  <input className={input} type="password" placeholder={t("settings.pw.again")} value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} />
+                  <button
+                    type="button"
+                    className="self-start rounded-md bg-amber-700 px-3 py-1.5 text-white hover:bg-amber-600 disabled:opacity-50"
+                    disabled={!pw.old || !pw.next}
+                    onClick={() => void changePassword()}
+                  >
+                    {t("settings.pw.change_button")}
+                  </button>
+                  {pwMsg && <p className={pwMsg.ok ? "text-emerald-400" : "text-red-400"}>{pwMsg.text}</p>}
+                </div>
+                <h3 className="mt-5 mb-1 font-semibold">{t("settings.passwordless.section")}</h3>
+                <p className="mb-2 max-w-md text-xs text-slate-500">
+                  {t("settings.passwordless.info")}
+                </p>
+                <div className="flex max-w-sm gap-2">
+                  <input className={`${input} flex-1`} type="password" placeholder={t("settings.pw.current")} value={removePw} onChange={(e) => setRemovePw(e.target.value)} />
+                  <button
+                    type="button"
+                    className="rounded-md border border-red-800 px-3 py-1.5 text-red-300 hover:bg-red-950 disabled:opacity-50"
+                    disabled={!removePw}
+                    onClick={() => void removePassword()}
+                  >
+                    {t("settings.passwordless.button")}
+                  </button>
+                </div>
+                </>
+                )}
+                <h3 className="mt-5 mb-1 font-semibold">{t("settings.recovery.title")}</h3>
+                <p className="mb-2 max-w-md text-xs text-slate-500">
+                  {t("settings.recovery.info")}
+                </p>
+                <p className="mb-2 text-xs">
+                  {t("settings.recovery.status")}{" "}
+                  {hasRecovery ? <span className="text-emerald-400">{t("settings.recovery.created")}</span> : <span className="text-amber-400">{t("settings.recovery.missing")}</span>}
+                </p>
+                <button
+                  type="button"
+                  className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600"
+                  onClick={() => void createRecovery()}
+                >
+                  {hasRecovery ? t("settings.recovery.renew") : t("settings.recovery.create")}
+                </button>
+                {recoveryCode && (
+                  <div className="mt-3 max-w-md rounded-md border border-amber-700 bg-amber-950/30 p-3">
+                    <p className="mb-2 text-xs text-amber-300">{t("settings.recovery.save_now")}</p>
+                    <div className="flex items-center gap-2">
+                      <code className="select-all rounded bg-slate-950 px-2 py-1 font-mono text-base tracking-wider">{recoveryCode}</code>
+                      <button
+                        type="button"
+                        className="rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
+                        onClick={() => void navigator.clipboard.writeText(recoveryCode)}
+                      >
+                        {t("common.copy")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+            {section === "backup" && (
+              <BackupSection value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} />
+            )}
+            {section === "about" && <AboutPanel info={info} />}
+            {section === "help" && <HelpPanel info={info} />}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 border-t border-slate-800 p-3">
+          {error && <span className="mr-auto text-red-400">{error}</span>}
+          {!error && <span className="mr-auto" />}
+          <button className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50" disabled={saving} onClick={() => void save()}>
+            {saving ? t("common.saving") : t("common.save")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

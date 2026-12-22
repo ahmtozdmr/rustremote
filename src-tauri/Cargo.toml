@@ -1,0 +1,39 @@
+[package]
+name = "rustremote-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "rustremote_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "rustremote"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { version = "2", features = ["unstable"] }
+tauri-plugin-dialog = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+rustremote-core = { workspace = true }
+rustremote-crypto = { workspace = true }
+rustremote-proto-rdp = { workspace = true }
+rustremote-proto-ssh = { workspace = true }
+rustremote-proto-vnc = { workspace = true }
+rustremote-importer = { workspace = true }
+rustremote-storage = { workspace = true }
+uuid = { workspace = true }
+zeroize = { workspace = true }
+arboard = { version = "3", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

@@ -1,0 +1,24 @@
+//! Pure domain models, tree/folder inheritance engine, protocol configs,
+//! snippet types, and health-check definitions for RustRemote.
+//!
+//! This crate intentionally has zero I/O, database, GUI, or protocol dependencies.
+
+pub mod app_settings;
+pub mod error;
+pub mod health;
+pub mod icons;
+pub mod id;
+pub mod inherit;
+pub mod ports;
+pub mod protocol;
+pub mod settings;
+pub mod snippet;
+pub mod tree;
+
+pub use app_settings::AppSettings;
+pub use error::CoreError;
+pub use id::NodeId;
+pub use inherit::Inheritable;
+pub use protocol::Protocol;
+pub use settings::{ResolvedSettings, Settings};
+pub use tree::{Connection, ConnectionTree, Folder, Node, NodeKind};

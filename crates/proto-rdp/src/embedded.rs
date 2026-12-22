@@ -1,0 +1,890 @@
+//! Mode A embedded pure-Rust RDP client powered by `IronRDP`.
+
+use std::fmt;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use ironrdp::connector::{
+    self, BitmapConfig, ClientConnector, ConnectionOutcome, ConnectionResult, Credentials,
+    DesktopSize, ServerName,
+};
+use ironrdp::graphics::image_processing::PixelFormat;
+use ironrdp::input::{Database, MouseButton, MousePosition, Operation, Scancode, WheelRotations};
+use ironrdp::pdu::gcc::{self, ConnectionType, KeyboardType};
+use ironrdp::pdu::geometry::Rectangle as _;
+use ironrdp::pdu::rdp::capability_sets::{MajorPlatformType, RailSupportLevel};
+use ironrdp::pdu::rdp::client_info::{PerformanceFlags, TimezoneInfo};
+use ironrdp::session::image::DecodedImage;
+use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput};
+use ironrdp_tokio::{FramedWrite as _, NetworkClient, TokioFramed};
+use serde::{Deserialize, Serialize};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::time::{Duration, MissedTickBehavior};
+
+use ironrdp::cliprdr::CliprdrClient;
+use ironrdp::session::ActiveStage;
+use ironrdp::svc::SvcProcessorMessages;
+
+use crate::clipboard::{
+    signal_messages, ChannelBackend, ClipOutput, ClipState, ClipboardSignal, FileTransfer,
+    TransferDirection,
+};
+use crate::config::RdpConnectConfig;
+use crate::error::{ProtoRdpError, Result};
+
+/// How often a running clipboard upload is checked for having been given up.
+const CLIP_TICK: Duration = Duration::from_secs(1);
+
+/// Dirty-rectangle RGBA framebuffer patch emitted by an embedded RDP session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdpFrameUpdate {
+    /// Left pixel coordinate of the updated rectangle.
+    pub x: u16,
+    /// Top pixel coordinate of the updated rectangle.
+    pub y: u16,
+    /// Width of the updated rectangle in pixels.
+    pub width: u16,
+    /// Height of the updated rectangle in pixels.
+    pub height: u16,
+    /// Tightly packed RGBA8888 pixel bytes (`width * height * 4`).
+    pub rgba: Vec<u8>,
+}
+
+/// Events emitted by an active [`EmbeddedRdpSession`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RdpEvent {
+    /// Initial handshake completed with the negotiated desktop size.
+    Connected {
+        /// Negotiated desktop width in pixels.
+        width: u16,
+        /// Negotiated desktop height in pixels.
+        height: u16,
+    },
+    /// Graphics update for a dirty region of the desktop.
+    FrameUpdate(RdpFrameUpdate),
+    /// The remote clipboard now holds this text (copy on the server).
+    ClipboardText(String),
+    /// Files copied on the server were downloaded to these local paths.
+    ClipboardFiles(Vec<PathBuf>),
+    /// A clipboard file copy started, went on or ended.
+    FileTransfer(FileTransfer),
+    /// Session ended gracefully or due to an error.
+    Terminated {
+        /// Human-readable termination reason.
+        reason: String,
+    },
+}
+
+/// Mouse button identifiers forwarded to the remote RDP desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RdpMouseButton {
+    /// Primary left mouse button.
+    Left,
+    /// Secondary right mouse button.
+    Right,
+    /// Middle scroll-wheel button.
+    Middle,
+}
+
+/// Input actions sent from the UI to an active [`EmbeddedRdpSession`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RdpInput {
+    /// Absolute pointer move within the remote desktop.
+    MouseMove {
+        /// X coordinate in pixels.
+        x: u16,
+        /// Y coordinate in pixels.
+        y: u16,
+    },
+    /// Mouse button press or release.
+    MouseButton {
+        /// Target button.
+        button: RdpMouseButton,
+        /// `true` for button press, `false` for release.
+        pressed: bool,
+    },
+    /// Mouse wheel scroll delta.
+    Wheel {
+        /// `true` for vertical scroll, `false` for horizontal.
+        vertical: bool,
+        /// Signed wheel rotation units.
+        delta: i16,
+    },
+    /// Keyboard scancode press or release.
+    Key {
+        /// Hardware keyboard scancode.
+        scancode: u16,
+        /// Whether this is an extended (`0xE0`) scancode.
+        extended: bool,
+        /// `true` for key down, `false` for key up.
+        pressed: bool,
+    },
+    /// Local clipboard text to offer to the server (sent on focus / before paste).
+    ClipboardText {
+        /// Plain text from the local clipboard.
+        text: String,
+    },
+    /// Local clipboard files/folders to offer to the server.
+    ClipboardFiles {
+        /// Paths copied in the local file manager.
+        paths: Vec<PathBuf>,
+    },
+    /// Stop a running clipboard file copy.
+    CancelFileTransfer {
+        /// Which of the two possible copies.
+        direction: TransferDirection,
+    },
+    /// Request a graceful session disconnect.
+    Disconnect,
+}
+
+/// Extract a tightly packed RGBA8888 sub-rectangle from a full framebuffer.
+///
+/// Out-of-bounds coordinates are clamped cleanly so callers never panic.
+pub fn extract_rgba_region(
+    image: &[u8],
+    stride_width: u16,
+    x: u16,
+    y: u16,
+    width: u16,
+    height: u16,
+) -> Vec<u8> {
+    let stride_bytes = usize::from(stride_width).saturating_mul(4);
+    if stride_bytes == 0 || width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let total_rows = image.len() / stride_bytes;
+    let start_x = usize::from(x).min(usize::from(stride_width));
+    let copy_w = usize::from(width).min(usize::from(stride_width).saturating_sub(start_x));
+    let start_y = usize::from(y).min(total_rows);
+    let copy_h = usize::from(height).min(total_rows.saturating_sub(start_y));
+
+    let mut out = Vec::with_capacity(copy_w.saturating_mul(copy_h).saturating_mul(4));
+    let row_bytes = copy_w.saturating_mul(4);
+    for row in start_y..start_y.saturating_add(copy_h) {
+        let offset = row
+            .saturating_mul(stride_bytes)
+            .saturating_add(start_x.saturating_mul(4));
+        if let Some(slice) = image.get(offset..offset.saturating_add(row_bytes)) {
+            out.extend_from_slice(slice);
+        }
+    }
+    out
+}
+
+/// Build an `ironrdp::connector::Config` from [`RdpConnectConfig`] and target dimensions.
+#[allow(deprecated)]
+pub fn build_connector_config(
+    config: &RdpConnectConfig,
+    width: u16,
+    height: u16,
+) -> connector::Config {
+    let login = config.login();
+    connector::Config {
+        desktop_size: DesktopSize { width, height },
+        monitor_layout: None,
+        desktop_scale_factor: 100,
+        desktop_physical_size: None,
+        desktop_orientation: None,
+        device_scale_factor: None,
+        monitor_extended_layout: None,
+        relative_mouse_input: false,
+        enable_tls: true,
+        enable_credssp: true,
+        enable_standard_rdp_security: false,
+        credentials: Credentials::UsernamePassword {
+            username: login.0,
+            password: config.password.as_str().to_string(),
+        },
+        domain: login.1,
+        client_build: 0,
+        client_name: config.client_name.clone(),
+        keyboard_type: KeyboardType::IBM_ENHANCED,
+        keyboard_subtype: 0,
+        keyboard_functional_keys_count: 12,
+        keyboard_layout: 0,
+        connection_type: ConnectionType::Lan,
+        ime_file_name: String::new(),
+        bitmap: Some(BitmapConfig {
+            lossy_compression: true,
+            color_depth: 32,
+            codecs: Default::default(),
+            drawing_orders: false,
+        }),
+        dig_product_id: String::new(),
+        client_dir: String::new(),
+        alternate_shell: String::new(),
+        work_dir: String::new(),
+        remote_application_mode: false,
+        rail_support_level: RailSupportLevel::empty(),
+        platform: MajorPlatformType::UNSPECIFIED,
+        hardware_id: None,
+        request_data: None,
+        autologon: true,
+        enable_audio_playback: false,
+        enable_audio_capture: false,
+        redirect_multiple_audio_devices: false,
+        audio_playback_mode: None,
+        performance_flags: PerformanceFlags::default(),
+        license_cache: None,
+        timezone_info: TimezoneInfo::default(),
+        dynamic_time_zone: None,
+        compression_type: None,
+        enable_server_pointer: false,
+        pointer_software_rendering: false,
+        multitransport_flags: None,
+        support_dyn_vc_gfx_protocol: false,
+        rdp_version: gcc::RdpVersion::V5_PLUS,
+    }
+}
+
+struct NoopNetworkClient;
+
+impl NetworkClient for NoopNetworkClient {
+    async fn send(
+        &mut self,
+        _network_request: &connector::sspi::generator::NetworkRequest,
+    ) -> connector::ConnectorResult<Vec<u8>> {
+        Err(connector::general_err!(
+            "external KDC proxy network requests are not configured"
+        ))
+    }
+}
+
+/// Handle for driving an active Mode A embedded `IronRDP` session.
+#[derive(Clone)]
+pub struct EmbeddedRdpSession {
+    input_tx: mpsc::Sender<RdpInput>,
+}
+
+impl fmt::Debug for EmbeddedRdpSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmbeddedRdpSession").finish_non_exhaustive()
+    }
+}
+
+impl EmbeddedRdpSession {
+    /// Connect to an RDP server via pure-Rust `IronRDP` + `rustls-ring` TLS.
+    pub async fn connect(
+        config: RdpConnectConfig,
+        viewport_width: u16,
+        viewport_height: u16,
+    ) -> Result<(Self, mpsc::Receiver<RdpEvent>)> {
+        config.validate()?;
+        let (width, height) = config.dimensions(viewport_width, viewport_height);
+        if width == 0 || height == 0 {
+            return Err(ProtoRdpError::InvalidConfig(
+                "desktop dimensions must be non-zero",
+            ));
+        }
+
+        tracing::debug!(width, height, "embedded rdp: requested desktop size");
+
+        let (clip_tx, mut clip_rx) = mpsc::unbounded_channel::<ClipboardSignal>();
+        let (conn_result, mut tls_framed) =
+            // Boxed: keeps the large connect state machines off the caller's stack.
+            match Box::pin(establish(&config, width, height, config.nla, clip_tx.clone())).await {
+                Ok(done) => done,
+                // Some (older or differently configured) servers fail CredSSP but
+                // still accept TLS security: retry once without NLA and keep the
+                // CredSSP error if that is refused too.
+                Err(err) if config.nla && is_credssp_error(&err) => {
+                    tracing::warn!("rdp: CredSSP failed ({err}), retrying with TLS security only");
+                    match Box::pin(establish(&config, width, height, false, clip_tx)).await {
+                        Ok(done) => done,
+                        Err(retry) => {
+                            tracing::warn!("rdp: TLS-only retry failed too ({retry})");
+                            return Err(explain_credssp_error(&config, err, Some(retry)));
+                        }
+                    }
+                }
+                Err(err) => return Err(explain_credssp_error(&config, err, None)),
+            };
+
+        let negotiated_w = conn_result.desktop_size.width;
+        let negotiated_h = conn_result.desktop_size.height;
+
+        let mut active_stage = ActiveStageBuilder {
+            static_channels: conn_result.static_channels,
+            user_channel_id: conn_result.user_channel_id,
+            io_channel_id: conn_result.io_channel_id,
+            message_channel_id: conn_result.message_channel_id,
+            share_id: conn_result.share_id,
+            compression_type: conn_result.compression_type,
+            enable_server_pointer: conn_result.enable_server_pointer,
+            pointer_software_rendering: conn_result.pointer_software_rendering,
+        }
+        .build();
+
+        let mut image = DecodedImage::new(PixelFormat::RgbA32, negotiated_w, negotiated_h);
+
+        let (input_tx, mut input_rx) = mpsc::channel::<RdpInput>(128);
+        let (event_tx, event_rx) = mpsc::channel::<RdpEvent>(64);
+
+        tracing::debug!(
+            host = %config.host,
+            port = config.port,
+            width = negotiated_w,
+            height = negotiated_h,
+            "embedded rdp session connected"
+        );
+
+        let _ = event_tx
+            .send(RdpEvent::Connected {
+                width: negotiated_w,
+                height: negotiated_h,
+            })
+            .await;
+
+        tokio::spawn(async move {
+            let mut input_db = Database::new();
+            let mut clip = ClipState::new(clipboard_download_dir());
+            let mut clip_tick = tokio::time::interval(CLIP_TICK);
+            clip_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let reason = loop {
+                // Whatever the last step did on the clipboard: tell the host
+                // application, then offer content that had to wait.
+                if clip.apply_pending() {
+                    if let Some(frame) = clipboard_frame(
+                        &mut active_stage,
+                        ClipboardSignal::AnnounceLocal,
+                        &mut clip,
+                    ) {
+                        if let Err(err) = tls_framed.write_all(&frame).await {
+                            break err.to_string();
+                        }
+                    }
+                }
+                if !send_outputs(&mut clip, &event_tx).await {
+                    break "ui receiver closed".into();
+                }
+                tokio::select! {
+                    signal = clip_rx.recv() => {
+                        let Some(signal) = signal else { continue };
+                        if let Some(frame) = clipboard_frame(&mut active_stage, signal, &mut clip) {
+                            if let Err(err) = tls_framed.write_all(&frame).await {
+                                break err.to_string();
+                            }
+                            clip.sent(Instant::now());
+                        }
+                    }
+                    _ = clip_tick.tick(), if clip.needs_tick() => clip.tick(Instant::now()),
+                    pdu = tls_framed.read_pdu() => {
+                        match pdu {
+                            Ok((action, payload)) => {
+                                match active_stage.process(&mut image, action, &payload, None) {
+                                    Ok(outputs) => {
+                                        let mut terminate_reason = None;
+                                        for output in outputs {
+                                            match output {
+                                                ActiveStageOutput::ResponseFrame(frame) => {
+                                                    if let Err(err) = tls_framed.write_all(&frame).await {
+                                                        terminate_reason = Some(err.to_string());
+                                                        break;
+                                                    }
+                                                }
+                                                ActiveStageOutput::GraphicsUpdate(region) => {
+                                                    let x = region.left;
+                                                    let y = region.top;
+                                                    let w = region.width();
+                                                    let h = region.height();
+                                                    let rgba = extract_rgba_region(
+                                                        image.data(),
+                                                        image.width(),
+                                                        x,
+                                                        y,
+                                                        w,
+                                                        h,
+                                                    );
+                                                    let update = RdpFrameUpdate {
+                                                        x,
+                                                        y,
+                                                        width: w,
+                                                        height: h,
+                                                        rgba,
+                                                    };
+                                                    if event_tx.send(RdpEvent::FrameUpdate(update)).await.is_err() {
+                                                        terminate_reason = Some("ui receiver closed".into());
+                                                        break;
+                                                    }
+                                                }
+                                                ActiveStageOutput::Terminate(graceful) => {
+                                                    terminate_reason = Some(format!("{graceful:?}"));
+                                                    break;
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        if let Some(r) = terminate_reason {
+                                            break r;
+                                        }
+                                    }
+                                    Err(err) => break err.to_string(),
+                                }
+                            }
+                            Err(err) => break err.to_string(),
+                        }
+                    }
+                    input = input_rx.recv() => {
+                        match input {
+                            Some(RdpInput::Disconnect) | None => {
+                                if let Ok(outputs) = active_stage.graceful_shutdown() {
+                                    for output in outputs {
+                                        if let ActiveStageOutput::ResponseFrame(frame) = output {
+                                            let _ = tls_framed.write_all(&frame).await;
+                                        }
+                                    }
+                                }
+                                break "disconnected by client".into();
+                            }
+                            Some(local @ (RdpInput::ClipboardText { .. } | RdpInput::ClipboardFiles { .. })) => {
+                                let changed = match local {
+                                    RdpInput::ClipboardText { text } => clip.set_local_text(text),
+                                    RdpInput::ClipboardFiles { paths } => clip.set_local_files(paths),
+                                    _ => false,
+                                };
+                                if changed {
+                                    tracing::debug!("cliprdr: local clipboard changed");
+                                    if let Some(frame) = clipboard_frame(
+                                        &mut active_stage,
+                                        ClipboardSignal::AnnounceLocal,
+                                        &mut clip,
+                                    ) {
+                                        if let Err(err) = tls_framed.write_all(&frame).await {
+                                            break err.to_string();
+                                        }
+                                    }
+                                }
+                            }
+                            Some(RdpInput::CancelFileTransfer { direction }) => {
+                                clip.cancel_transfer(direction, Instant::now());
+                            }
+                            Some(evt) => {
+                                let op = translate_input(evt);
+                                let fastpath_events = input_db.apply([op]);
+                                match active_stage.process_fastpath_input(&mut image, &fastpath_events) {
+                                    Ok(outputs) => {
+                                        let mut input_error = None;
+                                        for output in outputs {
+                                            if let ActiveStageOutput::ResponseFrame(frame) = output {
+                                                if let Err(err) = tls_framed.write_all(&frame).await {
+                                                    input_error = Some(err.to_string());
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if let Some(err) = input_error {
+                                            break err;
+                                        }
+                                    }
+                                    Err(err) => break err.to_string(),
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
+            for direction in [
+                TransferDirection::RemoteToLocal,
+                TransferDirection::LocalToRemote,
+            ] {
+                clip.cancel_transfer(direction, Instant::now());
+            }
+            let _ = send_outputs(&mut clip, &event_tx).await;
+            // Deletes its downloaded files.
+            drop(clip);
+            tracing::debug!(reason = %reason, "embedded rdp session terminated");
+            let _ = event_tx.send(RdpEvent::Terminated { reason }).await;
+        });
+
+        Ok((Self { input_tx }, event_rx))
+    }
+
+    /// Forward a pointer or keyboard input event to the active RDP session.
+    pub async fn send_input(&self, input: RdpInput) -> Result<()> {
+        self.input_tx
+            .send(input)
+            .await
+            .map_err(|_| ProtoRdpError::ChannelClosed)
+    }
+
+    /// Request a graceful disconnect of the embedded RDP session.
+    pub async fn disconnect(&self) -> Result<()> {
+        let _ = self.input_tx.send(RdpInput::Disconnect).await;
+        Ok(())
+    }
+}
+
+type TlsFramed = TokioFramed<ironrdp_tls::TlsStream<TcpStream>>;
+
+/// TCP connect, security negotiation (CredSSP when `nla`), TLS and the RDP
+/// connection sequence.
+async fn establish(
+    config: &RdpConnectConfig,
+    width: u16,
+    height: u16,
+    nla: bool,
+    clip_tx: mpsc::UnboundedSender<ClipboardSignal>,
+) -> Result<(ConnectionResult, TlsFramed)> {
+    let stream = tokio::time::timeout(
+        config.connect_timeout,
+        TcpStream::connect((config.host.as_str(), config.port)),
+    )
+    .await
+    .map_err(|_| ProtoRdpError::Timeout)??;
+    let client_addr = stream.local_addr()?;
+
+    let mut connector_cfg = build_connector_config(config, width, height);
+    connector_cfg.enable_credssp = nla;
+    let mut connector = ClientConnector::new(connector_cfg, client_addr)
+        .with_static_channel(CliprdrClient::new(Box::new(ChannelBackend::new(clip_tx))));
+    let mut framed = TokioFramed::new(stream);
+
+    let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
+        .await
+        .map_err(|err| ProtoRdpError::Connector(err.report().to_string()))?;
+
+    let (stream, leftover) = framed.into_inner();
+    let (tls_stream, cert) = ironrdp_tls::upgrade(stream, &config.host)
+        .await
+        .map_err(|err| tls_upgrade_error(&err))?;
+    let server_public_key = ironrdp_tls::extract_tls_server_public_key(&cert)
+        .ok_or_else(|| ProtoRdpError::Tls("missing server public key in certificate".into()))?
+        .to_vec();
+
+    let upgraded = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
+    let mut tls_framed = TokioFramed::new_with_leftover(tls_stream, leftover);
+    let mut net_client = NoopNetworkClient;
+    let server_name = ServerName::new(config.host.clone());
+
+    let outcome = Box::pin(ironrdp_tokio::connect_finalize(
+        upgraded,
+        connector,
+        &mut tls_framed,
+        &mut net_client,
+        server_name,
+        server_public_key,
+        None,
+    ))
+    .await
+    // `report()` keeps the sspi cause (e.g. logon denied), not just "[CredSSP]".
+    .map_err(|err| ProtoRdpError::Connector(err.report().to_string()))?;
+
+    let conn_result = match outcome {
+        ConnectionOutcome::Connected(res) => res,
+        other => {
+            return Err(ProtoRdpError::Connector(format!(
+                "unexpected connection outcome: {other:?}"
+            )));
+        }
+    };
+    Ok((conn_result, tls_framed))
+}
+
+/// Tell a server that ends the TLS handshake (reset such as Windows error 10054,
+/// early close, no common version or cipher) from other TLS failures.
+fn tls_upgrade_error(err: &std::io::Error) -> ProtoRdpError {
+    use std::io::ErrorKind;
+    let msg = err.to_string();
+    let closed = matches!(
+        err.kind(),
+        ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+            | ErrorKind::UnexpectedEof
+    );
+    let refused = [
+        "HandshakeFailure",
+        "ProtocolVersion",
+        "peer is incompatible",
+    ]
+    .iter()
+    .any(|k| msg.contains(k));
+    if closed || refused {
+        ProtoRdpError::TlsHandshakeRefused(msg)
+    } else {
+        ProtoRdpError::Tls(msg)
+    }
+}
+
+/// Whether a connect error came from the CredSSP / NLA stage.
+fn is_credssp_error(err: &ProtoRdpError) -> bool {
+    let ProtoRdpError::Connector(msg) = err else {
+        return false;
+    };
+    let msg = msg.to_ascii_lowercase();
+    ["credssp", "sspi", "ntlm", "kerberos", "nla", "hybrid"]
+        .iter()
+        .any(|k| msg.contains(k))
+}
+
+/// Add a plain-language reason to CredSSP failures (never includes secrets).
+/// `retry` is the error of the TLS-only attempt, if one was made.
+fn explain_credssp_error(
+    config: &RdpConnectConfig,
+    err: ProtoRdpError,
+    retry: Option<ProtoRdpError>,
+) -> ProtoRdpError {
+    if !is_credssp_error(&err) {
+        return err;
+    }
+    let ProtoRdpError::Connector(msg) = &err else {
+        return err;
+    };
+    let lower = msg.to_ascii_lowercase();
+    let retry_msg = retry.map(|e| e.to_string());
+    let server_needs_nla = retry_msg.as_deref().is_some_and(|m| {
+        let m = m.to_ascii_lowercase();
+        m.contains("hybrid") || m.contains("credssp") || m.contains("nla")
+    });
+    let reason = if config.password.as_str().is_empty() {
+        "no password is stored for this host; NLA (CredSSP) needs the password"
+    } else if lower.contains("logon")
+        || lower.contains("denied")
+        || lower.contains("8009030c")
+        || lower.contains("8009030e")
+    {
+        "the server rejected the user name, password or domain (try DOMAIN\\user or fill the Domain field)"
+    } else if lower.contains("hybrid_required") || lower.contains("hybrid required") {
+        "the server requires NLA (CredSSP); turn NLA back on for this host"
+    } else if server_needs_nla {
+        "NLA (CredSSP) authentication failed and the server does not allow connections without NLA; check the user name, domain and password"
+    } else {
+        "NLA (CredSSP) authentication failed; check the credentials or turn off NLA for this host"
+    };
+    let detail = match retry_msg {
+        Some(r) => format!("NLA: {msg}; without NLA: {r}"),
+        None => msg.clone(),
+    };
+    ProtoRdpError::Connector(format!("{reason} [{detail}]"))
+}
+
+/// Encode the channel PDUs for a clipboard signal into a frame for the server.
+fn clipboard_frame(
+    stage: &mut ActiveStage,
+    signal: ClipboardSignal,
+    clip: &mut ClipState,
+) -> Option<Vec<u8>> {
+    let cliprdr = stage.get_svc_processor_mut::<CliprdrClient>()?;
+    let messages = signal_messages(cliprdr, signal, clip)?;
+    if messages.is_empty() {
+        return None;
+    }
+    stage
+        .process_svc_processor_messages(SvcProcessorMessages::<CliprdrClient>::new(messages))
+        .ok()
+}
+
+/// Forward what the clipboard produced; `false` when nobody listens any more.
+async fn send_outputs(clip: &mut ClipState, events: &mpsc::Sender<RdpEvent>) -> bool {
+    for output in clip.take_outputs() {
+        let event = match output {
+            ClipOutput::Text(text) => RdpEvent::ClipboardText(text),
+            ClipOutput::Files(paths) => RdpEvent::ClipboardFiles(paths),
+            ClipOutput::Transfer(transfer) => RdpEvent::FileTransfer(transfer),
+        };
+        if events.send(event).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Per-session folder for files copied on the server (removed at session end).
+fn clipboard_download_dir() -> PathBuf {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or_default();
+    std::env::temp_dir()
+        .join("rustremote-clipboard")
+        .join(format!("{}-{stamp}", std::process::id()))
+}
+
+fn translate_input(input: RdpInput) -> Operation {
+    match input {
+        RdpInput::MouseMove { x, y } => Operation::MouseMove(MousePosition { x, y }),
+        RdpInput::MouseButton { button, pressed } => {
+            let btn = match button {
+                RdpMouseButton::Left => MouseButton::Left,
+                RdpMouseButton::Right => MouseButton::Right,
+                RdpMouseButton::Middle => MouseButton::Middle,
+            };
+            if pressed {
+                Operation::MouseButtonPressed(btn)
+            } else {
+                Operation::MouseButtonReleased(btn)
+            }
+        }
+        RdpInput::Wheel { vertical, delta } => Operation::WheelRotations(WheelRotations {
+            is_vertical: vertical,
+            rotation_units: delta,
+        }),
+        RdpInput::Key {
+            scancode,
+            extended,
+            pressed,
+        } => {
+            let code = Scancode::from_u8(extended, (scancode & 0xFF) as u8);
+            if pressed {
+                Operation::KeyPressed(code)
+            } else {
+                Operation::KeyReleased(code)
+            }
+        }
+        RdpInput::Disconnect
+        | RdpInput::ClipboardText { .. }
+        | RdpInput::ClipboardFiles { .. }
+        | RdpInput::CancelFileTransfer { .. } => Operation::MouseMove(MousePosition { x: 0, y: 0 }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_connector_config, explain_credssp_error, extract_rgba_region};
+    use crate::config::RdpConnectConfig;
+    use crate::error::ProtoRdpError;
+    use rustremote_core::protocol::{RdpMode, RdpResolution};
+    use std::time::Duration;
+    use zeroize::Zeroizing;
+
+    #[test]
+    fn build_connector_config_maps_fields() {
+        let cfg = RdpConnectConfig {
+            host: "10.0.0.5".into(),
+            port: 3389,
+            username: "admin".into(),
+            password: Zeroizing::new("pw".into()),
+            domain: Some("LAB".into()),
+            mode: RdpMode::Embedded,
+            resolution: RdpResolution::Fixed {
+                width: 1280,
+                height: 720,
+            },
+            connect_timeout: Duration::from_secs(10),
+            client_name: "RustRemote".into(),
+            nla: true,
+        };
+        let built = build_connector_config(&cfg, 1280, 720);
+        assert_eq!(built.desktop_size.width, 1280);
+        assert_eq!(built.desktop_size.height, 720);
+        assert_eq!(built.domain.as_deref(), Some("LAB"));
+        assert!(built.enable_tls);
+        assert!(built.enable_credssp);
+    }
+
+    #[test]
+    fn extract_rgba_region_slices_dirty_rect_and_clamps_bounds() {
+        // 4x2 RGBA image where each pixel is [x, y, 0, 255]
+        let mut img = Vec::new();
+        for y in 0u8..2 {
+            for x in 0u8..4 {
+                img.extend_from_slice(&[x, y, 0, 255]);
+            }
+        }
+
+        let sub = extract_rgba_region(&img, 4, 1, 0, 2, 2);
+        assert_eq!(
+            sub,
+            vec![
+                1, 0, 0, 255, 2, 0, 0, 255, // row 0: x=1,2
+                1, 1, 0, 255, 2, 1, 0, 255, // row 1: x=1,2
+            ]
+        );
+
+        // Out-of-bounds rectangle clamps safely without panicking
+        let clamped = extract_rgba_region(&img, 4, 3, 1, 10, 10);
+        assert_eq!(clamped, vec![3, 1, 0, 255]);
+    }
+
+    #[test]
+    fn explain_credssp_error_keeps_cause_and_retry() {
+        let mut cfg = RdpConnectConfig {
+            host: "h".into(),
+            port: 3389,
+            username: "u".into(),
+            password: Zeroizing::new(String::new()),
+            domain: None,
+            mode: RdpMode::Embedded,
+            resolution: RdpResolution::FitToWindow,
+            connect_timeout: Duration::from_secs(1),
+            client_name: "RustRemote".into(),
+            nla: true,
+        };
+        let err = || ProtoRdpError::Connector("[CredSSP] CredSSP, caused by: x".into());
+        let msg = explain_credssp_error(&cfg, err(), None).to_string();
+        assert!(msg.contains("no password is stored"));
+
+        cfg.password = Zeroizing::new("pw".into());
+        let retry = ProtoRdpError::Connector("[negotiation] HYBRID_REQUIRED_BY_SERVER".into());
+        let msg = explain_credssp_error(&cfg, err(), Some(retry)).to_string();
+        assert!(msg.contains("does not allow connections without NLA"));
+        assert!(msg.contains("caused by: x"));
+        assert!(msg.contains("without NLA:"));
+    }
+
+    #[test]
+    fn tls_handshake_refusals_are_told_apart() {
+        use std::io::{Error, ErrorKind};
+        let refused = |err: Error| {
+            matches!(
+                super::tls_upgrade_error(&err),
+                ProtoRdpError::TlsHandshakeRefused(_)
+            )
+        };
+        assert!(refused(ErrorKind::ConnectionReset.into()));
+        assert!(refused(Error::new(
+            ErrorKind::UnexpectedEof,
+            "tls handshake eof"
+        )));
+        assert!(refused(Error::new(
+            ErrorKind::InvalidData,
+            "received fatal alert: ProtocolVersion"
+        )));
+        assert!(!refused(Error::other("peer certificate is missing")));
+    }
+
+    /// A server that agrees to TLS and then resets, like Windows 7 without TLS 1.2.
+    #[tokio::test]
+    async fn server_closing_in_the_tls_handshake_is_reported_as_refused() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = socket.read(&mut buf).await.unwrap();
+            // X.224 connection confirm selecting PROTOCOL_HYBRID.
+            let confirm = [
+                0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, 0x02, 0x00, 0x08,
+                0x00, 0x02, 0x00, 0x00, 0x00,
+            ];
+            socket.write_all(&confirm).await.unwrap();
+            // Client hello arrives; close without an answer.
+            let _ = socket.read(&mut buf).await.unwrap();
+        });
+        let config = RdpConnectConfig {
+            host: "127.0.0.1".into(),
+            port,
+            username: "u".into(),
+            password: Zeroizing::new("p".into()),
+            domain: None,
+            mode: RdpMode::Embedded,
+            resolution: RdpResolution::FitToWindow,
+            connect_timeout: Duration::from_secs(5),
+            client_name: "RustRemote".into(),
+            nla: true,
+        };
+        let err = super::EmbeddedRdpSession::connect(config, 800, 600)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ProtoRdpError::TlsHandshakeRefused(_)),
+            "{err:?}"
+        );
+    }
+}

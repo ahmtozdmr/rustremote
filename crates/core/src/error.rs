@@ -1,0 +1,37 @@
+//! Error types returned by `rustremote-core` operations.
+
+use thiserror::Error;
+
+use crate::NodeId;
+
+/// Errors produced by pure domain operations such as tree manipulation.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum CoreError {
+    /// The referenced node does not exist in the tree.
+    #[error("node not found: {0}")]
+    NodeNotFound(NodeId),
+
+    /// A folder was expected, but the node is a connection.
+    #[error("node {0} is not a folder")]
+    NotAFolder(NodeId),
+
+    /// A connection was expected, but the node is a folder.
+    #[error("node {0} is not a connection")]
+    NotAConnection(NodeId),
+
+    /// Moving a node under itself or one of its descendants would create a cycle.
+    #[error("moving node {node} under {target} would create a cycle")]
+    CycleDetected {
+        /// The node being moved.
+        node: NodeId,
+        /// The invalid destination folder.
+        target: NodeId,
+    },
+
+    /// Tree invariants failed validation when rebuilding from persisted data.
+    #[error("corrupt tree: {0}")]
+    CorruptTree(String),
+}
+
+/// Convenience result alias for `rustremote-core`.
+pub type Result<T> = std::result::Result<T, CoreError>;

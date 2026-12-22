@@ -1,0 +1,52 @@
+// File transfers that are running right now, by tab. Plain logic, also run by `npm --prefix ui test`.
+
+export type TransferKind = "sftp" | "rdp";
+
+interface Running {
+  owner: string;
+  kind: TransferKind;
+  stop: AbortController;
+  /** Settles when the transfer has ended and cleaned up; never rejects. */
+  ended: Promise<unknown>;
+}
+
+export function createTransfers() {
+  const running = new Set<Running>();
+  const matching = (owners: string[], kind?: TransferKind) =>
+    [...running].filter((item) => owners.includes(item.owner) && (kind === undefined || item.kind === kind));
+
+  return {
+    /** Run `work` as a transfer of tab `owner`. `work` ends itself when the signal is aborted. */
+    async run<T>(owner: string, kind: TransferKind, stop: AbortController, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+      const result = work(stop.signal);
+      const item: Running = { owner, kind, stop, ended: result.catch(() => undefined) };
+      running.add(item);
+      try {
+        return await result;
+      } finally {
+        running.delete(item);
+      }
+    },
+
+    /** Kinds of transfer running in these tabs. */
+    kinds(owners: string[]): TransferKind[] {
+      return [...new Set(matching(owners).map((item) => item.kind))];
+    },
+
+    /** Stop the transfers of these tabs and wait until they have cleaned up, at most `waitMs`. */
+    async cancel(owners: string[], waitMs: number, kind?: TransferKind): Promise<void> {
+      const items = matching(owners, kind);
+      if (items.length === 0) return;
+      for (const item of items) item.stop.abort();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+      });
+      await Promise.race([Promise.all(items.map((item) => item.ended)), timeout]);
+      clearTimeout(timer);
+    },
+  };
+}
+
+/** The app's transfers. */
+export const transfers = createTransfers();

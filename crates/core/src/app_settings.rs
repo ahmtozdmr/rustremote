@@ -1,0 +1,346 @@
+//! Application-wide preferences (UI, terminal, SFTP, display, security).
+//!
+//! Every struct uses `#[serde(default)]`, so settings saved by an older build
+//! (missing fields) or a newer one (unknown fields are ignored) still load.
+
+use serde::{Deserialize, Serialize};
+
+/// Theme used when nothing (or something unusable) is stored.
+pub const DEFAULT_THEME: &str = "dark";
+
+/// What to do when an upload target already exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverwritePolicy {
+    /// Ask the user each time.
+    #[default]
+    Ask,
+    /// Replace the remote file.
+    Overwrite,
+    /// Keep the remote file and skip the upload.
+    Skip,
+}
+
+/// General UI behaviour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneralSettings {
+    /// UI colour theme: an id from the UI's theme registry (`ui/src/themes.ts`)
+    /// or `system`. The UI falls back to its default for ids it does not know.
+    pub theme: String,
+    /// Reopen the connections that were open when the app was last closed.
+    pub restore_sessions: bool,
+    /// Ask before closing the window while sessions are open.
+    pub confirm_on_close: bool,
+    /// Show a protocol badge (SSH, RDP, ...) on each tab.
+    pub tab_show_protocol: bool,
+    /// Periodically TCP-probe the visible hosts in the tree.
+    pub host_status_auto: bool,
+    /// Seconds between automatic host checks (`0` = manual only).
+    pub host_status_interval_secs: u32,
+    /// UI language code (`en`, `tr`, ...); `None` until chosen on first run.
+    pub language: Option<String>,
+}
+
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self {
+            theme: DEFAULT_THEME.into(),
+            restore_sessions: false,
+            confirm_on_close: true,
+            tab_show_protocol: false,
+            host_status_auto: true,
+            host_status_interval_secs: 60,
+            language: None,
+        }
+    }
+}
+
+/// Terminal (xterm.js) appearance and behaviour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalSettings {
+    /// CSS font-family list.
+    pub font_family: String,
+    /// Font size in pixels.
+    pub font_size: u16,
+    /// Lines kept in the scrollback buffer.
+    pub scrollback: u32,
+    /// Right click pastes the clipboard into the terminal.
+    pub right_click_paste: bool,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            font_family: "Cascadia Mono, Consolas, monospace".into(),
+            font_size: 14,
+            scrollback: 5000,
+            right_click_paste: true,
+        }
+    }
+}
+
+/// SFTP panel behaviour.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SftpSettings {
+    /// Folder the open/save dialogs start in (`None` = OS default).
+    pub default_local_dir: Option<String>,
+    /// Show dot-files.
+    pub show_hidden: bool,
+    /// Behaviour when an uploaded file already exists remotely.
+    pub overwrite: OverwritePolicy,
+}
+
+/// RDP / VNC viewer behaviour (default mode and resolution live in the tree defaults).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DisplaySettings {
+    /// Reconnect automatically when an embedded RDP/VNC session drops.
+    pub auto_reconnect: bool,
+    /// Reconnect attempts before giving up.
+    pub reconnect_attempts: u8,
+}
+
+impl Default for DisplaySettings {
+    fn default() -> Self {
+        Self {
+            auto_reconnect: true,
+            reconnect_attempts: 3,
+        }
+    }
+}
+
+/// Vault security preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecuritySettings {
+    /// Lock the vault after this many idle minutes (`0` = never).
+    pub auto_lock_minutes: u32,
+    /// Ask before trusting the SSH key of a host seen for the first time.
+    /// When off it is pinned on first use; a changed key is always refused.
+    pub confirm_new_host_keys: bool,
+}
+
+/// SSH session logging (terminal output only, never keystrokes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoggingSettings {
+    /// Write the output of every SSH session to a log file.
+    pub ssh_auto_log: bool,
+    /// Log folder (`None` = `logs/` in the app data folder).
+    pub dir: Option<String>,
+    /// Remove ANSI escape sequences and write plain text.
+    pub strip_ansi: bool,
+}
+
+impl Default for LoggingSettings {
+    fn default() -> Self {
+        Self {
+            ssh_auto_log: false,
+            dir: None,
+            strip_ansi: true,
+        }
+    }
+}
+
+/// How often an automatic backup is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupFrequency {
+    /// Once per calendar day.
+    #[default]
+    Daily,
+    /// Every seven days.
+    Weekly,
+}
+
+/// Automatic encrypted backups (the backup password is stored in the vault).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackupSettings {
+    /// Take backups automatically while the vault is unlocked.
+    pub enabled: bool,
+    /// How often.
+    pub frequency: BackupFrequency,
+    /// Number of automatic backups kept in the folder.
+    pub keep: u32,
+    /// Backup folder (`None` = `backups/` in the app data folder).
+    pub dir: Option<String>,
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            frequency: BackupFrequency::Daily,
+            keep: 10,
+            dir: None,
+        }
+    }
+}
+
+/// All application preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    /// General UI behaviour.
+    pub general: GeneralSettings,
+    /// Terminal preferences.
+    pub terminal: TerminalSettings,
+    /// SFTP preferences.
+    pub sftp: SftpSettings,
+    /// RDP / VNC preferences.
+    pub display: DisplaySettings,
+    /// Security preferences.
+    pub security: SecuritySettings,
+    /// SSH session logging.
+    pub logging: LoggingSettings,
+    /// Automatic backups.
+    pub backup: BackupSettings,
+}
+
+impl AppSettings {
+    /// Clamp numeric fields into sane ranges and fill empty strings.
+    pub fn normalized(mut self) -> Self {
+        let t = &mut self.terminal;
+        t.font_size = t.font_size.clamp(8, 32);
+        t.scrollback = t.scrollback.clamp(100, 100_000);
+        if t.font_family.trim().is_empty() {
+            t.font_family = TerminalSettings::default().font_family;
+        }
+        self.display.reconnect_attempts = self.display.reconnect_attempts.min(10);
+        let interval = &mut self.general.host_status_interval_secs;
+        if *interval != 0 {
+            *interval = (*interval).clamp(15, 3600);
+        }
+        self.security.auto_lock_minutes = self.security.auto_lock_minutes.min(24 * 60);
+        // Theme ids are short snake_case names.
+        let theme = &self.general.theme;
+        if theme.is_empty()
+            || theme.len() > 64
+            || !theme
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        {
+            self.general.theme = DEFAULT_THEME.into();
+        }
+        // Language codes are short lowercase tags such as "en" or "tr".
+        self.general.language = self
+            .general
+            .language
+            .take()
+            .map(|l| l.trim().to_ascii_lowercase())
+            .filter(|l| {
+                !l.is_empty()
+                    && l.len() <= 8
+                    && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+            });
+        if self
+            .logging
+            .dir
+            .as_deref()
+            .is_some_and(|d| d.trim().is_empty())
+        {
+            self.logging.dir = None;
+        }
+        self.backup.keep = self.backup.keep.clamp(1, 365);
+        if self
+            .backup
+            .dir
+            .as_deref()
+            .is_some_and(|d| d.trim().is_empty())
+        {
+            self.backup.dir = None;
+        }
+        if let Some(dir) = &self.sftp.default_local_dir {
+            if dir.trim().is_empty() {
+                self.sftp.default_local_dir = None;
+            }
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_and_partial_json_fall_back_to_defaults() {
+        let empty: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, AppSettings::default());
+
+        let partial: AppSettings =
+            serde_json::from_str(r#"{"terminal":{"font_size":18},"future_section":{"x":1}}"#)
+                .unwrap();
+        assert_eq!(partial.terminal.font_size, 18);
+        assert_eq!(partial.terminal.scrollback, 5000);
+        assert!(partial.general.confirm_on_close);
+        assert!(!partial.general.tab_show_protocol);
+        assert!(!partial.logging.ssh_auto_log);
+        assert!(partial.logging.strip_ansi);
+        assert!(!partial.backup.enabled);
+        assert!(!partial.security.confirm_new_host_keys);
+        assert_eq!(partial.backup.keep, 10);
+    }
+
+    #[test]
+    fn round_trips_and_normalizes() {
+        let mut s = AppSettings::default();
+        s.general.theme = "light".into();
+        s.sftp.overwrite = OverwritePolicy::Skip;
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""theme":"light""#));
+        assert_eq!(serde_json::from_str::<AppSettings>(&json).unwrap(), s);
+
+        s.terminal.font_size = 200;
+        s.terminal.scrollback = 1;
+        s.terminal.font_family = "  ".into();
+        s.sftp.default_local_dir = Some(String::new());
+        s.backup.keep = 0;
+        s.backup.dir = Some(" ".into());
+        let n = s.normalized();
+        assert_eq!(n.terminal.font_size, 32);
+        assert_eq!(n.terminal.scrollback, 100);
+        assert!(!n.terminal.font_family.is_empty());
+        assert_eq!(n.sftp.default_local_dir, None);
+        assert_eq!((n.backup.keep, n.backup.dir), (1, None));
+    }
+
+    #[test]
+    fn theme_ids_are_kept_and_junk_falls_back() {
+        // Ids stored by earlier versions, and ids only a newer UI knows.
+        for id in [
+            "system",
+            "high_contrast",
+            "gruvbox_dark",
+            "some_future_theme",
+        ] {
+            let json = format!(r#"{{"general":{{"theme":"{id}"}},"terminal":{{"font_size":18}}}}"#);
+            let s = serde_json::from_str::<AppSettings>(&json)
+                .unwrap()
+                .normalized();
+            assert_eq!(s.general.theme, id);
+            assert_eq!(s.terminal.font_size, 18);
+        }
+        for junk in ["", "a b", "../x"] {
+            let mut s = AppSettings::default();
+            s.general.theme = junk.into();
+            assert_eq!(s.normalized().general.theme, DEFAULT_THEME);
+        }
+    }
+
+    #[test]
+    fn language_is_optional_and_normalized() {
+        let s: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.general.language, None);
+        let mut s = AppSettings::default();
+        s.general.language = Some(" TR ".into());
+        assert_eq!(s.normalized().general.language.as_deref(), Some("tr"));
+        let mut s = AppSettings::default();
+        s.general.language = Some("<script>".into());
+        assert_eq!(s.normalized().general.language, None);
+    }
+}

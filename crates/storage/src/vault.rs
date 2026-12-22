@@ -1,0 +1,1474 @@
+//! SQLite-backed vault storing the connection tree, encrypted credentials, and snippets.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use rustremote_core::settings::{CredentialRef, Settings};
+use rustremote_core::snippet::{Snippet, SnippetLibrary};
+use rustremote_core::AppSettings;
+use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
+use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
+use rustremote_crypto::{
+    create_key_verifier, derive_master_key, verify_key, KdfParams, MasterKey, SecretString,
+};
+use rustremote_crypto::{decrypt, encrypt};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::error::{Result, StorageError};
+use crate::migrations::migrate;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct FolderData {
+    settings: Settings,
+    expanded: bool,
+}
+
+/// Entries kept in the recent-connections list.
+pub const MAX_RECENT: usize = 10;
+/// `app_kv` flag: `"1"` when the vault opens without a master password.
+const PASSWORDLESS_FLAG: &str = "vault.passwordless";
+
+/// Fixed secret used as the master password in passwordless mode. Existing
+/// passwordless vaults were keyed with it, so the text must never change.
+fn passwordless_secret() -> SecretString {
+    SecretString::new("rustremote-passwordless-mode")
+}
+
+/// Persistent SQLite repository with an optional unlocked [`MasterKey`].
+///
+/// Only credential secret blobs are encrypted at rest; node metadata (names,
+/// hosts, settings) is stored as structured JSON/text in SQLite.
+pub struct Vault {
+    conn: Connection,
+    key: Option<MasterKey>,
+}
+
+impl fmt::Debug for Vault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Vault")
+            .field("unlocked", &self.key.is_some())
+            .finish()
+    }
+}
+
+impl Vault {
+    /// Open (or create) a file-backed vault database with WAL mode and run migrations.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let mut conn = Connection::open(path)?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let _mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        migrate(&mut conn)?;
+        Ok(Self { conn, key: None })
+    }
+
+    /// Open an isolated in-memory vault database (primarily for tests).
+    pub fn open_in_memory() -> Result<Self> {
+        let mut conn = Connection::open_in_memory()?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        migrate(&mut conn)?;
+        Ok(Self { conn, key: None })
+    }
+
+    /// Returns `true` if a master password / verifier has been initialized.
+    pub fn is_initialized(&self) -> Result<bool> {
+        let exists: Option<i64> = self
+            .conn
+            .query_row("SELECT id FROM vault_meta WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(exists.is_some())
+    }
+
+    /// Initialize the vault with a new random Argon2id salt and default RFC 9106 costs.
+    pub fn initialize(&mut self, password: &SecretString) -> Result<()> {
+        self.initialize_with_params(password, KdfParams::generate())
+    }
+
+    /// Initialize the vault with explicit Argon2id parameters (useful for fast tests).
+    pub fn initialize_with_params(
+        &mut self,
+        password: &SecretString,
+        params: KdfParams,
+    ) -> Result<()> {
+        if self.is_initialized()? {
+            return Err(StorageError::AlreadyInitialized);
+        }
+
+        let key = derive_master_key(password, &params)?;
+        let verifier = create_key_verifier(&key)?;
+        let params_json = serde_json::to_string(&params)?;
+        let created_at = unix_timestamp_secs();
+
+        self.conn.execute(
+            "INSERT INTO vault_meta (id, kdf_params, key_verifier, created_at) VALUES (1, ?1, ?2, ?3)",
+            params![params_json, verifier, created_at],
+        )?;
+        self.key = Some(key);
+        Ok(())
+    }
+
+    /// Unlock the vault by deriving the master key from `password`.
+    pub fn unlock(&mut self, password: &SecretString) -> Result<()> {
+        let (params_json, verifier): (String, Vec<u8>) =
+            self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+        let params: KdfParams = serde_json::from_str(&params_json)?;
+        let key = derive_master_key(password, &params)?;
+        if !verify_key(&key, &verifier) {
+            return Err(StorageError::WrongPassword);
+        }
+        self.key = Some(key);
+        Ok(())
+    }
+
+    /// Unlock the vault directly using a cached [`MasterKey`] (e.g. from OS Keyring).
+    pub fn unlock_with_key(&mut self, key: MasterKey) -> Result<()> {
+        let (_, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+        if !verify_key(&key, &verifier) {
+            return Err(StorageError::WrongPassword);
+        }
+        self.key = Some(key);
+        Ok(())
+    }
+
+    /// Change the master password: verify `old`, derive a new key with a fresh
+    /// salt and re-encrypt every stored credential in one transaction.
+    pub fn change_password(&mut self, old: &SecretString, new: &SecretString) -> Result<()> {
+        self.change_password_with_params(old, new, KdfParams::generate())
+    }
+
+    /// [`Vault::change_password`] with explicit Argon2id parameters (fast tests).
+    pub fn change_password_with_params(
+        &mut self,
+        old: &SecretString,
+        new: &SecretString,
+        params: KdfParams,
+    ) -> Result<()> {
+        let (params_json, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+        let old_params: KdfParams = serde_json::from_str(&params_json)?;
+        let old_key = derive_master_key(old, &old_params)?;
+        if !verify_key(&old_key, &verifier) {
+            return Err(StorageError::WrongPassword);
+        }
+        self.rekey(&old_key, new, params)
+    }
+
+    /// Re-encrypt every credential from `old_key` to a key derived from
+    /// `new` and store the new verifier; keeps a recovery key valid.
+    fn rekey(&mut self, old_key: &MasterKey, new: &SecretString, params: KdfParams) -> Result<()> {
+        let new_key = derive_master_key(new, &params)?;
+        let new_verifier = create_key_verifier(&new_key)?;
+        let new_params_json = serde_json::to_string(&params)?;
+        let recovery = match self.load_recovery()? {
+            Some(record) => {
+                let rkey = MasterKey::from_slice(&decrypt(
+                    old_key,
+                    &record.wrapped_recovery,
+                    RECOVERY_AAD,
+                )?)?;
+                Some(RecoveryRecord {
+                    params: record.params,
+                    wrapped_master: encrypt(&rkey, new_key.as_bytes(), RECOVERY_AAD)?,
+                    wrapped_recovery: encrypt(&new_key, rkey.as_bytes(), RECOVERY_AAD)?,
+                })
+            }
+            None => None,
+        };
+
+        let tx = self.conn.transaction()?;
+        let rows: Vec<(String, Vec<u8>)> = {
+            let mut stmt = tx.prepare("SELECT id, secret FROM credentials")?;
+            let mapped = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            mapped.collect::<std::result::Result<_, _>>()?
+        };
+        for (id, blob) in rows {
+            let aad = credential_aad(&id);
+            let secret = decrypt_secret(old_key, &blob, &aad)?;
+            let reblob = encrypt_secret(&new_key, &secret, &aad)?;
+            tx.execute(
+                "UPDATE credentials SET secret = ?1 WHERE id = ?2",
+                params![reblob, id],
+            )?;
+        }
+        tx.execute(
+            "UPDATE vault_meta SET kdf_params = ?1, key_verifier = ?2 WHERE id = 1",
+            params![new_params_json, new_verifier],
+        )?;
+        if let Some(record) = recovery {
+            tx.execute(
+                "INSERT INTO app_kv (key, value) VALUES (?1, ?2) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![RECOVERY_KV, serde_json::to_string(&record)?],
+            )?;
+        }
+        tx.commit()?;
+        self.key = Some(new_key);
+        Ok(())
+    }
+
+    /// A recovery key has been generated for this vault (works while locked).
+    pub fn has_recovery_key(&self) -> Result<bool> {
+        Ok(self.get_value(RECOVERY_KV)?.is_some())
+    }
+
+    /// Generate (or replace) the one-time recovery key. Requires an unlocked
+    /// vault. The returned code (24 characters, grouped by 4) is shown once;
+    /// only an Argon2id-derived key wrapping the master key is stored.
+    pub fn create_recovery_key(&mut self) -> Result<SecretString> {
+        self.create_recovery_key_with_params(KdfParams::generate())
+    }
+
+    /// [`Vault::create_recovery_key`] with explicit Argon2id parameters (fast tests).
+    pub fn create_recovery_key_with_params(&mut self, params: KdfParams) -> Result<SecretString> {
+        let master = self.key()?;
+        let code = generate_recovery_code();
+        let rkey = derive_master_key(&normalize_recovery_code(code.expose()), &params)?;
+        let record = RecoveryRecord {
+            params,
+            wrapped_master: encrypt(&rkey, master.as_bytes(), RECOVERY_AAD)?,
+            wrapped_recovery: encrypt(master, rkey.as_bytes(), RECOVERY_AAD)?,
+        };
+        self.set_value(RECOVERY_KV, &serde_json::to_string(&record)?)?;
+        Ok(code)
+    }
+
+    /// Unlock with a recovery key and set a new master password.
+    pub fn recover_with_key(&mut self, code: &SecretString, new: &SecretString) -> Result<()> {
+        self.recover_with_key_params(code, new, KdfParams::generate())
+    }
+
+    /// [`Vault::recover_with_key`] with explicit Argon2id parameters (fast tests).
+    pub fn recover_with_key_params(
+        &mut self,
+        code: &SecretString,
+        new: &SecretString,
+        params: KdfParams,
+    ) -> Result<()> {
+        let record = self.load_recovery()?.ok_or(StorageError::WrongPassword)?;
+        let (_, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+        let rkey = derive_master_key(&normalize_recovery_code(code.expose()), &record.params)?;
+        let master = match decrypt(&rkey, &record.wrapped_master, RECOVERY_AAD) {
+            Ok(bytes) => MasterKey::from_slice(&bytes)?,
+            Err(_) => return Err(StorageError::WrongPassword),
+        };
+        if !verify_key(&master, &verifier) {
+            return Err(StorageError::WrongPassword);
+        }
+        self.rekey(&master, new, params)?;
+        self.set_value(PASSWORDLESS_FLAG, "0")
+    }
+
+    /// Create a new vault that opens without a master password (first run
+    /// "continue without a password"). A password can be set later.
+    pub fn initialize_passwordless(&mut self) -> Result<()> {
+        self.initialize_passwordless_with_params(KdfParams::generate())
+    }
+
+    /// [`Self::initialize_passwordless`] with explicit KDF parameters (tests).
+    pub fn initialize_passwordless_with_params(&mut self, params: KdfParams) -> Result<()> {
+        self.initialize_with_params(&passwordless_secret(), params)?;
+        self.set_value(PASSWORDLESS_FLAG, "1")
+    }
+
+    /// Whether the vault is in passwordless mode (opens without asking).
+    pub fn is_passwordless(&self) -> Result<bool> {
+        Ok(self.get_value(PASSWORDLESS_FLAG)?.as_deref() == Some("1"))
+    }
+
+    /// Switch to passwordless mode: verify `current` and re-key the vault
+    /// with the built-in secret. Data stays encrypted at rest, but anyone
+    /// with access to the database file can open it.
+    pub fn remove_password(&mut self, current: &SecretString) -> Result<()> {
+        self.remove_password_with_params(current, KdfParams::generate())
+    }
+
+    /// [`Vault::remove_password`] with explicit Argon2id parameters (fast tests).
+    pub fn remove_password_with_params(
+        &mut self,
+        current: &SecretString,
+        params: KdfParams,
+    ) -> Result<()> {
+        self.change_password_with_params(current, &passwordless_secret(), params)?;
+        self.set_value(PASSWORDLESS_FLAG, "1")
+    }
+
+    /// Leave passwordless mode by setting a master password again.
+    pub fn set_password_from_passwordless(&mut self, new: &SecretString) -> Result<()> {
+        self.set_password_from_passwordless_with_params(new, KdfParams::generate())
+    }
+
+    /// [`Vault::set_password_from_passwordless`] with explicit parameters (fast tests).
+    pub fn set_password_from_passwordless_with_params(
+        &mut self,
+        new: &SecretString,
+        params: KdfParams,
+    ) -> Result<()> {
+        if !self.is_passwordless()? {
+            return Err(StorageError::WrongPassword);
+        }
+        self.change_password_with_params(&passwordless_secret(), new, params)?;
+        self.set_value(PASSWORDLESS_FLAG, "0")
+    }
+
+    /// Unlock a passwordless vault; `Ok(false)` when a password is required.
+    pub fn unlock_passwordless(&mut self) -> Result<bool> {
+        if !self.is_passwordless()? {
+            return Ok(false);
+        }
+        self.unlock(&passwordless_secret())?;
+        Ok(true)
+    }
+
+    /// Wipe the vault after copying the whole database to `backup` (a new
+    /// file; `VACUUM INTO`). UI settings are kept; connections, credentials,
+    /// snippets, known hosts and the master password are removed.
+    pub fn reset(&mut self, backup: &Path) -> Result<()> {
+        let target = backup
+            .to_str()
+            .ok_or_else(|| StorageError::InvalidData("backup path is not UTF-8".into()))?;
+        self.conn.execute("VACUUM INTO ?1", params![target])?;
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM credentials; DELETE FROM nodes; DELETE FROM tree_defaults; \
+             DELETE FROM snippets; DELETE FROM known_hosts; \
+             DELETE FROM app_kv WHERE key <> 'settings'; DELETE FROM vault_meta;",
+        )?;
+        tx.commit()?;
+        self.key = None;
+        Ok(())
+    }
+
+    /// Collect the tree and every credential it references for a backup.
+    pub fn backup_payload(&self) -> Result<crate::backup::BackupPayload> {
+        let tree = self.load_tree()?;
+        let mut refs: Vec<CredentialRef> = tree
+            .nodes()
+            .filter_map(|n| match &n.settings().credential {
+                rustremote_core::Inheritable::Value(Some(cref)) => Some(cref.clone()),
+                _ => None,
+            })
+            .collect();
+        if let rustremote_core::Inheritable::Value(Some(cref)) = &tree.defaults().credential {
+            refs.push(cref.clone());
+        }
+        refs.sort_by(|a, b| a.0.cmp(&b.0));
+        refs.dedup();
+        let mut credentials = Vec::new();
+        for cref in refs {
+            if let Some(secret) = self.get_credential(&cref)? {
+                credentials.push(crate::backup::BackupCredential {
+                    id: cref.0,
+                    secret: secret.expose().to_owned(),
+                });
+            }
+        }
+        Ok(crate::backup::BackupPayload { tree, credentials })
+    }
+
+    fn load_recovery(&self) -> Result<Option<RecoveryRecord>> {
+        Ok(match self.get_value(RECOVERY_KV)? {
+            Some(json) => Some(serde_json::from_str(&json)?),
+            None => None,
+        })
+    }
+
+    /// Load application preferences (defaults if never saved). Works while locked.
+    pub fn load_app_settings(&self) -> Result<AppSettings> {
+        Ok(match self.get_value("settings")? {
+            Some(json) => serde_json::from_str::<AppSettings>(&json)?.normalized(),
+            None => AppSettings::default(),
+        })
+    }
+
+    /// Persist application preferences (normalized first); returns what was stored.
+    pub fn save_app_settings(&self, settings: AppSettings) -> Result<AppSettings> {
+        let settings = settings.normalized();
+        self.set_value("settings", &serde_json::to_string(&settings)?)?;
+        Ok(settings)
+    }
+
+    /// Read a plaintext application value (non-secret data only).
+    pub fn get_value(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM app_kv WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Store a plaintext application value (non-secret data only).
+    pub fn set_value(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO app_kv (key, value) VALUES (?1, ?2) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Clear the in-memory master key (zeroized on drop).
+    pub fn lock(&mut self) {
+        self.key = None;
+    }
+
+    /// Returns `true` if the vault is currently unlocked.
+    pub fn is_unlocked(&self) -> bool {
+        self.key.is_some()
+    }
+
+    /// Borrow the active master key if unlocked.
+    pub fn master_key(&self) -> Option<&MasterKey> {
+        self.key.as_ref()
+    }
+
+    /// Persist the entire connection tree and global defaults transactionally.
+    ///
+    /// Does not require the vault to be unlocked (only credentials are encrypted).
+    pub fn save_tree(&mut self, tree: &ConnectionTree) -> Result<()> {
+        let defaults_json = serde_json::to_string(tree.defaults())?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM nodes", [])?;
+        tx.execute(
+            "INSERT INTO tree_defaults (id, data) VALUES (1, ?1) \
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data",
+            params![defaults_json],
+        )?;
+
+        // Walk parents before children so the foreign-key constraint is satisfied.
+        let mut stack: Vec<(Option<NodeId>, usize, NodeId)> = tree
+            .roots()
+            .iter()
+            .copied()
+            .enumerate()
+            .rev()
+            .map(|(pos, id)| (None, pos, id))
+            .collect();
+
+        while let Some((parent_id, position, node_id)) = stack.pop() {
+            let node = tree
+                .get(node_id)
+                .ok_or_else(|| StorageError::InvalidData(format!("missing node {node_id}")))?;
+            let (kind_str, data_json) = match &node.kind {
+                NodeKind::Folder(folder) => {
+                    let payload = FolderData {
+                        settings: folder.settings.clone(),
+                        expanded: folder.expanded,
+                    };
+                    ("folder", serde_json::to_string(&payload)?)
+                }
+                NodeKind::Connection(connection) => {
+                    ("connection", serde_json::to_string(connection)?)
+                }
+            };
+
+            tx.execute(
+                "INSERT INTO nodes (id, parent_id, position, name, kind, data, icon, is_favorite) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    node.id.0.to_string(),
+                    parent_id.map(|p| p.0.to_string()),
+                    position as i64,
+                    node.name,
+                    kind_str,
+                    data_json,
+                    node.icon,
+                    node.is_favorite,
+                ],
+            )?;
+
+            if let NodeKind::Folder(folder) = &node.kind {
+                for (child_pos, &child_id) in folder.children.iter().enumerate().rev() {
+                    stack.push((Some(node.id), child_pos, child_id));
+                }
+            }
+        }
+        // Deleted hosts leave the recent list.
+        tx.execute(
+            "DELETE FROM recent_connections WHERE node_id NOT IN (SELECT id FROM nodes)",
+            [],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Load and validate the stored connection tree and defaults.
+    pub fn load_tree(&self) -> Result<ConnectionTree> {
+        let defaults: Settings = match self
+            .conn
+            .query_row("SELECT data FROM tree_defaults WHERE id = 1", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()?
+        {
+            Some(json) => serde_json::from_str(&json)?,
+            None => Settings::default(),
+        };
+
+        let mut stmt = self.conn.prepare(
+            "SELECT id, parent_id, name, kind, data, icon, is_favorite FROM nodes ORDER BY parent_id, position",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, bool>(6)?,
+            ))
+        })?;
+
+        let mut nodes_by_id: BTreeMap<NodeId, Node> = BTreeMap::new();
+        let mut child_order: BTreeMap<Option<NodeId>, Vec<NodeId>> = BTreeMap::new();
+
+        for row in rows {
+            let (id_str, parent_str, name, kind_str, data_json, icon, is_favorite) = row?;
+            let id = parse_node_id(&id_str)?;
+            let parent = match parent_str {
+                Some(ref s) => Some(parse_node_id(s)?),
+                None => None,
+            };
+
+            let kind = match kind_str.as_str() {
+                "folder" => {
+                    let payload: FolderData = serde_json::from_str(&data_json)?;
+                    NodeKind::Folder(Folder {
+                        settings: payload.settings,
+                        expanded: payload.expanded,
+                        children: Vec::new(),
+                    })
+                }
+                "connection" => {
+                    let conn_data: ConnData = serde_json::from_str(&data_json)?;
+                    NodeKind::Connection(conn_data)
+                }
+                other => {
+                    return Err(StorageError::InvalidData(format!(
+                        "unknown node kind: {other}"
+                    )));
+                }
+            };
+
+            child_order.entry(parent).or_default().push(id);
+            nodes_by_id.insert(
+                id,
+                Node {
+                    id,
+                    parent,
+                    name,
+                    kind,
+                    icon,
+                    is_favorite,
+                },
+            );
+        }
+
+        let roots = child_order.remove(&None).unwrap_or_default();
+        for (parent_opt, children) in child_order {
+            if let Some(parent_id) = parent_opt {
+                let parent_node = nodes_by_id.get_mut(&parent_id).ok_or_else(|| {
+                    StorageError::InvalidData(format!("missing parent node {parent_id}"))
+                })?;
+                if let NodeKind::Folder(folder) = &mut parent_node.kind {
+                    folder.children = children;
+                } else {
+                    return Err(StorageError::InvalidData(format!(
+                        "node {parent_id} is not a folder"
+                    )));
+                }
+            }
+        }
+
+        let all_nodes: Vec<Node> = nodes_by_id.into_values().collect();
+        Ok(ConnectionTree::from_parts(defaults, roots, all_nodes)?)
+    }
+
+    /// Store or overwrite an encrypted credential secret (requires unlocked vault).
+    pub fn put_credential(&self, cref: &CredentialRef, secret: &SecretString) -> Result<()> {
+        let key = self.key()?;
+        let aad = credential_aad(&cref.0);
+        let blob = encrypt_secret(key, secret, &aad)?;
+        let updated_at = unix_timestamp_secs();
+        self.conn.execute(
+            "INSERT INTO credentials (id, secret, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, updated_at = excluded.updated_at",
+            params![cref.0, blob, updated_at],
+        )?;
+        Ok(())
+    }
+
+    /// Retrieve and decrypt a stored credential secret (requires unlocked vault).
+    pub fn get_credential(&self, cref: &CredentialRef) -> Result<Option<SecretString>> {
+        let key = self.key()?;
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = ?1",
+                params![cref.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match blob {
+            Some(bytes) => {
+                let aad = credential_aad(&cref.0);
+                Ok(Some(decrypt_secret(key, &bytes, &aad)?))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Delete a stored credential reference; returns `true` if a row was removed.
+    pub fn delete_credential(&self, cref: &CredentialRef) -> Result<bool> {
+        let affected = self
+            .conn
+            .execute("DELETE FROM credentials WHERE id = ?1", params![cref.0])?;
+        Ok(affected > 0)
+    }
+
+    /// List all stored credential references without decrypting their secrets.
+    pub fn list_credential_refs(&self) -> Result<Vec<CredentialRef>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM credentials ORDER BY id")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut refs = Vec::new();
+        for row in rows {
+            refs.push(CredentialRef(row?));
+        }
+        Ok(refs)
+    }
+
+    /// Replace all stored snippets with `lib`, preserving iteration order.
+    pub fn save_snippets(&mut self, lib: &SnippetLibrary) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM snippets", [])?;
+        for (pos, snippet) in lib.iter().enumerate() {
+            let data = serde_json::to_string(snippet)?;
+            tx.execute(
+                "INSERT INTO snippets (id, position, data) VALUES (?1, ?2, ?3)",
+                params![snippet.id.to_string(), pos as i64, data],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Load all snippets ordered by their persisted position.
+    pub fn load_snippets(&self) -> Result<SnippetLibrary> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT data FROM snippets ORDER BY position")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut lib = SnippetLibrary::default();
+        for row in rows {
+            let snippet: Snippet = serde_json::from_str(&row?)?;
+            lib.add(snippet);
+        }
+        Ok(lib)
+    }
+
+    /// Insert or update a single snippet (new rows are appended at the end).
+    pub fn upsert_snippet(&self, snippet: &Snippet) -> Result<()> {
+        let data = serde_json::to_string(snippet)?;
+        self.conn.execute(
+            "INSERT INTO snippets (id, position, data) \
+             VALUES (?1, COALESCE((SELECT MAX(position) FROM snippets), -1) + 1, ?2) \
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data",
+            params![snippet.id.to_string(), data],
+        )?;
+        Ok(())
+    }
+
+    /// Delete a snippet by identifier; returns `true` if a row was removed.
+    pub fn delete_snippet(&self, id: Uuid) -> Result<bool> {
+        let affected = self.conn.execute(
+            "DELETE FROM snippets WHERE id = ?1",
+            params![id.to_string()],
+        )?;
+        Ok(affected > 0)
+    }
+
+    /// Pinned SSH host key fingerprint (SHA-256) for `host:port`, if trusted before.
+    pub fn known_host(&self, host: &str, port: u16) -> Result<Option<String>> {
+        let fingerprint = self
+            .conn
+            .query_row(
+                "SELECT fingerprint FROM known_hosts WHERE host = ?1 AND port = ?2",
+                params![host.to_ascii_lowercase(), port],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(fingerprint)
+    }
+
+    /// Trust (or replace) the SSH host key fingerprint for `host:port`.
+    pub fn trust_host(&self, host: &str, port: u16, fingerprint: &str) -> Result<()> {
+        if fingerprint.trim().is_empty() {
+            return Err(StorageError::InvalidData(
+                "empty host key fingerprint".into(),
+            ));
+        }
+        self.conn.execute(
+            "INSERT INTO known_hosts (host, port, fingerprint, added_at) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT(host, port) DO UPDATE SET fingerprint = excluded.fingerprint, \
+             added_at = excluded.added_at",
+            params![
+                host.to_ascii_lowercase(),
+                port,
+                fingerprint,
+                unix_timestamp_secs()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Remember a successful connection to `node` (keeps the newest
+    /// [`MAX_RECENT`] entries).
+    pub fn record_recent(&self, node: NodeId) -> Result<()> {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        self.conn.execute(
+            "INSERT INTO recent_connections (node_id, connected_at) VALUES (?1, ?2) \
+             ON CONFLICT(node_id) DO UPDATE SET connected_at = excluded.connected_at",
+            params![node.0.to_string(), now_ms],
+        )?;
+        self.conn.execute(
+            "DELETE FROM recent_connections WHERE node_id NOT IN (SELECT id FROM nodes) \
+             OR node_id NOT IN (SELECT node_id FROM recent_connections \
+             ORDER BY connected_at DESC LIMIT ?1)",
+            params![MAX_RECENT as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Recently connected nodes, newest first, with their Unix time in milliseconds.
+    pub fn recent_connections(&self) -> Result<Vec<(NodeId, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.node_id, r.connected_at FROM recent_connections r \
+             JOIN nodes n ON n.id = r.node_id ORDER BY r.connected_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![MAX_RECENT as i64], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, at) = row?;
+            out.push((parse_node_id(&id)?, at));
+        }
+        Ok(out)
+    }
+
+    /// Forget the pinned host key for `host:port`; returns `true` if one existed.
+    pub fn forget_host(&self, host: &str, port: u16) -> Result<bool> {
+        let affected = self.conn.execute(
+            "DELETE FROM known_hosts WHERE host = ?1 AND port = ?2",
+            params![host.to_ascii_lowercase(), port],
+        )?;
+        Ok(affected > 0)
+    }
+
+    fn key(&self) -> Result<&MasterKey> {
+        self.key.as_ref().ok_or(StorageError::Locked)
+    }
+
+    fn load_meta(&self) -> Result<Option<(String, Vec<u8>)>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT kdf_params, key_verifier FROM vault_meta WHERE id = 1",
+                [],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)),
+            )
+            .optional()?;
+        Ok(row)
+    }
+}
+
+const RECOVERY_KV: &str = "recovery";
+// Part of the stored vault format (like `credential_aad`): never change.
+const RECOVERY_AAD: &[u8] = b"rustremote:recovery";
+/// Crockford base32 alphabet (no I, L, O, U).
+const RECOVERY_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// Recovery key material stored in `app_kv` (no secret in clear).
+#[derive(Serialize, Deserialize)]
+struct RecoveryRecord {
+    /// Argon2id parameters for deriving the recovery key from the code.
+    params: KdfParams,
+    /// Master key encrypted with the recovery key.
+    wrapped_master: Vec<u8>,
+    /// Recovery key encrypted with the master key (to re-wrap on password change).
+    wrapped_recovery: Vec<u8>,
+}
+
+/// 24 random Crockford base32 characters (120 bits), grouped `XXXX-XXXX-…`.
+fn generate_recovery_code() -> SecretString {
+    let random = MasterKey::generate();
+    let mut out = String::with_capacity(29);
+    for (i, byte) in random.as_bytes().iter().take(24).enumerate() {
+        if i > 0 && i % 4 == 0 {
+            out.push('-');
+        }
+        out.push(char::from(RECOVERY_ALPHABET[usize::from(byte & 0x1f)]));
+    }
+    SecretString::new(out)
+}
+
+/// Uppercase, drop separators/spaces and map look-alikes (O→0, I/L→1).
+fn normalize_recovery_code(raw: &str) -> SecretString {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            other => other,
+        })
+        .collect();
+    SecretString::new(cleaned)
+}
+
+fn credential_aad(id: &str) -> Vec<u8> {
+    format!("rustremote:credential:{id}").into_bytes()
+}
+
+fn parse_node_id(raw: &str) -> Result<NodeId> {
+    let uuid = Uuid::parse_str(raw)
+        .map_err(|err| StorageError::InvalidData(format!("invalid node uuid '{raw}': {err}")))?;
+    Ok(NodeId(uuid))
+}
+
+fn unix_timestamp_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Vault;
+    use crate::error::StorageError;
+    use crate::migrations::{migrate, SCHEMA_VERSION};
+    use rusqlite::Connection;
+    use rustremote_core::inherit::Inheritable;
+    use rustremote_core::protocol::Protocol;
+    use rustremote_core::settings::CredentialRef;
+    use rustremote_core::snippet::{Snippet, SnippetLibrary};
+    use rustremote_core::{Connection as ConnData, ConnectionTree, NodeKind};
+    use rustremote_crypto::{CryptoError, KdfParams, MasterKey, SecretString};
+    use uuid::Uuid;
+
+    fn test_kdf_params() -> KdfParams {
+        KdfParams::with_costs(1024, 1, 1, [7; 16])
+    }
+
+    fn unlocked_test_vault() -> Vault {
+        let mut vault = Vault::open_in_memory().expect("open memory vault");
+        vault
+            .initialize_with_params(&SecretString::new("master-pw"), test_kdf_params())
+            .expect("init");
+        vault
+    }
+
+    #[test]
+    fn migrations_are_idempotent() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        migrate(&mut conn).expect("first migrate");
+        migrate(&mut conn).expect("second migrate");
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn vault_init_unlock_lock_and_key_verification() {
+        let mut vault = Vault::open_in_memory().expect("open");
+        assert!(!vault.is_initialized().expect("not init"));
+        assert!(matches!(
+            vault.unlock(&SecretString::new("pw")),
+            Err(StorageError::NotInitialized)
+        ));
+
+        let pw = SecretString::new("correct-master");
+        vault
+            .initialize_with_params(&pw, test_kdf_params())
+            .expect("init");
+        assert!(vault.is_initialized().expect("init"));
+        assert!(vault.is_unlocked());
+        assert!(matches!(
+            vault.initialize_with_params(&pw, test_kdf_params()),
+            Err(StorageError::AlreadyInitialized)
+        ));
+
+        let saved_key = vault.master_key().expect("key").clone();
+        vault.lock();
+        assert!(!vault.is_unlocked());
+
+        assert!(matches!(
+            vault.get_credential(&CredentialRef("a".into())),
+            Err(StorageError::Locked)
+        ));
+        assert!(matches!(
+            vault.unlock(&SecretString::new("wrong")),
+            Err(StorageError::WrongPassword)
+        ));
+        vault.unlock(&pw).expect("unlock ok");
+        assert!(vault.is_unlocked());
+
+        vault.lock();
+        assert!(matches!(
+            vault.unlock_with_key(MasterKey::generate()),
+            Err(StorageError::WrongPassword)
+        ));
+        vault.unlock_with_key(saved_key).expect("unlock with key");
+        assert!(vault.is_unlocked());
+    }
+
+    #[test]
+    fn credentials_are_encrypted_and_aad_bound() {
+        let vault = unlocked_test_vault();
+        let ref_a = CredentialRef("cred-a".into());
+        let ref_b = CredentialRef("cred-b".into());
+
+        vault
+            .put_credential(&ref_a, &SecretString::new("alpha-secret"))
+            .expect("put a");
+        vault
+            .put_credential(&ref_b, &SecretString::new("beta-secret"))
+            .expect("put b");
+
+        assert_eq!(
+            vault
+                .get_credential(&ref_a)
+                .expect("get a")
+                .expect("present")
+                .expose(),
+            "alpha-secret"
+        );
+
+        // Overwrite
+        vault
+            .put_credential(&ref_a, &SecretString::new("alpha-v2"))
+            .expect("overwrite a");
+        assert_eq!(
+            vault
+                .get_credential(&ref_a)
+                .expect("get a v2")
+                .expect("present")
+                .expose(),
+            "alpha-v2"
+        );
+
+        // Ciphertext on disk must not contain plaintext
+        let raw_a: Vec<u8> = vault
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = 'cred-a'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("raw a");
+        assert!(!raw_a.windows(b"alpha-v2".len()).any(|w| w == b"alpha-v2"));
+
+        // Swapping blobs across rows must fail AAD verification
+        let raw_b: Vec<u8> = vault
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = 'cred-b'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("raw b");
+        vault
+            .conn
+            .execute(
+                "UPDATE credentials SET secret = ?1 WHERE id = 'cred-a'",
+                [raw_b],
+            )
+            .expect("swap");
+        assert!(matches!(
+            vault.get_credential(&ref_a),
+            Err(StorageError::Crypto(CryptoError::Decryption))
+        ));
+
+        assert_eq!(
+            vault.list_credential_refs().expect("list"),
+            vec![ref_a.clone(), ref_b]
+        );
+        assert!(vault.delete_credential(&ref_a).expect("delete first"));
+        assert!(!vault.delete_credential(&ref_a).expect("delete second"));
+    }
+
+    #[test]
+    fn favorites_and_recent_connections() {
+        let mut vault = unlocked_test_vault();
+        let mut tree = ConnectionTree::new();
+        let mut ids = Vec::new();
+        for i in 0..12 {
+            let conn = ConnData {
+                host: format!("10.0.0.{i}"),
+                ..ConnData::default()
+            };
+            ids.push(
+                tree.add_connection(None, format!("h{i}"), conn)
+                    .expect("add"),
+            );
+        }
+        tree.get_mut(ids[3]).expect("node").is_favorite = true;
+        vault.save_tree(&tree).expect("save");
+        let loaded = vault.load_tree().expect("load");
+        assert!(loaded.get(ids[3]).expect("fav").is_favorite);
+        assert!(!loaded.get(ids[4]).expect("other").is_favorite);
+
+        for id in &ids {
+            vault.record_recent(*id).expect("record");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        vault.record_recent(ids[0]).expect("again");
+        let recent: Vec<super::NodeId> = vault
+            .recent_connections()
+            .expect("recent")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(recent.len(), super::MAX_RECENT);
+        assert_eq!(recent[0], ids[0]);
+        assert_eq!(recent[1], ids[11]);
+
+        // Deleting a host drops it from the list.
+        let mut tree = vault.load_tree().expect("load");
+        tree.remove(ids[11]).expect("remove");
+        vault.save_tree(&tree).expect("save");
+        let recent = vault.recent_connections().expect("recent");
+        assert!(recent.iter().all(|(id, _)| *id != ids[11]));
+        assert_eq!(recent.len(), super::MAX_RECENT - 1);
+    }
+
+    #[test]
+    fn tree_round_trip_and_replace_on_save() {
+        let mut vault = unlocked_test_vault();
+        let mut tree = ConnectionTree::new();
+        tree.defaults_mut().username = Inheritable::Value(Some("default-user".into()));
+
+        let prod = tree.add_folder(None, "Prod").expect("prod");
+        if let Some(NodeKind::Folder(folder)) = tree.get_mut(prod).map(|n| &mut n.kind) {
+            folder.expanded = true;
+            folder.settings.auto_open_sftp = Inheritable::Value(true);
+        }
+        let sub = tree.add_folder(Some(prod), "EU").expect("sub");
+        let mut c1 = ConnData {
+            host: "10.0.1.5".into(),
+            port: Some(2222),
+            description: Some("primary".into()),
+            ..ConnData::default()
+        };
+        c1.settings.protocol = Inheritable::Value(Protocol::Ssh);
+        let c1_id = tree.add_connection(Some(sub), "web-01", c1).expect("c1");
+        if let Some(node) = tree.get_mut(c1_id) {
+            node.icon = Some("fortigate".into());
+        }
+
+        vault.save_tree(&tree).expect("save tree");
+        let loaded = vault.load_tree().expect("load tree");
+        assert_eq!(loaded, tree);
+        assert_eq!(
+            loaded.get(c1_id).and_then(|n| n.icon.as_deref()),
+            Some("fortigate")
+        );
+
+        tree.remove(c1_id).expect("remove");
+        vault.save_tree(&tree).expect("resave");
+        let loaded_after = vault.load_tree().expect("reload");
+        assert_eq!(loaded_after, tree);
+        assert!(loaded_after.get(c1_id).is_none());
+    }
+
+    #[test]
+    fn reorder_duplicate_and_expanded_survive_reload() {
+        let mut vault = unlocked_test_vault();
+        let mut tree = ConnectionTree::new();
+        let f = tree.add_folder(None, "Prod").expect("folder");
+        let a = tree
+            .add_connection(Some(f), "a", ConnData::default())
+            .expect("a");
+        let b = tree
+            .add_connection(Some(f), "b", ConnData::default())
+            .expect("b");
+        tree.move_node(b, Some(f), Some(0)).expect("reorder");
+        tree.set_expanded(f, true).expect("expand");
+        let (copy, _) = tree.duplicate_node(f).expect("duplicate");
+        tree.set_expanded(copy, false).expect("collapse copy");
+
+        vault.save_tree(&tree).expect("save");
+        let loaded = vault.load_tree().expect("load");
+        assert_eq!(loaded, tree);
+        assert_eq!(loaded.children(Some(f)).expect("children"), &[b, a]);
+        assert_eq!(loaded.roots(), &[f, copy]);
+    }
+
+    #[test]
+    fn snippets_crud_and_ordering() {
+        let mut vault = unlocked_test_vault();
+        let mut lib = SnippetLibrary::default();
+        let s1 = Snippet::new("First", "ls -la");
+        let s2 = Snippet::new("Second", "df -h");
+        let s1_id = lib.add(s1.clone());
+        let s2_id = lib.add(s2);
+
+        vault.save_snippets(&lib).expect("save snippets");
+        let loaded = vault.load_snippets().expect("load snippets");
+        let ids: Vec<Uuid> = loaded.iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![s1_id, s2_id]);
+
+        let mut s1_updated = s1;
+        s1_updated.command = "ls -lah".into();
+        vault.upsert_snippet(&s1_updated).expect("update s1");
+
+        let s3 = Snippet::new("Third", "free -m");
+        let s3_id = s3.id;
+        vault.upsert_snippet(&s3).expect("insert s3");
+
+        let after_upsert = vault.load_snippets().expect("reload");
+        let ids_after: Vec<Uuid> = after_upsert.iter().map(|s| s.id).collect();
+        assert_eq!(ids_after, vec![s1_id, s2_id, s3_id]);
+        assert_eq!(after_upsert.get(s1_id).expect("s1").command, "ls -lah");
+
+        assert!(vault.delete_snippet(s2_id).expect("delete s2"));
+        assert!(!vault.delete_snippet(s2_id).expect("delete missing"));
+    }
+
+    #[test]
+    fn file_backed_vault_persists_across_reopen() {
+        let base = std::env::temp_dir().join(format!("rustremote-test-{}.sqlite", Uuid::new_v4()));
+        let pw = SecretString::new("file-vault-pw");
+        let cref = CredentialRef("ssh-prod".into());
+
+        let mut tree = ConnectionTree::new();
+        tree.add_connection(
+            None,
+            "prod-01",
+            ConnData {
+                host: "prod.example.com".into(),
+                ..ConnData::default()
+            },
+        )
+        .expect("conn");
+
+        {
+            let mut vault = Vault::open(&base).expect("open file vault");
+            vault
+                .initialize_with_params(&pw, test_kdf_params())
+                .expect("init");
+            vault.save_tree(&tree).expect("save tree");
+            vault
+                .put_credential(&cref, &SecretString::new("top-secret"))
+                .expect("put cred");
+        }
+
+        {
+            let mut vault = Vault::open(&base).expect("reopen file vault");
+            assert!(vault.is_initialized().expect("init check"));
+            assert!(!vault.is_unlocked());
+            assert_eq!(vault.load_tree().expect("load tree"), tree);
+            vault.unlock(&pw).expect("unlock");
+            assert_eq!(
+                vault
+                    .get_credential(&cref)
+                    .expect("get cred")
+                    .expect("present")
+                    .expose(),
+                "top-secret"
+            );
+        }
+
+        for suffix in ["", "-wal", "-shm"] {
+            let path = format!("{}{suffix}", base.display());
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn known_hosts_trust_replace_and_forget() {
+        let vault = Vault::open_in_memory().expect("open");
+        assert_eq!(vault.known_host("Srv.Example", 22).expect("query"), None);
+        vault
+            .trust_host("Srv.Example", 22, "SHA256:aaa")
+            .expect("trust");
+        assert_eq!(
+            vault
+                .known_host("srv.example", 22)
+                .expect("query")
+                .as_deref(),
+            Some("SHA256:aaa")
+        );
+        assert_eq!(vault.known_host("srv.example", 2222).expect("query"), None);
+        vault
+            .trust_host("srv.example", 22, "SHA256:bbb")
+            .expect("replace");
+        assert_eq!(
+            vault
+                .known_host("srv.example", 22)
+                .expect("query")
+                .as_deref(),
+            Some("SHA256:bbb")
+        );
+        assert!(vault.trust_host("srv.example", 22, " ").is_err());
+        assert!(vault.forget_host("srv.example", 22).expect("forget"));
+        assert!(!vault.forget_host("srv.example", 22).expect("forget again"));
+    }
+
+    #[test]
+    fn app_settings_default_round_trip_and_work_while_locked() {
+        let mut vault = unlocked_test_vault();
+        assert_eq!(
+            vault.load_app_settings().unwrap(),
+            rustremote_core::AppSettings::default()
+        );
+        let mut s = rustremote_core::AppSettings::default();
+        s.terminal.font_size = 99;
+        s.security.auto_lock_minutes = 10;
+        let stored = vault.save_app_settings(s).unwrap();
+        assert_eq!(stored.terminal.font_size, 32);
+        vault.lock();
+        assert_eq!(vault.load_app_settings().unwrap(), stored);
+        // Older/newer JSON shapes still load.
+        vault
+            .set_value("settings", r#"{"general":{"theme":"light"},"unknown":1}"#)
+            .unwrap();
+        let loaded = vault.load_app_settings().unwrap();
+        assert_eq!(loaded.general.theme, "light");
+        assert_eq!(loaded.terminal.scrollback, 5000);
+    }
+
+    /// Telnet was removed from the app; vaults written before still hold it.
+    #[test]
+    fn old_telnet_record_still_loads_and_can_be_changed() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let mut tree = vault.load_tree().unwrap();
+        let id = tree
+            .add_connection(None, "old", rustremote_core::Connection::default())
+            .unwrap();
+        vault.save_tree(&tree).unwrap();
+        let data: String = vault
+            .conn
+            .query_row("SELECT data FROM nodes", [], |r| r.get(0))
+            .unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&data).unwrap();
+        json["settings"]["protocol"] = serde_json::json!({ "value": "telnet" });
+        vault
+            .conn
+            .execute("UPDATE nodes SET data = ?1", [json.to_string()])
+            .unwrap();
+
+        let mut tree = vault.load_tree().unwrap();
+        let protocol = |tree: &ConnectionTree| tree.resolve_settings(id).unwrap().protocol;
+        assert_eq!(protocol(&tree), rustremote_core::Protocol::Telnet);
+        tree.get_mut(id).unwrap().settings_mut().protocol =
+            rustremote_core::Inheritable::Value(rustremote_core::Protocol::Ssh);
+        vault.save_tree(&tree).unwrap();
+        assert_eq!(
+            protocol(&vault.load_tree().unwrap()),
+            rustremote_core::Protocol::Ssh
+        );
+    }
+
+    #[test]
+    fn change_password_reencrypts_credentials() {
+        let mut vault = unlocked_test_vault();
+        let cref = CredentialRef("conn:a".into());
+        vault
+            .put_credential(&cref, &SecretString::new("secret-1"))
+            .unwrap();
+        assert!(matches!(
+            vault.change_password_with_params(
+                &SecretString::new("wrong"),
+                &SecretString::new("new-pw"),
+                test_kdf_params()
+            ),
+            Err(StorageError::WrongPassword)
+        ));
+        vault
+            .change_password_with_params(
+                &SecretString::new("master-pw"),
+                &SecretString::new("new-pw"),
+                KdfParams::with_costs(1024, 1, 1, [9; 16]),
+            )
+            .unwrap();
+        assert_eq!(
+            vault.get_credential(&cref).unwrap().unwrap().expose(),
+            "secret-1"
+        );
+        vault.lock();
+        assert!(matches!(
+            vault.unlock(&SecretString::new("master-pw")),
+            Err(StorageError::WrongPassword)
+        ));
+        vault.unlock(&SecretString::new("new-pw")).unwrap();
+        assert_eq!(
+            vault.get_credential(&cref).unwrap().unwrap().expose(),
+            "secret-1"
+        );
+    }
+
+    #[test]
+    fn recovery_key_resets_password_and_survives_password_change() {
+        let mut vault = unlocked_test_vault();
+        let cref = CredentialRef("conn:a".into());
+        vault
+            .put_credential(&cref, &SecretString::new("s3cret"))
+            .expect("put");
+        assert!(!vault.has_recovery_key().expect("has"));
+        let code = vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        assert_eq!(code.expose().len(), 29);
+        assert!(vault.has_recovery_key().expect("has"));
+
+        // A later password change keeps the recovery key usable.
+        vault
+            .change_password_with_params(
+                &SecretString::new("master-pw"),
+                &SecretString::new("second-pw"),
+                test_kdf_params(),
+            )
+            .expect("change");
+        vault.lock();
+
+        let wrong = SecretString::new("0000-0000-0000-0000-0000-0000");
+        assert!(matches!(
+            vault.recover_with_key_params(&wrong, &SecretString::new("x"), test_kdf_params()),
+            Err(StorageError::WrongPassword)
+        ));
+        let typed = SecretString::new(code.expose().to_lowercase().replace('-', " "));
+        vault
+            .recover_with_key_params(&typed, &SecretString::new("third-pw"), test_kdf_params())
+            .expect("recover");
+        assert_eq!(
+            vault
+                .get_credential(&cref)
+                .expect("get")
+                .expect("some")
+                .expose(),
+            "s3cret"
+        );
+        vault.lock();
+        vault
+            .unlock(&SecretString::new("third-pw"))
+            .expect("unlock new");
+        assert!(vault.unlock(&SecretString::new("second-pw")).is_err());
+    }
+
+    #[test]
+    fn reset_backs_up_and_wipes_vault() {
+        let dir = std::env::temp_dir().join(format!("rustremote-reset-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let mut vault = Vault::open(dir.join("v.db")).expect("open");
+        vault
+            .initialize_with_params(&SecretString::new("pw"), test_kdf_params())
+            .expect("init");
+        let mut tree = ConnectionTree::new();
+        tree.add_folder(None, "F").expect("folder");
+        vault.save_tree(&tree).expect("save");
+        vault
+            .save_app_settings(rustremote_core::AppSettings::default())
+            .expect("settings");
+
+        let backup = dir.join("v.db.bak");
+        vault.reset(&backup).expect("reset");
+        assert!(!vault.is_initialized().expect("init?"));
+        assert!(!vault.is_unlocked());
+        assert_eq!(vault.load_tree().expect("tree").nodes().count(), 0);
+        assert!(vault.get_value("settings").expect("kv").is_some());
+
+        let mut old = Vault::open(&backup).expect("open backup");
+        old.unlock(&SecretString::new("pw")).expect("unlock backup");
+        assert_eq!(old.load_tree().expect("tree").nodes().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn first_run_without_password() {
+        let mut vault = Vault::open_in_memory().expect("open");
+        vault
+            .initialize_passwordless_with_params(test_kdf_params())
+            .expect("init");
+        assert!(vault.is_passwordless().expect("flag"));
+        vault.lock();
+        assert!(vault.unlock_passwordless().expect("unlock"));
+        assert!(vault.is_unlocked());
+    }
+
+    #[test]
+    fn passwordless_mode_round_trip_keeps_credentials() {
+        let mut vault = unlocked_test_vault();
+        let cref = CredentialRef("c1".into());
+        vault
+            .put_credential(&cref, &SecretString::new("s3cret"))
+            .expect("put");
+        assert!(!vault.unlock_passwordless().expect("not passwordless"));
+        assert!(matches!(
+            vault.remove_password_with_params(&SecretString::new("wrong"), test_kdf_params()),
+            Err(StorageError::WrongPassword)
+        ));
+        vault
+            .remove_password_with_params(&SecretString::new("master-pw"), test_kdf_params())
+            .expect("remove");
+        assert!(vault.is_passwordless().expect("flag"));
+        vault.lock();
+        assert!(vault.unlock_passwordless().expect("auto unlock"));
+        assert_eq!(
+            vault
+                .get_credential(&cref)
+                .expect("get")
+                .expect("some")
+                .expose(),
+            "s3cret"
+        );
+        vault
+            .set_password_from_passwordless_with_params(
+                &SecretString::new("new-master"),
+                test_kdf_params(),
+            )
+            .expect("set password");
+        assert!(!vault.is_passwordless().expect("flag"));
+        vault.lock();
+        assert!(!vault.unlock_passwordless().expect("needs password"));
+        vault
+            .unlock(&SecretString::new("new-master"))
+            .expect("unlock");
+        assert_eq!(
+            vault
+                .get_credential(&cref)
+                .expect("get")
+                .expect("some")
+                .expose(),
+            "s3cret"
+        );
+    }
+
+    /// These texts are baked into stored vaults: changing one would make
+    /// existing data unreadable.
+    #[test]
+    fn stored_format_constants_are_frozen() {
+        assert_eq!(
+            super::passwordless_secret().expose(),
+            "rustremote-passwordless-mode"
+        );
+        assert_eq!(super::RECOVERY_AAD, b"rustremote:recovery");
+        assert_eq!(super::credential_aad("x"), b"rustremote:credential:x");
+    }
+}

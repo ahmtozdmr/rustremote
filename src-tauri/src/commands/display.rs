@@ -1,0 +1,733 @@
+//! Graphical remote desktop tabs: embedded RDP (IronRDP), VNC, and external RDP clients.
+//!
+//! Frames are pushed to the UI over a Tauri [`Channel`] as raw binary messages
+//! (little-endian `u16` fields) to avoid JSON-encoding pixel data:
+//!
+//! | kind | layout |
+//! |---|---|
+//! | `1` resize | `w, h` |
+//! | `2` rect | `x, y, w, h, rgba...` |
+//! | `3` copy | `src_x, src_y, dst_x, dst_y, w, h` |
+//! | `4` closed | UTF-8 reason |
+//! | `5` bell | — |
+//! | `6` file copy | JSON [`TransferEvent`] |
+//!
+//! RDP clipboard text never crosses the IPC bridge: remote text is written to
+//! the OS clipboard here, and local text is read here on `clipboardSync`.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::time::{Duration, Instant};
+
+use rustremote_core::protocol::RdpMode;
+use rustremote_core::Protocol;
+use rustremote_proto_rdp::{
+    launch_mstsc, EmbeddedRdpSession, ExternalRdpSession, FileTransfer, RdpConnectConfig, RdpEvent,
+    RdpInput, RdpMouseButton, TransferDirection, TransferState,
+};
+use rustremote_proto_vnc::{VncClientEvent, VncConnectConfig, VncInput, VncSession};
+use serde::{Deserialize, Serialize};
+use tauri::ipc::{Channel, Response};
+use tauri::State;
+use uuid::Uuid;
+
+use crate::error::{AppError, AppResult};
+use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
+use crate::target::{Endpoint, TargetDto};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How often the local clipboard is checked while an embedded RDP session runs.
+const CLIPBOARD_POLL: Duration = Duration::from_millis(1000);
+/// Stack size of the embedded RDP session thread.
+const RDP_THREAD_STACK: usize = 16 * 1024 * 1024;
+
+const KIND_RESIZE: u8 = 1;
+const KIND_RECT: u8 = 2;
+const KIND_COPY: u8 = 3;
+const KIND_CLOSED: u8 = 4;
+const KIND_BELL: u8 = 5;
+const KIND_TRANSFER: u8 = 6;
+
+/// Shortest time between two progress reports of one file copy.
+const TRANSFER_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Progress of an RDP clipboard file copy as the UI gets it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferEvent<'a> {
+    session_id: Uuid,
+    #[serde(flatten)]
+    transfer: &'a FileTransfer,
+}
+
+/// Turns file copy events into messages and leaves out progress that comes too fast.
+struct TransferReporter {
+    session_id: Uuid,
+    last: Option<Instant>,
+}
+
+impl TransferReporter {
+    fn message(&mut self, transfer: &FileTransfer, now: Instant) -> Option<Vec<u8>> {
+        if transfer.state == TransferState::Progress {
+            if self
+                .last
+                .is_some_and(|last| now.duration_since(last) < TRANSFER_INTERVAL)
+            {
+                return None;
+            }
+            self.last = Some(now);
+        }
+        let event = TransferEvent {
+            session_id: self.session_id,
+            transfer,
+        };
+        serde_json::to_vec(&event).ok()
+    }
+}
+
+fn message(kind: u8, fields: &[u16], tail: &[u8]) -> Response {
+    let mut buf = Vec::with_capacity(1 + fields.len() * 2 + tail.len());
+    buf.push(kind);
+    for field in fields {
+        buf.extend_from_slice(&field.to_le_bytes());
+    }
+    buf.extend_from_slice(tail);
+    Response::new(buf)
+}
+
+/// Rect message with the alpha channel forced opaque (VNC servers send 0 there).
+fn rect_message(x: u16, y: u16, w: u16, h: u16, mut rgba: Vec<u8>) -> Response {
+    for px in rgba.chunks_exact_mut(4) {
+        px[3] = 0xFF;
+    }
+    message(KIND_RECT, &[x, y, w, h], &rgba)
+}
+
+/// Result of opening a graphical connection.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DisplayOpened {
+    /// Embedded session rendered inside the tab.
+    Embedded {
+        /// Session id for input / close commands.
+        #[serde(rename = "sessionId")]
+        session_id: String,
+    },
+    /// An external client window was launched; nothing to render in a tab.
+    External {
+        /// Launched program name.
+        program: String,
+    },
+}
+
+enum Plan {
+    Rdp(RdpConnectConfig),
+    Vnc(VncConnectConfig),
+}
+
+fn plan_for(ep: Endpoint) -> AppResult<Plan> {
+    match ep.protocol {
+        Protocol::Rdp => Ok(Plan::Rdp(RdpConnectConfig {
+            host: ep.host,
+            port: ep.port,
+            username: ep.username.unwrap_or_default(),
+            password: ep.password.unwrap_or_default(),
+            domain: ep.domain,
+            mode: ep.rdp_mode,
+            resolution: ep.rdp_resolution,
+            nla: !ep.rdp_no_nla,
+            connect_timeout: CONNECT_TIMEOUT,
+            client_name: "RustRemote".into(),
+        })),
+        Protocol::Vnc => Ok(Plan::Vnc(VncConnectConfig {
+            host: ep.host,
+            port: ep.port,
+            password: ep.password,
+            view_only: ep.vnc_view_only,
+            allow_shared: true,
+            connect_timeout: CONNECT_TIMEOUT,
+        })),
+        other => Err(AppError::Invalid(format!(
+            "{other:?} is not a display protocol"
+        ))),
+    }
+}
+
+/// Boxed `Send` future.
+type SendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Erase a future's type behind an explicit `Send` box (see [`launch_external`]).
+fn boxed_send<'a, T>(fut: impl Future<Output = T> + Send + 'a) -> SendFuture<'a, T> {
+    Box::pin(fut)
+}
+
+/// Run an embedded IronRDP session on a dedicated thread with its own runtime.
+///
+/// IronRDP's connect future is not `Send` for every lifetime (it borrows `&str`
+/// across awaits), so it cannot be spawned on Tauri's multi-threaded runtime.
+/// The thread lives until the session ends, forwarding frames to the UI.
+async fn spawn_embedded_rdp(
+    session_id: Uuid,
+    config: RdpConnectConfig,
+    width: u16,
+    height: u16,
+    on_frame: Channel<Response>,
+) -> AppResult<EmbeddedRdpSession> {
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("rustremote-rdp".into())
+        // The CredSSP/NLA handshake (sspi) and IronRDP's connect futures are
+        // stack hungry, especially in debug builds on Windows; a stack
+        // overflow there aborts the whole application.
+        .stack_size(RDP_THREAD_STACK)
+        .spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(err) => {
+                    let _ = ready_tx.send(Err(AppError::Io(err.to_string())));
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                // Held for the session so the X11/Wayland selection stays owned.
+                let mut clipboard: Option<arboard::Clipboard> = None;
+                let connected =
+                    EmbeddedRdpSession::connect(config, width.max(320), height.max(200)).await;
+                let (session, mut events) = match connected {
+                    Ok((session, events)) => {
+                        if ready_tx.send(Ok(session.clone())).is_err() {
+                            return;
+                        }
+                        (session, events)
+                    }
+                    Err(err) => {
+                        let _ = ready_tx.send(Err(err.into()));
+                        return;
+                    }
+                };
+                // Light polling of the local clipboard so text copied elsewhere is
+                // offered to the remote without waiting for a focus/paste event.
+                let mut poll = tokio::time::interval(CLIPBOARD_POLL);
+                let mut last_seen: Option<LocalClip> = None;
+                let mut transfers = TransferReporter {
+                    session_id,
+                    last: None,
+                };
+                loop {
+                    let event = tokio::select! {
+                        event = events.recv() => event,
+                        _ = poll.tick() => {
+                            if clipboard.is_none() {
+                                clipboard = arboard::Clipboard::new().ok();
+                            }
+                            let current = clipboard.as_mut().and_then(read_clip);
+                            if let Some(current) = current {
+                                if last_seen.as_ref() != Some(&current) {
+                                    let input = current.to_input();
+                                    last_seen = Some(current);
+                                    if session.send_input(input).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                    };
+                    let Some(event) = event else { break };
+                    let msg = match event {
+                        RdpEvent::Connected { width, height } => {
+                            message(KIND_RESIZE, &[width, height], &[])
+                        }
+                        RdpEvent::FrameUpdate(f) => {
+                            rect_message(f.x, f.y, f.width, f.height, f.rgba)
+                        }
+                        RdpEvent::ClipboardText(text) => {
+                            last_seen =
+                                Some(LocalClip::Text(zeroize::Zeroizing::new(text.clone())));
+                            write_local_clipboard(&mut clipboard, text);
+                            continue;
+                        }
+                        RdpEvent::ClipboardFiles(paths) => {
+                            write_local_files(&mut clipboard, &paths);
+                            last_seen = Some(LocalClip::Files(paths));
+                            continue;
+                        }
+                        RdpEvent::FileTransfer(transfer) => {
+                            match transfers.message(&transfer, Instant::now()) {
+                                Some(json) => message(KIND_TRANSFER, &[], &json),
+                                None => continue,
+                            }
+                        }
+                        RdpEvent::Terminated { reason } => {
+                            let _ = on_frame.send(message(KIND_CLOSED, &[], reason.as_bytes()));
+                            return;
+                        }
+                    };
+                    if on_frame.send(msg).is_err() {
+                        return;
+                    }
+                }
+                let _ = on_frame.send(message(KIND_CLOSED, &[], b"closed"));
+            });
+        })
+        .map_err(|err| AppError::Io(err.to_string()))?;
+    ready_rx.await.map_err(|_| AppError::Join)?
+}
+
+/// Put remote clipboard text on the local clipboard (content is never logged).
+fn write_local_clipboard(slot: &mut Option<arboard::Clipboard>, text: String) {
+    let text = zeroize::Zeroizing::new(text);
+    if slot.is_none() {
+        *slot = arboard::Clipboard::new().ok();
+    }
+    if let Some(clipboard) = slot.as_mut() {
+        if clipboard.set_text(text.as_str()).is_err() {
+            // The clipboard owner may have gone away; retry once with a fresh handle.
+            *slot = arboard::Clipboard::new().ok();
+            if let Some(clipboard) = slot.as_mut() {
+                let _ = clipboard.set_text(text.as_str());
+            }
+        }
+    }
+}
+
+/// Put files downloaded from the remote clipboard on the local clipboard.
+fn write_local_files(slot: &mut Option<arboard::Clipboard>, paths: &[std::path::PathBuf]) {
+    if slot.is_none() {
+        *slot = arboard::Clipboard::new().ok();
+    }
+    if let Some(clipboard) = slot.as_mut() {
+        if clipboard.set().file_list(paths).is_err() {
+            *slot = arboard::Clipboard::new().ok();
+            if let Some(clipboard) = slot.as_mut() {
+                let _ = clipboard.set().file_list(paths);
+            }
+        }
+    }
+}
+
+/// What the local clipboard holds, as far as RDP redirection is concerned.
+#[derive(PartialEq, Eq)]
+enum LocalClip {
+    Text(zeroize::Zeroizing<String>),
+    Files(Vec<std::path::PathBuf>),
+}
+
+impl LocalClip {
+    fn to_input(&self) -> RdpInput {
+        match self {
+            Self::Text(text) => RdpInput::ClipboardText {
+                text: text.as_str().to_owned(),
+            },
+            Self::Files(paths) => RdpInput::ClipboardFiles {
+                paths: paths.clone(),
+            },
+        }
+    }
+}
+
+/// Read local files (preferred, e.g. copied in Explorer) or text.
+fn read_clip(clipboard: &mut arboard::Clipboard) -> Option<LocalClip> {
+    match clipboard.get().file_list() {
+        Ok(paths) if !paths.is_empty() => Some(LocalClip::Files(paths)),
+        _ => clipboard
+            .get_text()
+            .ok()
+            .map(|t| LocalClip::Text(zeroize::Zeroizing::new(t))),
+    }
+}
+
+/// Read the local clipboard (files or text), if any.
+async fn read_local_clipboard() -> Option<LocalClip> {
+    tauri::async_runtime::spawn_blocking(|| read_clip(&mut arboard::Clipboard::new().ok()?))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Launch mstsc. Boxed with an explicit `Send` bound to sidestep a rustc
+/// higher-ranked lifetime limitation with `&RdpConnectConfig` futures.
+fn launch_external(
+    config: RdpConnectConfig,
+) -> SendFuture<'static, AppResult<(ExternalRdpSession, String)>> {
+    Box::pin(async move { Ok((launch_mstsc(&config).await?, "mstsc.exe".to_owned())) })
+}
+
+/// Launch mstsc and return its program name; the client then runs on its own.
+async fn start_mstsc(config: RdpConnectConfig) -> AppResult<String> {
+    let (mut child, program) = launch_external(config).await?;
+    // Reap the child so the cmdkey entry is removed when mstsc exits.
+    tauri::async_runtime::spawn(async move {
+        let _ = child.wait().await;
+    });
+    Ok(program)
+}
+
+/// Connect a display plan. `Ok(Err(program))` means an external client was launched.
+async fn connect(
+    session_id: Uuid,
+    plan: Plan,
+    width: u16,
+    height: u16,
+    on_frame: Channel<Response>,
+) -> AppResult<Result<DisplayHandle, String>> {
+    let handle = match plan {
+        Plan::Rdp(config) => match config.mode {
+            RdpMode::ExternalMstsc => {
+                return Ok(Err(start_mstsc(config).await?));
+            }
+            RdpMode::Embedded => {
+                let session =
+                    spawn_embedded_rdp(session_id, config, width, height, on_frame).await?;
+                DisplayHandle::Rdp(session)
+            }
+        },
+        Plan::Vnc(config) => {
+            let (session, mut events) = boxed_send(VncSession::connect(config)).await?;
+            tauri::async_runtime::spawn(async move {
+                while let Some(event) = events.recv().await {
+                    let msg = match event {
+                        VncClientEvent::Resolution { width, height } => {
+                            message(KIND_RESIZE, &[width, height], &[])
+                        }
+                        VncClientEvent::FrameUpdate { rect, rgba } => {
+                            rect_message(rect.x, rect.y, rect.width, rect.height, rgba)
+                        }
+                        VncClientEvent::CopyRect { src_x, src_y, dst } => message(
+                            KIND_COPY,
+                            &[src_x, src_y, dst.x, dst.y, dst.width, dst.height],
+                            &[],
+                        ),
+                        VncClientEvent::Bell => message(KIND_BELL, &[], &[]),
+                        VncClientEvent::ClipboardText(_) => continue,
+                        VncClientEvent::Disconnected { reason } => {
+                            let _ = on_frame.send(message(KIND_CLOSED, &[], reason.as_bytes()));
+                            return;
+                        }
+                    };
+                    if on_frame.send(msg).is_err() {
+                        return;
+                    }
+                }
+                let _ = on_frame.send(message(KIND_CLOSED, &[], b"closed"));
+            });
+            DisplayHandle::Vnc(session)
+        }
+    };
+    Ok(Ok(handle))
+}
+
+/// Open an RDP or VNC connection node.
+///
+/// Embedded sessions stream frames to `on_frame`; external RDP modes launch the
+/// native client window and return immediately.
+#[tauri::command]
+pub async fn display_open(
+    target: TargetDto,
+    width: u16,
+    height: u16,
+    on_frame: Channel<Response>,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> AppResult<DisplayOpened> {
+    // One-time password typed at the prompt (not stored); zeroized on drop.
+    let password = password.map(zeroize::Zeroizing::new);
+    let mut plan = with_vault(state.vault_slot(), move |vault| {
+        plan_for(crate::target::resolve(vault, target)?)
+    })
+    .await?;
+    if let Plan::Rdp(cfg) = &mut plan {
+        // Embedded RDP with NLA cannot log on without a password; mstsc asks itself.
+        if matches!(cfg.mode, RdpMode::Embedded) && cfg.password.is_empty() {
+            match password.filter(|p| !p.is_empty()) {
+                Some(pw) => cfg.password = pw,
+                None => return Err(AppError::PasswordRequired),
+            }
+        }
+    }
+    let session_id = Uuid::new_v4();
+    // Connect on a spawned task: IronRDP's connect future trips a rustc
+    // higher-ranked `Send` limitation when awaited directly next to `State`.
+    let handle =
+        match tauri::async_runtime::spawn(connect(session_id, plan, width, height, on_frame)).await
+        {
+            Ok(result) => result?,
+            Err(_) => return Err(AppError::Join),
+        };
+    let handle = match handle {
+        Ok(handle) => handle,
+        Err(program) => return Ok(DisplayOpened::External { program }),
+    };
+    state.sessions().lock().await.insert(
+        session_id,
+        SessionEntry {
+            terminal: None,
+            display: Some(handle),
+            ssh: None,
+            sftp: None,
+        },
+    );
+    Ok(DisplayOpened::Embedded {
+        session_id: session_id.to_string(),
+    })
+}
+
+/// Stop a clipboard file copy of an embedded RDP session.
+#[tauri::command]
+pub async fn display_cancel_transfer(
+    session_id: String,
+    direction: TransferDirection,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let sid = parse_session(&session_id)?;
+    let handle = state
+        .sessions()
+        .lock()
+        .await
+        .get(&sid)
+        .and_then(|e| e.display.clone())
+        .ok_or(AppError::SessionNotFound)?;
+    if let DisplayHandle::Rdp(rdp) = handle {
+        rdp.send_input(RdpInput::CancelFileTransfer { direction })
+            .await?;
+    }
+    Ok(())
+}
+
+/// Open an RDP target in `mstsc.exe`, whatever mode it is configured for.
+/// Returns the launched program name.
+#[tauri::command]
+pub async fn rdp_open_mstsc(target: TargetDto, state: State<'_, AppState>) -> AppResult<String> {
+    let plan = with_vault(state.vault_slot(), move |vault| {
+        plan_for(crate::target::resolve(vault, target)?)
+    })
+    .await?;
+    let Plan::Rdp(config) = plan else {
+        return Err(AppError::Invalid("not an RDP connection".into()));
+    };
+    start_mstsc(config).await
+}
+
+/// Mouse buttons as sent by the UI.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MouseButtonDto {
+    /// Primary button.
+    Left,
+    /// Middle button / wheel click.
+    Middle,
+    /// Secondary button.
+    Right,
+}
+
+/// Input events sent by the display canvas.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum DisplayInputDto {
+    /// Pointer moved; `buttons` is the DOM `MouseEvent.buttons` bitmask.
+    Move {
+        /// X in remote pixels.
+        x: u16,
+        /// Y in remote pixels.
+        y: u16,
+        /// Pressed buttons bitmask (1 left, 2 right, 4 middle).
+        buttons: u8,
+    },
+    /// Button pressed or released.
+    Button {
+        /// X in remote pixels.
+        x: u16,
+        /// Y in remote pixels.
+        y: u16,
+        /// Which button changed.
+        button: MouseButtonDto,
+        /// `true` on press.
+        pressed: bool,
+        /// Pressed buttons bitmask after the change.
+        buttons: u8,
+    },
+    /// Wheel notch (`delta` > 0 scrolls up).
+    Wheel {
+        /// X in remote pixels.
+        x: u16,
+        /// Y in remote pixels.
+        y: u16,
+        /// Notches, positive = up.
+        delta: i16,
+    },
+    /// Keyboard key; carries both an RDP scancode and an X11 keysym.
+    Key {
+        /// PC/AT set-1 scancode (0 when unknown).
+        scancode: u16,
+        /// Extended (`0xE0`) scancode flag.
+        extended: bool,
+        /// X11 keysym (0 when unknown).
+        keysym: u32,
+        /// `true` on key down.
+        pressed: bool,
+    },
+    /// Offer the local clipboard text to the remote (canvas focus / before Ctrl+V).
+    ClipboardSync,
+}
+
+/// VNC button mask from the DOM bitmask (DOM: 1 L, 2 R, 4 M; RFB: 1 L, 2 M, 4 R).
+fn vnc_mask(dom: u8) -> u8 {
+    (dom & 1) | ((dom & 4) >> 1) | ((dom & 2) << 1)
+}
+
+/// Forward a canvas input event to an embedded display session.
+#[tauri::command]
+pub async fn display_input(
+    session_id: String,
+    event: DisplayInputDto,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let sid = parse_session(&session_id)?;
+    let handle = state
+        .sessions()
+        .lock()
+        .await
+        .get(&sid)
+        .and_then(|e| e.display.clone())
+        .ok_or(AppError::SessionNotFound)?;
+
+    match handle {
+        DisplayHandle::Rdp(rdp) => {
+            let inputs: Vec<RdpInput> = match event {
+                DisplayInputDto::Move { x, y, .. } => vec![RdpInput::MouseMove { x, y }],
+                DisplayInputDto::Button {
+                    x,
+                    y,
+                    button,
+                    pressed,
+                    ..
+                } => vec![
+                    RdpInput::MouseMove { x, y },
+                    RdpInput::MouseButton {
+                        button: match button {
+                            MouseButtonDto::Left => RdpMouseButton::Left,
+                            MouseButtonDto::Middle => RdpMouseButton::Middle,
+                            MouseButtonDto::Right => RdpMouseButton::Right,
+                        },
+                        pressed,
+                    },
+                ],
+                DisplayInputDto::Wheel { delta, .. } => vec![RdpInput::Wheel {
+                    vertical: true,
+                    delta: delta.saturating_mul(120),
+                }],
+                DisplayInputDto::Key {
+                    scancode,
+                    extended,
+                    pressed,
+                    ..
+                } if scancode != 0 => vec![RdpInput::Key {
+                    scancode,
+                    extended,
+                    pressed,
+                }],
+                DisplayInputDto::Key { .. } => Vec::new(),
+                DisplayInputDto::ClipboardSync => match read_local_clipboard().await {
+                    Some(clip) => vec![clip.to_input()],
+                    None => Vec::new(),
+                },
+            };
+            for input in inputs {
+                rdp.send_input(input).await?;
+            }
+        }
+        DisplayHandle::Vnc(vnc) => {
+            if vnc.is_view_only() {
+                return Ok(());
+            }
+            let inputs: Vec<VncInput> = match event {
+                DisplayInputDto::Move { x, y, buttons } => vec![VncInput::Pointer {
+                    x,
+                    y,
+                    buttons: vnc_mask(buttons),
+                }],
+                DisplayInputDto::Button { x, y, buttons, .. } => vec![VncInput::Pointer {
+                    x,
+                    y,
+                    buttons: vnc_mask(buttons),
+                }],
+                DisplayInputDto::Wheel { x, y, delta } => {
+                    // RFB wheel: button 4 (up) / 5 (down) press + release.
+                    let bit = if delta > 0 { 1 << 3 } else { 1 << 4 };
+                    vec![
+                        VncInput::Pointer { x, y, buttons: bit },
+                        VncInput::Pointer { x, y, buttons: 0 },
+                    ]
+                }
+                DisplayInputDto::Key {
+                    keysym, pressed, ..
+                } if keysym != 0 => vec![VncInput::Key { keysym, pressed }],
+                DisplayInputDto::Key { .. } | DisplayInputDto::ClipboardSync => Vec::new(),
+            };
+            for input in inputs {
+                vnc.send_input(input).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{vnc_mask, TransferReporter, TRANSFER_INTERVAL};
+    use rustremote_proto_rdp::{FileTransfer, TransferDirection, TransferState};
+    use std::time::Instant;
+    use uuid::Uuid;
+
+    #[test]
+    fn transfer_events_are_throttled_but_never_the_first_and_last() {
+        let mut reporter = TransferReporter {
+            session_id: Uuid::nil(),
+            last: None,
+        };
+        let now = Instant::now();
+        let mut send = |state, now| {
+            let transfer = FileTransfer {
+                direction: TransferDirection::RemoteToLocal,
+                file_name: "a.bin".into(),
+                file_index: 1,
+                file_count: 2,
+                bytes_transferred: 5,
+                total_bytes: None,
+                state,
+            };
+            reporter.message(&transfer, now)
+        };
+        let json = send(TransferState::Started, now).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "sessionId": Uuid::nil(),
+                "direction": "remoteToLocal",
+                "fileName": "a.bin",
+                "fileIndex": 1,
+                "fileCount": 2,
+                "bytesTransferred": 5,
+                "totalBytes": null,
+                "state": "started",
+            })
+        );
+        assert!(send(TransferState::Progress, now).is_some());
+        assert!(send(TransferState::Progress, now).is_none());
+        assert!(send(TransferState::Progress, now + TRANSFER_INTERVAL).is_some());
+        assert!(send(TransferState::Done, now + TRANSFER_INTERVAL).is_some());
+    }
+
+    #[test]
+    fn dom_buttons_map_to_rfb_mask() {
+        assert_eq!(vnc_mask(0), 0);
+        assert_eq!(vnc_mask(1), 1); // left
+        assert_eq!(vnc_mask(2), 4); // right
+        assert_eq!(vnc_mask(4), 2); // middle
+        assert_eq!(vnc_mask(7), 7);
+    }
+}

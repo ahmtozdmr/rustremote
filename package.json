@@ -1,0 +1,16 @@
+{
+  "name": "rustremote",
+  "private": true,
+  "version": "0.1.9",
+  "scripts": {
+    "setup": "npm install && npm --prefix ui install",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "node scripts/bump-version.mjs && tauri build",
+    "ui:dev": "npm --prefix ui run dev",
+    "ui:build": "npm --prefix ui run build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

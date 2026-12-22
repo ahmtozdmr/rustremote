@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RustRemote",
+  "version": "0.1.9",
+  "identifier": "org.rustremote.app",
+  "build": {
+    "beforeDevCommand": "npm run ui:dev",
+    "beforeBuildCommand": "npm run ui:build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "RustRemote",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 500,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "msi",
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "RustRemote",
+    "category": "DeveloperTool",
+    "shortDescription": "SSH, SFTP, RDP, VNC ve web bağlantı yöneticisi",
+    "longDescription": "RustRemote: mRemoteNG yerine geçen, şifreli kasalı, SSH/SFTP/RDP/VNC/Web destekli Windows bağlantı yöneticisi.",
+    "copyright": "© 2026 RustRemote",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "languages": ["English", "Turkish"],
+        "displayLanguageSelector": true
+      },
+      "wix": {
+        "upgradeCode": "dbadc4fa-87c7-58be-9df3-2ae0c3ee74a0",
+        "language": ["en-US", "tr-TR"]
+      }
+    }
+  }
+}

@@ -1,0 +1,566 @@
+//! mRemoteNG `confCons.xml` and CSV import.
+
+use std::collections::HashMap;
+
+use rustremote_core::settings::CredentialRef;
+use rustremote_core::{ConnectionTree, Inheritable, NodeId, NodeKind, Settings};
+use rustremote_crypto::SecretString;
+use rustremote_importer::{export_csv, import_confcons, import_csv, ImportResult, CSV_TEMPLATE};
+use rustremote_storage::backup::{open_backup, seal_backup, BackupPayload};
+use serde::Serialize;
+use tauri::State;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::commands::node::OWN_CREDENTIAL_PREFIX;
+use crate::dto::TreeDto;
+use crate::error::{AppError, AppResult};
+use crate::state::{with_vault, AppState};
+
+/// Largest confCons.xml we are willing to read into memory.
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Summary shown to the user after an import.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    /// Name of the folder the imported nodes were placed in.
+    pub folder: String,
+    /// Imported folder count (excluding the wrapper folder).
+    pub folders: usize,
+    /// Imported connection count.
+    pub connections: usize,
+    /// Passwords saved to the vault.
+    pub credentials: usize,
+    /// Non-fatal warnings from the parser.
+    pub warnings: Vec<String>,
+}
+
+/// Import result returned to the UI.
+#[derive(Debug, Serialize)]
+pub struct ImportOutcome {
+    /// Refreshed tree.
+    pub tree: TreeDto,
+    /// What happened.
+    pub report: ImportReport,
+}
+
+/// Import an mRemoteNG file into a new root folder named `folder_name`.
+///
+/// `password` is the mRemoteNG master password; `None` uses mRemoteNG's default.
+#[tauri::command]
+pub async fn import_mremoteng(
+    path: String,
+    password: Option<String>,
+    folder_name: String,
+    state: State<'_, AppState>,
+) -> AppResult<ImportOutcome> {
+    let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
+    let folder_name = match folder_name.trim() {
+        "" => "mRemoteNG".to_owned(),
+        name => name.to_owned(),
+    };
+
+    let parsed = tokio::task::spawn_blocking(move || -> AppResult<ImportResult> {
+        let meta = std::fs::metadata(&path).map_err(|err| AppError::Io(err.to_string()))?;
+        if meta.len() > MAX_FILE_BYTES {
+            return Err(AppError::Invalid("file is too large".into()));
+        }
+        let raw = std::fs::read_to_string(&path).map_err(|err| AppError::Io(err.to_string()))?;
+        let xml = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        Ok(import_confcons(xml, password.as_ref().map(|p| p.as_str()))?)
+    })
+    .await??;
+
+    with_vault(state.vault_slot(), move |vault| {
+        let mut tree = vault.load_tree()?;
+        let mut report = ImportReport {
+            folder: folder_name.clone(),
+            ..ImportReport::default()
+        };
+
+        // Re-key imported credentials into node-owned refs so the editor and
+        // delete paths treat them like any other saved password.
+        let refs = store_credentials(vault, &parsed, &mut report)?;
+
+        let root = tree.add_folder(None, folder_name)?;
+        graft(
+            &parsed.tree,
+            None,
+            &mut tree,
+            Some(root),
+            &refs,
+            &mut report,
+            false,
+        )?;
+        report.warnings = parsed.warnings;
+        vault.save_tree(&tree)?;
+        Ok(ImportOutcome {
+            tree: TreeDto::from_tree(&tree),
+            report,
+        })
+    })
+    .await
+}
+
+fn remap(settings: &Settings, refs: &HashMap<String, CredentialRef>) -> Settings {
+    let mut out = settings.clone();
+    if let Inheritable::Value(Some(cref)) = &settings.credential {
+        out.credential = match refs.get(&cref.0) {
+            Some(own) => Inheritable::Value(Some(own.clone())),
+            // Credential failed to decrypt: fall back to inheriting.
+            None => Inheritable::Inherit,
+        };
+    }
+    out
+}
+
+/// Copy the children of `src_parent` in `src` under `dst_parent` in `dst`.
+///
+/// With `merge`, a source folder whose name matches an existing folder under
+/// the same destination parent is merged into it instead of duplicated.
+fn graft(
+    src: &ConnectionTree,
+    src_parent: Option<NodeId>,
+    dst: &mut ConnectionTree,
+    dst_parent: Option<NodeId>,
+    refs: &HashMap<String, CredentialRef>,
+    report: &mut ImportReport,
+    merge: bool,
+) -> AppResult<()> {
+    for child in src.children(src_parent)?.to_vec() {
+        let Some(node) = src.get(child) else {
+            continue;
+        };
+        match &node.kind {
+            NodeKind::Folder(folder) => {
+                let existing = if merge {
+                    dst.children(dst_parent)?.iter().copied().find(|id| {
+                        dst.get(*id)
+                            .is_some_and(|n| n.is_folder() && n.name == node.name)
+                    })
+                } else {
+                    None
+                };
+                let id = match existing {
+                    Some(id) => id,
+                    None => {
+                        let id = dst.add_folder(dst_parent, node.name.clone())?;
+                        if let Some(new_node) = dst.get_mut(id) {
+                            new_node.icon = node.icon.clone();
+                            if let NodeKind::Folder(new) = &mut new_node.kind {
+                                new.settings = remap(&folder.settings, refs);
+                                new.expanded = folder.expanded;
+                            }
+                        }
+                        report.folders += 1;
+                        id
+                    }
+                };
+                graft(src, Some(child), dst, Some(id), refs, report, merge)?;
+            }
+            NodeKind::Connection(conn) => {
+                let mut conn = conn.clone();
+                conn.settings = remap(&conn.settings, refs);
+                let id = dst.add_connection(dst_parent, node.name.clone(), conn)?;
+                if let Some(new_node) = dst.get_mut(id) {
+                    new_node.icon = node.icon.clone();
+                }
+                report.connections += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Store imported passwords under node-owned refs; returns the old→new map.
+fn store_credentials(
+    vault: &mut rustremote_storage::Vault,
+    parsed: &ImportResult,
+    report: &mut ImportReport,
+) -> AppResult<HashMap<String, CredentialRef>> {
+    let mut refs: HashMap<String, CredentialRef> = HashMap::new();
+    for cred in &parsed.credentials {
+        let own = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
+        vault.put_credential(&own, &SecretString::new(cred.secret.as_str()))?;
+        refs.insert(cred.credential.0.clone(), own);
+        report.credentials += 1;
+    }
+    Ok(refs)
+}
+
+fn read_text(path: &str) -> AppResult<String> {
+    let meta = std::fs::metadata(path).map_err(|err| AppError::Io(err.to_string()))?;
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(AppError::Invalid("file is too large".into()));
+    }
+    let bytes = std::fs::read(path).map_err(|err| AppError::Io(err.to_string()))?;
+    // Excel on Turkish Windows often saves CSV as Windows-1254; fall back to Latin-ish decoding.
+    Ok(match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(err) => err.into_bytes().iter().map(|&b| cp1254(b)).collect(),
+    })
+}
+
+/// Windows-1254 (Turkish) byte to char for the bytes that differ from Latin-1.
+fn cp1254(b: u8) -> char {
+    match b {
+        0xD0 => 'Ğ',
+        0xDD => 'İ',
+        0xDE => 'Ş',
+        0xF0 => 'ğ',
+        0xFD => 'ı',
+        0xFE => 'ş',
+        _ => char::from(b),
+    }
+}
+
+/// Dry-run summary of a CSV file (nothing is written).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CsvPreview {
+    /// Folders the file would create (before merging with existing ones).
+    pub folders: usize,
+    /// Connections the file would create.
+    pub connections: usize,
+    /// Rows carrying a password.
+    pub credentials: usize,
+    /// Line-numbered warnings.
+    pub warnings: Vec<String>,
+}
+
+fn parse_csv_file(path: &str) -> AppResult<ImportResult> {
+    let text = Zeroizing::new(read_text(path)?);
+    Ok(import_csv(&text)?)
+}
+
+/// Parse a CSV file and report what an import would do.
+#[tauri::command]
+pub async fn import_csv_preview(path: String) -> AppResult<CsvPreview> {
+    tokio::task::spawn_blocking(move || {
+        let parsed = parse_csv_file(&path)?;
+        Ok(CsvPreview {
+            folders: parsed.tree.nodes().filter(|n| n.is_folder()).count(),
+            connections: parsed.tree.nodes().filter(|n| !n.is_folder()).count(),
+            credentials: parsed.credentials.len(),
+            warnings: parsed.warnings,
+        })
+    })
+    .await?
+}
+
+/// Import a CSV file at the tree root, merging folders with matching names.
+#[tauri::command]
+pub async fn import_csv_file(path: String, state: State<'_, AppState>) -> AppResult<ImportOutcome> {
+    let parsed = tokio::task::spawn_blocking(move || parse_csv_file(&path)).await??;
+    with_vault(state.vault_slot(), move |vault| {
+        let mut tree = vault.load_tree()?;
+        let mut report = ImportReport {
+            folder: String::new(),
+            ..ImportReport::default()
+        };
+        let refs = store_credentials(vault, &parsed, &mut report)?;
+        graft(
+            &parsed.tree,
+            None,
+            &mut tree,
+            None,
+            &refs,
+            &mut report,
+            true,
+        )?;
+        report.warnings = parsed.warnings;
+        vault.save_tree(&tree)?;
+        Ok(ImportOutcome {
+            tree: TreeDto::from_tree(&tree),
+            report,
+        })
+    })
+    .await
+}
+
+/// Write the sample CSV template to `path`.
+#[tauri::command]
+pub async fn csv_template_save(path: String) -> AppResult<()> {
+    tokio::task::spawn_blocking(move || {
+        // UTF-8 BOM so Excel opens Turkish characters correctly.
+        let body = format!("\u{feff}{CSV_TEMPLATE}");
+        std::fs::write(&path, body).map_err(|err| AppError::Io(err.to_string()))
+    })
+    .await?
+}
+
+/// Export every connection as CSV in the import format. Passwords are only
+/// written when `include_passwords` is set (plain text!).
+#[tauri::command]
+pub async fn export_csv_file(
+    path: String,
+    include_passwords: bool,
+    state: State<'_, AppState>,
+) -> AppResult<usize> {
+    with_vault(state.vault_slot(), move |vault| {
+        let tree = vault.load_tree()?;
+        let lookup = |cref: &CredentialRef| {
+            vault
+                .get_credential(cref)
+                .ok()
+                .flatten()
+                .map(|s| Zeroizing::new(s.expose().to_owned()))
+        };
+        let text = export_csv(&tree, include_passwords, &lookup)?;
+        std::fs::write(&path, text.as_bytes()).map_err(|err| AppError::Io(err.to_string()))?;
+        Ok(tree.nodes().filter(|n| !n.is_folder()).count())
+    })
+    .await
+}
+
+pub(crate) fn backup_password(password: String) -> AppResult<SecretString> {
+    let secret = SecretString::new(password);
+    if secret.expose().chars().count() < 8 {
+        return Err(AppError::Invalid(
+            "backup password must be at least 8 characters".into(),
+        ));
+    }
+    Ok(secret)
+}
+
+/// Write an encrypted `.rustbackup` (tree, inherited settings, icons, credentials).
+#[tauri::command]
+pub async fn backup_export(
+    path: String,
+    password: String,
+    state: State<'_, AppState>,
+) -> AppResult<usize> {
+    let secret = backup_password(password)?;
+    with_vault(state.vault_slot(), move |vault| {
+        let payload = vault.backup_payload()?;
+        let bytes = seal_backup(&payload, &secret)?;
+        std::fs::write(&path, bytes).map_err(|err| AppError::Io(err.to_string()))?;
+        Ok(payload.tree.nodes().filter(|n| !n.is_folder()).count())
+    })
+    .await
+}
+
+/// Restore a `.rustbackup` into a new root folder (nothing existing is
+/// overwritten). The backup's tree defaults become that folder's settings,
+/// so inheritance behaves as it did in the source vault.
+#[tauri::command]
+pub async fn backup_import(
+    path: String,
+    password: String,
+    state: State<'_, AppState>,
+) -> AppResult<ImportOutcome> {
+    let secret = SecretString::new(password);
+    let folder_name = format!(
+        "Yedek - {}",
+        std::path::Path::new(&path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "geri yükleme".into())
+    );
+    let payload = tokio::task::spawn_blocking(move || -> AppResult<BackupPayload> {
+        let meta = std::fs::metadata(&path).map_err(|err| AppError::Io(err.to_string()))?;
+        if meta.len() > MAX_FILE_BYTES {
+            return Err(AppError::Invalid("file is too large".into()));
+        }
+        let bytes = std::fs::read(&path).map_err(|err| AppError::Io(err.to_string()))?;
+        Ok(open_backup(&bytes, &secret)?)
+    })
+    .await??;
+
+    with_vault(state.vault_slot(), move |vault| {
+        let report = restore_backup(vault, &payload, folder_name)?;
+        Ok(ImportOutcome {
+            tree: TreeDto::from_tree(&vault.load_tree()?),
+            report,
+        })
+    })
+    .await
+}
+
+/// Graft a decrypted backup into `vault` under a new root folder.
+fn restore_backup(
+    vault: &mut rustremote_storage::Vault,
+    payload: &BackupPayload,
+    folder_name: String,
+) -> AppResult<ImportReport> {
+    let mut tree = vault.load_tree()?;
+    let mut report = ImportReport {
+        folder: folder_name.clone(),
+        ..ImportReport::default()
+    };
+    let mut refs: HashMap<String, CredentialRef> = HashMap::new();
+    for cred in &payload.credentials {
+        let own = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
+        vault.put_credential(&own, &SecretString::new(cred.secret.as_str()))?;
+        refs.insert(cred.id.clone(), own);
+        report.credentials += 1;
+    }
+    let root = tree.add_folder(None, folder_name)?;
+    if let Some(NodeKind::Folder(folder)) = tree.get_mut(root).map(|n| &mut n.kind) {
+        folder.settings = remap(payload.tree.defaults(), &refs);
+    }
+    graft(
+        &payload.tree,
+        None,
+        &mut tree,
+        Some(root),
+        &refs,
+        &mut report,
+        false,
+    )?;
+    vault.save_tree(&tree)?;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustremote_core::Connection;
+
+    #[test]
+    fn graft_copies_structure_and_remaps_credentials() {
+        let mut src = ConnectionTree::new();
+        let f = src.add_folder(None, "Prod").unwrap();
+        let settings = Settings {
+            credential: Inheritable::Value(Some(CredentialRef("import-1".into()))),
+            ..Settings::default()
+        };
+        src.add_connection(
+            Some(f),
+            "web01",
+            Connection {
+                host: "10.0.0.1".into(),
+                settings,
+                ..Connection::default()
+            },
+        )
+        .unwrap();
+        let lost = Settings {
+            credential: Inheritable::Value(Some(CredentialRef("import-2".into()))),
+            ..Settings::default()
+        };
+        src.add_connection(
+            None,
+            "orphan",
+            Connection {
+                host: "10.0.0.2".into(),
+                settings: lost,
+                ..Connection::default()
+            },
+        )
+        .unwrap();
+
+        let mut refs = HashMap::new();
+        refs.insert("import-1".to_owned(), CredentialRef("conn:x".into()));
+        let mut dst = ConnectionTree::new();
+        let root = dst.add_folder(None, "mRemoteNG").unwrap();
+        let mut report = ImportReport::default();
+        graft(&src, None, &mut dst, Some(root), &refs, &mut report, false).unwrap();
+
+        assert_eq!(report.folders, 1);
+        assert_eq!(report.connections, 2);
+        let creds: Vec<_> = dst
+            .nodes()
+            .filter(|n| !n.is_folder())
+            .map(|n| (n.name.clone(), n.settings().credential.clone()))
+            .collect();
+        assert!(creds.contains(&(
+            "web01".into(),
+            Inheritable::Value(Some(CredentialRef("conn:x".into())))
+        )));
+        assert!(creds.contains(&("orphan".into(), Inheritable::Inherit)));
+    }
+
+    #[test]
+    fn csv_graft_merges_existing_folders_and_keeps_icons() {
+        let parsed = import_csv(
+            "name,folder,protocol,host,icon\nfw,Production/Network,web,https://x,fortigate\nsw,Production,ssh,10.0.0.2,\n",
+        )
+        .unwrap();
+        let mut dst = ConnectionTree::new();
+        let production = dst.add_folder(None, "Production").unwrap();
+        let mut report = ImportReport::default();
+        graft(
+            &parsed.tree,
+            None,
+            &mut dst,
+            None,
+            &HashMap::new(),
+            &mut report,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(dst.roots().len(), 1, "Production reused");
+        assert_eq!(report.folders, 1, "only Network created");
+        assert_eq!(report.connections, 2);
+        let fw = dst.nodes().find(|n| n.name == "fw").unwrap();
+        assert_eq!(fw.icon.as_deref(), Some("fortigate"));
+        let sw = dst.nodes().find(|n| n.name == "sw").unwrap();
+        assert_eq!(sw.parent, Some(production));
+        assert_eq!(sw.icon.as_deref(), Some("ssh"));
+    }
+
+    #[test]
+    fn backup_export_import_round_trip() {
+        use rustremote_crypto::KdfParams;
+        use rustremote_storage::backup::seal_backup_with_params;
+        use rustremote_storage::Vault;
+
+        let params = || KdfParams::with_costs(1024, 1, 1, [5; 16]);
+        let mut src = Vault::open_in_memory().unwrap();
+        src.initialize_with_params(&SecretString::new("pw-src"), params())
+            .unwrap();
+        let mut tree = ConnectionTree::new();
+        tree.defaults_mut().username = Inheritable::Value(Some("admin".into()));
+        let production = tree.add_folder(None, "Production").unwrap();
+        let cref = CredentialRef("conn:fw".into());
+        src.put_credential(&cref, &SecretString::new("s3cret"))
+            .unwrap();
+        let fw = tree
+            .add_connection(
+                Some(production),
+                "fw",
+                Connection {
+                    host: "10.0.0.1".into(),
+                    settings: Settings {
+                        credential: Inheritable::Value(Some(cref)),
+                        ..Settings::default()
+                    },
+                    ..Connection::default()
+                },
+            )
+            .unwrap();
+        tree.get_mut(fw).unwrap().icon = Some("fortigate".into());
+        src.save_tree(&tree).unwrap();
+
+        let pw = SecretString::new("backup-pass");
+        let bytes = seal_backup_with_params(&src.backup_payload().unwrap(), &pw, params()).unwrap();
+        let payload = open_backup(&bytes, &pw).unwrap();
+
+        let mut dst = Vault::open_in_memory().unwrap();
+        dst.initialize_with_params(&SecretString::new("pw-dst"), params())
+            .unwrap();
+        let report = restore_backup(&mut dst, &payload, "Yedek - test".into()).unwrap();
+        assert_eq!(
+            (report.folders, report.connections, report.credentials),
+            (1, 1, 1)
+        );
+
+        let restored = dst.load_tree().unwrap();
+        let node = restored.nodes().find(|n| n.name == "fw").unwrap();
+        assert_eq!(node.icon.as_deref(), Some("fortigate"));
+        let resolved = restored.resolve_settings(node.id).unwrap();
+        assert_eq!(
+            resolved.username.as_deref(),
+            Some("admin"),
+            "defaults kept via wrapper folder"
+        );
+        let secret = dst
+            .get_credential(&resolved.credential.unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(secret.expose(), "s3cret");
+    }
+}

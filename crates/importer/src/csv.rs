@@ -1,0 +1,543 @@
+//! CSV connection import.
+//!
+//! Expected header (order free, case-insensitive, `,` or `;` separated):
+//! `name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description`
+//!
+//! `folder` is a `/`-separated path (e.g. `Production/Network/Firewall`) that creates
+//! the folder hierarchy. Passwords are returned as [`ImportedCredential`]s in
+//! zeroizing memory and never appear in warnings.
+
+use std::collections::HashMap;
+
+use rustremote_core::icons::{default_icon_for, normalize_icon};
+use rustremote_core::inherit::Inheritable;
+use rustremote_core::protocol::Protocol;
+use rustremote_core::settings::{CredentialRef, Settings};
+use rustremote_core::{Connection, ConnectionTree, NodeId, NodeKind};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::error::ImportError;
+use crate::mremoteng::{ImportResult, ImportedCredential};
+
+/// Column order of the sample template.
+pub const CSV_COLUMNS: &[&str] = &[
+    "name",
+    "folder",
+    "protocol",
+    "host",
+    "port",
+    "username",
+    "password",
+    "icon",
+    "auto_sftp",
+    "ignore_ssl",
+    "description",
+];
+
+/// Sample CSV offered to users as a starting template.
+pub const CSV_TEMPLATE: &str = "\
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
+Web-01,Production/Web,ssh,192.0.2.21,22,root,,linux,true,,Web server
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
+Switch-01,Production/Network,ssh,192.0.2.2,22,admin,,switch,false,,Core switch
+DC-01,Production/Windows,rdp,192.0.2.10,3389,Administrator,,windows,,,Domain controller
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
+NAS-01,,ssh,198.51.100.50,22,admin,,nas,true,,Connection in the root folder
+";
+
+/// Parse a CSV export into a connection tree.
+pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let delimiter = detect_delimiter(text);
+    let records = parse_records(text, delimiter)?;
+    let mut rows = records.into_iter();
+    let Some((_, header)) = rows.next() else {
+        return Err(ImportError::Csv("file is empty".into()));
+    };
+    let columns: HashMap<String, usize> = header
+        .iter()
+        .enumerate()
+        .map(|(idx, name)| (name.trim().to_ascii_lowercase(), idx))
+        .collect();
+    for required in ["name", "host"] {
+        if !columns.contains_key(required) {
+            return Err(ImportError::Csv(format!(
+                "missing required column `{required}`"
+            )));
+        }
+    }
+
+    let mut tree = ConnectionTree::new();
+    let mut folders: HashMap<String, NodeId> = HashMap::new();
+    let mut credentials = Vec::new();
+    let mut warnings = Vec::new();
+
+    for (line, record) in rows {
+        if record.iter().all(|f| f.trim().is_empty()) {
+            continue;
+        }
+        let get = |col: &str| -> &str {
+            columns
+                .get(col)
+                .and_then(|&i| record.get(i))
+                .map(|s| s.trim())
+                .unwrap_or("")
+        };
+
+        let host = get("host");
+        if host.is_empty() {
+            warnings.push(format!("Satır {line}: host boş, atlandı"));
+            continue;
+        }
+        let protocol = match parse_protocol(get("protocol")) {
+            Some(p) => p,
+            None => {
+                warnings.push(format!(
+                    "Satır {line}: bilinmeyen protokol `{}`, atlandı",
+                    get("protocol")
+                ));
+                continue;
+            }
+        };
+        let name = match get("name") {
+            "" => host.to_owned(),
+            n => n.to_owned(),
+        };
+        if protocol == Protocol::Telnet {
+            warnings.push(format!(
+                "Satır {line}: Telnet artık desteklenmiyor, `{name}` için başka bir protokol seçin"
+            ));
+        }
+        let port = match get("port") {
+            "" => None,
+            raw => match raw.parse::<u16>() {
+                Ok(p) if p > 0 => Some(p),
+                _ => {
+                    warnings.push(format!(
+                        "Satır {line}: geçersiz port `{raw}`, varsayılan kullanıldı"
+                    ));
+                    None
+                }
+            },
+        };
+
+        let mut settings = Settings {
+            protocol: Inheritable::Value(protocol),
+            ..Settings::default()
+        };
+        let username = get("username");
+        if !username.is_empty() {
+            settings.username = Inheritable::Value(Some(username.to_owned()));
+        }
+        if let Some(v) = parse_flag(get("auto_sftp"), "auto_sftp", line, &mut warnings) {
+            settings.auto_open_sftp = Inheritable::Value(v);
+        }
+        if let Some(v) = parse_flag(get("ignore_ssl"), "ignore_ssl", line, &mut warnings) {
+            settings.web_ignore_cert_errors = Inheritable::Value(v);
+        }
+
+        let raw_icon = get("icon");
+        let icon = match normalize_icon(raw_icon) {
+            Some(icon) => icon,
+            None => {
+                if !raw_icon.is_empty() {
+                    warnings.push(format!(
+                        "Satır {line}: bilinmeyen ikon `{raw_icon}`, protokol ikonu kullanıldı"
+                    ));
+                }
+                default_icon_for(protocol).to_owned()
+            }
+        };
+
+        let password = get("password");
+        let credential =
+            (!password.is_empty()).then(|| CredentialRef(format!("csv-import-{}", Uuid::new_v4())));
+        if let Some(cref) = &credential {
+            settings.credential = Inheritable::Value(Some(cref.clone()));
+            if protocol == Protocol::Web && !username.is_empty() {
+                settings.web_auto_login = Inheritable::Value(true);
+            }
+        }
+
+        let parent = ensure_folder(&mut tree, &mut folders, get("folder"))?;
+        let description = Some(get("description").to_owned()).filter(|d| !d.is_empty());
+        let id = tree.add_connection(
+            parent,
+            name,
+            Connection {
+                host: host.to_owned(),
+                port,
+                description,
+                settings,
+            },
+        )?;
+        if let Some(node) = tree.get_mut(id) {
+            node.icon = Some(icon);
+        }
+        if let Some(cref) = credential {
+            credentials.push(ImportedCredential {
+                credential: cref,
+                node: id,
+                secret: Zeroizing::new(password.to_owned()),
+            });
+        }
+    }
+
+    Ok(ImportResult {
+        tree,
+        credentials,
+        warnings,
+    })
+}
+
+/// Export every connection of `tree` in the import format (header + one row
+/// per connection, tree order, `,` separated, UTF-8 BOM for Excel).
+///
+/// Values are the effective (inherited) ones so each row stands alone.
+/// `secret` is consulted only when `include_passwords` is true.
+pub fn export_csv(
+    tree: &ConnectionTree,
+    include_passwords: bool,
+    secret: &dyn Fn(&CredentialRef) -> Option<Zeroizing<String>>,
+) -> Result<Zeroizing<String>, ImportError> {
+    let mut out = Zeroizing::new(String::from("\u{feff}"));
+    out.push_str(&CSV_COLUMNS.join(","));
+    out.push_str("\r\n");
+    let mut stack: Vec<(NodeId, String)> = tree
+        .roots()
+        .iter()
+        .rev()
+        .map(|id| (*id, String::new()))
+        .collect();
+    while let Some((id, path)) = stack.pop() {
+        let Some(node) = tree.get(id) else {
+            continue;
+        };
+        match &node.kind {
+            NodeKind::Folder(folder) => {
+                let sub = if path.is_empty() {
+                    node.name.replace('/', "-")
+                } else {
+                    format!("{path}/{}", node.name.replace('/', "-"))
+                };
+                for child in folder.children.iter().rev() {
+                    stack.push((*child, sub.clone()));
+                }
+            }
+            NodeKind::Connection(conn) => {
+                let resolved = tree.resolve_settings(id)?;
+                let password = match (&resolved.credential, include_passwords) {
+                    (Some(cref), true) => secret(cref),
+                    _ => None,
+                };
+                let port = conn.port.map(|p| p.to_string()).unwrap_or_default();
+                let fields: [&str; 11] = [
+                    &node.name,
+                    &path,
+                    protocol_name(resolved.protocol),
+                    &conn.host,
+                    &port,
+                    resolved.username.as_deref().unwrap_or(""),
+                    password.as_deref().map(String::as_str).unwrap_or(""),
+                    node.icon.as_deref().unwrap_or(""),
+                    if resolved.auto_open_sftp {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                    if resolved.web_ignore_cert_errors {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                    conn.description.as_deref().unwrap_or(""),
+                ];
+                for (i, field) in fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    push_field(&mut out, field);
+                }
+                out.push_str("\r\n");
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn push_field(out: &mut String, value: &str) {
+    let needs_quotes = value.contains([',', ';', '"', '\n', '\r'])
+        || value.starts_with(' ')
+        || value.ends_with(' ');
+    if needs_quotes {
+        out.push('"');
+        out.push_str(&value.replace('"', "\"\""));
+        out.push('"');
+    } else {
+        out.push_str(value);
+    }
+}
+
+fn protocol_name(protocol: Protocol) -> &'static str {
+    match protocol {
+        Protocol::Ssh => "ssh",
+        Protocol::Sftp => "sftp",
+        Protocol::Telnet => "telnet",
+        Protocol::Rdp => "rdp",
+        Protocol::Vnc => "vnc",
+        Protocol::Web => "web",
+    }
+}
+
+fn ensure_folder(
+    tree: &mut ConnectionTree,
+    cache: &mut HashMap<String, NodeId>,
+    path: &str,
+) -> Result<Option<NodeId>, ImportError> {
+    let mut parent = None;
+    let mut key = String::new();
+    for segment in path.split('/').map(str::trim).filter(|s| !s.is_empty()) {
+        key.push('/');
+        key.push_str(segment);
+        parent = Some(match cache.get(&key) {
+            Some(&id) => id,
+            None => {
+                let id = tree.add_folder(parent, segment)?;
+                cache.insert(key.clone(), id);
+                id
+            }
+        });
+    }
+    Ok(parent)
+}
+
+fn parse_protocol(raw: &str) -> Option<Protocol> {
+    Some(match raw.to_ascii_lowercase().as_str() {
+        "" | "ssh" | "ssh2" => Protocol::Ssh,
+        "sftp" => Protocol::Sftp,
+        "telnet" => Protocol::Telnet,
+        "rdp" => Protocol::Rdp,
+        "vnc" => Protocol::Vnc,
+        "web" | "http" | "https" => Protocol::Web,
+        _ => return None,
+    })
+}
+
+fn parse_flag(raw: &str, column: &str, line: usize, warnings: &mut Vec<String>) -> Option<bool> {
+    match raw.to_lowercase().as_str() {
+        "" => None,
+        "1" | "true" | "yes" | "y" | "evet" | "e" | "x" => Some(true),
+        "0" | "false" | "no" | "n" | "hayır" | "hayir" | "h" => Some(false),
+        other => {
+            warnings.push(format!(
+                "Satır {line}: `{column}` değeri `{other}` anlaşılamadı, devralınıyor"
+            ));
+            None
+        }
+    }
+}
+
+fn detect_delimiter(text: &str) -> char {
+    let header = text.lines().next().unwrap_or("");
+    if header.matches(';').count() > header.matches(',').count() {
+        ';'
+    } else {
+        ','
+    }
+}
+
+/// Minimal RFC 4180 reader: quoted fields, `""` escapes, CRLF/LF, newlines in quotes.
+/// Returns `(1-based starting line, fields)` per record.
+fn parse_records(text: &str, delimiter: char) -> Result<Vec<(usize, Vec<String>)>, ImportError> {
+    let mut records = Vec::new();
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut line = 1usize;
+    let mut record_line = 1usize;
+    let mut chars = text.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    field.push('"');
+                }
+                '"' => in_quotes = false,
+                '\n' => {
+                    line += 1;
+                    field.push('\n');
+                }
+                _ => field.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' if field.trim().is_empty() => {
+                field.clear();
+                in_quotes = true;
+            }
+            '\r' => {}
+            '\n' => {
+                fields.push(std::mem::take(&mut field));
+                records.push((record_line, std::mem::take(&mut fields)));
+                line += 1;
+                record_line = line;
+            }
+            c if c == delimiter => fields.push(std::mem::take(&mut field)),
+            _ => field.push(c),
+        }
+    }
+    if in_quotes {
+        return Err(ImportError::Csv(format!(
+            "unterminated quoted field starting on line {record_line}"
+        )));
+    }
+    if !field.is_empty() || !fields.is_empty() {
+        fields.push(field);
+        records.push((record_line, fields));
+    }
+    Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names_under(tree: &ConnectionTree, parent: Option<NodeId>) -> Vec<String> {
+        tree.children(parent)
+            .unwrap()
+            .iter()
+            .map(|id| tree.get(*id).unwrap().name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn template_parses_cleanly() {
+        let result = import_csv(CSV_TEMPLATE).unwrap();
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+        let conns = result.tree.nodes().filter(|n| !n.is_folder()).count();
+        assert_eq!(conns, 6);
+        assert_eq!(
+            names_under(&result.tree, None),
+            vec!["Production", "Staging", "NAS-01"]
+        );
+        assert!(result.credentials.is_empty());
+    }
+
+    #[test]
+    fn telnet_rows_are_kept_with_a_warning() {
+        let result = import_csv("name;protocol;host\nold;telnet;192.0.2.1\n").unwrap();
+        assert_eq!(result.tree.nodes().count(), 1);
+        assert_eq!(result.warnings.len(), 1);
+        assert!(result.warnings[0].contains("Telnet") && result.warnings[0].contains("old"));
+    }
+
+    #[test]
+    fn builds_hierarchy_credentials_and_warnings() {
+        let csv = "\u{feff}Name;Folder;Protocol;Host;Port;Username;Password;Icon;auto_sftp;ignore_ssl;Description\r\n\
+                   fw1;Production/Network/Firewall;web;https://10.0.0.1;;admin;\"p;a\"\"ss\";fortigate;;evet;\"çok\nsatırlı\"\r\n\
+                   sw1;Production/Network;ssh;10.0.0.2;99999;;;;yes;;\r\n\
+                   bad;;gopher;10.0.0.3;;;;;;;\r\n\
+                   nohost;;ssh;;;;;;;;\r\n\
+                   srv;Production / Network / Firewall;;10.0.0.4;;;;bogus;;;\r\n";
+        let result = import_csv(csv).unwrap();
+        let tree = &result.tree;
+        let folders = tree.nodes().filter(|n| n.is_folder()).count();
+        assert_eq!(folders, 3);
+        assert_eq!(tree.nodes().filter(|n| !n.is_folder()).count(), 3);
+
+        assert_eq!(result.credentials.len(), 1);
+        assert_eq!(result.credentials[0].secret.as_str(), "p;a\"ss");
+
+        let fw = tree.nodes().find(|n| n.name == "fw1").unwrap();
+        assert_eq!(fw.icon.as_deref(), Some("fortigate"));
+        let NodeKind::Connection(conn) = &fw.kind else {
+            panic!("connection expected")
+        };
+        assert_eq!(conn.description.as_deref(), Some("çok\nsatırlı"));
+        assert_eq!(
+            conn.settings.web_ignore_cert_errors,
+            Inheritable::Value(true)
+        );
+        assert_eq!(conn.settings.web_auto_login, Inheritable::Value(true));
+
+        let srv = tree.nodes().find(|n| n.name == "srv").unwrap();
+        assert_eq!(srv.parent, fw.parent, "trimmed path reuses folder");
+        assert_eq!(srv.icon.as_deref(), Some("ssh"));
+
+        let w = result.warnings.join("\n");
+        assert!(w.contains("Satır 4: geçersiz port"), "{w}");
+        assert!(w.contains("Satır 5: bilinmeyen protokol"), "{w}");
+        assert!(w.contains("Satır 6: host boş"), "{w}");
+        assert!(w.contains("Satır 7: bilinmeyen ikon"), "{w}");
+        assert!(!w.contains("p;a"), "password must not leak");
+    }
+
+    #[test]
+    fn missing_columns_and_bad_quotes_fail() {
+        assert!(import_csv("name,folder\nx,y\n").is_err());
+        assert!(import_csv("name,host\n\"x,y\n").is_err());
+        assert!(import_csv("").is_err());
+    }
+
+    #[test]
+    fn export_then_import_round_trips() {
+        let src = "name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description\n\
+                   fw,Production/Network/Firewall,web,https://10.0.0.1:8443,,admin,\"p,\"\"q\",fortigate,false,true,\"FW, ana\"\n\
+                   srv,Production/Network,ssh,10.0.0.2,2222,root,,linux,true,false,\n\
+                   dc, Staging ,rdp,10.0.0.3,,Administrator,,windows,false,false,çok satır\n";
+        let first = import_csv(src).unwrap();
+        let secrets: std::collections::HashMap<String, String> = first
+            .credentials
+            .iter()
+            .map(|c| (c.credential.0.clone(), c.secret.to_string()))
+            .collect();
+        let lookup = |c: &CredentialRef| secrets.get(&c.0).map(|s| Zeroizing::new(s.clone()));
+
+        let without = export_csv(&first.tree, false, &lookup).unwrap();
+        assert!(without.starts_with('\u{feff}'));
+        assert!(
+            !without.contains("\"p,"),
+            "password must be omitted by default"
+        );
+
+        let with = export_csv(&first.tree, true, &lookup).unwrap();
+        let second = import_csv(&with).unwrap();
+        assert!(second.warnings.is_empty(), "{:?}", second.warnings);
+        assert_eq!(second.credentials.len(), 1);
+        assert_eq!(second.credentials[0].secret.as_str(), "p,\"q");
+
+        let rows = |t: &ConnectionTree| {
+            let mut v: Vec<_> = t
+                .nodes()
+                .filter(|n| !n.is_folder())
+                .map(|n| {
+                    let r = t.resolve_settings(n.id).unwrap();
+                    let NodeKind::Connection(c) = &n.kind else {
+                        unreachable!()
+                    };
+                    (
+                        n.name.clone(),
+                        c.host.clone(),
+                        c.port,
+                        r.protocol,
+                        r.username,
+                        n.icon.clone(),
+                        r.auto_open_sftp,
+                        r.web_ignore_cert_errors,
+                        c.description.clone(),
+                        t.children(n.parent).unwrap().len(),
+                    )
+                })
+                .collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0));
+            v
+        };
+        assert_eq!(rows(&first.tree), rows(&second.tree));
+        let folders = |t: &ConnectionTree| t.nodes().filter(|n| n.is_folder()).count();
+        assert_eq!(folders(&first.tree), folders(&second.tree));
+    }
+}

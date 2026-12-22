@@ -1,0 +1,23 @@
+target/
+node_modules/
+dist/
+.env
+*.log
+src-tauri/gen/schemas/
+*.tsbuildinfo
+dist-portable/
+
+# User data and secrets: never commit
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.db.bak
+*.rustbackup
+confCons*.xml
+*.pem
+*.key
+*.ppk
+*.pfx
+*.p12
+*.rdp

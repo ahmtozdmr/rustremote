@@ -1,0 +1,104 @@
+import type { Snippet, Target } from "../api";
+import { t } from "../i18n";
+import { PortTestForm } from "./PortTest";
+import { QuickConnectForm } from "./QuickConnect";
+import SnippetManager from "./SnippetManager";
+
+export interface BroadcastState {
+  on: boolean;
+  scope: "all" | "group";
+  mirror: boolean;
+  text: string;
+}
+
+interface Props {
+  broadcast: BroadcastState;
+  targetCount: number;
+  onBroadcast: (patch: Partial<BroadcastState>) => void;
+  onSend: () => void;
+  onConnect: (target: Extract<Target, { kind: "adhoc" }>, title: string) => void;
+  snippets: Snippet[];
+  /** A connected terminal tab is active. */
+  canRunSnippet: boolean;
+  onSnippets: (list: Snippet[]) => void;
+  onRunSnippet: (snippet: Snippet) => void;
+}
+
+const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
+
+/** Sidebar "Tools" view: quick connect, broadcast and snippets. */
+export default function ToolsPanel({
+  broadcast,
+  targetCount,
+  onBroadcast,
+  onSend,
+  onConnect,
+  snippets,
+  canRunSnippet,
+  onSnippets,
+  onRunSnippet,
+}: Props) {
+  return (
+    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
+      <section>
+        <h2 className={heading}>{t("app.quick")}</h2>
+        <QuickConnectForm stacked onConnect={onConnect} />
+      </section>
+      <section className="border-t border-slate-800 pt-4">
+        <h2 className={heading}>{t("port.title")}</h2>
+        <PortTestForm />
+      </section>
+      <section className="border-t border-slate-800 pt-4">
+        <h2 className={heading}>{t("broadcast.button")}</h2>
+        <label className="flex items-center gap-2" title={t("broadcast.toggle_title")}>
+          <input type="checkbox" checked={broadcast.on} onChange={(e) => onBroadcast({ on: e.target.checked })} />
+          {t("broadcast.enable")}
+        </label>
+        {broadcast.on && (
+          <div className="mt-3 space-y-2 rounded-md border border-red-500/60 p-2">
+            <span className="inline-block rounded bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+              {t("broadcast.badge", { n: targetCount })}
+            </span>
+            <select
+              className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs outline-none"
+              aria-label={t("broadcast.scope")}
+              value={broadcast.scope}
+              onChange={(e) => onBroadcast({ scope: e.target.value as "all" | "group" })}
+            >
+              <option value="all">{t("broadcast.scope_all")}</option>
+              <option value="group">{t("broadcast.scope_group")}</option>
+            </select>
+            <input
+              className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs outline-none focus:border-red-500"
+              aria-label={t("broadcast.placeholder")}
+              placeholder={t("broadcast.placeholder")}
+              value={broadcast.text}
+              onChange={(e) => onBroadcast({ text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                onSend();
+              }}
+            />
+            <label className="flex items-center gap-2 text-xs text-slate-400" title={t("broadcast.mirror_title")}>
+              <input type="checkbox" checked={broadcast.mirror} onChange={(e) => onBroadcast({ mirror: e.target.checked })} />
+              {t("broadcast.mirror")}
+            </label>
+            <button
+              type="button"
+              className="w-full rounded-md bg-red-600 py-1 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+              disabled={targetCount === 0}
+              onClick={onSend}
+            >
+              {t("broadcast.send")}
+            </button>
+          </div>
+        )}
+      </section>
+      <section className="border-t border-slate-800 pt-4">
+        <h2 className={heading}>{t("app.snippets")}</h2>
+        <SnippetManager snippets={snippets} canRun={canRunSnippet} onChange={onSnippets} onRun={onRunSnippet} />
+      </section>
+    </div>
+  );
+}

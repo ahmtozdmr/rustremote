@@ -1,0 +1,343 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import {
+  api,
+  confirmDelete,
+  errorText,
+  formatBytes,
+  joinRemote,
+  parentRemote,
+  type OverwritePolicy,
+  type RemoteEntry,
+  type TransferProgress,
+} from "../api";
+
+import { t } from "../i18n";
+import { transfers as registry } from "../transfers";
+import { formatSize, idleRate, percent, startRate, updateRate, type Rate } from "../transferRate";
+import { transferText } from "../transferText";
+import CopyButton from "./CopyButton";
+
+export interface SftpPrefs {
+  defaultLocalDir: string | null;
+  showHidden: boolean;
+  overwrite: OverwritePolicy;
+}
+
+interface Props {
+  /** Tab the transfers belong to. */
+  tabKey: string;
+  sessionId: string;
+  prefs: SftpPrefs;
+  onClose: () => void;
+}
+
+function localJoin(dir: string, name: string): string {
+  const sep = dir.includes("\\") ? "\\" : "/";
+  return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
+}
+
+interface Transfer {
+  id: number;
+  label: string;
+  progress: TransferProgress;
+  rate: Rate;
+  done: boolean;
+  /** Stops the transfer. */
+  stop: AbortController;
+  stopping?: boolean;
+  cancelled?: boolean;
+  error?: string;
+}
+
+let transferSeq = 0;
+
+
+function baseName(path: string) {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) {
+  const [cwd, setCwd] = useState<string | null>(null);
+  const [pathInput, setPathInput] = useState("");
+  const [entries, setEntries] = useState<RemoteEntry[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [dropHover, setDropHover] = useState(false);
+  const cwdRef = useRef<string | null>(null);
+  cwdRef.current = cwd;
+  const entriesRef = useRef<RemoteEntry[]>([]);
+  entriesRef.current = entries;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const shown = prefs.showHidden ? entries : entries.filter((e) => !e.name.startsWith("."));
+
+  /** Apply the overwrite policy when `name` already exists in the current folder. */
+  const mayWrite = useCallback(async (name: string): Promise<boolean> => {
+    const exists = entriesRef.current.some((e) => e.name === name);
+    if (!exists) return true;
+    const policy = prefsRef.current.overwrite;
+    if (policy === "overwrite") return true;
+    if (policy === "skip") return false;
+    return ask(t("sftp.exists", { name }), {
+      title: "RustRemote",
+      kind: "warning",
+      okLabel: t("sftp.overwrite"),
+      cancelLabel: t("sftp.skip"),
+    });
+  }, []);
+
+  const load = useCallback(
+    async (path: string) => {
+      setLoading(true);
+      try {
+        const real = await api.sftpRealpath(sessionId, path);
+        const list = await api.sftpList(sessionId, real);
+        setCwd(real);
+        setPathInput(real);
+        setEntries(list);
+        setSelected(null);
+        setError(null);
+      } catch (err) {
+        setError(errorText(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [sessionId],
+  );
+
+  useEffect(() => {
+    api
+      .sftpOpen(sessionId)
+      .then((home) => load(home))
+      .catch((err) => setError(errorText(err)));
+  }, [sessionId, load]);
+
+  const track = useCallback(
+    async (label: string, run: (onProgress: (p: TransferProgress) => void, signal: AbortSignal) => Promise<number>, refresh: boolean) => {
+      const id = ++transferSeq;
+      const stop = new AbortController();
+      setTransfers((prev) => [...prev, { id, label, stop, progress: { transferred: 0, total: null }, rate: startRate(Date.now()), done: false }]);
+      const update = (patch: Partial<Transfer>) =>
+        setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+      try {
+        stop.signal.addEventListener("abort", () => update({ stopping: true }));
+        const onProgress = (progress: TransferProgress) =>
+          setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, progress, rate: updateRate(t.rate, progress.transferred, Date.now()) } : t)));
+        const bytes = await registry.run(tabKey, "sftp", stop, (signal) => run(onProgress, signal));
+        update({ done: true, progress: { transferred: bytes, total: bytes } });
+        if (refresh && cwdRef.current) await load(cwdRef.current);
+      } catch (err) {
+        if (!stop.signal.aborted) {
+          update({ done: true, error: errorText(err) });
+          return;
+        }
+        update({ done: true, cancelled: true });
+      }
+      setTimeout(() => setTransfers((prev) => prev.filter((t) => t.id !== id)), 4000);
+    },
+    [load, tabKey],
+  );
+
+  // A stalled transfer sends no news: its old speed must not stay on screen.
+  const running = transfers.some((item) => !item.done);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setTransfers((prev) => prev.map((item) => (item.done ? item : { ...item, rate: idleRate(item.rate, now) })));
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  const uploadPaths = useCallback(
+    (paths: string[]) => {
+      const dir = cwdRef.current;
+      if (!dir) return;
+      void (async () => {
+        for (const local of paths) {
+          const name = baseName(local);
+          if (!(await mayWrite(name))) continue;
+          void track(`↑ ${name}`, (p, signal) => api.sftpUpload(sessionId, local, dir, p, signal), true);
+        }
+      })();
+    },
+    [sessionId, track, mayWrite],
+  );
+
+  // Files dropped from Explorer arrive as HTML5 `File`s (the window's native
+  // file-drop handler is off so in-page drag & drop works on WebView2).
+  const uploadFiles = useCallback(
+    (items: DataTransferItemList) => {
+      const dir = cwdRef.current;
+      if (!dir) return;
+      for (const item of Array.from(items)) {
+        if (item.kind !== "file") continue;
+        const entry = item.webkitGetAsEntry?.();
+        const file = item.getAsFile();
+        if (!file) continue;
+        if (entry?.isDirectory) {
+          void track(`↑ ${file.name}`, () => Promise.reject(new Error(t("sftp.no_folder_upload"))), false);
+          continue;
+        }
+        void mayWrite(file.name).then((ok) => {
+          if (ok) void track(`↑ ${file.name}`, (p, signal) => api.sftpUploadFile(sessionId, file, dir, p, signal), true);
+        });
+      }
+    },
+    [sessionId, track, mayWrite],
+  );
+
+  const sel = entries.find((e) => e.path === selected) ?? null;
+
+  async function act(action: () => Promise<void>) {
+    try {
+      await action();
+      if (cwd) await load(cwd);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function download(entry: RemoteEntry) {
+    const dir = prefsRef.current.defaultLocalDir;
+    const local = await save({ defaultPath: dir ? localJoin(dir, entry.name) : entry.name });
+    if (!local) return;
+    void track(`↓ ${entry.name}`, (p, signal) => api.sftpDownload(sessionId, entry.path, local, p, signal), false);
+  }
+
+  async function pickUpload() {
+    const picked = await open({ multiple: true, directory: false, defaultPath: prefsRef.current.defaultLocalDir ?? undefined });
+    if (!picked) return;
+    uploadPaths(Array.isArray(picked) ? picked : [picked]);
+  }
+
+  const btn = "rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40";
+  return (
+    <div
+      className={`relative flex h-full w-[26rem] flex-col border-l border-slate-800 bg-slate-900 text-sm ${dropHover ? "ring-2 ring-inset ring-sky-500" : ""}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setDropHover(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHover(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDropHover(false);
+        uploadFiles(e.dataTransfer.items);
+      }}
+    >
+      <div className="flex items-center gap-1 border-b border-slate-800 p-1.5">
+        <span className="px-1 font-semibold text-teal-400">SFTP</span>
+        <button className={btn} title={t("sftp.up")} disabled={!cwd || cwd === "/"} onClick={() => cwd && void load(parentRemote(cwd))}>⬆</button>
+        <button className={btn} title={t("sftp.refresh")} disabled={!cwd} onClick={() => cwd && void load(cwd)}>⟳</button>
+        <button className={btn} title={t("sftp.new_folder")} disabled={!cwd} onClick={() => {
+          const name = window.prompt(t("sftp.folder_name"));
+          if (name && cwd) void act(() => api.sftpMkdir(sessionId, joinRemote(cwd, name)));
+        }}>+📁</button>
+        <button className={btn} title={t("sftp.upload")} disabled={!cwd} onClick={() => void pickUpload()}>⇪</button>
+        <button className={btn} title={t("sftp.download")} disabled={!sel || sel.is_dir} onClick={() => sel && void download(sel)}>⇩</button>
+        <button className={btn} title={t("sftp.rename")} disabled={!sel} onClick={() => {
+          if (!sel || !cwd) return;
+          const name = window.prompt(t("sftp.new_name"), sel.name);
+          if (name && name !== sel.name) void act(() => api.sftpRename(sessionId, sel.path, joinRemote(cwd, name)));
+        }}>✎</button>
+        <button className={btn} title={t("common.delete")} disabled={!sel} onClick={() => {
+          if (sel) void confirmDelete(t("sftp.delete_confirm", { name: sel.name })).then((ok) => {
+              if (ok) void act(() => api.sftpRemove(sessionId, sel.path, sel.is_dir));
+            });
+        }}>🗑</button>
+        <button className={`${btn} ml-auto`} title={t("sftp.close_panel")} onClick={onClose}>×</button>
+      </div>
+      <form
+        className="border-b border-slate-800 p-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load(pathInput);
+        }}
+      >
+        <input
+          className="w-full rounded bg-slate-950 px-2 py-1 font-mono text-xs outline-none focus:ring-1 focus:ring-sky-500"
+          value={pathInput}
+          onChange={(e) => setPathInput(e.target.value)}
+        />
+      </form>
+      {error && (
+        <div className="flex bg-red-950 px-2 py-1 text-xs text-red-300">
+          <span className="mr-auto select-text">{error}</span>
+          <CopyButton text={error} />
+          <button onClick={() => setError(null)}>×</button>
+        </div>
+      )}
+      <div className={`flex-1 overflow-y-auto ${loading ? "opacity-60" : ""}`}>
+        {shown.map((entry) => (
+          <div
+            key={entry.path}
+            onClick={() => setSelected(entry.path)}
+            onDoubleClick={() => (entry.is_dir ? void load(entry.path) : void download(entry))}
+            className={`flex cursor-pointer items-center gap-2 px-2 py-0.5 ${
+              selected === entry.path ? "bg-sky-900/60" : "hover:bg-slate-800"
+            }`}
+          >
+            <span className="w-4">{entry.is_dir ? "📁" : entry.is_symlink ? "🔗" : "📄"}</span>
+            <span className="truncate">{entry.name}</span>
+            <span className="ml-auto shrink-0 text-xs text-slate-500">{entry.is_dir ? "" : formatBytes(entry.size)}</span>
+          </div>
+        ))}
+        {!loading && cwd && shown.length === 0 && <p className="p-3 text-xs text-slate-500">{t("sftp.empty")}</p>}
+      </div>
+      {transfers.length > 0 && (
+        <div className="space-y-1 border-t border-slate-800 p-2">
+          {transfers.map((item) => {
+            const pct = percent(item.progress.transferred, item.progress.total);
+            return (
+              <div key={item.id} className="text-xs">
+                <div className="flex">
+                  <span className="mr-auto truncate">{item.label}</span>
+                  {item.done && (
+                    <span className={`ml-2 shrink-0 ${item.error ? "text-red-400" : "text-slate-400"}`}>
+                      {item.error ? t("sftp.failed") : item.cancelled ? t("sftp.cancelled") : `${formatSize(item.progress.transferred)} \u00b7 ${t("sftp.done")}`}
+                    </span>
+                  )}
+                  {!item.done && (
+                    <button
+                      type="button"
+                      className="ml-2 shrink-0 rounded px-1 text-slate-500 hover:bg-slate-700 hover:text-red-400 disabled:opacity-40"
+                      title={t("transfer.stop")}
+                      aria-label={t("transfer.stop")}
+                      disabled={item.stopping}
+                      onClick={() => item.stop.abort()}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                {!item.done && <p className="truncate tabular-nums text-slate-400">{item.stopping ? t("sftp.stopping") : transferText(item.progress.transferred, item.progress.total, item.rate)}</p>}
+                <div className="mt-0.5 h-1 rounded bg-slate-800">
+                  <div
+                    className={`h-1 rounded ${item.error ? "bg-red-500" : item.cancelled ? "bg-slate-600" : "bg-teal-500"}`}
+                    style={{ width: `${item.done && !item.cancelled ? 100 : (pct ?? 30)}%` }}
+                  />
+                </div>
+                {item.error && <p className="select-text text-red-400">{item.error}</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {dropHover && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-sky-950/60 text-sky-200">
+          {t("sftp.drop")}
+        </div>
+      )}
+    </div>
+  );
+}
