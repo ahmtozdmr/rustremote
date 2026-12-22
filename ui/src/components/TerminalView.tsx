@@ -3,6 +3,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { t } from "../i18n";
+import { clipboardKey } from "../terminalKeys";
 import CopyButton from "./CopyButton";
 import { api, errorText, isAppError, type AppError, type Target } from "../api";
 
@@ -13,6 +14,7 @@ export interface TerminalPrefs {
   fontSize: number;
   scrollback: number;
   rightClickPaste: boolean;
+  copyOnSelect: boolean;
   theme: ITheme;
   /** xterm.js minimum contrast ratio; 1 leaves colours alone. */
   minContrast: number;
@@ -109,7 +111,34 @@ export default function TerminalView({ target, visible, prefs, onStatus, onSessi
       travel = 0;
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    const copySelection = async (clear: boolean) => {
+      const text = term.getSelection();
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        // The next Ctrl+C interrupts again, unless something else was selected meanwhile.
+        if (clear && term.getSelection() === text) term.clearSelection();
+      } catch {
+        callbacks.current.onWarning?.(t("terminal.copy_failed"));
+      }
+    };
+    /** Ctrl+C is still held down after it copied: its repeats must not interrupt. */
+    let copyHeld = false;
     term.attachCustomKeyEventHandler((e) => {
+      if (e.type === "keydown") {
+        if (!e.repeat) copyHeld = false;
+        const action = clipboardKey(e, term.hasSelection());
+        // The WebView pastes by itself and xterm takes the paste event; the key just must not be sent as ^V.
+        if (action === "paste") return false;
+        if (action !== null || (copyHeld && e.ctrlKey && e.key.toLowerCase() === "c")) {
+          e.preventDefault();
+          if (action === "copy" && !e.repeat) {
+            copyHeld = true;
+            void copySelection(true);
+          }
+          return false;
+        }
+      }
       if (!e.ctrlKey || e.altKey || e.metaKey || !["+", "=", "-", "0"].includes(e.key)) return true;
       e.preventDefault();
       if (e.type === "keydown") {
@@ -118,6 +147,19 @@ export default function TerminalView({ target, visible, prefs, onStatus, onSessi
       }
       return false;
     });
+
+    // Copy on select: once the button is up, wherever that happens, not at every step of the drag.
+    let selecting = false;
+    const onMouseDown = (e: MouseEvent) => {
+      selecting = e.button === 0;
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0 || !selecting) return;
+      selecting = false;
+      if (prefsRef.current.copyOnSelect) void copySelection(false);
+    };
+    el.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("mouseup", onMouseUp);
 
     let disposed = false;
     let sessionId: string | null = null;
@@ -176,6 +218,8 @@ export default function TerminalView({ target, visible, prefs, onStatus, onSessi
       disposed = true;
       observer.disconnect();
       el.removeEventListener("wheel", onWheel, { capture: true });
+      el.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("mouseup", onMouseUp);
       dataSub.dispose();
       resizeSub.dispose();
       if (sessionId) {

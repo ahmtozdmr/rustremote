@@ -609,6 +609,12 @@ const dict: Dict = {
   "error.sftp_exists": "A file or folder with this name already exists. Nothing was changed.",
   "error.sftp_denied": "The server does not allow you to create files in this folder (permission denied).",
   "error.invalid_file_name": "Invalid file name. It cannot be empty, \".\" or \"..\", or contain / or \\.",
+  "settings.copy_on_select": "Copy on select",
+  "terminal.copy_failed": "The selection could not be copied to the clipboard.",
+  "shortcut.terminal_copy": "Copy the selected text in the terminal; without a selection it interrupts the running command. Ctrl+Shift+C only copies.",
+  "shortcut.terminal_paste": "Paste into the terminal (Ctrl+Shift+V too). In vim, use Ctrl+Q for block selection.",
+  "shortcut.key.shift_drag": "Shift+drag",
+  "shortcut.terminal_select": "Select text in terminal programs that use the mouse (htop, vim, tmux)",
 };
 
 export default dict;

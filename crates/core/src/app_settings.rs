@@ -76,6 +76,8 @@ pub struct TerminalSettings {
     pub scrollback: u32,
     /// Right click pastes the clipboard into the terminal.
     pub right_click_paste: bool,
+    /// Selecting text with the mouse copies it.
+    pub copy_on_select: bool,
 }
 
 impl Default for TerminalSettings {
@@ -85,6 +87,7 @@ impl Default for TerminalSettings {
             font_size: 14,
             scrollback: 5000,
             right_click_paste: true,
+            copy_on_select: false,
         }
     }
 }
@@ -285,6 +288,7 @@ mod tests {
                 .unwrap();
         assert_eq!(partial.terminal.font_size, 18);
         assert_eq!(partial.terminal.scrollback, 5000);
+        assert!(!partial.terminal.copy_on_select);
         assert!(partial.general.confirm_on_close);
         assert!(!partial.general.tab_show_protocol);
         assert!(partial.general.check_updates_on_startup);

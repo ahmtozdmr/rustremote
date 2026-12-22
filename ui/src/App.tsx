@@ -263,6 +263,7 @@ export default function App() {
       fontSize: settings.terminal.font_size,
       scrollback: settings.terminal.scrollback,
       rightClickPaste: settings.terminal.right_click_paste,
+      copyOnSelect: settings.terminal.copy_on_select,
       theme: themeDef.terminal,
       minContrast: themeDef.minContrast ?? 1,
     }),

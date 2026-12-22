@@ -609,6 +609,12 @@ const dict: Dict = {
   "error.sftp_exists": "Bu adda bir dosya veya klasör zaten var. Hiçbir şey değiştirilmedi.",
   "error.sftp_denied": "Sunucu bu klasörde dosya oluşturmanıza izin vermiyor (erişim reddedildi).",
   "error.invalid_file_name": "Geçersiz dosya adı. Boş, \".\" veya \"..\" olamaz; / ve \\ içeremez.",
+  "settings.copy_on_select": "Seçince kopyala",
+  "terminal.copy_failed": "Seçili metin panoya kopyalanamadı.",
+  "shortcut.terminal_copy": "Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur. Ctrl+Shift+C yalnızca kopyalar.",
+  "shortcut.terminal_paste": "Terminale yapıştır (Ctrl+Shift+V de olur). vim'de blok seçimi için Ctrl+Q kullanın.",
+  "shortcut.key.shift_drag": "Shift+sürükle",
+  "shortcut.terminal_select": "Fareyi kullanan terminal programlarında (htop, vim, tmux) metin seç",
 };
 
 export default dict;

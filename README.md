@@ -88,6 +88,8 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 | `Ctrl+D` | Seçili öğeyi klonla |
 | `F2` | Seçili öğeyi düzenle |
 | `Ctrl+Shift+W` | Etkin sekmeyi kapat |
+| `Ctrl+C` | Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur (`Ctrl+Shift+C` yalnızca kopyalar) |
+| `Ctrl+V`, `Ctrl+Shift+V`, sağ tık | Terminale yapıştır |
 | `Ctrl` `+` / `-` / `0`, `Ctrl`+tekerlek | Terminal yazı boyutu |
 | `Esc` | En üstteki menüyü, pencereyi veya aramayı kapat (terminalde ve uzak masaüstünde sunucuya gider) |
 

@@ -75,7 +75,7 @@ export interface AppSettings {
     /** Look for a newer release after the start, at most once a day. */
     check_updates_on_startup: boolean;
   };
-  terminal: { font_family: string; font_size: number; scrollback: number; right_click_paste: boolean };
+  terminal: { font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean };
   sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
   display: { auto_reconnect: boolean; reconnect_attempts: number };
   security: {
@@ -100,7 +100,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     language: null,
     check_updates_on_startup: true,
   },
-  terminal: { font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true },
+  terminal: { font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false },
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, confirm_new_host_keys: false },

@@ -392,6 +392,9 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                 <Row label={t("settings.right_click_paste")}>
                   <Check checked={draft.terminal.right_click_paste} onChange={(v) => patch("terminal", { right_click_paste: v })} />
                 </Row>
+                <Row label={t("settings.copy_on_select")}>
+                  <Check checked={draft.terminal.copy_on_select} onChange={(v) => patch("terminal", { copy_on_select: v })} />
+                </Row>
                 <div
                   className="mt-3 truncate rounded-md border border-slate-800 bg-slate-950 p-3"
                   style={{ fontFamily: draft.terminal.font_family || "monospace", fontSize: draft.terminal.font_size }}
