@@ -7,6 +7,10 @@ src-tauri/gen/schemas/
 *.tsbuildinfo
 dist-portable/
 
+# Local working notes
+/AGENTS.md
+/ROADMAP.md
+
 # User data and secrets: never commit
 .env.*
 *.db

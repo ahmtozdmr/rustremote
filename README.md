@@ -48,9 +48,9 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. S
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
 
-## Kurulum
+## İndirme ve kurulum
 
-Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Üç paket üretilir:
+Derlenmiş sürümler [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasındadır. Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Size uyan tek bir paketi indirin:
 
 | Paket | Dosya |
 |---|---|
@@ -134,8 +134,6 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `crates/proto-vnc` | VNC |
 | `src-tauri` | Tauri kabuğu ve IPC komutları |
 | `ui` | React ve TypeScript arayüzü |
-
-Mimari kurallar [AGENTS.md](AGENTS.md), geliştirme geçmişi [ROADMAP.md](ROADMAP.md) içindedir.
 
 ## Bilinen sınırlamalar
 
