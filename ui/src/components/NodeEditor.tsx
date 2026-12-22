@@ -19,6 +19,7 @@ import { ICON_GROUPS, Icon, NodeIcon } from "../icons";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
+import { useNativeRdp } from "../platform";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
 export type EditorTarget =
@@ -50,12 +51,17 @@ interface Props {
 const input =
   "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500 disabled:opacity-50";
 
+/** The Windows RDP control is offered where it exists, and shown where it is already chosen. */
+export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
+  return nativeRdp || current === "embedded_native" ? ["embedded", "embedded_native", "external_mstsc"] : ["embedded", "external_mstsc"];
+}
+
 const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
 
 const LABELS: Record<string, string> = {
   ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web",
   password: "opt.password", agent: "SSH agent", private_key: "opt.private_key",
-  embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe",
+  embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",
   auto: "opt.auto", on: "opt.on", off: "opt.off",
   fit_to_window: "res.fit", fullscreen: "res.fullscreen", fixed: "opt.fixed",
   embedded_web_view: "opt.embedded_web_view", external_chrome: "opt.external_chrome",
@@ -157,6 +163,7 @@ function resKind(r: RdpResolution): "fit_to_window" | "fullscreen" | "fixed" {
 
 export default function NodeEditor({ target, onClose, onSaved, variant = "modal", folders, parent = null, panels = [], shortcutsEnabled = true, revision }: Props) {
   useLang();
+  const nativeRdp = useNativeRdp();
   const panel = variant === "panel";
   const panelListId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -539,7 +546,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             {show("rdp") && (
               <>
                 <Field<RdpMode> label={t("editor.rdp_mode")} value={s.rdp_mode} inherited={inh.rdp_mode} fallback="embedded" onChange={set("rdp_mode")}>
-                  {(v, setV) => <Select<RdpMode> value={v} options={["embedded", "external_mstsc"]} onChange={setV} />}
+                  {(v, setV) => <Select<RdpMode> value={v} options={rdpModes(nativeRdp, v)} onChange={setV} />}
                 </Field>
                 <Field<RdpResolution> label={t("editor.resolution")} value={s.rdp_resolution} inherited={inh.rdp_resolution} fallback="fit_to_window" onChange={set("rdp_resolution")}>
                   {(v, setV) => (

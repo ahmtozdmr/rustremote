@@ -10,7 +10,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. S
 |---|---|
 | **SSH** | Yerleşik terminal (xterm.js, WebGL). Şifre veya özel anahtarla giriş. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. |
 | **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, sürükle-bırak, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
-| **RDP** | Gömülü görüntüleyici (IronRDP) veya Windows'un kendi istemcisi (`mstsc.exe`). NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
+| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
 
@@ -130,7 +130,7 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `crates/storage` | SQLite kasa ve `.rustbackup` biçimi |
 | `crates/importer` | mRemoteNG ve CSV |
 | `crates/proto-ssh` | SSH ve SFTP |
-| `crates/proto-rdp` | Gömülü RDP ve `mstsc.exe` |
+| `crates/proto-rdp` | Gömülü RDP, Windows RDP bileşeni (`mstscax`) ve `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
 | `src-tauri` | Tauri kabuğu ve IPC komutları |
 | `ui` | React ve TypeScript arayüzü |
@@ -139,7 +139,7 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 
 - Gömülü RDP'de ses, yazıcı ve sürücü yönlendirme yoktur; gerekirse `mstsc.exe` modunu kullanın.
 - Gömülü RDP'de uzak bilgisayarda kopyalanan dosyalar hemen indirilir; tek kopyada sınır 4 GB'tır.
-- Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa `mstsc.exe` ile açmayı önerir.
+- Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir.
 - SSH agent ile giriş desteklenmez.
 - SFTP'de klasörler tek seferde yüklenemez.
 - Sekmeler yan yana bölünemez.

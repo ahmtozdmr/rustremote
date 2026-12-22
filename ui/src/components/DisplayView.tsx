@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, displayApi, errorText, isAppError, type DisplayInput, type RdpFileTransfer, type Target, type Tree } from "../api";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
+import NativeRdp from "./NativeRdp";
+import PasswordPrompt from "./PasswordPrompt";
+import { useNativeRdp } from "../platform";
 import RdpTransferBar, { useRdpTransfers } from "./RdpTransfers";
 import { keysymFor, scancodeFor } from "../keymap";
 import type { TabStatus } from "./TerminalView";
@@ -10,6 +13,8 @@ interface Props {
   tabKey: string;
   target: Target;
   visible: boolean;
+  /** `visible`, and no dialog, menu or list covers the content area. */
+  exposed: boolean;
   /** Reconnect attempts after an established session drops (0 = off). */
   reconnectAttempts: number;
   onStatus: (status: TabStatus) => void;
@@ -24,7 +29,7 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, reconnectAttempts, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, reconnectAttempts, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
@@ -43,9 +48,9 @@ export default function DisplayView({ tabKey, target, visible, reconnectAttempts
   // Password prompt when the host has none stored; the typed value is passed
   // once to the next connect (or saved to the vault) and not kept in state.
   const [askPassword, setAskPassword] = useState(false);
-  const [savePassword, setSavePassword] = useState(true);
-  const [promptError, setPromptError] = useState<string | null>(null);
-  const passwordInput = useRef<HTMLInputElement>(null);
+  /** The tab is drawn by the Windows RDP control instead of the canvas. */
+  const [native, setNative] = useState(false);
+  const nativeAvailable = useNativeRdp();
   const oneTimePassword = useRef<string | undefined>(undefined);
   const maxRetries = useRef(reconnectAttempts);
   maxRetries.current = reconnectAttempts;
@@ -53,7 +58,7 @@ export default function DisplayView({ tabKey, target, visible, reconnectAttempts
   useEffect(() => {
     const el = wrap.current;
     const cv = canvas.current;
-    if (!el || !cv) return;
+    if (native || !el || !cv) return;
     const ctx = cv.getContext("2d");
     if (!ctx) return;
     let disposed = false;
@@ -125,6 +130,10 @@ export default function DisplayView({ tabKey, target, visible, reconnectAttempts
             callbacks.current.onExternal(opened.program);
             return;
           }
+          if (opened.kind === "native") {
+            if (!disposed) setNative(true);
+            return;
+          }
           if (disposed) {
             void api.sessionClose(opened.sessionId);
             return;
@@ -156,33 +165,17 @@ export default function DisplayView({ tabKey, target, visible, reconnectAttempts
       if (sessionRef.current) void api.sessionClose(sessionRef.current);
       sessionRef.current = null;
     };
-  }, [target, attempt, onTransfer, resetCopies]);
+  }, [target, attempt, native, onTransfer, resetCopies]);
 
   useEffect(() => {
     if (visible) canvas.current?.focus();
   }, [visible]);
 
-  async function submitPassword(e: React.FormEvent) {
-    e.preventDefault();
-    const input = passwordInput.current;
-    const value = input?.value ?? "";
-    if (!value) return;
-    setPromptError(null);
-    try {
-      if (savePassword && target.kind === "node") {
-        const tree = await api.nodeSetPassword(target.id, value);
-        onTree?.(tree);
-      } else {
-        oneTimePassword.current = value;
-      }
-    } catch (err) {
-      setPromptError(errorText(err));
-      return;
-    }
-    if (input) input.value = "";
+  function passwordGiven(oneTime: string | null) {
+    oneTimePassword.current = oneTime ?? undefined;
     setAskPassword(false);
     setMessage(t("terminal.connecting"));
-    setAttempt((a) => a + 1);
+    setAttempt((n) => n + 1);
   }
 
   // Inputs are chained so a clipboard sync always reaches the session before
@@ -227,6 +220,10 @@ export default function DisplayView({ tabKey, target, visible, reconnectAttempts
     send({ type: "key", scancode, extended, keysym: keysymFor(native), pressed });
   }
 
+  if (native) {
+    return <NativeRdp target={target} exposed={exposed} onStatus={onStatus} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
+  }
+
   return (
     <div ref={wrap} className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
       <canvas
@@ -250,36 +247,27 @@ export default function DisplayView({ tabKey, target, visible, reconnectAttempts
             <p className="max-h-60 select-text overflow-auto whitespace-pre-wrap break-words">{message}</p>
             {failed && <CopyButton text={message} />}
           </div>
-          {legacyTls && onOpenMstsc && (
-            <button type="button" className="mt-3 rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500" onClick={onOpenMstsc}>
-              {t("display.open_mstsc")}
-            </button>
+          {legacyTls && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {nativeAvailable && (
+                <button type="button" className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500" onClick={() => setNative(true)}>
+                  {t("display.open_native")}
+                </button>
+              )}
+              {onOpenMstsc && (
+                <button
+                  type="button"
+                  className={`rounded-md px-4 py-1.5 font-medium text-white ${nativeAvailable ? "bg-slate-700 hover:bg-slate-600" : "bg-sky-600 hover:bg-sky-500"}`}
+                  onClick={onOpenMstsc}
+                >
+                  {t("tabmenu.mstsc")}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
-      {askPassword && (
-        <form onSubmit={submitPassword} className="absolute w-80 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4 text-sm shadow-xl">
-          <p className="text-slate-300">{t("display.password_required")}</p>
-          <input
-            ref={passwordInput}
-            type="password"
-            autoFocus
-            autoComplete="off"
-            placeholder={t("display.password")}
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 outline-none focus:border-sky-500"
-          />
-          {target.kind === "node" && (
-            <label className="flex items-center gap-2 text-xs text-slate-400">
-              <input type="checkbox" checked={savePassword} onChange={(e) => setSavePassword(e.target.checked)} />
-              {t("display.save_password")}
-            </label>
-          )}
-          {promptError && <p className="text-xs text-red-400">{promptError}</p>}
-          <button type="submit" className="w-full rounded-md bg-sky-600 py-1.5 font-medium text-white hover:bg-sky-500">
-            {t("display.connect")}
-          </button>
-        </form>
-      )}
+      {askPassword && <PasswordPrompt target={target} onTree={onTree} onDone={passwordGiven} />}
     </div>
   );
 }

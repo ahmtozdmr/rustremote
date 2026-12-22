@@ -184,6 +184,10 @@ export default function App() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
+  /** The quick search shows its result list. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  /** A panel edge is being dragged. */
+  const [dragging, setDragging] = useState(false);
   const showUpdate = useCallback((found: UpdateInfo) => {
     setUpdate(found);
     setUpdateOpen(true);
@@ -492,9 +496,11 @@ export default function App() {
       localStorage.setItem("rustremote.props.height", String(Math.round(h)));
     };
     const up = () => {
+      setDragging(false);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
+    setDragging(true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
@@ -512,9 +518,11 @@ export default function App() {
       localStorage.setItem("rustremote.sidebar.width", String(Math.round(w)));
     };
     const up = () => {
+      setDragging(false);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
+    setDragging(true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
@@ -1193,6 +1201,9 @@ export default function App() {
   if (!status.unlocked)
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
+  // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
+  // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
+  const covered = !!(overlay || updateOpen || editor || portTest || reveal || menu || tabMenu || popover || searchOpen || dragging);
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -1285,6 +1296,7 @@ export default function App() {
           hostStatus={hostStatus}
           onQuery={setSearchText}
           onPick={(node) => revealInTree(node.id)}
+          onShowing={setSearchOpen}
         />
         <div
           className="h-1 shrink-0 cursor-row-resize border-t border-slate-800 hover:bg-sky-700"
@@ -1465,7 +1477,7 @@ export default function App() {
                   <WebTab
                     key={tab.attempt}
                     target={tab.target}
-                    visible={activeTab === tab.key && !overlay && !updateOpen && !editor && !portTest && !reveal && !menu && !tabMenu && !popover}
+                    visible={activeTab === tab.key && !covered}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
                     onExternal={(program) => {
@@ -1479,6 +1491,7 @@ export default function App() {
                     tabKey={tab.key}
                     target={tab.target}
                     visible={activeTab === tab.key}
+                    exposed={activeTab === tab.key && !covered}
                     reconnectAttempts={reconnectAttempts}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onTree={setTree}

@@ -126,6 +126,8 @@ export interface AppInfo {
   portable: boolean;
   dataDir: string;
   version: string;
+  /** RDP tabs can use the Windows RDP control (mstscax). */
+  nativeRdp: boolean;
 }
 
 /** A release newer than the running app. */
@@ -206,7 +208,8 @@ export interface RevealedPassword {
 export type Inh<T> = "inherit" | { value: T };
 export type SshAuth = "password" | "agent" | { private_key: { path: string } };
 export type SftpAccess = "auto" | "on" | "off";
-export type RdpMode = "embedded" | "external_mstsc";
+/** `embedded_native` (the Windows RDP control) exists only on Windows. */
+export type RdpMode = "embedded" | "external_mstsc" | "embedded_native";
 export type RdpResolution = "fit_to_window" | "fullscreen" | { fixed: { width: number; height: number } };
 export type WebEngine = "embedded_web_view" | "external_chrome";
 
@@ -503,7 +506,66 @@ export function formatBytes(n: number): string {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
 }
 
-export type DisplayOpened = { kind: "embedded"; sessionId: string } | { kind: "external"; program: string };
+/** `native`: the tab is to be opened with `nativeRdpApi` (Windows RDP control). */
+export type DisplayOpened = { kind: "embedded"; sessionId: string } | { kind: "external"; program: string } | { kind: "native" };
+
+/** Why the Windows RDP control ended a session, grouped from its reason codes. */
+export type DisconnectKind =
+  | "closed"
+  | "by_server"
+  | "host_not_found"
+  | "timeout"
+  | "connect_failed"
+  | "connection_lost"
+  | "login_failed"
+  | "account_unavailable"
+  | "password_expired"
+  | "nla_required"
+  | "credentials_refused"
+  | "security"
+  | "licensing"
+  | "out_of_memory"
+  | "other";
+
+export type MstscEvent =
+  | { type: "connecting" | "connected" | "login_complete" }
+  | { type: "disconnected"; reason: number; kind: DisconnectKind }
+  | { type: "fatal_error"; code: number }
+  | { type: "desktop_size"; width: number; height: number };
+
+/** Where a native RDP tab is drawn: CSS pixels, the page's pixel ratio, and whether it may show. */
+export interface NativePlacement {
+  bounds: WebBounds;
+  scale: number;
+  visible: boolean;
+}
+
+export interface NativeOpened {
+  id: string;
+  /** Control class in use, e.g. MsRdpClient9NotSafeForScripting. */
+  control: string;
+  width: number;
+  height: number;
+}
+
+function mstscChannel(onEvent: (event: MstscEvent) => void) {
+  const channel = new Channel<MstscEvent>();
+  channel.onmessage = onEvent;
+  return channel;
+}
+
+/** RDP tabs drawn by the Windows RDP control. `password`: typed at the prompt, used once, not stored. */
+export const nativeRdpApi = {
+  open: (target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, password?: string) =>
+    invoke<NativeOpened>("native_rdp_open", { target, placement, password: password ?? null, onEvent: mstscChannel(onEvent) }),
+  /** Close tab `id` and connect again in its place. */
+  reconnect: (id: string, target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, password?: string) =>
+    invoke<NativeOpened>("native_rdp_reconnect", { id, target, placement, password: password ?? null, onEvent: mstscChannel(onEvent) }),
+  /** With `fit`, also ask the server for a desktop of the new size; returns it when asked. */
+  resize: (id: string, placement: NativePlacement, fit: boolean) => invoke<[number, number] | null>("native_rdp_resize", { id, placement, fit }),
+  setVisible: (id: string, visible: boolean, focus: boolean) => invoke<void>("native_rdp_set_visible", { id, visible, focus }),
+  close: (id: string) => invoke<void>("native_rdp_close", { id }),
+};
 
 export type DisplayInput =
   | { type: "move"; x: number; y: number; buttons: number }

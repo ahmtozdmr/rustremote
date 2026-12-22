@@ -18,10 +18,12 @@ interface Props {
   onQuery: (query: string) => void;
   /** Show the host or folder in the tree. */
   onPick: (node: TreeNode) => void;
+  /** The result list opened or closed. */
+  onShowing?: (showing: boolean) => void;
 }
 
 /** Quick search between the tree and the properties: results open above the box, the tree stays as it is. */
-export default function HostSearch({ query, matches, nodesById, hostStatus, onQuery, onPick }: Props) {
+export default function HostSearch({ query, matches, nodesById, hostStatus, onQuery, onPick, onShowing }: Props) {
   useLang();
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -31,6 +33,10 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
   const rows = useMemo(() => matches.slice(0, MAX_ROWS), [matches]);
   const at = Math.min(index, Math.max(0, rows.length - 1));
   const showing = open && query.trim() !== "";
+  useEffect(() => {
+    onShowing?.(showing);
+    return () => onShowing?.(false);
+  }, [showing, onShowing]);
 
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: "nearest" });
