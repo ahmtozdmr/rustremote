@@ -4,6 +4,7 @@ pub mod backup;
 pub mod display;
 pub mod import;
 pub mod logs;
+pub mod native_rdp;
 pub mod node;
 pub mod port_test;
 pub mod settings;

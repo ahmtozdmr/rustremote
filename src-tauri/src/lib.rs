@@ -69,6 +69,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 web_popup::close_all(window.app_handle());
+                commands::native_rdp::close_all_now();
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -115,6 +116,11 @@ pub fn run() {
             commands::snippet::snippet_delete,
             commands::web::web_open,
             commands::web::web_open_external,
+            commands::native_rdp::native_rdp_open,
+            commands::native_rdp::native_rdp_reconnect,
+            commands::native_rdp::native_rdp_resize,
+            commands::native_rdp::native_rdp_set_visible,
+            commands::native_rdp::native_rdp_close,
             commands::web::web_embed_open,
             commands::web::web_embed_bounds,
             commands::web::web_embed_visible,

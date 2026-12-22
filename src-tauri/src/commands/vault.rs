@@ -144,8 +144,9 @@ pub async fn vault_set_password(
 
 /// Lock the vault and close every active session.
 #[tauri::command]
-pub async fn vault_lock(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult<VaultStatus> {
     state.close_all().await;
+    crate::commands::native_rdp::close_all(&app, &state).await;
     crate::state::with_vault(state.vault_slot(), |vault| {
         vault.lock();
         status_of(vault)

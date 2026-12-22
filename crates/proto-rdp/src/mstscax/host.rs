@@ -709,13 +709,13 @@ impl MstscHost {
         }
     }
 
-    /// Ask the server to change the desktop to the container's size. Returns
-    /// false when that is not possible (fixed size, not logged on, a control
-    /// older than version 9, a server before Windows 8.1); the picture is
-    /// scaled then.
-    pub fn fit_session(&self) -> bool {
+    /// Ask the server to change the desktop to the container's size and
+    /// return that size. `None` when that is not possible (fixed size, not
+    /// logged on, a control older than version 9, a server before Windows
+    /// 8.1); the picture is scaled then.
+    pub fn fit_session(&self) -> Option<(u32, u32)> {
         if !self.follows_size {
-            return false;
+            return None;
         }
         let area = client_area(self.hwnd);
         let (width, height) = PixelRect {
@@ -741,7 +741,8 @@ impl MstscHost {
                 Var::u4(100),
             ],
         )
-        .is_ok()
+        .ok()
+        .map(|()| (width, height))
     }
 
     fn is_connected(&self) -> bool {

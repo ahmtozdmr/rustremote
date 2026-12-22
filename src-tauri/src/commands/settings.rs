@@ -20,6 +20,8 @@ pub struct AppInfo {
     pub data_dir: String,
     /// App version.
     pub version: String,
+    /// Whether RDP tabs can use the Windows RDP control (`mstscax.dll`).
+    pub native_rdp: bool,
 }
 
 /// Portable / standard mode, data folder and version.
@@ -34,6 +36,7 @@ pub fn app_info(app: tauri::AppHandle) -> AppResult<AppInfo> {
         portable: crate::portable::active_dir().is_some(),
         data_dir: data_dir.display().to_string(),
         version: app.package_info().version.to_string(),
+        native_rdp: crate::commands::native_rdp::AVAILABLE,
     })
 }
 

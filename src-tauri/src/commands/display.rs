@@ -113,6 +113,9 @@ pub enum DisplayOpened {
         #[serde(rename = "sessionId")]
         session_id: String,
     },
+    /// The tab hosts the Windows RDP control; the UI opens it with
+    /// `native_rdp_open` once it knows where the tab is on screen.
+    Native,
     /// An external client window was launched; nothing to render in a tab.
     External {
         /// Launched program name.
@@ -440,6 +443,13 @@ pub async fn display_open(
     })
     .await?;
     if let Plan::Rdp(cfg) = &mut plan {
+        if matches!(cfg.mode, RdpMode::EmbeddedNative) {
+            if crate::commands::native_rdp::AVAILABLE {
+                return Ok(DisplayOpened::Native);
+            }
+            // No Windows RDP control here: the built-in client takes over.
+            cfg.mode = RdpMode::Embedded;
+        }
         // Embedded RDP with NLA cannot log on without a password; mstsc asks itself.
         if matches!(cfg.mode, RdpMode::Embedded) && cfg.password.is_empty() {
             match password.filter(|p| !p.is_empty()) {
@@ -495,6 +505,21 @@ pub async fn display_cancel_transfer(
             .await?;
     }
     Ok(())
+}
+
+/// Resolved settings of an RDP target, for the Windows RDP control.
+pub(crate) async fn rdp_config(
+    target: TargetDto,
+    state: &State<'_, AppState>,
+) -> AppResult<RdpConnectConfig> {
+    let plan = with_vault(state.vault_slot(), move |vault| {
+        plan_for(crate::target::resolve(vault, target)?)
+    })
+    .await?;
+    match plan {
+        Plan::Rdp(config) => Ok(config),
+        Plan::Vnc(_) => Err(AppError::Invalid("not an RDP connection".into())),
+    }
 }
 
 /// Open an RDP target in `mstsc.exe`, whatever mode it is configured for.

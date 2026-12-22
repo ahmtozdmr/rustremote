@@ -10,6 +10,7 @@ use rustremote_storage::Vault;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
+use crate::commands::native_rdp::NativeTabs;
 use crate::commands::web::WebTabs;
 use crate::error::{AppError, AppResult};
 
@@ -65,6 +66,7 @@ pub struct AppState {
     sessions: AsyncMutex<HashMap<Uuid, SessionEntry>>,
     backup: AsyncMutex<()>,
     web_tabs: AsyncMutex<WebTabs>,
+    native_tabs: AsyncMutex<NativeTabs>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
 }
 
@@ -97,6 +99,11 @@ impl AppState {
     /// Held while an automatic or "back up now" run writes its file.
     pub fn backup_guard(&self) -> &AsyncMutex<()> {
         &self.backup
+    }
+
+    /// Native RDP tabs; locked while one is opened or closed.
+    pub fn native_tabs(&self) -> &AsyncMutex<NativeTabs> {
+        &self.native_tabs
     }
 
     /// Embedded web tabs; locked while one is opened or closed.
