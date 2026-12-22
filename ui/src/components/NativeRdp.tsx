@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, isAppError, nativeRdpApi, type MstscEvent, type Target, type Tree } from "../api";
+import { errorText, missingLogin, nativeRdpApi, type MissingLogin, type MstscEvent, type Target, type Tree, type TypedLogin } from "../api";
 import { t } from "../i18n";
 import { endCode, endTextKey, isFailure, placementOf, type NativeEnd } from "../nativeRdp";
 import CopyButton from "./CopyButton";
@@ -36,8 +36,8 @@ export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSi
   const [up, setUp] = useState(false);
   const [end, setEnd] = useState<NativeEnd | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [askPassword, setAskPassword] = useState(false);
-  const oneTimePassword = useRef<string | undefined>(undefined);
+  const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
+  const oneTimeLogin = useRef<TypedLogin | null>(null);
   const shown = exposed && up;
   const shownRef = useRef(shown);
   shownRef.current = shown;
@@ -67,11 +67,11 @@ export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSi
     };
     // Next tick: React StrictMode (dev) mounts twice, and two logons would kick each other out.
     const timer = window.setTimeout(() => {
-      const password = oneTimePassword.current;
-      oneTimePassword.current = undefined;
+      const login = oneTimeLogin.current;
+      oneTimeLogin.current = null;
       const old = idRef.current;
       idRef.current = null;
-      const opening = old ? nativeRdpApi.reconnect(old, target, placement(), onEvent, password) : nativeRdpApi.open(target, placement(), onEvent, password);
+      const opening = old ? nativeRdpApi.reconnect(old, target, placement(), onEvent, login) : nativeRdpApi.open(target, placement(), onEvent, login);
       opening
         .then((opened) => {
           if (!current) {
@@ -85,8 +85,9 @@ export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSi
         })
         .catch((err) => {
           if (!current) return;
-          if (isAppError(err) && err.code === "password_required") {
-            setAskPassword(true);
+          const missing = missingLogin(err);
+          if (missing) {
+            setAskLogin(missing);
           } else {
             setError(errorText(err));
           }
@@ -156,12 +157,12 @@ export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSi
 
   return (
     <div ref={area} className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
-      {!up && !failure && !askPassword && (
+      {!up && !failure && !askLogin && (
         <p role="status" className="text-sm text-slate-400">
           {t("terminal.connecting")}
         </p>
       )}
-      {failure && !askPassword && (
+      {failure && !askLogin && (
         <div role={failed ? "alert" : "status"} className="m-4 w-[34rem] max-w-[90%] space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4 text-sm text-slate-300">
           <p className="font-semibold">{failed ? t("mstsc.failed") : t("mstsc.ended")}</p>
           <div className="flex items-start gap-2">
@@ -180,13 +181,14 @@ export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSi
           </div>
         </div>
       )}
-      {askPassword && (
+      {askLogin && (
         <PasswordPrompt
           target={target}
+          missing={askLogin}
           onTree={onTree}
           onDone={(oneTime) => {
-            oneTimePassword.current = oneTime ?? undefined;
-            setAskPassword(false);
+            oneTimeLogin.current = oneTime;
+            setAskLogin(null);
             retry();
           }}
         />

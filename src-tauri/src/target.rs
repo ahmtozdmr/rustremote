@@ -35,6 +35,16 @@ pub enum TargetDto {
     },
 }
 
+/// Login typed at the connect prompt, used for this one connection only.
+/// Has no `Debug` on purpose.
+#[derive(Default, Deserialize)]
+pub struct TypedLogin {
+    /// User name, if it was asked for.
+    pub username: Option<String>,
+    /// Password, if it was asked for.
+    pub password: Option<String>,
+}
+
 /// Fully resolved endpoint.
 pub struct Endpoint {
     /// Effective protocol.
@@ -67,6 +77,32 @@ pub struct Endpoint {
     pub web_ignore_cert_errors: bool,
     /// Fill the login form of embedded web tabs.
     pub web_auto_login: bool,
+}
+
+impl Endpoint {
+    /// Whether no usable user name is known.
+    pub fn no_username(&self) -> bool {
+        self.username.as_deref().is_none_or(|u| u.trim().is_empty())
+    }
+
+    /// Whether no usable password is known.
+    pub fn no_password(&self) -> bool {
+        self.password.as_deref().is_none_or(|p| p.is_empty())
+    }
+
+    /// Fill what is missing from the login typed at the prompt.
+    pub fn complete(&mut self, typed: Option<TypedLogin>) {
+        let Some(TypedLogin { username, password }) = typed else {
+            return;
+        };
+        let password = password.map(Zeroizing::new);
+        if self.no_username() {
+            self.username = username.map(|u| u.trim().to_owned());
+        }
+        if self.no_password() {
+            self.password = password;
+        }
+    }
 }
 
 fn from_login(login: Login, host: String, port: u16) -> Endpoint {
@@ -137,6 +173,36 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_login_fills_only_what_is_missing() {
+        let vault = Vault::open_in_memory().unwrap();
+        let adhoc = |username: Option<&str>| {
+            let target = TargetDto::Adhoc {
+                protocol: Protocol::Ssh,
+                host: "192.0.2.1".into(),
+                port: None,
+                username: username.map(Into::into),
+                password: None,
+            };
+            resolve(&vault, target).unwrap()
+        };
+        let typed = || {
+            Some(TypedLogin {
+                username: Some(" alice ".into()),
+                password: Some("pw".into()),
+            })
+        };
+        let mut ep = adhoc(None);
+        assert!(ep.no_username() && ep.no_password());
+        ep.complete(typed());
+        assert_eq!(ep.username.as_deref(), Some("alice"));
+        assert_eq!(ep.password.as_deref().map(String::as_str), Some("pw"));
+
+        let mut ep = adhoc(Some("bob"));
+        ep.complete(typed());
+        assert_eq!(ep.username.as_deref(), Some("bob"));
+    }
     use rustremote_core::settings::{CredentialRef, Settings};
     use rustremote_core::{Connection, ConnectionTree, Inheritable};
     use rustremote_crypto::SecretString;

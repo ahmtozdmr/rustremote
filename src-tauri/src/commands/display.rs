@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
-use crate::target::{Endpoint, TargetDto};
+use crate::target::{Endpoint, TargetDto, TypedLogin};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// How often the local clipboard is checked while an embedded RDP session runs.
@@ -452,14 +452,14 @@ pub async fn display_open(
     width: u16,
     height: u16,
     on_frame: Channel<Response>,
-    password: Option<String>,
+    login: Option<TypedLogin>,
     rdp_mode: Option<RdpMode>,
     state: State<'_, AppState>,
 ) -> AppResult<DisplayOpened> {
-    // One-time password typed at the prompt (not stored); zeroized on drop.
-    let password = password.map(zeroize::Zeroizing::new);
     let mut plan = with_vault(state.vault_slot(), move |vault| {
-        plan_for(crate::target::resolve(vault, target)?)
+        let mut endpoint = crate::target::resolve(vault, target)?;
+        endpoint.complete(login);
+        plan_for(endpoint)
     })
     .await?;
     if let Plan::Rdp(cfg) = &mut plan {
@@ -474,12 +474,9 @@ pub async fn display_open(
             // No Windows RDP control here: the built-in client takes over.
             cfg.mode = RdpMode::Embedded;
         }
-        // Embedded RDP with NLA cannot log on without a password; mstsc asks itself.
-        if matches!(cfg.mode, RdpMode::Embedded) && cfg.password.is_empty() {
-            match password.filter(|p| !p.is_empty()) {
-                Some(pw) => cfg.password = pw,
-                None => return Err(AppError::PasswordRequired),
-            }
+        // Embedded RDP cannot log on without a login; mstsc asks itself.
+        if matches!(cfg.mode, RdpMode::Embedded) {
+            require_login(cfg)?;
         }
     }
     let session_id = Uuid::new_v4();
@@ -532,13 +529,23 @@ pub async fn display_cancel_transfer(
     Ok(())
 }
 
+/// Fail with what the UI has to ask for. NLA signs in before there is a screen
+/// to type on, so it needs the user name too; without NLA the server asks.
+pub(crate) fn require_login(config: &RdpConnectConfig) -> AppResult<()> {
+    let no_username = config.nla && config.login().0.is_empty();
+    AppError::missing_login(no_username, config.password.is_empty()).map_or(Ok(()), Err)
+}
+
 /// Resolved settings of an RDP target, for the Windows RDP control.
 pub(crate) async fn rdp_config(
     target: TargetDto,
+    login: Option<TypedLogin>,
     state: &State<'_, AppState>,
 ) -> AppResult<RdpConnectConfig> {
     let plan = with_vault(state.vault_slot(), move |vault| {
-        plan_for(crate::target::resolve(vault, target)?)
+        let mut endpoint = crate::target::resolve(vault, target)?;
+        endpoint.complete(login);
+        plan_for(endpoint)
     })
     .await?;
     match plan {

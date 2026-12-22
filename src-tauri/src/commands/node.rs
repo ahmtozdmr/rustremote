@@ -17,6 +17,7 @@ use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
 use crate::login::{node_login, DomainMiss, PasswordSource};
 use crate::state::{with_vault, AppState};
+use crate::target::TypedLogin;
 
 /// Prefix of credential refs owned by a single node (deleted with it).
 pub const OWN_CREDENTIAL_PREFIX: &str = "conn:";
@@ -375,29 +376,38 @@ fn update_node(vault: &mut Vault, id: NodeId, input: NodeInput) -> AppResult<Con
     Ok(tree)
 }
 
-/// Store a password as the node's own (e.g. typed at the connect prompt).
-/// The plaintext goes straight into the vault and is never logged.
+/// Store the parts of a login typed at the connect prompt as the node's own.
+/// The password goes straight into the vault and is never logged.
 #[tauri::command]
-pub async fn node_set_password(
+pub async fn node_set_login(
     id: String,
-    password: String,
+    login: TypedLogin,
     state: State<'_, AppState>,
 ) -> AppResult<TreeDto> {
     let id = parse_id(&id)?;
-    let change = PasswordChange::Set { value: password };
     with_vault(state.vault_slot(), move |vault| {
-        let mut tree = vault.load_tree()?;
-        let node = tree
-            .get_mut(id)
-            .ok_or(AppError::Invalid("node not found".into()))?;
-        let previous = node.settings().clone();
-        let mut settings = previous.clone();
-        apply_password(vault, &previous, &mut settings, &change)?;
-        *node.settings_mut() = settings;
-        vault.save_tree(&tree)?;
-        Ok(TreeDto::from_tree(&tree))
+        Ok(TreeDto::from_tree(&set_login(vault, id, login)?))
     })
     .await
+}
+
+fn set_login(vault: &mut Vault, id: NodeId, login: TypedLogin) -> AppResult<ConnectionTree> {
+    let mut tree = vault.load_tree()?;
+    let node = tree
+        .get_mut(id)
+        .ok_or(AppError::Invalid("node not found".into()))?;
+    let previous = node.settings().clone();
+    let mut settings = previous.clone();
+    if let Some(username) = login.username {
+        settings.username = Inheritable::Value(Some(username.trim().to_owned()));
+    }
+    if let Some(value) = login.password {
+        let change = PasswordChange::Set { value };
+        apply_password(vault, &previous, &mut settings, &change)?;
+    }
+    *node.settings_mut() = settings;
+    vault.save_tree(&tree)?;
+    Ok(tree)
 }
 
 /// Set (`Some`) or remove (`None`) the default password that hosts without
@@ -600,6 +610,21 @@ mod tests {
             secret.to_string()
         };
         let state = |vault: &Vault| node_detail(vault, host).unwrap().credential_state;
+
+        // Only the user name was asked for: the inherited password stays.
+        let typed = |username: Option<&str>, password: Option<&str>| TypedLogin {
+            username: username.map(Into::into),
+            password: password.map(Into::into),
+        };
+        set_login(&mut vault, host, typed(Some(" alice "), None)).unwrap();
+        assert_eq!(state(&vault), CredentialState::Inherited);
+        assert_eq!(effective(&vault), "folder-pw");
+        set_login(&mut vault, host, typed(None, Some("typed-pw"))).unwrap();
+        assert_eq!(effective(&vault), "typed-pw");
+        let tree = vault.load_tree().unwrap();
+        let login = node_login(&vault, &tree, host).unwrap();
+        assert_eq!(login.resolved.username.as_deref(), Some("alice"));
+        save(&mut vault, "192.0.2.10", PasswordChange::Clear).unwrap();
 
         assert_eq!(state(&vault), CredentialState::Inherited);
         let set = |value: &str| PasswordChange::Set {

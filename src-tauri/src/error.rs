@@ -51,6 +51,12 @@ pub enum AppError {
     /// The connection needs a password and none is stored (the UI asks for one).
     #[error("no password is stored for this host")]
     PasswordRequired,
+    /// The connection needs a user name and none is stored (the UI asks for one).
+    #[error("no user name is stored for this host")]
+    UsernameRequired,
+    /// Neither a user name nor a password is stored (the UI asks for both).
+    #[error("no user name and password are stored for this host")]
+    LoginRequired,
     /// No session with the requested identifier exists.
     #[error("session not found")]
     SessionNotFound,
@@ -78,6 +84,16 @@ pub enum AppError {
 }
 
 impl AppError {
+    /// What to ask the user for when parts of a login are missing.
+    pub fn missing_login(no_username: bool, no_password: bool) -> Option<Self> {
+        match (no_username, no_password) {
+            (true, true) => Some(Self::LoginRequired),
+            (true, false) => Some(Self::UsernameRequired),
+            (false, true) => Some(Self::PasswordRequired),
+            (false, false) => None,
+        }
+    }
+
     fn code(&self) -> &'static str {
         match self {
             Self::Storage(rustremote_storage::StorageError::WrongPassword) => "wrong_password",
@@ -103,6 +119,8 @@ impl AppError {
             Self::VaultClosed => "vault_closed",
             Self::SessionNotFound => "session_not_found",
             Self::PasswordRequired => "password_required",
+            Self::UsernameRequired => "username_required",
+            Self::LoginRequired => "login_required",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",
             Self::Join => "internal",

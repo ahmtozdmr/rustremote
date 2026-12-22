@@ -18,7 +18,7 @@ use crate::dto::TerminalEventDto;
 use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
 use crate::state::{parse_session, with_vault, AppState, SessionEntry};
-use crate::target::{Endpoint, TargetDto};
+use crate::target::{Endpoint, TargetDto, TypedLogin};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const KEEPALIVE: Duration = Duration::from_secs(30);
@@ -36,14 +36,19 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
     match ep.protocol {
         Protocol::Telnet => Err(AppError::Unsupported("Telnet connections".into())),
         Protocol::Ssh | Protocol::Sftp => {
-            let username = ep
-                .username
-                .ok_or(AppError::Invalid("username is required for SSH".into()))?;
+            if matches!(ep.ssh_auth, SshAuthMethod::Agent) {
+                return Err(AppError::Unsupported("SSH agent authentication".into()));
+            }
+            // A key file may need no passphrase: only a password login asks for one.
+            let no_password = matches!(ep.ssh_auth, SshAuthMethod::Password) && ep.no_password();
+            if let Some(missing) = AppError::missing_login(ep.no_username(), no_password) {
+                return Err(missing);
+            }
+            let username = ep.username.unwrap_or_default();
             let credentials = match &ep.ssh_auth {
-                SshAuthMethod::Password => SshCredentials::Password(
-                    ep.password
-                        .ok_or(AppError::Invalid("no password stored".into()))?,
-                ),
+                SshAuthMethod::Password => {
+                    SshCredentials::Password(ep.password.unwrap_or_default())
+                }
                 SshAuthMethod::PrivateKey { path } => SshCredentials::PrivateKeyFile {
                     path: PathBuf::from(path),
                     passphrase: ep.password,
@@ -135,19 +140,24 @@ async fn connect_ssh(config: SshConnectConfig, state: &AppState) -> AppResult<Ss
 /// `host_key_changed`. The UI asks the user and calls [`ssh_trust_host`].
 ///
 /// `log` is the tab's own choice about session logging; without one the setting
-/// decides.
+/// decides. `login` was typed at the prompt after `login_required`,
+/// `username_required` or `password_required`; it is not stored.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn terminal_open(
     target: TargetDto,
     cols: u32,
     rows: u32,
     log: Option<bool>,
+    login: Option<TypedLogin>,
     on_event: Channel<TerminalEventDto>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
     let (plan, logging) = with_vault(state.vault_slot(), move |vault| {
-        let plan = plan_for(crate::target::resolve(vault, target)?, vault)?;
+        let mut endpoint = crate::target::resolve(vault, target)?;
+        endpoint.complete(login);
+        let plan = plan_for(endpoint, vault)?;
         Ok((plan, vault.load_app_settings()?.logging))
     })
     .await?;
@@ -328,8 +338,11 @@ pub async fn session_close(session_id: String, state: State<'_, AppState>) -> Ap
 
 #[cfg(test)]
 mod tests {
-    use super::accept_host_key;
+    use super::{accept_host_key, plan_for};
     use crate::error::AppError;
+    use crate::target::{resolve, TargetDto};
+    use rustremote_core::protocol::SshAuthMethod;
+    use rustremote_core::Protocol;
     use rustremote_storage::Vault;
 
     fn accept(vault: &Vault, fingerprint: &str) -> Result<(), AppError> {
@@ -352,6 +365,45 @@ mod tests {
             vault.known_host("srv", 22).unwrap().as_deref(),
             Some("SHA256:one")
         );
+    }
+
+    #[test]
+    fn missing_login_parts_are_asked_for() {
+        let vault = Vault::open_in_memory().unwrap();
+        let code = |username: Option<&str>, password: Option<&str>, auth: SshAuthMethod| {
+            let target = TargetDto::Adhoc {
+                protocol: Protocol::Ssh,
+                host: "192.0.2.1".into(),
+                port: None,
+                username: username.map(Into::into),
+                password: password.map(Into::into),
+            };
+            let mut endpoint = resolve(&vault, target).unwrap();
+            endpoint.ssh_auth = auth;
+            plan_for(endpoint, &vault).err()
+        };
+        let key = || SshAuthMethod::PrivateKey {
+            path: "id_ed25519".into(),
+        };
+        let password = SshAuthMethod::Password;
+        assert!(matches!(
+            code(None, None, password.clone()),
+            Some(AppError::LoginRequired)
+        ));
+        assert!(matches!(
+            code(Some(" "), Some("pw"), password.clone()),
+            Some(AppError::UsernameRequired)
+        ));
+        assert!(matches!(
+            code(Some("alice"), None, password.clone()),
+            Some(AppError::PasswordRequired)
+        ));
+        assert!(code(Some("alice"), Some("pw"), password).is_none());
+        assert!(matches!(
+            code(None, None, key()),
+            Some(AppError::UsernameRequired)
+        ));
+        assert!(code(Some("alice"), None, key()).is_none());
     }
 
     #[test]

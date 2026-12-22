@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::commands::web::Bounds;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::target::TargetDto;
+use crate::target::{TargetDto, TypedLogin};
 
 /// Open native RDP tabs. Its lock is held while one is created or closed.
 #[derive(Debug, Default)]
@@ -85,24 +85,20 @@ fn parse_id(raw: &str) -> AppResult<Uuid> {
 
 /// Open the connection in a native child window over `placement`.
 ///
-/// The password comes from the vault, or from the one-time `password` typed at
+/// The password comes from the vault, or from the one-time `login` typed at
 /// the prompt; it is handed to the control in memory and never stored or
 /// logged. A tab that still shows the same saved connection is closed first.
 #[tauri::command]
 pub async fn native_rdp_open(
     target: TargetDto,
     placement: Placement,
-    password: Option<String>,
+    login: Option<TypedLogin>,
     on_event: Channel<MstscEvent>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<NativeOpened> {
-    let password = password.map(zeroize::Zeroizing::new);
     let mut tabs = state.native_tabs().lock().await;
-    open_locked(
-        &mut tabs, target, placement, password, on_event, &app, &state,
-    )
-    .await
+    open_locked(&mut tabs, target, placement, login, on_event, &app, &state).await
 }
 
 /// Close tab `id` and open the connection again in its place, as one step.
@@ -111,29 +107,25 @@ pub async fn native_rdp_reconnect(
     id: String,
     target: TargetDto,
     placement: Placement,
-    password: Option<String>,
+    login: Option<TypedLogin>,
     on_event: Channel<MstscEvent>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<NativeOpened> {
-    let password = password.map(zeroize::Zeroizing::new);
     let mut tabs = state.native_tabs().lock().await;
     if let Ok(old) = parse_id(&id) {
         if tabs.open.remove(&old).is_some() {
             imp::close(&app, vec![old]).await;
         }
     }
-    open_locked(
-        &mut tabs, target, placement, password, on_event, &app, &state,
-    )
-    .await
+    open_locked(&mut tabs, target, placement, login, on_event, &app, &state).await
 }
 
 async fn open_locked(
     tabs: &mut NativeTabs,
     target: TargetDto,
     placement: Placement,
-    password: Option<zeroize::Zeroizing<String>>,
+    login: Option<TypedLogin>,
     on_event: Channel<MstscEvent>,
     app: &AppHandle,
     state: &State<'_, AppState>,
@@ -142,14 +134,9 @@ async fn open_locked(
         TargetDto::Node { id } => Some(id.clone()),
         TargetDto::Adhoc { .. } => None,
     };
-    let mut config = crate::commands::display::rdp_config(target, state).await?;
-    if config.password.is_empty() {
-        // The control must not open its own credential dialog over the app.
-        match password.filter(|p| !p.is_empty()) {
-            Some(typed) => config.password = typed,
-            None => return Err(AppError::PasswordRequired),
-        }
-    }
+    let config = crate::commands::display::rdp_config(target, login, state).await?;
+    // The control must not open its own credential dialog over the app.
+    crate::commands::display::require_login(&config)?;
     // One session per saved connection.
     let old = tabs.take_owner(owner.as_deref());
     if !old.is_empty() {

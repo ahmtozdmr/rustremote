@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, displayApi, errorText, isAppError, type DisplayInput, type RdpFileTransfer, type RdpMode, type Target, type Tree } from "../api";
+import { api, displayApi, errorText, isAppError, missingLogin, type DisplayInput, type MissingLogin, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import NativeRdp from "./NativeRdp";
@@ -47,13 +47,13 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retries = useRef(0);
-  // Password prompt when the host has none stored; the typed value is passed
+  // Login prompt when the host has none stored; what was typed is passed
   // once to the next connect (or saved to the vault) and not kept in state.
-  const [askPassword, setAskPassword] = useState(false);
+  const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
   /** The tab is drawn by the Windows RDP control instead of the canvas. */
   const [native, setNative] = useState(false);
   const nativeAvailable = useNativeRdp();
-  const oneTimePassword = useRef<string | undefined>(undefined);
+  const oneTimeLogin = useRef<TypedLogin | null>(null);
   const maxRetries = useRef(reconnectAttempts);
   maxRetries.current = reconnectAttempts;
 
@@ -65,6 +65,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
     if (!ctx) return;
     let disposed = false;
     let established = false;
+    let ended = false;
     let retryTimer: number | undefined;
     callbacks.current.onStatus("connecting");
     setFailed(false);
@@ -109,6 +110,10 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
       } else if (kind === 6) {
         onTransfer(JSON.parse(new TextDecoder().decode(new Uint8Array(data, 1))) as RdpFileTransfer);
       } else if (kind === 4) {
+        // Nothing may be sent to it any more: it would only fail.
+        ended = true;
+        if (sessionRef.current) void api.sessionClose(sessionRef.current);
+        sessionRef.current = null;
         resetCopies();
         const reason = new TextDecoder().decode(new Uint8Array(data, 1));
         if (maybeReconnect(t("display.dropped", { reason }))) return;
@@ -123,10 +128,10 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
     // kicks the first one off the same Windows session.
     const openTimer = window.setTimeout(() => {
       const rect = el.getBoundingClientRect();
-      const password = oneTimePassword.current;
-      oneTimePassword.current = undefined;
+      const login = oneTimeLogin.current;
+      oneTimeLogin.current = null;
       displayApi
-        .open(target, Math.floor(rect.width), Math.floor(rect.height), onFrame, password, rdpMode)
+        .open(target, Math.floor(rect.width), Math.floor(rect.height), onFrame, login, rdpMode)
         .then((opened) => {
           if (opened.kind === "external") {
             callbacks.current.onExternal(opened.program);
@@ -136,7 +141,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
             if (!disposed) setNative(true);
             return;
           }
-          if (disposed) {
+          if (disposed || ended) {
             void api.sessionClose(opened.sessionId);
             return;
           }
@@ -145,9 +150,10 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
         })
         .catch((err) => {
           if (disposed) return;
-          if (isAppError(err) && err.code === "password_required") {
+          const missing = missingLogin(err);
+          if (missing) {
             setMessage(null);
-            setAskPassword(true);
+            setAskLogin(missing);
             callbacks.current.onStatus("error");
             return;
           }
@@ -174,9 +180,9 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
     if (visible) canvas.current?.focus();
   }, [visible]);
 
-  function passwordGiven(oneTime: string | null) {
-    oneTimePassword.current = oneTime ?? undefined;
-    setAskPassword(false);
+  function loginGiven(oneTime: TypedLogin | null) {
+    oneTimeLogin.current = oneTime;
+    setAskLogin(null);
     setMessage(t("terminal.connecting"));
     setAttempt((n) => n + 1);
   }
@@ -270,7 +276,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
           )}
         </div>
       )}
-      {askPassword && <PasswordPrompt target={target} onTree={onTree} onDone={passwordGiven} />}
+      {askLogin && <PasswordPrompt target={target} missing={askLogin} onTree={onTree} onDone={loginGiven} />}
     </div>
   );
 }

@@ -203,6 +203,18 @@ export interface Tree {
 /** Where the password of a login comes from. */
 export type PasswordSource = { kind: "own" } | { kind: "folder"; name: string } | { kind: "domain"; name: string } | { kind: "defaults" };
 
+/** Parts of a login that are not stored. */
+export interface MissingLogin {
+  username: boolean;
+  password: boolean;
+}
+
+/** Login typed at the connect prompt; only the parts that were asked for. */
+export interface TypedLogin {
+  username: string | null;
+  password: string | null;
+}
+
 export interface RevealedPassword {
   password: string;
   source: PasswordSource;
@@ -395,8 +407,8 @@ export const api = {
   remove: (id: string) => invoke<Tree>("tree_remove", { id }),
   duplicate: (id: string) => invoke<{ tree: Tree; id: string }>("tree_duplicate", { id }),
   setExpanded: (id: string, expanded: boolean) => invoke<void>("tree_set_expanded", { id, expanded }),
-  /** Store a password typed at the connect prompt as the node's own. */
-  nodeSetPassword: (id: string, password: string) => invoke<Tree>("node_set_password", { id, password }),
+  /** Store what was typed at the connect prompt as the node's own login. */
+  nodeSetLogin: (id: string, login: TypedLogin) => invoke<Tree>("node_set_login", { id, login }),
   setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
@@ -425,11 +437,11 @@ export const api = {
   changePassword: (oldPassword: string, newPassword: string) =>
     invoke<void>("vault_change_password", { oldPassword, newPassword }),
 
-  /** `log`: the tab's own choice about session logging; null = the setting decides. */
-  terminalOpen: (target: Target, cols: number, rows: number, log: boolean | null, onEvent: (e: TerminalEvent) => void) => {
+  /** `log`: the tab's own choice about session logging; null = the setting decides. `login`: typed at the prompt, not stored. */
+  terminalOpen: (target: Target, cols: number, rows: number, log: boolean | null, login: TypedLogin | null, onEvent: (e: TerminalEvent) => void) => {
     const channel = new Channel<TerminalEvent>();
     channel.onmessage = onEvent;
-    return invoke<string>("terminal_open", { target, cols, rows, log, onEvent: channel });
+    return invoke<string>("terminal_open", { target, cols, rows, log, login, onEvent: channel });
   },
   /** Session logging of a running terminal; resolves to the log file while it is on. */
   terminalSetLog: (sessionId: string, enabled: boolean) => invoke<string | null>("terminal_set_log", { sessionId, enabled }),
@@ -526,6 +538,20 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_file_name: "error.invalid_file_name",
 };
 
+/** What the connect prompt has to ask for; null for every other error. */
+export function missingLogin(err: unknown): MissingLogin | null {
+  switch (isAppError(err) ? err.code : "") {
+    case "login_required":
+      return { username: true, password: true };
+    case "username_required":
+      return { username: true, password: false };
+    case "password_required":
+      return { username: false, password: true };
+    default:
+      return null;
+  }
+}
+
 export function errorText(err: unknown): string {
   if (isAppError(err)) return ERROR_TEXT[err.code] ? t(ERROR_TEXT[err.code]) : err.message;
   return typeof err === "string" ? err : err instanceof Error ? err.message : String(err);
@@ -591,13 +617,13 @@ function mstscChannel(onEvent: (event: MstscEvent) => void) {
   return channel;
 }
 
-/** RDP tabs drawn by the Windows RDP control. `password`: typed at the prompt, used once, not stored. */
+/** RDP tabs drawn by the Windows RDP control. `login`: typed at the prompt, used once, not stored. */
 export const nativeRdpApi = {
-  open: (target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, password?: string) =>
-    invoke<NativeOpened>("native_rdp_open", { target, placement, password: password ?? null, onEvent: mstscChannel(onEvent) }),
+  open: (target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, login: TypedLogin | null) =>
+    invoke<NativeOpened>("native_rdp_open", { target, placement, login, onEvent: mstscChannel(onEvent) }),
   /** Close tab `id` and connect again in its place. */
-  reconnect: (id: string, target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, password?: string) =>
-    invoke<NativeOpened>("native_rdp_reconnect", { id, target, placement, password: password ?? null, onEvent: mstscChannel(onEvent) }),
+  reconnect: (id: string, target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, login: TypedLogin | null) =>
+    invoke<NativeOpened>("native_rdp_reconnect", { id, target, placement, login, onEvent: mstscChannel(onEvent) }),
   /** With `fit`, also ask the server for a desktop of the new size; returns it when asked. */
   resize: (id: string, placement: NativePlacement, fit: boolean) => invoke<[number, number] | null>("native_rdp_resize", { id, placement, fit }),
   setVisible: (id: string, visible: boolean, focus: boolean) => invoke<void>("native_rdp_set_visible", { id, visible, focus }),
@@ -630,12 +656,12 @@ export interface RdpFileTransfer {
 }
 
 export const displayApi = {
-  /** `password`: one-time password typed at the prompt (not stored). */
+  /** `login`: typed at the prompt, used once, not stored. */
   /** `rdpMode`: use this RDP mode for this tab instead of the host's saved one. */
-  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, password?: string, rdpMode?: RdpMode) => {
+  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, login: TypedLogin | null, rdpMode?: RdpMode) => {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = onFrame;
-    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, password: password ?? null, rdpMode: rdpMode ?? null });
+    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, login, rdpMode: rdpMode ?? null });
   },
   /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
   openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),

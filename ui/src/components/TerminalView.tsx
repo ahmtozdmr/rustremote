@@ -6,7 +6,8 @@ import { t } from "../i18n";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
 import CopyButton from "./CopyButton";
-import { api, errorText, isAppError, type AppError, type Target } from "../api";
+import PasswordPrompt from "./PasswordPrompt";
+import { api, errorText, isAppError, missingLogin, type AppError, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
 
 export type TabStatus = "connecting" | "connected" | "closed" | "error";
 
@@ -46,9 +47,11 @@ interface Props {
   onLog?: (path: string | null) => void;
   /** Short warning for the app's notice bar (e.g. session log write failed). */
   onWarning?: (message: string) => void;
+  /** Tree after a login typed at the prompt was saved to the vault. */
+  onTree?: (tree: Tree) => void;
 }
 
-export default function TerminalView({ target, visible, prefs, log, onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning }: Props) {
+export default function TerminalView({ target, visible, prefs, log, onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -73,6 +76,9 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
   /** Why the connection could not be opened; a banner so it can be selected and copied. */
   const [failure, setFailure] = useState<string | null>(null);
   const [hostKey, setHostKey] = useState<AppError | null>(null);
+  const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
+  /** Typed at the prompt and not stored; kept until the connection is up or has failed. */
+  const oneTimeLogin = useRef<TypedLogin | null>(null);
 
   useEffect(() => {
     const el = host.current;
@@ -177,12 +183,14 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
 
     let disposed = false;
     let sessionId: string | null = null;
+    /** The shell has ended: input and size changes would only fail. */
+    let ended = false;
     callbacks.current.onStatus("connecting");
     setConnecting(true);
     setFailure(null);
 
     api
-      .terminalOpen(target, term.cols, term.rows, logRef.current, (event) => {
+      .terminalOpen(target, term.cols, term.rows, logRef.current, oneTimeLogin.current, (event) => {
         if (event.type === "data") term.write(new Uint8Array(event.bytes));
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
@@ -196,6 +204,7 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
           callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
         } else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
         else {
+          ended = true;
           term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
           if (disposed) return;
           callbacks.current.onLog?.(null);
@@ -208,29 +217,35 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
           return;
         }
         sessionId = id;
+        oneTimeLogin.current = null;
         setConnecting(false);
         callbacks.current.onSession(id);
-        callbacks.current.onStatus("connected");
+        // The shell may already have ended before its id arrived.
+        callbacks.current.onStatus(ended ? "closed" : "connected");
         term.focus();
       })
       .catch((err) => {
         if (disposed) return;
         setConnecting(false);
+        const missing = missingLogin(err);
         if (isAppError(err) && (err.code === "host_key_unknown" || err.code === "host_key_changed")) {
           term.writeln(`\x1b[33m${t("hostkey.waiting")}\x1b[0m`);
           setHostKey(err);
+        } else if (missing) {
+          setAskLogin(missing);
         } else {
+          oneTimeLogin.current = null;
           setFailure(t("terminal.failed", { error: errorText(err) }));
         }
         callbacks.current.onStatus("error");
       });
 
     const dataSub = term.onData((data) => {
-      if (sessionId) void api.terminalWrite(sessionId, data).catch(() => undefined);
+      if (sessionId && !ended) void api.terminalWrite(sessionId, data).catch(() => undefined);
       callbacks.current.onInput?.(data);
     });
     const resizeSub = term.onResize(({ cols, rows }) => {
-      if (sessionId) void api.terminalResize(sessionId, cols, rows).catch(() => undefined);
+      if (sessionId && !ended) void api.terminalResize(sessionId, cols, rows).catch(() => undefined);
     });
     const observer = new ResizeObserver(() => {
       if (el.offsetWidth > 0) fit.fit();
@@ -325,6 +340,20 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
       {zoomHint && (
         <div role="status" className="pointer-events-none absolute bottom-4 right-6 z-10 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-sm text-slate-200 shadow">
           {zoomHint.size}px
+        </div>
+      )}
+      {askLogin && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <PasswordPrompt
+            target={target}
+            missing={askLogin}
+            onTree={onTree}
+            onDone={(oneTime) => {
+              oneTimeLogin.current = oneTime;
+              setAskLogin(null);
+              setAttempt((a) => a + 1);
+            }}
+          />
         </div>
       )}
       {hostKey && (

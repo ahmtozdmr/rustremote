@@ -840,7 +840,7 @@ export default function App() {
   const sendBroadcast = () => {
     const text = broadcast.text;
     for (const tb of broadcastTargets) {
-      if (tb.sessionId) void api.terminalWrite(tb.sessionId, `${text}\r`).catch(() => undefined);
+      if (tb.sessionId && tb.status === "connected") void api.terminalWrite(tb.sessionId, `${text}\r`).catch(() => undefined);
     }
     setBroadcast((b) => ({ ...b, text: "" }));
   };
@@ -850,7 +850,7 @@ export default function App() {
     const { broadcast: b, broadcastTargets: targets } = broadcastRef.current;
     if (!b.on || !b.mirror || !targets.some((tb) => tb.key === fromKey)) return;
     for (const tb of targets) {
-      if (tb.key !== fromKey && tb.sessionId) void api.terminalWrite(tb.sessionId, data).catch(() => undefined);
+      if (tb.key !== fromKey && tb.sessionId && tb.status === "connected") void api.terminalWrite(tb.sessionId, data).catch(() => undefined);
     }
   }, []);
 
@@ -1126,7 +1126,7 @@ export default function App() {
   }
 
   function runSnippet(snippet: Snippet) {
-    if (!activeTerminal?.sessionId) {
+    if (!activeTerminal?.sessionId || activeTerminal.status !== "connected") {
       setError(t("app.snippet_needs_terminal"));
       return;
     }
@@ -1612,6 +1612,7 @@ export default function App() {
                     onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
                     onLog={(logPath) => patchTab(tab.key, { logPath })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
+                    onTree={setTree}
                   />
                 )}
               </div>

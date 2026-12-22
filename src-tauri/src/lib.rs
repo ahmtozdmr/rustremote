@@ -95,7 +95,7 @@ pub fn run() {
             commands::node::node_template,
             commands::node::node_create,
             commands::node::node_update,
-            commands::node::node_set_password,
+            commands::node::node_set_login,
             commands::node::defaults_set_password,
             commands::node::reveal_node_password,
             commands::node::copy_node_password,
