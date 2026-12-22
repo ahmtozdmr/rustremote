@@ -597,6 +597,10 @@ const dict: Dict = {
   "mstsc.reason.licensing": "Sunucu, Uzak Masaüstü lisanslaması nedeniyle bağlantıyı reddetti.",
   "mstsc.reason.out_of_memory": "Oturum için yeterli bellek yok.",
   "mstsc.reason.other": "Bağlantı, uygulamanın tanımadığı bir nedenle sona erdi. Kod, nedeni ararken işe yarar.",
+  "menu.rdp_embedded": "Gömülü (IronRDP) ile Aç",
+  "menu.rdp_native": "Gömülü Windows RDP (mstscax) ile Aç",
+  "menu.rdp_mstsc": "Harici mstsc.exe ile Aç",
+  "display.standard_security": "Sunucu yalnızca Standart RDP Güvenliği sunuyor (TLS ve NLA yok). Gömülü RDP görüntüleyici bunu desteklemez. Bağlantıyı Windows'un kendi RDP bileşeniyle açın.",
 };
 
 export default dict;

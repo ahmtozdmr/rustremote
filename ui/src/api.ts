@@ -592,10 +592,11 @@ export interface RdpFileTransfer {
 
 export const displayApi = {
   /** `password`: one-time password typed at the prompt (not stored). */
-  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, password?: string) => {
+  /** `rdpMode`: use this RDP mode for this tab instead of the host's saved one. */
+  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, password?: string, rdpMode?: RdpMode) => {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = onFrame;
-    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, password: password ?? null });
+    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, password: password ?? null, rdpMode: rdpMode ?? null });
   },
   /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
   openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),

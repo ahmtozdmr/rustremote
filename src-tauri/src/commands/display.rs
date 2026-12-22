@@ -434,6 +434,7 @@ pub async fn display_open(
     height: u16,
     on_frame: Channel<Response>,
     password: Option<String>,
+    rdp_mode: Option<RdpMode>,
     state: State<'_, AppState>,
 ) -> AppResult<DisplayOpened> {
     // One-time password typed at the prompt (not stored); zeroized on drop.
@@ -443,6 +444,10 @@ pub async fn display_open(
     })
     .await?;
     if let Plan::Rdp(cfg) = &mut plan {
+        // "Open with ..." from the menu: for this tab only, the saved mode stays.
+        if let Some(mode) = rdp_mode {
+            cfg.mode = mode;
+        }
         if matches!(cfg.mode, RdpMode::EmbeddedNative) {
             if crate::commands::native_rdp::AVAILABLE {
                 return Ok(DisplayOpened::Native);

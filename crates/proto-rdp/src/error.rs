@@ -28,6 +28,12 @@ pub enum ProtoRdpError {
     #[error("rdp tls handshake refused: {0}")]
     TlsHandshakeRefused(String),
 
+    /// The server only offers Standard RDP Security (no TLS, no NLA), which the
+    /// embedded client does not speak. Typical for old or specially configured
+    /// Windows servers.
+    #[error("rdp server only supports Standard RDP Security: {0}")]
+    StandardSecurityOnly(String),
+
     /// Invalid caller-supplied configuration.
     #[error("invalid configuration: {0}")]
     InvalidConfig(&'static str),

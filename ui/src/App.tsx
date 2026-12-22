@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type Snippet, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type Snippet, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -30,6 +30,7 @@ import { ESC } from "./escapeStack";
 import { hostCounts, searchNodes } from "./search";
 import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
+import { useNativeRdp } from "./platform";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { NodeIcon } from "./icons";
 import { detectLang, setLang, t, useLang } from "./i18n";
@@ -52,6 +53,8 @@ interface Tab {
   resolution: { w: number; h: number } | null;
   /** The host's settings changed after the tab opened. */
   stale: boolean;
+  /** RDP mode chosen from the host's menu for this tab; the saved mode otherwise. */
+  rdpMode?: RdpMode;
 }
 
 /** Menus of the top bar; `anchor` is the button they hang from. */
@@ -183,6 +186,7 @@ export default function App() {
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const nativeRdp = useNativeRdp();
   const [updateOpen, setUpdateOpen] = useState(false);
   /** The quick search shows its result list. */
   const [searchOpen, setSearchOpen] = useState(false);
@@ -841,7 +845,7 @@ export default function App() {
     }
   }, []);
 
-  const openTarget = useCallback(async (target: Target, title: string, protocol: Protocol, autoSftp = false) => {
+  const openTarget = useCallback(async (target: Target, title: string, protocol: Protocol, autoSftp = false, rdpMode?: RdpMode) => {
     if (protocol === "telnet") {
       setNotice(t("app.telnet_removed", { title }));
       return;
@@ -872,6 +876,7 @@ export default function App() {
       connectedAt: null,
       resolution: null,
       stale: false,
+      rdpMode,
     };
     // At once, not with the next render: a second click must find it.
     tabsRef.current = [...tabsRef.current, tab];
@@ -913,6 +918,42 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [openTarget, focusTab],
   );
+
+  /**
+   * Open an RDP host with a mode picked from its menu. Only this tab uses it; the saved
+   * mode stays. Still one tab per host: an open tab connects again in the new mode.
+   */
+  async function openRdpWith(node: TreeNode, mode: RdpMode) {
+    const own = tabsRef.current.find((tb) => tb.target.kind === "node" && tb.target.id === node.id && tb.protocol === "rdp");
+    if (mode === "external_mstsc") {
+      if (own) return openInMstsc(own);
+      try {
+        const program = await displayApi.openMstsc({ kind: "node", id: node.id });
+        setNotice(t("app.opened_external", { title: node.name, program }));
+      } catch (err) {
+        setError(errorText(err));
+      }
+      return;
+    }
+    if (!own) {
+      if (opening.current.has(node.id)) return;
+      opening.current.add(node.id);
+      try {
+        await openTarget({ kind: "node", id: node.id }, node.name, "rdp", false, mode);
+      } finally {
+        opening.current.delete(node.id);
+      }
+      return;
+    }
+    focusTab(own.key);
+    const live = own.status === "connecting" || own.status === "connected";
+    if (live && own.rdpMode === mode) return;
+    if (hasTransfers([own.key], "reconnect") && !(await mayStop([own.key], "reconnect"))) return;
+    const withMode = (list: Tab[]) => list.map((tb): Tab => (tb.key === own.key ? { ...tb, rdpMode: mode } : tb));
+    tabsRef.current = withMode(tabsRef.current);
+    setTabs(withMode);
+    restartTab(own.key);
+  }
 
   function patchTab(key: string, patch: Partial<Tab>) {
     setTabs((prev) =>
@@ -1073,6 +1114,11 @@ export default function App() {
           label: t("menu.open_sftp"),
           run: () => void openNode(node, { sftp: true }),
         });
+      }
+      if (node.protocol === "rdp") {
+        items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
+        if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
+        items.push({ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") });
       }
       items.push("separator");
     } else {
@@ -1493,6 +1539,7 @@ export default function App() {
                     visible={activeTab === tab.key}
                     exposed={activeTab === tab.key && !covered}
                     reconnectAttempts={reconnectAttempts}
+                    rdpMode={tab.rdpMode}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onTree={setTree}
                     onOpenMstsc={tab.protocol === "rdp" ? () => void openInMstsc(tab) : undefined}

@@ -597,6 +597,10 @@ const dict: Dict = {
   "mstsc.reason.licensing": "The server refused the connection because of Remote Desktop licensing.",
   "mstsc.reason.out_of_memory": "Not enough memory for the session.",
   "mstsc.reason.other": "The connection ended for a reason this app does not know. The code helps when searching for it.",
+  "menu.rdp_embedded": "Open with Embedded (IronRDP)",
+  "menu.rdp_native": "Open with Embedded Windows RDP (mstscax)",
+  "menu.rdp_mstsc": "Open with external mstsc.exe",
+  "display.standard_security": "The server only offers Standard RDP Security (no TLS, no NLA). The built-in RDP viewer does not support it. Open the connection with Windows' own RDP component instead.",
 };
 
 export default dict;

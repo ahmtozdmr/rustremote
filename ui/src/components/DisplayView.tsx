@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, displayApi, errorText, isAppError, type DisplayInput, type RdpFileTransfer, type Target, type Tree } from "../api";
+import { api, displayApi, errorText, isAppError, type DisplayInput, type RdpFileTransfer, type RdpMode, type Target, type Tree } from "../api";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import NativeRdp from "./NativeRdp";
@@ -19,6 +19,8 @@ interface Props {
   reconnectAttempts: number;
   onStatus: (status: TabStatus) => void;
   onExternal: (program: string) => void;
+  /** RDP mode chosen for this tab from the menu; the host's saved mode otherwise. */
+  rdpMode?: RdpMode;
   /** Offered when the server is too old for the embedded client. */
   onOpenMstsc?: () => void;
   /** Remote desktop size, on connect and whenever the server changes it. */
@@ -29,7 +31,7 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, exposed, reconnectAttempts, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, reconnectAttempts, rdpMode, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
@@ -40,7 +42,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
   const [message, setMessage] = useState<string | null>(() => t("terminal.connecting"));
   /** `message` is a failure (shown with a copy button), not progress. */
   const [failed, setFailed] = useState(false);
-  /** The failure is an old TLS version: offer mstsc.exe. */
+  /** The built-in client cannot talk to this server: offer Windows' own RDP. */
   const [legacyTls, setLegacyTls] = useState(false);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -124,7 +126,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
       const password = oneTimePassword.current;
       oneTimePassword.current = undefined;
       displayApi
-        .open(target, Math.floor(rect.width), Math.floor(rect.height), onFrame, password)
+        .open(target, Math.floor(rect.width), Math.floor(rect.height), onFrame, password, rdpMode)
         .then((opened) => {
           if (opened.kind === "external") {
             callbacks.current.onExternal(opened.program);
@@ -150,9 +152,10 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
             return;
           }
           if (maybeReconnect(t("terminal.failed", { error: errorText(err) }))) return;
-          const legacy = isAppError(err) && err.code === "rdp_legacy_tls";
-          setLegacyTls(legacy);
-          setMessage(legacy ? `${t("display.legacy_tls")}\n\n[${errorText(err)}]` : t("terminal.failed", { error: errorText(err) }));
+          const code = isAppError(err) ? err.code : "";
+          const hint = code === "rdp_legacy_tls" ? t("display.legacy_tls") : code === "rdp_standard_security" ? t("display.standard_security") : null;
+          setLegacyTls(hint !== null);
+          setMessage(hint ? `${hint}\n\n[${errorText(err)}]` : t("terminal.failed", { error: errorText(err) }));
           setFailed(true);
           callbacks.current.onStatus("error");
         });
@@ -165,7 +168,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
       if (sessionRef.current) void api.sessionClose(sessionRef.current);
       sessionRef.current = null;
     };
-  }, [target, attempt, native, onTransfer, resetCopies]);
+  }, [target, attempt, native, rdpMode, onTransfer, resetCopies]);
 
   useEffect(() => {
     if (visible) canvas.current?.focus();

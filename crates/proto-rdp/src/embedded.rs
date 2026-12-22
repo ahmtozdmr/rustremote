@@ -288,6 +288,9 @@ impl EmbeddedRdpSession {
             // Boxed: keeps the large connect state machines off the caller's stack.
             match Box::pin(establish(&config, width, height, config.nla, clip_tx.clone())).await {
                 Ok(done) => done,
+                Err(err) if is_standard_security_only(&err) => {
+                    return Err(ProtoRdpError::StandardSecurityOnly(err.to_string()));
+                }
                 // Some (older or differently configured) servers fail CredSSP but
                 // still accept TLS security: retry once without NLA and keep the
                 // CredSSP error if that is refused too.
@@ -611,6 +614,12 @@ fn tls_upgrade_error(err: &std::io::Error) -> ProtoRdpError {
     }
 }
 
+/// Whether the server turned down TLS and NLA and offered only the old
+/// Standard RDP Security.
+fn is_standard_security_only(err: &ProtoRdpError) -> bool {
+    matches!(err, ProtoRdpError::Connector(msg) if msg.contains("Standard RDP Security"))
+}
+
 /// Whether a connect error came from the CredSSP / NLA stage.
 fn is_credssp_error(err: &ProtoRdpError) -> bool {
     let ProtoRdpError::Connector(msg) = err else {
@@ -799,6 +808,23 @@ mod tests {
         // Out-of-bounds rectangle clamps safely without panicking
         let clamped = extract_rgba_region(&img, 4, 3, 1, 10, 10);
         assert_eq!(clamped, vec![3, 1, 0, 255]);
+    }
+
+    #[test]
+    fn standard_security_only_is_told_apart_from_other_negotiation_errors() {
+        use super::is_standard_security_only;
+        let refused = ProtoRdpError::Connector(
+            "[negotiation failure] negotiation failure: server only supports Standard RDP Security"
+                .into(),
+        );
+        assert!(is_standard_security_only(&refused));
+        assert!(!super::is_credssp_error(&refused));
+        let other =
+            ProtoRdpError::Connector("[negotiation failure] HYBRID_REQUIRED_BY_SERVER".into());
+        assert!(!is_standard_security_only(&other));
+        assert!(!is_standard_security_only(&ProtoRdpError::Tls(
+            "Standard RDP Security".into()
+        )));
     }
 
     #[test]

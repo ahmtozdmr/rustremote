@@ -86,6 +86,9 @@ impl AppError {
             Self::Rdp(rustremote_proto_rdp::ProtoRdpError::TlsHandshakeRefused(_)) => {
                 "rdp_legacy_tls"
             }
+            Self::Rdp(rustremote_proto_rdp::ProtoRdpError::StandardSecurityOnly(_)) => {
+                "rdp_standard_security"
+            }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Cancelled) => "cancelled",
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
             Self::HostKeyUnknown { .. } => "host_key_unknown",
