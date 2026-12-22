@@ -15,6 +15,7 @@ mod dto;
 mod error;
 mod portable;
 mod session_log;
+mod shell;
 mod state;
 mod target;
 
@@ -65,6 +66,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::vault::vault_status,
+            commands::update::check_for_updates,
+            commands::update::update_dismiss,
+            commands::update::update_open_link,
             commands::vault::vault_create,
             commands::vault::vault_create_passwordless,
             commands::vault::vault_unlock,

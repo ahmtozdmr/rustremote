@@ -72,6 +72,8 @@ export interface AppSettings {
     host_status_interval_secs: number;
     /** UI language code (`en`, `tr`, …); `null` until chosen on first run. */
     language: string | null;
+    /** Look for a newer release after the start, at most once a day. */
+    check_updates_on_startup: boolean;
   };
   terminal: { font_family: string; font_size: number; scrollback: number; right_click_paste: boolean };
   sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
@@ -96,6 +98,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     host_status_auto: true,
     host_status_interval_secs: 60,
     language: null,
+    check_updates_on_startup: true,
   },
   terminal: { font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true },
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
@@ -124,6 +127,27 @@ export interface AppInfo {
   dataDir: string;
   version: string;
 }
+
+/** A release newer than the running app. */
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  publishedAt: string | null;
+  /** Markdown; show it as text only. */
+  notes: string;
+  releaseUrl: string;
+  portable: boolean;
+  packages: { name: string; url: string; size: number }[];
+  /** The user chose to skip this version. */
+  dismissed: boolean;
+}
+
+export type UpdateCheckResult =
+  | { status: "up_to_date" }
+  | { status: "update_available"; update: UpdateInfo }
+  | { status: "error"; reason: "no_release" | "refused" | "unreachable" | "bad_answer" }
+  /** Automatic checks only: not done or failed. */
+  | { status: "skipped" };
 
 export interface HostStatus {
   nodeId: string;
@@ -353,6 +377,10 @@ export const api = {
   logTail: () => invoke<string>("log_tail"),
   logOpenFolder: () => invoke<void>("log_open_folder"),
   appInfo: () => invoke<AppInfo>("app_info"),
+  checkForUpdates: (manual: boolean) => invoke<UpdateCheckResult>("check_for_updates", { manual }),
+  dismissUpdate: (version: string) => invoke<void>("update_dismiss", { version }),
+  /** Opens the default browser; refused for anything but this project's GitHub pages. */
+  openUpdateLink: (url: string) => invoke<void>("update_open_link", { url }),
   ping: (id: string) => invoke<PingResult>("node_ping", { id }),
   /** TCP-probe many connections (15 in parallel, 1.5 s timeout); refused while locked. */
   probeBatch: (ids: string[]) => invoke<HostStatus[]>("probe_nodes_batch", { ids }),

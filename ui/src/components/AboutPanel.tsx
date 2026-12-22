@@ -1,7 +1,8 @@
-import type { AppInfo } from "../api";
+import type { AppInfo, UpdateInfo } from "../api";
 import { t } from "../i18n";
 import { LIBRARIES } from "../libraries";
 import Logo from "./Logo";
+import UpdateCheck from "./UpdateCheck";
 
 /**
  * Sections to be filled in later (developer/contact, source code, release
@@ -16,7 +17,7 @@ const FUTURE_SECTIONS: { titleKey: string; content?: React.ReactNode }[] = [
 ];
 
 /** Settings > About: name, logo, version and data location from the running app. */
-export default function AboutPanel({ info }: { info: AppInfo | null }) {
+export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; onUpdate: (update: UpdateInfo) => void }) {
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4">
@@ -24,6 +25,7 @@ export default function AboutPanel({ info }: { info: AppInfo | null }) {
         <div>
           <h3 className="text-xl font-semibold text-sky-400">RustRemote</h3>
           <p className="text-slate-400">{info ? t("about.version", { version: info.version }) : "…"}</p>
+          <UpdateCheck onUpdate={onUpdate} />
         </div>
       </div>
 

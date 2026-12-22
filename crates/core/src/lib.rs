@@ -14,6 +14,7 @@ pub mod protocol;
 pub mod settings;
 pub mod snippet;
 pub mod tree;
+pub mod update;
 
 pub use app_settings::AppSettings;
 pub use error::CoreError;

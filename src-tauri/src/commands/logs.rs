@@ -39,16 +39,7 @@ pub async fn log_tail() -> AppResult<String> {
 pub fn log_open_folder() -> AppResult<()> {
     let dir = app_log::dir().ok_or(AppError::Io("no log folder".into()))?;
     std::fs::create_dir_all(&dir).map_err(|err| AppError::Io(err.to_string()))?;
-    let program = if cfg!(windows) {
-        "explorer.exe"
-    } else {
-        "xdg-open"
-    };
-    std::process::Command::new(program)
-        .arg(&dir)
-        .spawn()
-        .map_err(|err| AppError::Io(format!("{program}: {err}")))?;
-    Ok(())
+    crate::shell::open(dir)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type Snippet, type Target, type Tree, type TreeNode, type VaultStatus } from "./api";
+import { api, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type Snippet, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -20,6 +20,7 @@ import { applyTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
 import TabBar from "./components/TabBar";
+import UpdateDialog from "./components/UpdateDialog";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
 import ToolsPanel, { type BroadcastState } from "./components/ToolsPanel";
@@ -122,6 +123,8 @@ function groupTabs(tabs: Tab[], nodes: Map<string, TreeNode>): TabGroup[] {
 
 /** Pause between the connections of "Open all", so they do not all start at once. */
 const OPEN_ALL_DELAY_MS = 300;
+/** Pause between the start and the automatic update check. */
+const UPDATE_CHECK_DELAY_MS = 4000;
 
 /** Address and TCP port to test for a connection; web connections store a URL. */
 function servicePort(host: string, port: number | null, protocol: Protocol): { host: string; port: number | null } {
@@ -179,6 +182,26 @@ export default function App() {
   const restoredRef = useRef(false);
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const showUpdate = useCallback((found: UpdateInfo) => {
+    setUpdate(found);
+    setUpdateOpen(true);
+  }, []);
+  // Quiet update check once per start, after the window has settled.
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const timer = window.setTimeout(() => {
+      if (!settingsRef.current.general.check_updates_on_startup) return;
+      api
+        .checkForUpdates(false)
+        .then((result) => {
+          if (result.status === "update_available") setUpdate(result.update);
+        })
+        .catch(() => undefined);
+    }, UPDATE_CHECK_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [settingsLoaded]);
   // UI language: the saved choice, else a suggestion from the OS language.
   const language = settings.general.language ?? null;
   useEffect(() => {
@@ -1442,7 +1465,7 @@ export default function App() {
                   <WebTab
                     key={tab.attempt}
                     target={tab.target}
-                    visible={activeTab === tab.key && !overlay && !editor && !portTest && !reveal && !menu && !tabMenu && !popover}
+                    visible={activeTab === tab.key && !overlay && !updateOpen && !editor && !portTest && !reveal && !menu && !tabMenu && !popover}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
                     onExternal={(program) => {
@@ -1494,6 +1517,8 @@ export default function App() {
         broadcast={broadcast.on ? broadcastTargets.length : null}
         passwordless={status.passwordless}
         hosts={hostTotals}
+        update={update && !update.dismissed ? update.latestVersion : null}
+        onUpdate={() => setUpdateOpen(true)}
       />
 
       {editor && (
@@ -1512,7 +1537,14 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} onSaved={setSettings} onTree={setTree} onVault={setStatus} onClose={() => setOverlay(null)} />
+        <SettingsDialog settings={settings} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} onClose={() => setOverlay(null)} />
+      )}
+      {update && updateOpen && (
+        <UpdateDialog
+          update={update}
+          onDismissed={() => setUpdate({ ...update, dismissed: true })}
+          onClose={() => setUpdateOpen(false)}
+        />
       )}
       {popover && (
         <ContextMenu

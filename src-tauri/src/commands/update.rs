@@ -1,0 +1,469 @@
+//! Update check against the project's GitHub releases.
+//!
+//! One anonymous request; nothing about the user, device or vault is sent.
+//! Nothing is downloaded or installed: the UI links to the release page.
+
+use std::time::Duration;
+
+use rustremote_core::update::{check_due, is_matching_package, is_repository_url, Version};
+use rustremote_storage::Vault;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+
+use crate::error::{AppError, AppResult};
+use crate::state::{with_vault, AppState};
+
+const LATEST_RELEASE_URL: &str =
+    "https://api.github.com/repos/ahmtozdmr/rustremote/releases/latest";
+/// Limit for the whole request.
+const TIMEOUT: Duration = Duration::from_secs(5);
+/// Longest accepted answer.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Longest release notes passed to the UI.
+const MAX_NOTES_CHARS: usize = 20_000;
+
+/// Unix seconds of the last check GitHub answered.
+const LAST_CHECKED_KEY: &str = "update.last_checked_at";
+/// Version the user chose to skip.
+const DISMISSED_KEY: &str = "update.dismissed_version";
+/// Newest release seen, so that the notice survives a restart between checks.
+const LATEST_KEY: &str = "update.latest_release";
+
+/// The fields used from GitHub's release object.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Release {
+    tag_name: String,
+    html_url: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    published_at: Option<String>,
+    body: Option<String>,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+}
+
+/// A release newer than the running app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    current_version: String,
+    latest_version: String,
+    /// ISO 8601.
+    published_at: Option<String>,
+    /// Markdown, to be shown as text.
+    notes: String,
+    release_url: String,
+    portable: bool,
+    /// Files that fit this copy (portable zip or installers).
+    packages: Vec<Package>,
+    /// The user chose to skip this version.
+    dismissed: bool,
+}
+
+/// A downloadable file of a release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Package {
+    name: String,
+    url: String,
+    size: u64,
+}
+
+/// Why a check gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckError {
+    /// Nothing is published (GitHub also says this for a private repository).
+    NoRelease,
+    /// GitHub's hourly limit, or a proxy that refuses the request.
+    Refused,
+    /// No connection within the time limit.
+    Unreachable,
+    /// The answer could not be used.
+    BadAnswer,
+}
+
+/// Outcome of a check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CheckResult {
+    /// No newer release.
+    UpToDate,
+    /// A newer release exists.
+    UpdateAvailable {
+        /// The release.
+        update: UpdateInfo,
+    },
+    /// Only for checks the user asked for.
+    Error {
+        /// What went wrong.
+        reason: CheckError,
+    },
+    /// Automatic check: not done, or failed. Nothing to show.
+    Skipped,
+}
+
+/// What the vault remembers between checks.
+#[derive(Debug, Default)]
+struct Memory {
+    enabled: bool,
+    last_checked: Option<i64>,
+    dismissed: Option<String>,
+    latest: Option<Release>,
+}
+
+fn load_memory(vault: &Vault) -> AppResult<Memory> {
+    Ok(Memory {
+        enabled: vault.load_app_settings()?.general.check_updates_on_startup,
+        last_checked: vault
+            .get_value(LAST_CHECKED_KEY)?
+            .and_then(|v| v.parse().ok()),
+        dismissed: vault.get_value(DISMISSED_KEY)?,
+        latest: vault
+            .get_value(LATEST_KEY)?
+            .and_then(|v| serde_json::from_str(&v).ok()),
+    })
+}
+
+/// The update to offer, `None` when the release is not newer.
+fn evaluate(
+    release: &Release,
+    current: &str,
+    portable: bool,
+    dismissed: Option<&str>,
+) -> Result<Option<UpdateInfo>, CheckError> {
+    if release.draft || release.prerelease {
+        return Err(CheckError::NoRelease);
+    }
+    let latest = Version::parse(&release.tag_name).ok_or(CheckError::BadAnswer)?;
+    let running = Version::parse(current).ok_or(CheckError::BadAnswer)?;
+    if !is_repository_url(&release.html_url) {
+        return Err(CheckError::BadAnswer);
+    }
+    if latest <= running {
+        return Ok(None);
+    }
+    let latest_version = latest.to_string();
+    Ok(Some(UpdateInfo {
+        current_version: running.to_string(),
+        published_at: release.published_at.clone(),
+        notes: release
+            .body
+            .as_deref()
+            .unwrap_or_default()
+            .chars()
+            .take(MAX_NOTES_CHARS)
+            .collect(),
+        release_url: release.html_url.clone(),
+        portable,
+        packages: release
+            .assets
+            .iter()
+            .filter(|a| is_matching_package(&a.name, portable))
+            .filter(|a| is_repository_url(&a.browser_download_url))
+            .map(|a| Package {
+                name: a.name.clone(),
+                url: a.browser_download_url.clone(),
+                size: a.size,
+            })
+            .collect(),
+        dismissed: dismissed == Some(latest_version.as_str()),
+        latest_version,
+    }))
+}
+
+/// Map GitHub's answer to a release.
+fn parse_answer(status: u16, body: &[u8]) -> Result<Release, CheckError> {
+    match status {
+        200 => serde_json::from_slice(body).map_err(|_| CheckError::BadAnswer),
+        404 => Err(CheckError::NoRelease),
+        403 | 407 | 429 => Err(CheckError::Refused),
+        _ => Err(CheckError::BadAnswer),
+    }
+}
+
+/// reqwest is built without a crypto provider; use the RDP client's.
+// Deprecated for its missing post-quantum algorithms; the alternative, aws-lc-rs,
+// would add a second C and assembly library to the build.
+#[allow(deprecated)]
+fn install_crypto_provider() {
+    // An error only means that a provider is already set.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// Status code and body of the latest-release request.
+async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqwest::Error> {
+    install_crypto_provider();
+    let client = reqwest::Client::builder()
+        .user_agent(format!("RustRemote/{version}"))
+        .timeout(TIMEOUT)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            // A renamed repository redirects within the API host.
+            if attempt.url().host_str() == Some("api.github.com") && attempt.previous().len() <= 3 {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .build()?;
+    let mut answer = client
+        .get(LATEST_RELEASE_URL)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await?;
+    let status = answer.status().as_u16();
+    let mut body = Vec::new();
+    while let Some(chunk) = answer.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_BODY_BYTES {
+            // Cut JSON is refused by the parser.
+            break;
+        }
+    }
+    Ok((status, body))
+}
+
+/// Look for a newer release. Automatic checks (`manual == false`) ask GitHub at
+/// most once a day and never report an error; in between they repeat what the
+/// last check found.
+#[tauri::command]
+pub async fn check_for_updates(
+    manual: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<CheckResult> {
+    let current = app.package_info().version.to_string();
+    let portable = crate::portable::active_dir().is_some();
+    let memory = match with_vault(state.vault_slot(), |vault| load_memory(vault)).await {
+        Ok(memory) => memory,
+        Err(err) if manual => return Err(err),
+        Err(err) => {
+            tracing::debug!("update check skipped: {err}");
+            return Ok(CheckResult::Skipped);
+        }
+    };
+    let dismissed = memory.dismissed.as_deref();
+    let now = chrono::Utc::now().timestamp();
+    if !manual {
+        if !memory.enabled {
+            return Ok(CheckResult::Skipped);
+        }
+        if !check_due(memory.last_checked, now) {
+            let known = memory
+                .latest
+                .and_then(|r| evaluate(&r, &current, portable, dismissed).ok().flatten());
+            return Ok(match known {
+                Some(update) => CheckResult::UpdateAvailable { update },
+                None => CheckResult::Skipped,
+            });
+        }
+    }
+
+    let (status, body) = match request_latest(&current).await {
+        Ok(answer) => answer,
+        Err(err) => {
+            tracing::debug!("update check failed: {err}");
+            return Ok(failed(manual, CheckError::Unreachable));
+        }
+    };
+    let release = parse_answer(status, &body);
+    let outcome = release
+        .as_ref()
+        .map_err(|reason| *reason)
+        .and_then(|r| evaluate(r, &current, portable, dismissed));
+    // Only a usable, newer release is worth remembering.
+    let latest = match (&release, &outcome) {
+        (Ok(release), Ok(Some(_))) => serde_json::to_string(release).unwrap_or_default(),
+        _ => String::new(),
+    };
+    let saved = with_vault(state.vault_slot(), move |vault| {
+        vault.set_value(LAST_CHECKED_KEY, &now.to_string())?;
+        vault.set_value(LATEST_KEY, &latest)?;
+        Ok(())
+    })
+    .await;
+    if let Err(err) = saved {
+        tracing::debug!("update check time was not saved: {err}");
+    }
+    Ok(match outcome {
+        Ok(Some(update)) => CheckResult::UpdateAvailable { update },
+        Ok(None) => CheckResult::UpToDate,
+        Err(reason) => {
+            tracing::debug!("update check: HTTP {status}, {reason:?}");
+            failed(manual, reason)
+        }
+    })
+}
+
+fn failed(manual: bool, reason: CheckError) -> CheckResult {
+    if manual {
+        CheckResult::Error { reason }
+    } else {
+        CheckResult::Skipped
+    }
+}
+
+/// Do not announce `version` again; a newer one is announced.
+#[tauri::command]
+pub async fn update_dismiss(version: String, state: State<'_, AppState>) -> AppResult<()> {
+    let version = Version::parse(&version)
+        .ok_or_else(|| AppError::Invalid("not a version".into()))?
+        .to_string();
+    with_vault(state.vault_slot(), move |vault| {
+        Ok(vault.set_value(DISMISSED_KEY, &version)?)
+    })
+    .await
+}
+
+/// Open a page or file of the project's repository in the default browser.
+#[tauri::command]
+pub fn update_open_link(url: String) -> AppResult<()> {
+    if !is_repository_url(&url) {
+        return Err(AppError::Invalid("not a link of this project".into()));
+    }
+    crate::shell::open(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REPO: &str = "https://github.com/ahmtozdmr/rustremote/releases";
+
+    fn answer(tag: &str) -> serde_json::Value {
+        let file = |name: &str| {
+            serde_json::json!({
+                "name": name,
+                "browser_download_url": format!("{REPO}/download/{tag}/{name}"),
+                "size": 9_000_000,
+            })
+        };
+        serde_json::json!({
+            "tag_name": tag,
+            "html_url": format!("{REPO}/tag/{tag}"),
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-22T08:00:00Z",
+            "body": "- first\n- second",
+            "author": { "login": "someone" },
+            "assets": [
+                file("RustRemote-Portable-0.2.1-x64.zip"),
+                file("RustRemote_0.2.1_x64_en-US.msi"),
+                file("RustRemote_0.2.1_x64-setup.exe"),
+            ],
+        })
+    }
+
+    fn release(json: &serde_json::Value) -> Release {
+        parse_answer(200, json.to_string().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn newer_release_offers_the_files_for_this_copy() {
+        let r = release(&answer("v0.2.1"));
+        let update = evaluate(&r, "0.2.0", true, None).unwrap().unwrap();
+        assert_eq!(update.latest_version, "0.2.1");
+        assert_eq!(update.release_url, format!("{REPO}/tag/v0.2.1"));
+        assert_eq!(update.packages.len(), 1);
+        assert!(update.packages[0].name.ends_with(".zip"));
+        assert!(!update.dismissed);
+        let installed = evaluate(&r, "0.2.0", false, Some("0.2.1"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(installed.packages.len(), 2);
+        assert!(installed.dismissed);
+        // A skipped older version does not hide this one.
+        let next = evaluate(&r, "0.2.0", false, Some("0.2.0"))
+            .unwrap()
+            .unwrap();
+        assert!(!next.dismissed);
+    }
+
+    #[test]
+    fn same_or_older_release_is_up_to_date() {
+        for current in ["0.2.1", "0.2.2", "0.10.0"] {
+            assert_eq!(
+                evaluate(&release(&answer("v0.2.1")), current, true, None),
+                Ok(None)
+            );
+        }
+    }
+
+    #[test]
+    fn drafts_prereleases_and_bad_tags_are_not_offered() {
+        for field in ["draft", "prerelease"] {
+            let mut json = answer("v0.2.1");
+            json[field] = true.into();
+            assert_eq!(
+                evaluate(&release(&json), "0.2.0", true, None),
+                Err(CheckError::NoRelease)
+            );
+        }
+        assert_eq!(
+            evaluate(&release(&answer("nightly")), "0.2.0", true, None),
+            Err(CheckError::BadAnswer)
+        );
+    }
+
+    #[test]
+    fn foreign_links_are_refused() {
+        let mut json = answer("v0.2.1");
+        json["html_url"] = "https://example.com/releases/tag/v0.2.1".into();
+        assert_eq!(
+            evaluate(&release(&json), "0.2.0", true, None),
+            Err(CheckError::BadAnswer)
+        );
+        let mut json = answer("v0.2.1");
+        json["assets"][0]["browser_download_url"] = "https://example.com/x.zip".into();
+        let update = evaluate(&release(&json), "0.2.0", true, None)
+            .unwrap()
+            .unwrap();
+        assert!(update.packages.is_empty());
+        assert!(update_open_link("https://example.com/x.zip".into()).is_err());
+    }
+
+    #[test]
+    fn answers_without_a_release_have_a_reason() {
+        let reason = |status, body: &str| parse_answer(status, body.as_bytes()).unwrap_err();
+        assert_eq!(reason(404, "{}"), CheckError::NoRelease);
+        assert_eq!(reason(403, "{}"), CheckError::Refused);
+        assert_eq!(reason(429, "{}"), CheckError::Refused);
+        assert_eq!(reason(500, "{}"), CheckError::BadAnswer);
+        assert_eq!(reason(200, "<html>login</html>"), CheckError::BadAnswer);
+        assert_eq!(failed(false, CheckError::Unreachable), CheckResult::Skipped);
+        // Empty notes and dates are null on GitHub.
+        let mut json = answer("v0.2.1");
+        json["body"] = serde_json::Value::Null;
+        json["published_at"] = serde_json::Value::Null;
+        assert!(evaluate(&release(&json), "0.2.0", true, None)
+            .unwrap()
+            .unwrap()
+            .notes
+            .is_empty());
+    }
+
+    #[test]
+    fn check_state_is_kept_in_the_vault() {
+        let vault = Vault::open_in_memory().unwrap();
+        let memory = load_memory(&vault).unwrap();
+        assert!(memory.enabled && memory.last_checked.is_none() && memory.latest.is_none());
+        vault.set_value(LAST_CHECKED_KEY, "1800000000").unwrap();
+        vault.set_value(DISMISSED_KEY, "0.2.1").unwrap();
+        let stored = serde_json::to_string(&release(&answer("v0.2.1"))).unwrap();
+        vault.set_value(LATEST_KEY, &stored).unwrap();
+        let memory = load_memory(&vault).unwrap();
+        assert_eq!(memory.last_checked, Some(1_800_000_000));
+        assert_eq!(memory.dismissed.as_deref(), Some("0.2.1"));
+        assert_eq!(memory.latest.unwrap().tag_name, "v0.2.1");
+    }
+}

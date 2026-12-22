@@ -27,6 +27,8 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "uuid", version: "1.29.3", license: DUAL },
       { name: "chrono", version: "0.4.46", license: DUAL },
       { name: "arboard", version: "3.7.0", license: DUAL },
+      { name: "reqwest", version: "0.13.5", license: DUAL },
+      { name: "rustls", version: "0.23.49", license: "Apache-2.0 OR ISC OR MIT" },
     ],
   },
   {

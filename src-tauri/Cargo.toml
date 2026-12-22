@@ -36,4 +36,6 @@ rustremote-storage = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
 arboard = { version = "3", default-features = false }
+reqwest = { workspace = true }
+rustls = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

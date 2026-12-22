@@ -11,5 +11,6 @@ pub mod sftp;
 pub mod snippet;
 pub mod terminal;
 pub mod tree;
+pub mod update;
 pub mod vault;
 pub mod web;

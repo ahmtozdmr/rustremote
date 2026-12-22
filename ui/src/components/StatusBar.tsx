@@ -30,6 +30,9 @@ interface Props {
   passwordless: boolean;
   /** Saved hosts; `checked` of them were probed. */
   hosts: { total: number; checked: number; online: number };
+  /** Newer version to announce. */
+  update: string | null;
+  onUpdate: () => void;
 }
 
 type Latency = { online: boolean; latencyMs: number | null };
@@ -98,7 +101,7 @@ function latencyColor(l: Latency): string {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, hosts }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, hosts, update, onUpdate }: Props) {
   useLang();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
@@ -135,6 +138,11 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, host
         </span>
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
+        {update && (
+          <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={t("update.badge", { version: update })} onClick={onUpdate}>
+            ↑ v{update}
+          </button>
+        )}
       </span>
     </footer>
   );

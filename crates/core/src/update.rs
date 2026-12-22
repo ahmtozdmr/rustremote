@@ -1,0 +1,173 @@
+//! Rules of the update check: version comparison, trusted links, how often to ask.
+
+/// Every link shown or opened must start with this.
+pub const REPOSITORY_URL: &str = "https://github.com/ahmtozdmr/rustremote/";
+
+/// Seconds between two automatic checks.
+pub const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
+
+/// A `major.minor.patch` version. Pre-release and build suffixes are not accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    /// Major number.
+    pub major: u64,
+    /// Minor number.
+    pub minor: u64,
+    /// Patch number.
+    pub patch: u64,
+}
+
+impl Version {
+    /// Parse `1.2.3`, `v1.2.3` or `V1.2.3`; anything else is `None`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
+        let mut parts = text.split('.').map(number);
+        let version = Self {
+            major: parts.next()??,
+            minor: parts.next()??,
+            patch: parts.next()??,
+        };
+        parts.next().is_none().then_some(version)
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
+/// A SemVer number: digits only, no leading zero.
+fn number(part: &str) -> Option<u64> {
+    let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    (digits && (part == "0" || !part.starts_with('0')))
+        .then(|| part.parse().ok())
+        .flatten()
+}
+
+/// Whether `url` is a page or file of the project's own repository.
+///
+/// Only plain path characters are accepted, so the address cannot leave the
+/// repository (`..`, `%2e`, `\`) or carry extra arguments.
+pub fn is_repository_url(url: &str) -> bool {
+    let Some(path) = url.strip_prefix(REPOSITORY_URL) else {
+        return false;
+    };
+    path.split('/').all(|segment| {
+        !matches!(segment, "" | "." | "..")
+            && segment
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+    })
+}
+
+/// Whether an automatic check may run. A `last` in the future (the clock was
+/// set back) does not block it.
+pub fn check_due(last: Option<i64>, now: i64) -> bool {
+    last.is_none_or(|last| last > now || now - last >= CHECK_INTERVAL_SECS)
+}
+
+/// Whether a release file fits this copy: the zip for the portable app, an
+/// installer (`.msi`, `-setup.exe`) for the installed one.
+pub fn is_matching_package(file_name: &str, portable: bool) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    if portable {
+        name.ends_with(".zip")
+    } else {
+        name.ends_with(".msi") || name.ends_with("-setup.exe")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn newer(latest: &str, current: &str) -> bool {
+        Version::parse(latest).unwrap() > Version::parse(current).unwrap()
+    }
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(newer("0.2.1", "0.2.0"));
+        assert!(!newer("0.1.10", "0.2.0"));
+        assert!(newer("0.1.10", "0.1.9"));
+        assert!(newer("v0.10.0", "v0.2.0"));
+        assert!(newer("V1.0.0", "0.99.99"));
+        assert!(!newer("v0.2.0", "0.2.0"));
+        assert_eq!(Version::parse("v0.2.1").unwrap().to_string(), "0.2.1");
+    }
+
+    #[test]
+    fn invalid_tags_are_refused() {
+        for tag in [
+            "",
+            "v",
+            "latest",
+            "0.2",
+            "0.2.0.1",
+            "0.2.x",
+            "0.2.0-beta.1",
+            "0.2.0+5",
+            "vv0.2.0",
+            " 0.2.0",
+            "0.02.0",
+            "0.+2.0",
+            "0.2.",
+            "0.2.99999999999999999999",
+        ] {
+            assert_eq!(Version::parse(tag), None, "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn automatic_check_waits_a_day() {
+        let now = 1_800_000_000;
+        assert!(check_due(None, now));
+        assert!(!check_due(Some(now), now));
+        assert!(!check_due(Some(now - CHECK_INTERVAL_SECS + 1), now));
+        assert!(check_due(Some(now - CHECK_INTERVAL_SECS), now));
+        assert!(check_due(Some(now + 60), now));
+    }
+
+    #[test]
+    fn only_repository_links_are_trusted() {
+        for url in [
+            "https://github.com/ahmtozdmr/rustremote/releases/tag/v0.2.1",
+            "https://github.com/ahmtozdmr/rustremote/releases/download/v0.2.1/RustRemote-Portable-0.2.1-x64.zip",
+            "https://github.com/ahmtozdmr/rustremote/releases/download/v0.2.1/RustRemote_0.2.1_x64_en-US.msi",
+        ] {
+            assert!(is_repository_url(url), "{url}");
+        }
+        for url in [
+            "",
+            "https://github.com/ahmtozdmr/rustremote/",
+            "http://github.com/ahmtozdmr/rustremote/releases",
+            "https://github.com/ahmtozdmr/rustremote-fake/releases",
+            "https://github.com/someone/rustremote/releases",
+            "https://github.com.example.com/ahmtozdmr/rustremote/releases",
+            "https://github.com@example.com/ahmtozdmr/rustremote/releases",
+            "https://github.com/ahmtozdmr/rustremote/../../someone/tool/releases",
+            "https://github.com/ahmtozdmr/rustremote/%2e%2e/%2e%2e/someone",
+            "https://github.com/ahmtozdmr/rustremote/..\\..\\someone",
+            "https://github.com/ahmtozdmr/rustremote/releases?next=https://example.com",
+            "https://github.com/ahmtozdmr/rustremote/releases#x",
+            "https://github.com/ahmtozdmr/rustremote/releases tag",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+        ] {
+            assert!(!is_repository_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn packages_match_the_running_copy() {
+        let zip = "RustRemote-Portable-0.2.1-x64.zip";
+        let msi = "RustRemote_0.2.1_x64_tr-TR.msi";
+        let setup = "RustRemote_0.2.1_x64-setup.exe";
+        assert!(is_matching_package(zip, true) && !is_matching_package(zip, false));
+        for installer in [msi, setup] {
+            assert!(is_matching_package(installer, false) && !is_matching_package(installer, true));
+        }
+        assert!(!is_matching_package("SHA256SUMS.txt", false));
+    }
+}

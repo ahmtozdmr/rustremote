@@ -40,6 +40,13 @@ pub struct GeneralSettings {
     pub host_status_interval_secs: u32,
     /// UI language code (`en`, `tr`, ...); `None` until chosen on first run.
     pub language: Option<String>,
+    /// Look for a newer release shortly after the start (at most once a day).
+    #[serde(default = "default_true")]
+    pub check_updates_on_startup: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for GeneralSettings {
@@ -52,6 +59,7 @@ impl Default for GeneralSettings {
             host_status_auto: true,
             host_status_interval_secs: 60,
             language: None,
+            check_updates_on_startup: true,
         }
     }
 }
@@ -279,6 +287,7 @@ mod tests {
         assert_eq!(partial.terminal.scrollback, 5000);
         assert!(partial.general.confirm_on_close);
         assert!(!partial.general.tab_show_protocol);
+        assert!(partial.general.check_updates_on_startup);
         assert!(!partial.logging.ssh_auto_log);
         assert!(partial.logging.strip_ansi);
         assert!(!partial.backup.enabled);

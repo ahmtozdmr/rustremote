@@ -20,6 +20,7 @@ import {
   type RdpResolution,
   type Settings,
   type Tree,
+  type UpdateInfo,
   type VaultStatus,
 } from "../api";
 
@@ -29,6 +30,8 @@ interface Props {
   onTree: (tree: Tree) => void;
   /** Master password was set or removed. */
   onVault: (status: VaultStatus) => void;
+  /** A manual check found a newer release. */
+  onUpdate: (update: UpdateInfo) => void;
   onClose: () => void;
 }
 
@@ -52,7 +55,7 @@ function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
   return field === "inherit" ? fallback : field.value;
 }
 
-export default function SettingsDialog({ settings, onSaved, onTree, onVault, onClose }: Props) {
+export default function SettingsDialog({ settings, onSaved, onTree, onVault, onUpdate, onClose }: Props) {
   useLang();
   const [section, setSection] = useState<Section>("general");
   const [draft, setDraft] = useState<AppSettings>(settings);
@@ -308,6 +311,9 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onC
                     <option value={120}>{t("settings.seconds", { n: 120 })}</option>
                     <option value={0}>{t("settings.manual_only")}</option>
                   </select>
+                </Row>
+                <Row label={t("settings.check_updates")} hint={t("settings.check_updates.hint")}>
+                  <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
                 </Row>
                 {info && (
                   <p className="mt-4 border-t border-slate-800 pt-3 text-xs text-slate-500">
@@ -617,7 +623,7 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onC
             {section === "backup" && (
               <BackupSection value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} />
             )}
-            {section === "about" && <AboutPanel info={info} />}
+            {section === "about" && <AboutPanel info={info} onUpdate={onUpdate} />}
             {section === "help" && <HelpPanel info={info} />}
           </div>
         </div>

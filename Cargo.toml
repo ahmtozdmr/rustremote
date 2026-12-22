@@ -79,6 +79,9 @@ vnc-rs = "0.6"
 # Desktop shell dependencies (Phase 6)
 # `tauri` / `tauri-build` are declared directly in src-tauri/Cargo.toml so the Tauri CLI can manage their features.
 tauri-plugin-dialog = "2"
+# Update check: rustls with the ring provider (as in the RDP client) and the system proxy.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [profile.release]
 codegen-units = 1

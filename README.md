@@ -46,6 +46,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. S
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme.
 - Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi.
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
+- Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
 
 ## Kurulum
 
