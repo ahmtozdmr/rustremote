@@ -20,11 +20,14 @@ use windows::Win32::Foundation::{
     GetLastError, ERROR_CLASS_ALREADY_EXISTS, E_NOINTERFACE, E_NOTIMPL, HWND, LPARAM, LRESULT,
     RECT, SIZE, VARIANT_TRUE, WPARAM,
 };
-use windows::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH, HBRUSH};
+use windows::Win32::Graphics::Gdi::{
+    GetStockObject, RedrawWindow, BLACK_BRUSH, HBRUSH, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE,
+    RDW_UPDATENOW,
+};
 use windows::Win32::System::Com::{
     CoCreateInstance, IAdviseSink, IAdviseSink_Impl, IConnectionPoint, IConnectionPointContainer,
     IDispatch, IDispatch_Impl, IDispatch_Vtbl, IMoniker, ITypeInfo, CLSCTX_INPROC_SERVER,
-    DISPATCH_FLAGS, DISPPARAMS, EXCEPINFO, FORMATETC, STGMEDIUM,
+    DISPATCH_FLAGS, DISPPARAMS, DVASPECT_CONTENT, EXCEPINFO, FORMATETC, STGMEDIUM,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::{
@@ -35,12 +38,13 @@ use windows::Win32::System::Ole::{
     OLEIVERB_INPLACEACTIVATE, OLEMENUGROUPWIDTHS, OLEWHICHMK,
 };
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_BYREF};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindow, IsChild,
-    RegisterClassW, SetWindowPos, ShowWindow, GW_CHILD, HMENU, HWND_TOP, MSG, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WINDOW_EX_STYLE, WM_SETFOCUS,
-    WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindow, GetWindowRect,
+    IsChild, IsWindowVisible, RegisterClassW, SetWindowPos, ShowWindow, GW_CHILD, HMENU, HWND_TOP,
+    MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
+    WINDOW_EX_STYLE, WM_SETFOCUS, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
 
 use super::dispatch::{call, get, int_of, put, Var};
@@ -457,6 +461,8 @@ pub struct MstscHost {
     ole: IOleObject,
     control: IDispatch,
     in_place: Option<IOleInPlaceObject>,
+    /// The control's own window inside the container.
+    view: Option<HWND>,
     events: Option<(IConnectionPoint, u32)>,
     advise: Option<u32>,
     class: &'static str,
@@ -515,6 +521,7 @@ impl MstscHost {
             ole,
             control,
             in_place: None,
+            view: None,
             events: None,
             advise: None,
             class,
@@ -573,9 +580,16 @@ impl MstscHost {
                 ),
             )?;
             self.in_place = self.ole.cast::<IOleInPlaceObject>().ok();
-            if let Some(in_place) = &self.in_place {
-                let _ = in_place.SetObjectRects(&area, &area);
-            }
+            self.view = self
+                .in_place
+                .as_ref()
+                .and_then(|in_place| in_place.GetWindow().ok())
+                .filter(|view| !view.is_invalid());
+        }
+        self.fit_control(rect.width, rect.height);
+        tracing::info!("mstscax: activated, {}", self.describe());
+        // SAFETY: as above.
+        unsafe {
             let sink: IUnknown = EventSink { handler: on_event }.into();
             let container = com(
                 "IConnectionPointContainer",
@@ -675,12 +689,6 @@ impl MstscHost {
 
     /// Move and resize the container; the picture is scaled to it.
     pub fn set_bounds(&self, rect: PixelRect) {
-        let area = RECT {
-            left: 0,
-            top: 0,
-            right: rect.width,
-            bottom: rect.height,
-        };
         // SAFETY: window and COM calls on the owning thread.
         unsafe {
             let _ = SetWindowPos(
@@ -692,10 +700,86 @@ impl MstscHost {
                 rect.height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
+        }
+        self.fit_control(rect.width, rect.height);
+    }
+
+    /// Make the control fill the container and make sure its window shows.
+    ///
+    /// In-place activation alone does not do that reliably: the control can
+    /// keep a window of its default size, or one that was never shown, and
+    /// the container then stays black although the session is up.
+    fn fit_control(&self, width: i32, height: i32) {
+        let area = RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        };
+        // SAFETY: window and COM calls on the owning thread with live objects.
+        unsafe {
+            // The control's size in 0.01 mm, as OLE containers announce it.
+            let dpi = match GetDpiForWindow(self.hwnd) {
+                0 => 96,
+                dpi => dpi as i32,
+            };
+            let extent = SIZE {
+                cx: width.saturating_mul(2540) / dpi,
+                cy: height.saturating_mul(2540) / dpi,
+            };
+            let _ = self.ole.SetExtent(DVASPECT_CONTENT, &extent);
             if let Some(in_place) = &self.in_place {
                 let _ = in_place.SetObjectRects(&area, &area);
             }
+            if let Some(view) = self.view {
+                let _ = SetWindowPos(
+                    view,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
         }
+    }
+
+    /// Sizes and visibility of the windows involved, for the log.
+    pub fn describe(&self) -> String {
+        let window = |hwnd: HWND| {
+            let mut rect = RECT::default();
+            // SAFETY: plain queries on a window of this thread.
+            let visible = unsafe {
+                let _ = GetWindowRect(hwnd, &mut rect);
+                IsWindowVisible(hwnd).as_bool()
+            };
+            format!(
+                "{}x{} at {},{} {}",
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                rect.left,
+                rect.top,
+                if visible { "visible" } else { "hidden" }
+            )
+        };
+        let view = match self.view {
+            Some(view) => window(view),
+            None => "none".to_owned(),
+        };
+        let number = |name: &str| {
+            get(&self.control, name)
+                .ok()
+                .and_then(|v| v.int())
+                .map_or_else(|| "?".to_owned(), |n| n.to_string())
+        };
+        format!(
+            "container {}, control window {view}, state {}, desktop {}x{}",
+            window(self.hwnd),
+            number("Connected"),
+            number("DesktopWidth"),
+            number("DesktopHeight"),
+        )
     }
 
     /// Show the container above the web content, or hide it.
@@ -711,6 +795,16 @@ impl MstscHost {
                     0,
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                if let Some(view) = self.view {
+                    let _ = ShowWindow(view, SW_SHOWNA);
+                }
+                // Nothing was painted while the container was hidden.
+                let _ = RedrawWindow(
+                    Some(self.hwnd),
+                    None,
+                    None,
+                    RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
                 );
             } else {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);

@@ -427,11 +427,20 @@ mod imp {
             with_host(id, |host| {
                 host.set_bounds(rect_of(placement));
                 host.set_visible(placement.visible);
-                if fit {
-                    host.fit_session()
-                } else {
-                    None
+                if !fit {
+                    return None;
                 }
+                let size = host.fit_session();
+                tracing::info!(
+                    "native rdp {id}: placed, server resize {}, {}",
+                    if size.is_some() {
+                        "asked"
+                    } else {
+                        "not available"
+                    },
+                    host.describe()
+                );
+                size
             })
         })
         .await?
@@ -451,6 +460,11 @@ mod imp {
                 if visible && focus {
                     host.focus();
                 }
+                tracing::info!(
+                    "native rdp {id}: {}, {}",
+                    if visible { "shown" } else { "hidden" },
+                    host.describe()
+                );
                 had_focus
             })?;
             if !visible && had_focus {
