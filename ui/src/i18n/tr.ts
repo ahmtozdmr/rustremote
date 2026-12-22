@@ -654,6 +654,8 @@ const dict: Dict = {
   "login.other_user": "{domain} domain kaydı başka bir kullanıcı için, bu yüzden kullanılmıyor.",
   "reveal.from_domain": "\"{name}\" domain kaydından",
   "domains.save": "Domaini kaydet",
+  "settings.highlight": "Komutları ve çıktıyı renklendir",
+  "settings.highlight.hint": "İstem, yazılan komut, hata ve up/down gibi sözcükler, IP adresleri. Sunucunun kendi renkleri, kopyalanan metin ve log değişmez.",
 };
 
 export default dict;

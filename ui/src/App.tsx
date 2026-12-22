@@ -270,6 +270,7 @@ export default function App() {
       scrollback: settings.terminal.scrollback,
       rightClickPaste: settings.terminal.right_click_paste,
       copyOnSelect: settings.terminal.copy_on_select,
+      highlight: settings.terminal.highlight,
       theme: themeDef.terminal,
       minContrast: themeDef.minContrast ?? 1,
     }),

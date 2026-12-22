@@ -78,6 +78,8 @@ pub struct TerminalSettings {
     pub right_click_paste: bool,
     /// Selecting text with the mouse copies it.
     pub copy_on_select: bool,
+    /// Colour prompts, commands, state words and addresses in the terminal.
+    pub highlight: bool,
 }
 
 impl Default for TerminalSettings {
@@ -88,6 +90,7 @@ impl Default for TerminalSettings {
             scrollback: 5000,
             right_click_paste: true,
             copy_on_select: false,
+            highlight: true,
         }
     }
 }
@@ -289,6 +292,7 @@ mod tests {
         assert_eq!(partial.terminal.font_size, 18);
         assert_eq!(partial.terminal.scrollback, 5000);
         assert!(!partial.terminal.copy_on_select);
+        assert!(partial.terminal.highlight);
         assert!(partial.general.confirm_on_close);
         assert!(!partial.general.tab_show_protocol);
         assert!(partial.general.check_updates_on_startup);

@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { t } from "../i18n";
 import { clipboardKey } from "../terminalKeys";
+import { TerminalHighlighter } from "../terminalHighlight";
 import CopyButton from "./CopyButton";
 import { api, errorText, isAppError, type AppError, type Target } from "../api";
 
@@ -15,6 +16,8 @@ export interface TerminalPrefs {
   scrollback: number;
   rightClickPaste: boolean;
   copyOnSelect: boolean;
+  /** Colour prompts, commands, state words and addresses. */
+  highlight: boolean;
   theme: ITheme;
   /** xterm.js minimum contrast ratio; 1 leaves colours alone. */
   minContrast: number;
@@ -49,6 +52,7 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const highlighterRef = useRef<TerminalHighlighter | null>(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning });
@@ -96,6 +100,8 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
       // GPU rendering unavailable: xterm falls back to the DOM renderer.
     }
     fit.fit();
+    const highlighter = new TerminalHighlighter(term, p.highlight);
+    highlighterRef.current = highlighter;
 
     // fit() changes cols/rows, and onResize below passes them on to the PTY.
     const setFontSize = (size: number) => {
@@ -244,6 +250,8 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
         callbacks.current.onSession(null);
       }
       termRef.current = null;
+      highlighterRef.current = null;
+      highlighter.dispose();
       term.dispose();
     };
   }, [target, attempt]);
@@ -256,8 +264,10 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
     term.options.scrollback = prefs.scrollback;
     term.options.theme = prefs.theme;
     term.options.minimumContrastRatio = prefs.minContrast;
+    highlighterRef.current?.refresh();
     if (host.current && host.current.offsetWidth > 0) fitRef.current?.fit();
   }, [prefs.fontFamily, prefs.scrollback, prefs.theme, prefs.minContrast]);
+  useEffect(() => highlighterRef.current?.setEnabled(prefs.highlight), [prefs.highlight]);
   // A new size in the settings replaces the tab's zoom.
   useEffect(() => {
     fontSizeRef.current = prefs.fontSize;

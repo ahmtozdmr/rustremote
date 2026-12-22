@@ -86,6 +86,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
 - Snippet'ler: sık kullanılan komutları kaydedip etkin terminalde çalıştırma.
+- Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
 - SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesindeki KAYIT düğmesi oturum sürerken yalnızca o sekme için açıp kapatır.
 
 </details>

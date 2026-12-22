@@ -654,6 +654,8 @@ const dict: Dict = {
   "login.other_user": "The {domain} domain login is for another user, so it is not used.",
   "reveal.from_domain": "From the domain login \"{name}\"",
   "domains.save": "Save domain",
+  "settings.highlight": "Colour commands and output",
+  "settings.highlight.hint": "Prompt, typed command, words such as error and up/down, IP addresses. The server's own colours, copied text and the log do not change.",
 };
 
 export default dict;
