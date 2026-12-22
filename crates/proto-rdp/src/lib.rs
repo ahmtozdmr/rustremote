@@ -1,12 +1,15 @@
 //! Hybrid RDP engine for RustRemote:
 //! - **Mode A**: Embedded pure-Rust client (`IronRDP` + `rustls-ring`).
 //! - **Mode B**: Native Windows / external client wrapper (`mstsc.exe`).
+//! - **Mode C**: The Windows RDP control (`mstscax.dll`) hosted in a tab ([`mstscax`]).
+//!   It needs a window on the UI thread, so the app drives it directly.
 
 mod clipboard;
 pub mod config;
 pub mod embedded;
 pub mod error;
 pub mod external;
+pub mod mstscax;
 
 pub use clipboard::{FileTransfer, TransferDirection, TransferState};
 pub use config::RdpConnectConfig;
@@ -33,7 +36,8 @@ pub async fn connect_hybrid(
     viewport_height: u16,
 ) -> Result<(RdpSession, Option<mpsc::Receiver<RdpEvent>>)> {
     match config.mode {
-        RdpMode::Embedded => {
+        // Mode C has no session object here; without its window the embedded client is used.
+        RdpMode::Embedded | RdpMode::EmbeddedNative => {
             let (session, rx) =
                 EmbeddedRdpSession::connect(config, viewport_width, viewport_height).await?;
             Ok((RdpSession::Embedded(session), Some(rx)))

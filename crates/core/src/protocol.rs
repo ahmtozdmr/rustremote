@@ -95,6 +95,9 @@ pub enum RdpMode {
     /// (`external_free_rdp`); it is read as this external mode.
     #[serde(alias = "external_free_rdp")]
     ExternalMstsc,
+    /// Mode C (Windows only): the system's RDP control (`mstscax.dll`) hosted
+    /// inside a tab. Elsewhere it behaves like [`RdpMode::Embedded`].
+    EmbeddedNative,
 }
 
 /// Display resolution preference for RDP sessions.
@@ -148,6 +151,24 @@ mod tests {
         assert!(!Protocol::Rdp.supports_sftp());
         assert!(!Protocol::Vnc.supports_sftp());
         assert!(!Protocol::Web.supports_sftp());
+    }
+
+    #[test]
+    fn native_embedded_mode_has_a_stable_name_and_old_names_still_load() {
+        use super::RdpMode;
+        assert_eq!(
+            serde_json::to_string(&RdpMode::EmbeddedNative).unwrap(),
+            "\"embedded_native\""
+        );
+        for (stored, mode) in [
+            ("embedded", RdpMode::Embedded),
+            ("external_mstsc", RdpMode::ExternalMstsc),
+            ("embedded_native", RdpMode::EmbeddedNative),
+        ] {
+            let json = format!("\"{stored}\"");
+            assert_eq!(serde_json::from_str::<RdpMode>(&json).unwrap(), mode);
+        }
+        assert_eq!(RdpMode::default(), RdpMode::Embedded);
     }
 
     #[test]

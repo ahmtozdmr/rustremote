@@ -45,6 +45,10 @@ pub enum ProtoRdpError {
         reason: String,
     },
 
+    /// The Windows RDP control (`mstscax.dll`) could not be created or set up.
+    #[error("windows rdp control: {0}")]
+    NativeControl(String),
+
     /// Session event or input channel closed unexpectedly.
     #[error("channel closed")]
     ChannelClosed,

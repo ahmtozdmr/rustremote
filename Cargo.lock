@@ -5066,9 +5066,12 @@ dependencies = [
  "ironrdp-tokio",
  "rustremote-core",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
  "zeroize",
 ]
 

@@ -75,6 +75,20 @@ ironrdp = { version = "0.19", features = ["connector", "session", "graphics", "i
 ironrdp-tokio = "0.14"
 ironrdp-tls = { version = "0.3", features = ["rustls-ring"] }
 vnc-rs = "0.6"
+# COM macros of `windows` expand to paths in this crate.
+windows-core = "0.62"
+# Host for the Windows RDP control (mstscax.dll); the version Tauri already uses.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Desktop shell dependencies (Phase 6)
 # `tauri` / `tauri-build` are declared directly in src-tauri/Cargo.toml so the Tauri CLI can manage their features.

@@ -379,7 +379,7 @@ async fn connect(
             RdpMode::ExternalMstsc => {
                 return Ok(Err(start_mstsc(config).await?));
             }
-            RdpMode::Embedded => {
+            RdpMode::Embedded | RdpMode::EmbeddedNative => {
                 let session =
                     spawn_embedded_rdp(session_id, config, width, height, on_frame).await?;
                 DisplayHandle::Rdp(session)
