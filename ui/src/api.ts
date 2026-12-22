@@ -129,7 +129,16 @@ export interface AppInfo {
   version: string;
   /** RDP tabs can use the Windows RDP control (mstscax). */
   nativeRdp: boolean;
+  /** Shares of a host can be opened in File Explorer (Windows). */
+  smbShares: boolean;
 }
+
+/** Login typed in the share login window; used once, never stored. */
+export type SmbCredentials = { username: string; domain: string | null; password: string } | { windowsSession: true };
+
+export type SmbOpened =
+  | { status: "opened"; path: string; elevated: boolean }
+  | { status: "credentials_required"; username: string | null; domain: string | null };
 
 /** A release newer than the running app. */
 export interface UpdateInfo {
@@ -430,6 +439,17 @@ export const api = {
     invoke<{ online: boolean; latencyMs: number | null }>("probe_endpoint", { protocol, host, port }),
   /** Test TCP ports of a host; `ports` as typed ("22, 80"). */
   portTest: (host: string, ports: string) => invoke<PortResult[]>("port_test", { host, ports }),
+  /** Open a share ("" = all shares) of a host in File Explorer, with its stored login or `creds`. */
+  smbOpenShare: (target: Target, share: string, creds: SmbCredentials | null) =>
+    invoke<SmbOpened>("smb_open_share", {
+      nodeId: target.kind === "node" ? target.id : null,
+      hostOverride: target.kind === "node" ? null : target.host,
+      share,
+      oneTimeCreds: creds,
+      quickConnect: target.kind === "node" ? null : { protocol: target.protocol, username: target.username, password: target.password },
+    }),
+  /** `kept`: connections with open files, and mapped drives. */
+  smbDisconnectHost: (host: string) => invoke<{ closed: number; kept: string[] }>("smb_disconnect_host", { host }),
   getSettings: () => invoke<AppSettings>("get_settings"),
   updateSettings: (settings: AppSettings) => invoke<AppSettings>("update_settings", { settings }),
   lastSessionGet: () => invoke<string[]>("last_session_get"),
@@ -536,7 +556,21 @@ const ERROR_TEXT: Record<string, string> = {
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
   invalid_file_name: "error.invalid_file_name",
+  smb_bad_host: "error.smb_bad_host",
+  smb_bad_share: "error.smb_bad_share",
+  smb_port_closed: "error.smb_port_closed",
+  smb_logon: "error.smb_logon",
+  smb_account: "error.smb_account",
+  smb_conflict: "error.smb_conflict",
+  smb_denied: "error.smb_denied",
+  smb_denied_admin: "error.smb_denied_admin",
+  smb_not_found: "error.smb_not_found",
+  smb_smb1: "error.smb_smb1",
+  smb_other: "error.smb_other",
 };
+
+/** Errors whose message has details worth showing: path, Windows error code. */
+const DETAILED = /^smb_(?!bad_)/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {
@@ -553,7 +587,11 @@ export function missingLogin(err: unknown): MissingLogin | null {
 }
 
 export function errorText(err: unknown): string {
-  if (isAppError(err)) return ERROR_TEXT[err.code] ? t(ERROR_TEXT[err.code]) : err.message;
+  if (isAppError(err)) {
+    const text = ERROR_TEXT[err.code];
+    if (!text) return err.message;
+    return DETAILED.test(err.code) ? `${t(text)}\n${err.message}` : t(text);
+  }
   return typeof err === "string" ? err : err instanceof Error ? err.message : String(err);
 }
 

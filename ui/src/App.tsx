@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type Snippet, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type Snippet, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -14,6 +14,7 @@ import ImportDialog from "./components/ImportDialog";
 import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import PasswordReveal from "./components/PasswordReveal";
 import PortTestDialog from "./components/PortTest";
+import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
 import { applyTheme, resolveTheme, SYSTEM_THEME } from "./themes";
@@ -30,7 +31,7 @@ import { ESC } from "./escapeStack";
 import { hostCounts, searchNodes } from "./search";
 import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
-import { useNativeRdp } from "./platform";
+import { useNativeRdp, useSmbShares } from "./platform";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { NodeIcon } from "./icons";
 import { detectLang, setLang, t, useLang } from "./i18n";
@@ -61,6 +62,14 @@ interface Tab {
   stale: boolean;
   /** RDP mode chosen from the host's menu for this tab; the saved mode otherwise. */
   rdpMode?: RdpMode;
+}
+
+/** A host whose shares are opened in File Explorer. */
+interface ShareHost {
+  target: Target;
+  title: string;
+  /** Address without scheme, path and port. */
+  host: string;
 }
 
 /** Menus of the top bar; `anchor` is the button they hang from. */
@@ -169,6 +178,10 @@ export default function App() {
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
+  /** Window asking for a share name. */
+  const [shareName, setShareName] = useState<ShareHost | null>(null);
+  /** Window asking for the login of a share. */
+  const [shareLogin, setShareLogin] = useState<(ShareHost & { share: string; username: string; domain: string }) | null>(null);
   const closeTabMenu = useCallback(() => setTabMenu(null), []);
   // Shown password (cleared when the dialog closes or the vault locks).
   const [reveal, setReveal] = useState<({ nodeId: string; nodeName: string } & RevealedPassword) | null>(null);
@@ -193,6 +206,7 @@ export default function App() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const nativeRdp = useNativeRdp();
+  const smbShares = useSmbShares();
   const [updateOpen, setUpdateOpen] = useState(false);
   /** The quick search shows its result list. */
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1067,6 +1081,70 @@ export default function App() {
     setPortTest({ title, ...servicePort(host, port, protocol) });
   }
 
+  const sharePath = (host: string, share: string) => `\\\\${host}${share && `\\${share}`}`;
+
+  /** Open a share in File Explorer; asks for a login when none is stored or the stored one is refused. */
+  async function openShare(at: ShareHost, share: string) {
+    const progress = t("smb.opening", { path: sharePath(at.host, share) });
+    setNotice(progress);
+    setError(null);
+    try {
+      const result = await api.smbOpenShare(at.target, share, null);
+      setNotice((n) => (n === progress ? null : n));
+      if (result.status === "opened") {
+        if (result.elevated) setNotice(t("smb.elevated"));
+      } else if (restoredRef.current) {
+        // Not after the vault was locked meanwhile.
+        setShareLogin({ ...at, share, username: result.username ?? "", domain: result.domain ?? "" });
+      }
+    } catch (err) {
+      setNotice((n) => (n === progress ? null : n));
+      setError(errorText(err));
+      if (isAppError(err) && err.code === "smb_logon" && restoredRef.current) setShareLogin({ ...at, share, username: "", domain: "" });
+    }
+  }
+
+  /** Throws on failure; the login window shows the error and stays open. */
+  async function loginToShare(at: ShareHost, share: string, creds: SmbCredentials) {
+    const result = await api.smbOpenShare(at.target, share, creds);
+    setShareLogin(null);
+    setError(null);
+    if (result.status === "opened" && result.elevated) setNotice(t("smb.elevated"));
+  }
+
+  async function closeShares(at: ShareHost) {
+    try {
+      const { closed, kept } = await api.smbDisconnectHost(at.host);
+      if (kept.length > 0) setNotice(t("smb.kept", { host: at.host, list: kept.join(", ") }));
+      else setNotice(t(closed > 0 ? "smb.closed" : "smb.none_open", { host: at.host }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  /** "Open in File Explorer" with its submenu; nothing where it is not available. */
+  function shareItems(target: Target, title: string, address: string | null | undefined, protocol: Protocol): MenuItem[] {
+    if (!smbShares) return [];
+    const at: ShareHost = { target, title, host: address ? servicePort(address, null, protocol).host : "" };
+    const open = (label: string, share: string): MenuItem => ({ label, hint: sharePath(at.host, share), run: () => void openShare(at, share) });
+    return [
+      {
+        label: t("smb.menu"),
+        disabled: !at.host,
+        run: () => undefined,
+        submenu: [
+          open("C$", "c$"),
+          open("D$", "d$"),
+          open("ADMIN$", "ADMIN$"),
+          open(t("smb.all_shares"), ""),
+          { label: t("smb.custom"), run: () => setShareName(at) },
+          "separator",
+          { label: t("smb.disconnect"), run: () => void closeShares(at) },
+        ],
+      },
+    ];
+  }
+
   /** Connections in a folder and its subfolders, in tree order. */
   function connectionsIn(folder: TreeNode): TreeNode[] {
     return folder.children.flatMap((id) => {
@@ -1100,6 +1178,7 @@ export default function App() {
     if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = tab.target.kind === "node" ? nodesById.get(tab.target.id)?.port : tab.target.port;
     items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
+    items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
     if (tab.protocol === "ssh" || tab.protocol === "sftp") {
       items.push({
         label: t("tabmenu.sftp"),
@@ -1171,6 +1250,7 @@ export default function App() {
         { label: t("menu.show_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) },
         { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
         { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
+        ...shareItems({ kind: "node", id: node.id }, node.name, node.host, node.protocol),
       );
     }
     items.push("separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
@@ -1183,6 +1263,8 @@ export default function App() {
     setOverlay(null);
     setReveal(null);
     setPortTest(null);
+    setShareName(null);
+    setShareLogin(null);
     setPopover(null);
     setTabMenu(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
@@ -1283,7 +1365,7 @@ export default function App() {
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  const covered = !!(overlay || updateOpen || editor || portTest || reveal || menu || tabMenu || popover || searchOpen || dragging);
+  const covered = !!(overlay || updateOpen || editor || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -1675,6 +1757,16 @@ export default function App() {
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.node)} onClose={closeMenu} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
+      {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
+      {shareLogin && (
+        <SmbLoginDialog
+          title={sharePath(shareLogin.host, shareLogin.share)}
+          username={shareLogin.username}
+          domain={shareLogin.domain}
+          onLogin={(creds) => loginToShare(shareLogin, shareLogin.share, creds)}
+          onClose={() => setShareLogin(null)}
+        />
+      )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
       {overlay === "import" && <ImportDialog onClose={() => setOverlay(null)} onImported={setTree} />}
       {overlay === "palette" && <CommandPalette items={paletteItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
