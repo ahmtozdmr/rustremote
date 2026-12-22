@@ -4991,7 +4991,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-app"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "arboard",
  "chrono",
@@ -5020,7 +5020,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5030,7 +5030,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-crypto"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2",
@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-importer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -5060,7 +5060,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-rdp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "ironrdp",
  "ironrdp-tls",
@@ -5078,7 +5078,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-ssh"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "russh",
  "russh-sftp",
@@ -5092,7 +5092,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-vnc"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5104,7 +5104,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-storage"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "rusqlite",
  "rustremote-core",
