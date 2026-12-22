@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use rustremote_core::settings::CredentialRef;
-use rustremote_core::{ConnectionTree, Inheritable, NodeId, NodeKind, Settings};
+use rustremote_core::{ConnectionTree, DomainCredential, Inheritable, NodeId, NodeKind, Settings};
 use rustremote_crypto::SecretString;
 use rustremote_importer::{export_csv, import_confcons, import_csv, ImportResult, CSV_TEMPLATE};
 use rustremote_storage::backup::{open_backup, seal_backup, BackupPayload};
@@ -389,8 +389,21 @@ fn restore_backup(
         folder: folder_name.clone(),
         ..ImportReport::default()
     };
+    // Domain logins are shared by all hosts; one that exists here is kept.
+    for entry in &payload.domain_credentials {
+        let existing = vault.domain_credentials()?;
+        let checked =
+            DomainCredential::checked(Uuid::new_v4(), &entry.names, &entry.username, &existing);
+        if let (Ok(new), Some(password)) = (checked, payload.domain_password(entry.id)) {
+            vault.save_domain_credential(new, Some(&SecretString::new(password)))?;
+            report.credentials += 1;
+        }
+    }
     let mut refs: HashMap<String, CredentialRef> = HashMap::new();
     for cred in &payload.credentials {
+        if payload.is_domain_password(cred) {
+            continue;
+        }
         let own = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
         vault.put_credential(&own, &SecretString::new(cred.secret.as_str()))?;
         refs.insert(cred.id.clone(), own);
@@ -534,6 +547,12 @@ mod tests {
             .unwrap();
         tree.get_mut(fw).unwrap().icon = Some("fortigate".into());
         src.save_tree(&tree).unwrap();
+        for (name, secret) in [("FIRMA", "firma-pw"), ("SUBE", "sube-pw")] {
+            let entry =
+                DomainCredential::checked(Uuid::new_v4(), &[name.into()], "svc", &[]).unwrap();
+            src.save_domain_credential(entry, Some(&SecretString::new(secret)))
+                .unwrap();
+        }
 
         let pw = SecretString::new("backup-pass");
         let bytes = seal_backup_with_params(&src.backup_payload().unwrap(), &pw, params()).unwrap();
@@ -542,11 +561,31 @@ mod tests {
         let mut dst = Vault::open_in_memory().unwrap();
         dst.initialize_with_params(&SecretString::new("pw-dst"), params())
             .unwrap();
+        let own = DomainCredential::checked(Uuid::new_v4(), &["sube".into()], "me", &[]).unwrap();
+        dst.save_domain_credential(own, Some(&SecretString::new("kept")))
+            .unwrap();
         let report = restore_backup(&mut dst, &payload, "Yedek - test".into()).unwrap();
         assert_eq!(
             (report.folders, report.connections, report.credentials),
-            (1, 1, 1)
+            (1, 1, 2)
         );
+        let domains = dst.domain_credentials().unwrap();
+        let secrets: Vec<_> = domains
+            .iter()
+            .map(|e| {
+                let secret = dst.domain_password(e.id).unwrap().unwrap();
+                (e.title(), secret.expose().to_owned())
+            })
+            .collect();
+        assert_eq!(
+            secrets,
+            [
+                ("sube", "kept".to_owned()),
+                ("FIRMA", "firma-pw".to_owned())
+            ]
+        );
+        // The domain passwords are not copied a second time.
+        assert_eq!(dst.list_credential_refs().unwrap().len(), 3);
 
         let restored = dst.load_tree().unwrap();
         let node = restored.nodes().find(|n| n.name == "fw").unwrap();

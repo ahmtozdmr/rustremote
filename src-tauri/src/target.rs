@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
+use crate::login::{adhoc_login, node_login, Login};
 
 /// What the UI asks to open.
 #[derive(Debug, Clone, Deserialize)]
@@ -68,12 +69,10 @@ pub struct Endpoint {
     pub web_auto_login: bool,
 }
 
-fn from_resolved(
-    resolved: ResolvedSettings,
-    host: String,
-    port: u16,
-    password: Option<Zeroizing<String>>,
-) -> Endpoint {
+fn from_login(login: Login, host: String, port: u16) -> Endpoint {
+    let Login {
+        resolved, password, ..
+    } = login;
     Endpoint {
         protocol: resolved.protocol,
         host,
@@ -93,37 +92,6 @@ fn from_resolved(
     }
 }
 
-/// Fill an empty user name, domain or password from the tree defaults
-/// (Settings > Default credentials), like mRemoteNG's default credentials.
-/// Covers hosts that store an explicit empty value (e.g. imported ones), which
-/// normal inheritance does not replace. Key-file passphrases are left alone.
-fn apply_default_credentials(
-    vault: &Vault,
-    tree: &rustremote_core::ConnectionTree,
-    resolved: &mut ResolvedSettings,
-    password: &mut Option<Zeroizing<String>>,
-) -> AppResult<()> {
-    let mut defaults = ResolvedSettings::default();
-    defaults.apply(tree.defaults());
-    let blank = |v: &Option<String>| v.as_deref().is_none_or(|s| s.trim().is_empty());
-    if blank(&resolved.username) && !blank(&defaults.username) {
-        resolved.username = defaults.username.clone();
-    }
-    if blank(&resolved.domain) && !blank(&defaults.domain) {
-        resolved.domain = defaults.domain.clone();
-    }
-    let uses_key = matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. })
-        && matches!(resolved.protocol, Protocol::Ssh | Protocol::Sftp);
-    if password.as_ref().is_none_or(|p| p.is_empty()) && !uses_key {
-        if let Some(cref) = &defaults.credential {
-            *password = vault
-                .get_credential(cref)?
-                .map(|s| Zeroizing::new(s.expose().to_owned()));
-        }
-    }
-    Ok(())
-}
-
 /// Resolve a target against the vault (must be unlocked for stored passwords).
 pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
     let tree = vault.load_tree()?;
@@ -136,16 +104,9 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
             let NodeKind::Connection(conn) = &node.kind else {
                 return Err(AppError::Invalid("node is a folder".into()));
             };
-            let mut resolved = tree.resolve_settings(id)?;
-            let mut password = match &resolved.credential {
-                Some(cref) => vault
-                    .get_credential(cref)?
-                    .map(|s| Zeroizing::new(s.expose().to_owned())),
-                None => None,
-            };
-            apply_default_credentials(vault, &tree, &mut resolved, &mut password)?;
-            let port = conn.effective_port(resolved.protocol);
-            Ok(from_resolved(resolved, conn.host.clone(), port, password))
+            let login = node_login(vault, &tree, id)?;
+            let port = conn.effective_port(login.resolved.protocol);
+            Ok(from_login(login, conn.host.clone(), port))
         }
         TargetDto::Adhoc {
             protocol,
@@ -161,16 +122,14 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
             let mut resolved = ResolvedSettings::default();
             resolved.apply(tree.defaults());
             resolved.protocol = protocol;
-            if let Some(user) = username.filter(|u| !u.trim().is_empty()) {
-                resolved.username = Some(user.trim().to_owned());
-            }
             if !matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. }) {
                 resolved.ssh_auth = SshAuthMethod::Password;
             }
             let port = port.unwrap_or_else(|| protocol.default_port());
-            let mut password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
-            apply_default_credentials(vault, &tree, &mut resolved, &mut password)?;
-            Ok(from_resolved(resolved, host, port, password))
+            let username = username.as_deref().map(str::trim).filter(|u| !u.is_empty());
+            let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
+            let login = adhoc_login(vault, &tree, resolved, &host, username, password)?;
+            Ok(from_login(login, host, port))
         }
     }
 }

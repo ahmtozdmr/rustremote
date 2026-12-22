@@ -15,6 +15,7 @@ import {
   type Tree,
   type WebEngine,
 } from "../api";
+import { loginName } from "../domains";
 import { ICON_GROUPS, Icon, NodeIcon } from "../icons";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
@@ -150,6 +151,25 @@ function Toggle({ value, onChange, text }: { value: boolean; onChange: (v: boole
       <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
       {text}
     </label>
+  );
+}
+
+/** What the saved connection logs in with, and why a domain login does not apply. */
+function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
+  const { source, miss } = login;
+  const from =
+    source?.kind === "folder" || source?.kind === "domain"
+      ? t(source.kind === "folder" ? "login.folder" : "login.domain", { name: source.name })
+      : t(source ? (source.kind === "own" ? "login.own" : "login.defaults") : "login.none");
+  const name = loginName(login);
+  return (
+    <div className="space-y-0.5 pl-2.5 text-[11px] text-slate-500">
+      <p>
+        {t("login.uses")} {name && <span className="font-mono text-slate-300">{name}</span>} {name && "· "}
+        <span className={source?.kind === "domain" ? "text-emerald-400" : "text-slate-300"}>{from}</span>
+      </p>
+      {miss && <p className="text-amber-400">{t(miss.kind === "noEntry" ? "login.no_entry" : "login.other_user", { domain: miss.domain })}</p>}
+    </div>
   );
 }
 
@@ -448,7 +468,9 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 label={t("opt.password")}
                 status={t(
                   pwInherit
-                    ? inh.credential
+                    ? detail.login?.source?.kind === "domain"
+                      ? "editor.pw_domain"
+                      : inh.credential
                       ? "editor.pw_inherited"
                       : "editor.pw_none"
                     : detail.credentialState === "own"
@@ -484,6 +506,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 />
               </Row>
             )}
+            {detail.login && protocol === "rdp" && <LoginNote login={detail.login} />}
 
             {show("rdp") && (
               <Field<string | null> label={t("editor.domain")} value={s.domain} inherited={inh.domain} fallback={""} onChange={set("domain")}>

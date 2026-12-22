@@ -74,6 +74,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
+- Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts.
 - Status bar: connection time, TCP latency, RDP resolution, SFTP support.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 

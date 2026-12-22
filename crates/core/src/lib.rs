@@ -4,6 +4,7 @@
 //! This crate intentionally has zero I/O, database, GUI, or protocol dependencies.
 
 pub mod app_settings;
+pub mod domain_credentials;
 pub mod error;
 pub mod health;
 pub mod icons;
@@ -17,6 +18,7 @@ pub mod tree;
 pub mod update;
 
 pub use app_settings::AppSettings;
+pub use domain_credentials::DomainCredential;
 pub use error::CoreError;
 pub use id::NodeId;
 pub use inherit::Inheritable;

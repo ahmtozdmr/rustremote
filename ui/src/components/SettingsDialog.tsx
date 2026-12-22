@@ -8,6 +8,7 @@ import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
 import FontPicker from "./FontPicker";
 import BackupSection from "./BackupSection";
+import DomainCredentials from "./DomainCredentials";
 import { Check, input, Row } from "./settingsForm";
 import {
   api,
@@ -361,6 +362,7 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                     </button>
                   )}
                 </Row>
+                <DomainCredentials onChanged={() => void api.treeLoad().then(onTree).catch((err) => setError(errorText(err)))} />
               </>
             )}
             {section === "terminal" && (

@@ -14,6 +14,7 @@ mod clipboard_files;
 mod commands;
 mod dto;
 mod error;
+mod login;
 mod portable;
 mod session_log;
 mod shell;
@@ -99,6 +100,9 @@ pub fn run() {
             commands::node::reveal_node_password,
             commands::node::copy_node_password,
             commands::node::defaults_get,
+            commands::domain::domain_credentials_list,
+            commands::domain::domain_credential_save,
+            commands::domain::domain_credential_delete,
             commands::node::defaults_set,
             commands::tree::tree_rename,
             commands::tree::tree_move,

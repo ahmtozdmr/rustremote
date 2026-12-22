@@ -1134,6 +1134,8 @@ export default function App() {
   }
 
   function menuItems(node: TreeNode): (MenuItem | "separator")[] {
+    // The domain list may have one for an RDP host.
+    const mayHavePassword = node.hasCredential || node.protocol === "rdp";
     const items: (MenuItem | "separator")[] = [];
     if (!node.isFolder) {
       items.push({ label: t("menu.connect"), run: () => void openNode(node) });
@@ -1164,8 +1166,8 @@ export default function App() {
       items.push(
         "separator",
         { label: t("menu.copy_host"), disabled: !node.host, run: () => copyHost(node) },
-        { label: t("menu.copy_password"), disabled: !node.hasCredential || !status?.unlocked, run: () => void copyPassword(node) },
-        { label: t("menu.show_password"), disabled: !node.hasCredential || !status?.unlocked, run: () => void showPassword(node) },
+        { label: t("menu.copy_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void copyPassword(node) },
+        { label: t("menu.show_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) },
         { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
         { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
       );

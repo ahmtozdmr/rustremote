@@ -4,7 +4,7 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
-use rustremote_core::ConnectionTree;
+use rustremote_core::{ConnectionTree, DomainCredential};
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -47,6 +47,27 @@ pub struct BackupPayload {
     pub tree: ConnectionTree,
     /// Secrets for every credential reference used in `tree`.
     pub credentials: Vec<BackupCredential>,
+    /// Domain logins; their passwords are in `credentials`. Missing in old files.
+    #[serde(default)]
+    pub domain_credentials: Vec<DomainCredential>,
+}
+
+impl BackupPayload {
+    /// Whether `cred` belongs to one of `domain_credentials`.
+    pub fn is_domain_password(&self, cred: &BackupCredential) -> bool {
+        self.domain_credentials
+            .iter()
+            .any(|entry| cred.id == crate::vault::domain_credential_ref(entry.id).0)
+    }
+
+    /// Password of one of `domain_credentials`.
+    pub fn domain_password(&self, id: uuid::Uuid) -> Option<&str> {
+        let wanted = crate::vault::domain_credential_ref(id).0;
+        self.credentials
+            .iter()
+            .find(|cred| cred.id == wanted)
+            .map(|cred| cred.secret.as_str())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -126,6 +147,7 @@ mod tests {
                 id: "conn:1".into(),
                 secret: "p@ss".into(),
             }],
+            domain_credentials: Vec::new(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod display;
+pub mod domain;
 pub mod import;
 pub mod logs;
 pub mod native_rdp;

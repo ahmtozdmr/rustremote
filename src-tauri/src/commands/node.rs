@@ -3,17 +3,19 @@
 use rustremote_core::icons::normalize_icon;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
-    Connection, ConnectionTree, Inheritable, NodeId, NodeKind, ResolvedSettings, Settings,
+    Connection, ConnectionTree, Inheritable, NodeId, NodeKind, Protocol, ResolvedSettings, Settings,
 };
 use rustremote_crypto::SecretString;
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
+use crate::login::{node_login, DomainMiss, PasswordSource};
 use crate::state::{with_vault, AppState};
 
 /// Prefix of credential refs owned by a single node (deleted with it).
@@ -43,8 +45,39 @@ pub struct NodeDetail {
     pub has_own_password: bool,
     /// Where the effective password comes from.
     pub credential_state: CredentialState,
+    /// Login used when connecting (saved RDP connections only).
+    pub login: Option<LoginInfo>,
     /// Explicit icon name (`None` = protocol default).
     pub icon: Option<String>,
+}
+
+/// Effective login shown in the editor; never contains the password.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginInfo {
+    /// Effective user name.
+    pub username: Option<String>,
+    /// Effective domain.
+    pub domain: Option<String>,
+    /// Where the password comes from; `None` = there is none.
+    pub source: Option<PasswordSource>,
+    /// Why no domain login applies although the host names a domain.
+    pub miss: Option<DomainMiss>,
+}
+
+fn login_info(vault: &Vault, tree: &ConnectionTree, id: NodeId) -> AppResult<Option<LoginInfo>> {
+    if tree.get(id).is_none_or(|node| node.is_folder())
+        || tree.resolve_settings(id)?.protocol != Protocol::Rdp
+    {
+        return Ok(None);
+    }
+    let login = node_login(vault, tree, id)?;
+    Ok(Some(LoginInfo {
+        username: login.resolved.username,
+        domain: login.resolved.domain,
+        source: login.source,
+        miss: login.miss,
+    }))
 }
 
 /// Source of a node's effective password.
@@ -213,6 +246,7 @@ fn node_detail(vault: &Vault, id: NodeId) -> AppResult<NodeDetail> {
         credential_state: credential_state(node.settings(), &inherited, tree.defaults()),
         inherited,
         has_own_password: own_ref(node.settings()).is_some(),
+        login: login_info(vault, &tree, id)?,
         icon: node.icon.clone(),
     })
 }
@@ -240,6 +274,7 @@ pub async fn node_template(
             settings,
             inherited,
             has_own_password: false,
+            login: None,
             icon: None,
         })
     })
@@ -411,63 +446,13 @@ pub async fn defaults_set(settings: Settings, state: State<'_, AppState>) -> App
     .await
 }
 
-/// Where a connection's effective password comes from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PasswordSource {
-    credential: CredentialRef,
-    /// `None` when set on the connection itself; otherwise the folder name,
-    /// or `None` inside `Some` for the tree defaults.
-    inherited_from: Option<Option<String>>,
-}
-
-/// Find the credential a connection uses: its own, else the nearest folder
-/// (then the tree defaults) that sets one. `None` when no password applies.
-fn password_source(tree: &ConnectionTree, id: NodeId) -> AppResult<Option<PasswordSource>> {
-    let node = tree
-        .get(id)
-        .ok_or(AppError::Invalid("node not found".into()))?;
-    if node.is_folder() {
-        return Err(AppError::Invalid("node is a folder".into()));
-    }
-    let pick = |settings: &Settings| match &settings.credential {
-        Inheritable::Value(cref) => Some(cref.clone()),
-        Inheritable::Inherit => None,
-    };
-    if let Some(cref) = pick(node.settings()) {
-        return Ok(cref.map(|credential| PasswordSource {
-            credential,
-            inherited_from: None,
-        }));
-    }
-    for folder_id in tree.ancestors(id)?.into_iter().rev() {
-        let Some(folder) = tree.get(folder_id) else {
-            continue;
-        };
-        if let Some(cref) = pick(folder.settings()) {
-            return Ok(cref.map(|credential| PasswordSource {
-                credential,
-                inherited_from: Some(Some(folder.name.clone())),
-            }));
-        }
-    }
-    Ok(pick(tree.defaults())
-        .flatten()
-        .map(|credential| PasswordSource {
-            credential,
-            inherited_from: Some(None),
-        }))
-}
-
-/// Decrypt a connection's effective password with where it comes from.
-fn node_password(vault: &Vault, id: NodeId) -> AppResult<Option<(SecretString, PasswordSource)>> {
-    let tree = vault.load_tree()?;
-    let Some(source) = password_source(&tree, id)? else {
-        return Ok(None);
-    };
-    Ok(vault
-        .get_credential(&source.credential)?
-        .filter(|secret| !secret.expose().is_empty())
-        .map(|secret| (secret, source)))
+/// A connection's effective password with where it comes from.
+fn node_password(
+    vault: &Vault,
+    id: NodeId,
+) -> AppResult<Option<(Zeroizing<String>, PasswordSource)>> {
+    let login = node_login(vault, &vault.load_tree()?, id)?;
+    Ok(login.password.zip(login.source))
 }
 
 /// A revealed password for the "Şifreyi Göster" dialog. Zeroized on drop.
@@ -476,10 +461,8 @@ fn node_password(vault: &Vault, id: NodeId) -> AppResult<Option<(SecretString, P
 pub struct RevealedPassword {
     /// Plain-text password (shown briefly, never logged).
     password: String,
-    /// The password comes from a folder or the tree defaults.
-    is_inherited: bool,
-    /// Folder it is inherited from (`None` for tree defaults or own).
-    inherited_from: Option<String>,
+    /// Where the password comes from.
+    source: PasswordSource,
 }
 
 impl Drop for RevealedPassword {
@@ -492,7 +475,7 @@ impl std::fmt::Debug for RevealedPassword {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RevealedPassword")
             .field("password", &"<redacted>")
-            .field("is_inherited", &self.is_inherited)
+            .field("source", &self.source)
             .finish()
     }
 }
@@ -508,9 +491,8 @@ pub async fn reveal_node_password(
     with_vault(state.vault_slot(), move |vault| {
         Ok(
             node_password(vault, id)?.map(|(secret, source)| RevealedPassword {
-                password: secret.expose().to_owned(),
-                is_inherited: source.inherited_from.is_some(),
-                inherited_from: source.inherited_from.flatten(),
+                password: secret.to_string(),
+                source,
             }),
         )
     })
@@ -527,11 +509,9 @@ const PASSWORD_CLIPBOARD_SECS: u64 = 30;
 pub async fn copy_node_password(id: String, state: State<'_, AppState>) -> AppResult<Option<bool>> {
     let id = parse_id(&id)?;
     let found = with_vault(state.vault_slot(), move |vault| node_password(vault, id)).await?;
-    let Some((secret, source)) = found else {
+    let Some((password, source)) = found else {
         return Ok(None);
     };
-    let password = zeroize::Zeroizing::new(secret.expose().to_owned());
-    drop(secret);
     let (tx, rx) = tokio::sync::oneshot::channel();
     // A dedicated thread owns the clipboard for the whole window (X11/Wayland
     // drop the selection with its owner) and clears it afterwards.
@@ -561,7 +541,7 @@ pub async fn copy_node_password(id: String, state: State<'_, AppState>) -> AppRe
         })
         .map_err(|err| AppError::Io(err.to_string()))?;
     rx.await.map_err(|_| AppError::Join)??;
-    Ok(Some(source.inherited_from.is_some()))
+    Ok(Some(source != PasswordSource::Own))
 }
 
 #[cfg(test)]
@@ -617,7 +597,7 @@ mod tests {
         };
         let effective = |vault: &Vault| {
             let (secret, _) = node_password(vault, host).unwrap().unwrap();
-            secret.expose().to_owned()
+            secret.to_string()
         };
         let state = |vault: &Vault| node_detail(vault, host).unwrap().credential_state;
 
@@ -643,48 +623,5 @@ mod tests {
             vault.list_credential_refs().unwrap(),
             vec![CredentialRef("conn:folder".into())]
         );
-    }
-
-    #[test]
-    fn password_source_prefers_own_then_nearest_folder_then_defaults() {
-        let mut tree = ConnectionTree::new();
-        let top = tree.add_folder(None, "Production").unwrap();
-        let sub = tree.add_folder(Some(top), "Firewall").unwrap();
-        *tree.get_mut(top).unwrap().settings_mut() = with_cred("folder:production");
-        let own = tree
-            .add_connection(
-                Some(sub),
-                "fw1",
-                Connection {
-                    host: "10.0.0.1".into(),
-                    settings: with_cred("conn:fw1"),
-                    ..Connection::default()
-                },
-            )
-            .unwrap();
-        let inherits = tree
-            .add_connection(Some(sub), "fw2", Connection::default())
-            .unwrap();
-        let root_conn = tree
-            .add_connection(None, "solo", Connection::default())
-            .unwrap();
-
-        let s = password_source(&tree, own).unwrap().unwrap();
-        assert_eq!(s.credential.0, "conn:fw1");
-        assert_eq!(s.inherited_from, None);
-
-        let s = password_source(&tree, inherits).unwrap().unwrap();
-        assert_eq!(s.credential.0, "folder:production");
-        assert_eq!(s.inherited_from, Some(Some("Production".into())));
-
-        assert_eq!(password_source(&tree, root_conn).unwrap(), None);
-        *tree.defaults_mut() = with_cred("defaults");
-        let s = password_source(&tree, root_conn).unwrap().unwrap();
-        assert_eq!(s.inherited_from, Some(None));
-
-        // An explicit "no password" on the folder stops inheritance.
-        tree.get_mut(sub).unwrap().settings_mut().credential = Inheritable::Value(None);
-        assert_eq!(password_source(&tree, inherits).unwrap(), None);
-        assert!(password_source(&tree, top).is_err());
     }
 }

@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::snippet::{Snippet, SnippetLibrary};
-use rustremote_core::AppSettings;
+use rustremote_core::{AppSettings, DomainCredential};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
 use rustremote_crypto::{
@@ -31,6 +31,14 @@ struct FolderData {
 pub const MAX_RECENT: usize = 10;
 /// `app_kv` flag: `"1"` when the vault opens without a master password.
 const PASSWORDLESS_FLAG: &str = "vault.passwordless";
+
+/// `app_kv` key of the domain login list (names and users, never passwords).
+const DOMAIN_CREDENTIALS_KV: &str = "domain_credentials";
+
+/// Credential holding the password of a domain login.
+pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
+    CredentialRef(format!("domain:{id}"))
+}
 
 /// Fixed secret used as the master password in passwordless mode. Existing
 /// passwordless vaults were keyed with it, so the text must never change.
@@ -355,6 +363,12 @@ impl Vault {
         if let rustremote_core::Inheritable::Value(Some(cref)) = &tree.defaults().credential {
             refs.push(cref.clone());
         }
+        let domain_credentials = self.domain_credentials()?;
+        refs.extend(
+            domain_credentials
+                .iter()
+                .map(|entry| domain_credential_ref(entry.id)),
+        );
         refs.sort_by(|a, b| a.0.cmp(&b.0));
         refs.dedup();
         let mut credentials = Vec::new();
@@ -366,7 +380,11 @@ impl Vault {
                 });
             }
         }
-        Ok(crate::backup::BackupPayload { tree, credentials })
+        Ok(crate::backup::BackupPayload {
+            tree,
+            credentials,
+            domain_credentials,
+        })
     }
 
     fn load_recovery(&self) -> Result<Option<RecoveryRecord>> {
@@ -647,6 +665,47 @@ impl Vault {
         Ok(refs)
     }
 
+    /// Domain logins in the order they were added, without their passwords.
+    pub fn domain_credentials(&self) -> Result<Vec<DomainCredential>> {
+        match self.get_value(DOMAIN_CREDENTIALS_KV)? {
+            Some(json) => Ok(serde_json::from_str(&json)?),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Password of a domain login (requires unlocked vault).
+    pub fn domain_password(&self, id: Uuid) -> Result<Option<SecretString>> {
+        self.get_credential(&domain_credential_ref(id))
+    }
+
+    /// Add or replace a domain login; `None` keeps the stored password.
+    pub fn save_domain_credential(
+        &mut self,
+        entry: DomainCredential,
+        password: Option<&SecretString>,
+    ) -> Result<()> {
+        let id = entry.id;
+        let mut list = self.domain_credentials()?;
+        match list.iter_mut().find(|e| e.id == id) {
+            Some(current) => *current = entry,
+            None => list.push(entry),
+        }
+        // Password first: a listed entry always has one.
+        if let Some(password) = password {
+            self.put_credential(&domain_credential_ref(id), password)?;
+        }
+        self.set_value(DOMAIN_CREDENTIALS_KV, &serde_json::to_string(&list)?)
+    }
+
+    /// Delete a domain login and its password.
+    pub fn delete_domain_credential(&mut self, id: Uuid) -> Result<()> {
+        let mut list = self.domain_credentials()?;
+        list.retain(|entry| entry.id != id);
+        self.set_value(DOMAIN_CREDENTIALS_KV, &serde_json::to_string(&list)?)?;
+        self.delete_credential(&domain_credential_ref(id))?;
+        Ok(())
+    }
+
     /// Replace all stored snippets with `lib`, preserving iteration order.
     pub fn save_snippets(&mut self, lib: &SnippetLibrary) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -858,7 +917,7 @@ fn unix_timestamp_secs() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::Vault;
+    use super::{Vault, DOMAIN_CREDENTIALS_KV};
     use crate::error::StorageError;
     use crate::migrations::{migrate, SCHEMA_VERSION};
     use rusqlite::Connection;
@@ -866,7 +925,7 @@ mod tests {
     use rustremote_core::protocol::Protocol;
     use rustremote_core::settings::CredentialRef;
     use rustremote_core::snippet::{Snippet, SnippetLibrary};
-    use rustremote_core::{Connection as ConnData, ConnectionTree, NodeKind};
+    use rustremote_core::{Connection as ConnData, ConnectionTree, DomainCredential, NodeKind};
     use rustremote_crypto::{CryptoError, KdfParams, MasterKey, SecretString};
     use uuid::Uuid;
 
@@ -1284,6 +1343,40 @@ mod tests {
             protocol(&vault.load_tree().unwrap()),
             rustremote_core::Protocol::Ssh
         );
+    }
+
+    #[test]
+    fn domain_credentials_keep_the_password_encrypted() {
+        let mut vault = unlocked_test_vault();
+        let entry = |id, username: &str| {
+            DomainCredential::checked(id, &["FIRMA".into()], username, &[]).expect("entry")
+        };
+        let id = Uuid::new_v4();
+        let secret = SecretString::new("d0main-pw");
+        vault
+            .save_domain_credential(entry(id, "svc"), Some(&secret))
+            .expect("add");
+        let stored = vault
+            .get_value(DOMAIN_CREDENTIALS_KV)
+            .expect("read")
+            .expect("list");
+        assert!(stored.contains("FIRMA") && !stored.contains("d0main-pw"));
+
+        // Editing without a password keeps the old one.
+        vault
+            .save_domain_credential(entry(id, "svc2"), None)
+            .expect("edit");
+        let list = vault.domain_credentials().expect("list");
+        assert_eq!((list.len(), list[0].username.as_str()), (1, "svc2"));
+        let password = vault.domain_password(id).expect("read").expect("password");
+        assert_eq!(password.expose(), "d0main-pw");
+        let backup = vault.backup_payload().expect("backup");
+        assert_eq!(backup.domain_credentials, list);
+        assert_eq!(backup.credentials.len(), 1);
+
+        vault.delete_domain_credential(id).expect("delete");
+        assert!(vault.domain_credentials().expect("list").is_empty());
+        assert!(vault.list_credential_refs().expect("refs").is_empty());
     }
 
     #[test]

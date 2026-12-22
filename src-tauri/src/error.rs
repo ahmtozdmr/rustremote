@@ -1,5 +1,6 @@
 //! IPC-facing error type. Messages never include secret material.
 
+use rustremote_core::domain_credentials::DomainEntryError;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -62,6 +63,9 @@ pub enum AppError {
     /// Background task panicked or was cancelled.
     #[error("background task failed")]
     Join,
+    /// A domain login cannot be stored as typed.
+    #[error(transparent)]
+    DomainEntry(#[from] DomainEntryError),
     /// The port test got a list it cannot use.
     #[error(transparent)]
     InvalidPorts(#[from] rustremote_core::ports::PortListError),
@@ -102,6 +106,10 @@ impl AppError {
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",
             Self::Join => "internal",
+            Self::DomainEntry(DomainEntryError::NoName) => "domain_no_name",
+            Self::DomainEntry(DomainEntryError::BadName(_)) => "domain_bad_name",
+            Self::DomainEntry(DomainEntryError::NoUser) => "domain_no_user",
+            Self::DomainEntry(DomainEntryError::Taken(_)) => "domain_taken",
             Self::InvalidPorts(_) => "invalid_ports",
             Self::HostNotFound(_) => "host_not_found",
             Self::Io(_) => "io",

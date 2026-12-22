@@ -199,10 +199,20 @@ export interface Tree {
   nodes: TreeNode[];
 }
 
+/** Where the password of a login comes from. */
+export type PasswordSource = { kind: "own" } | { kind: "folder"; name: string } | { kind: "domain"; name: string } | { kind: "defaults" };
+
 export interface RevealedPassword {
   password: string;
-  isInherited: boolean;
-  inheritedFrom: string | null;
+  source: PasswordSource;
+}
+
+/** Login for a Windows domain; the password stays in the vault. */
+export interface DomainCredential {
+  id: string;
+  /** Short and DNS names of the domain, at least one. */
+  names: string[];
+  username: string;
 }
 
 export type Inh<T> = "inherit" | { value: T };
@@ -265,6 +275,14 @@ export interface NodeDetail {
   hasOwnPassword: boolean;
   /** Where the effective password comes from. */
   credentialState: "own" | "inherited" | "none";
+  /** Login used when connecting; only for saved RDP connections. */
+  login: {
+    username: string | null;
+    domain: string | null;
+    source: PasswordSource | null;
+    /** The host names a domain, but no domain login applies. */
+    miss: { kind: "noEntry" | "otherUser"; domain: string } | null;
+  } | null;
   icon: string | null;
 }
 
@@ -363,6 +381,11 @@ export const api = {
   copyNodePassword: (id: string) => invoke<boolean | null>("copy_node_password", { id }),
   defaultsGet: () => invoke<Settings>("defaults_get"),
   defaultsSet: (settings: Settings) => invoke<Tree>("defaults_set", { settings }),
+  domainCredentials: () => invoke<DomainCredential[]>("domain_credentials_list"),
+  /** `id` null adds an entry; `password` null keeps the stored one. */
+  domainCredentialSave: (input: { id: string | null; names: string[]; username: string; password: string | null }) =>
+    invoke<DomainCredential[]>("domain_credential_save", { input }),
+  domainCredentialDelete: (id: string) => invoke<DomainCredential[]>("domain_credential_delete", { id }),
   /** Default password for hosts without one (`null` removes it). */
   defaultsSetPassword: (password: string | null) => invoke<Tree>("defaults_set_password", { password }),
   rename: (id: string, name: string) => invoke<Tree>("tree_rename", { id, name }),
@@ -493,6 +516,10 @@ const ERROR_TEXT: Record<string, string> = {
   vault_closed: "error.vault_closed",
   session_not_found: "error.session_not_found",
   host_not_found: "error.host_not_found",
+  domain_no_name: "error.domain_no_name",
+  domain_bad_name: "error.domain_bad_name",
+  domain_no_user: "error.domain_no_user",
+  domain_taken: "error.domain_taken",
   invalid_ports: "error.invalid_ports",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",

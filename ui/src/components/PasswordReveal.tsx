@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api";
+import { api, errorText, type PasswordSource } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
@@ -11,13 +11,12 @@ interface Props {
   nodeId: string;
   nodeName: string;
   password: string;
-  isInherited: boolean;
-  inheritedFrom: string | null;
+  source: PasswordSource;
   onClose: () => void;
 }
 
 /** Briefly shows a connection's password; closes after 15 s. */
-export default function PasswordReveal({ nodeId, nodeName, password, isInherited, inheritedFrom, onClose }: Props) {
+export default function PasswordReveal({ nodeId, nodeName, password, source, onClose }: Props) {
   const [left, setLeft] = useState(AUTO_CLOSE);
   const [note, setNote] = useState<string | null>(null);
 
@@ -30,11 +29,13 @@ export default function PasswordReveal({ nodeId, nodeName, password, isInherited
   }, [left, onClose]);
   useLayer(ESC.dialog, onClose);
 
-  const source = !isInherited
-    ? t("reveal.own")
-    : inheritedFrom
-      ? t("reveal.from_folder", { name: inheritedFrom })
-      : t("reveal.from_defaults");
+  const own = source.kind === "own";
+  const from =
+    source.kind === "folder"
+      ? t("reveal.from_folder", { name: source.name })
+      : source.kind === "domain"
+        ? t("reveal.from_domain", { name: source.name })
+        : t(own ? "reveal.own" : "reveal.from_defaults");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onMouseDown={onClose}>
@@ -51,7 +52,7 @@ export default function PasswordReveal({ nodeId, nodeName, password, isInherited
         <div className="mb-1 select-all break-all rounded border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100">
           {password}
         </div>
-        <p className={`mb-3 text-xs ${isInherited ? "italic text-sky-400" : "text-slate-400"}`}>{source}</p>
+        <p className={`mb-3 text-xs ${own ? "text-slate-400" : "italic text-sky-400"}`}>{from}</p>
         {note && <p className="mb-2 text-xs text-emerald-400">{note}</p>}
         <div className="flex justify-end gap-2">
           <button
