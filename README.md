@@ -1,73 +1,75 @@
 # RustRemote
 
-RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. SSH, SFTP, RDP, VNC ve web bağlantılarını tek pencerede, sekmeler halinde açar; bağlantıları ve şifreleri şifreli bir kasada saklar. mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
+English | [Türkçe](README.tr.md)
 
-## Özellikler
+RustRemote is an open source remote connection manager for Windows. It opens SSH, SFTP, RDP, VNC and web connections in tabs of a single window and keeps connections and passwords in an encrypted vault. It is written in Rust and Tauri 2 as a replacement for mRemoteNG.
 
-### Bağlantılar
+## Features
 
-| Protokol | Nasıl çalışır |
+### Connections
+
+| Protocol | How it works |
 |---|---|
-| **SSH** | Yerleşik terminal (xterm.js, WebGL). Şifre veya özel anahtarla giriş. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. |
-| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, sürükle-bırak, yeni dosya ve klasör, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
-| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
-| **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
-| **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
+| **SSH** | Built-in terminal (xterm.js, WebGL). Login with a password or a private key. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. |
+| **SFTP** | Side panel over the same SSH session: browsing, drag and drop, new files and folders, renaming, deleting. Server support is detected automatically. Uploads and downloads show size, percentage, speed and remaining time, and can be cancelled. |
+| **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied. |
+| **VNC** | Embedded viewer with a view-only option. |
+| **Web** | WebView2 tab inside the app or a separate Chrome/Edge window. Optional automatic login. Accepting self-signed certificates is turned on per connection and stays in a separate profile, so other pages are not affected. Windows opened by a page (e.g. the remote console of a server management page) open separately with the same session. |
 
-### Düzen ve arama
+### Organization and search
 
-- Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar, çevrimiçi/çevrimdışı noktaları.
-- Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
-- Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
-- Ağaçta, klasörlerde ve durum çubuğunda host sayıları.
-- Panele veya klasöre göre gruplanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
-- Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
-- Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
-- Bir klasördeki tüm bağlantıları tek seferde açma.
-- Durum çubuğu: bağlantı süresi, TCP gecikmesi, RDP çözünürlüğü, SFTP desteği.
-- Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
+- Connection tree with folders: drag and drop, favorites, recent connections, online/offline dots.
+- Settings inherited from folders: user name, password, protocol and protocol options.
+- The search box below the tree shows the chosen host in its folder; `Ctrl+K` opens the command palette from anywhere.
+- Host counts in the tree, on folders and in the status bar.
+- Tabs grouped by panel or folder; reconnecting and closing several tabs from the tab menu.
+- Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
+- One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
+- Opening all connections of a folder at once.
+- Status bar: connection time, TCP latency, RDP resolution, SFTP support.
+- Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 
-### Araçlar
+### Tools
 
-- TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
-- Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
-- Snippet'ler: sık kullanılan komutları kaydedip etkin terminalde çalıştırma.
-- SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez (varsayılan kapalı).
+- TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
+- Broadcast: send a command or your typing to several SSH tabs.
+- Snippets: save frequently used commands and run them in the active terminal.
+- SSH session logging: terminal output is written to a file, keyboard input is not recorded (off by default).
 
-### Güvenlik ve yedekleme
+### Security and backup
 
-- Kasa anahtarı ana şifreden Argon2id ile türetilir, şifreler AES-256-GCM ile şifrelenir.
-- Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Şifresiz modda bilgisayara veya veritabanı dosyasına erişen herkes kayıtlı şifreleri açabilir.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Yedek parolası kasa şifresinden ayrıdır.
+- The vault key is derived from the master password with Argon2id; passwords are encrypted with AES-256-GCM.
+- One-time recovery code, automatic locking and an optional passwordless mode. In passwordless mode, anyone with access to the computer or the database file can open the saved passwords.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. The backup password is separate from the vault password.
 
-### Aktarma ve görünüm
+### Import, export and appearance
 
-- mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
-- CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme.
-- Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi.
-- Türkçe (`tr`) ve İngilizce (`en`) arayüz.
-- Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
+- mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
+- CSV import and export, encrypted `.rustbackup` export and restore.
+- Many dark and light themes, following the system theme, choice of terminal font.
+- English (`en`) and Turkish (`tr`) interface.
+- Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
 
-## İndirme ve kurulum
+## Download and installation
 
-Derlenmiş sürümler [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasındadır. Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Size uyan tek bir paketi indirin:
+Prebuilt versions are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page. Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already installed on most systems. Download the one package that suits you:
 
-| Paket | Dosya |
+| Package | File |
 |---|---|
-| MSI | `RustRemote_<sürüm>_x64_en-US.msi`, `RustRemote_<sürüm>_x64_tr-TR.msi` |
-| NSIS | `RustRemote_<sürüm>_x64-setup.exe` |
-| Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
+| MSI | `RustRemote_<version>_x64_en-US.msi`, `RustRemote_<version>_x64_tr-TR.msi` |
+| NSIS | `RustRemote_<version>_x64-setup.exe` |
+| Portable | `RustRemote-Portable-<version>-x64.zip` |
 
-Paketler imzasızdır, bu yüzden Windows SmartScreen uyarı gösterebilir.
+The packages are not signed, so Windows SmartScreen may show a warning.
 
-### Veriler nerede durur
+### Where data is stored
 
-- **Kurulu sürüm:** `%APPDATA%\org.rustremote.app\rustremote.db`
-- **Portable sürüm:** `rustremote.exe` yanındaki `data\` klasörü. Güncellerken bu klasörü yeni sürümün yanına kopyalayın.
+- **Installed version:** `%APPDATA%\org.rustremote.app\rustremote.db`
+- **Portable version:** the `data\` folder next to `rustremote.exe`. When updating, copy this folder next to the new version.
 
-Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güvenlik) ve düzenli yedek alın (Ayarlar > Yedekleme).
+A forgotten master password cannot be recovered. Create a recovery code (Settings > Security) and back up regularly (Settings > Backup).
 
-## CSV biçimi
+## CSV format
 
 ```csv
 name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
@@ -75,40 +77,40 @@ Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true
 App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
 ```
 
-`folder` alanındaki `/` klasör düzeyidir. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
+A `/` in the `folder` field separates folder levels. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
 
-## Kısayollar
+## Keyboard shortcuts
 
-| Kısayol | İşlev |
+| Shortcut | Action |
 |---|---|
-| `Ctrl+K` | Komut paleti |
-| `Ctrl+Shift+Q` | Hızlı bağlan |
-| `Ctrl+,` | Ayarlar |
-| `Ctrl+S` | Özelliklerdeki değişiklikleri kaydet |
-| `Ctrl+D` | Seçili öğeyi klonla |
-| `F2` | Seçili öğeyi düzenle |
-| `Ctrl+Shift+W` | Etkin sekmeyi kapat |
-| `Ctrl+C` | Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur (`Ctrl+Shift+C` yalnızca kopyalar) |
-| `Ctrl+V`, `Ctrl+Shift+V`, sağ tık | Terminale yapıştır |
-| `Ctrl` `+` / `-` / `0`, `Ctrl`+tekerlek | Terminal yazı boyutu |
-| `Esc` | En üstteki menüyü, pencereyi veya aramayı kapat (terminalde ve uzak masaüstünde sunucuya gider) |
+| `Ctrl+K` | Command palette |
+| `Ctrl+Shift+Q` | Quick connect |
+| `Ctrl+,` | Settings |
+| `Ctrl+S` | Save changes in Properties |
+| `Ctrl+D` | Clone the selected item |
+| `F2` | Edit the selected item |
+| `Ctrl+Shift+W` | Close the active tab |
+| `Ctrl+C` | Copy the selected text in the terminal; without a selection it interrupts the running command (`Ctrl+Shift+C` only copies) |
+| `Ctrl+V`, `Ctrl+Shift+V`, right click | Paste into the terminal |
+| `Ctrl` `+` / `-` / `0`, `Ctrl`+wheel | Terminal font size |
+| `Esc` | Close the topmost menu, window or search (in the terminal and on a remote desktop it goes to the server) |
 
-Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
+Shortcuts and short tips are also in the app under Settings > Help.
 
-## Kaynaktan derleme
+## Building from source
 
-Gereksinimler: Rust 1.94+ (MSVC araç zinciri, "Desktop development with C++" bileşeni) ve Node.js 20.19+ veya 22.12+.
+Requirements: Rust 1.94+ (MSVC toolchain, "Desktop development with C++" component) and Node.js 20.19+ or 22.12+.
 
 ```powershell
-npm run setup     # bir kez: bağımlılıklar
-npm run dev       # geliştirme modu
-npm run build     # MSI ve NSIS paketleri
+npm run setup     # once: dependencies
+npm run dev       # development mode
+npm run build     # MSI and NSIS packages
 powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1 -SkipBuild   # portable zip
 ```
 
-Çıktılar `target\release\bundle\` altındadır. `npm run build` her seferinde yama sürümünü bir artırır; belirli bir sürüm için `node scripts/bump-version.mjs 0.2.0` çalıştırın.
+The output is under `target\release\bundle\`. `npm run build` raises the patch version by one each time; for a specific version run `node scripts/bump-version.mjs 0.2.0`.
 
-Denetimler:
+Checks:
 
 ```powershell
 cargo test --workspace
@@ -119,33 +121,33 @@ npm --prefix ui run check
 npm --prefix ui test        # Node.js 22.18+
 ```
 
-## Tanılama
+## Troubleshooting
 
-Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski iki dosya saklanır). Ayarlar > Yardım altında log klasörünü açabilir ve son satırları kopyalayabilirsiniz. Ayrıntılı günlük için uygulamayı `RUST_LOG` ile başlatın, ör. `$env:RUST_LOG="rustremote_proto_rdp=debug"; npm run dev`. Günlüğe şifre ve pano içeriği yazılmaz.
+Errors are written to `logs\app.log` in the data directory (up to 5 MB, two older files are kept). Under Settings > Help you can open the log folder and copy the last lines. For a detailed log, start the app with `RUST_LOG`, e.g. `$env:RUST_LOG="rustremote_proto_rdp=debug"; npm run dev`. Passwords and clipboard contents are never logged.
 
-## Proje yapısı
+## Project structure
 
-| Yol | İçerik |
+| Path | Contents |
 |---|---|
-| `crates/core` | Ağaç, ayar devralma, protokol modelleri |
-| `crates/crypto` | Argon2id, AES-256-GCM, işletim sistemi anahtarlığı |
-| `crates/storage` | SQLite kasa ve `.rustbackup` biçimi |
-| `crates/importer` | mRemoteNG ve CSV |
-| `crates/proto-ssh` | SSH ve SFTP |
-| `crates/proto-rdp` | Gömülü RDP, Windows RDP bileşeni (`mstscax`) ve `mstsc.exe` |
+| `crates/core` | Tree, setting inheritance, protocol models |
+| `crates/crypto` | Argon2id, AES-256-GCM, operating system keyring |
+| `crates/storage` | SQLite vault and the `.rustbackup` format |
+| `crates/importer` | mRemoteNG and CSV |
+| `crates/proto-ssh` | SSH and SFTP |
+| `crates/proto-rdp` | Embedded RDP, the Windows RDP control (`mstscax`) and `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
-| `src-tauri` | Tauri kabuğu ve IPC komutları |
-| `ui` | React ve TypeScript arayüzü |
+| `src-tauri` | Tauri shell and IPC commands |
+| `ui` | React and TypeScript interface |
 
-## Bilinen sınırlamalar
+## Known limitations
 
-- Gömülü RDP'de ses, yazıcı ve sürücü yönlendirme yoktur; gerekirse `mstsc.exe` modunu kullanın.
-- Gömülü RDP'de uzak bilgisayarda kopyalanan dosyalar hemen indirilir; tek kopyada sınır 4 GB'tır.
-- Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir.
-- SSH agent ile giriş desteklenmez.
-- SFTP'de klasörler tek seferde yüklenemez.
-- Sekmeler yan yana bölünemez.
+- Embedded RDP has no audio, printer or drive redirection; use the `mstsc.exe` mode if you need them.
+- In embedded RDP, files copied on the remote computer are downloaded right away; the limit is 4 GB per copy.
+- Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`.
+- Login with an SSH agent is not supported.
+- Folders cannot be uploaded in one go over SFTP.
+- Tabs cannot be split side by side.
 
-## Lisans
+## License
 
-[MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE) (tercihinize göre). Kullanılan kütüphaneler ve lisansları Ayarlar > Hakkında ekranında listelenir.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The libraries used and their licenses are listed under Settings > About.
