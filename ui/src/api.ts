@@ -593,6 +593,8 @@ export interface RdpFileTransfer {
   bytesTransferred: number;
   totalBytes: number | null;
   state: "started" | "progress" | "done" | "failed" | "cancelled";
+  /** A finished download is on this computer's clipboard. */
+  pasteable: boolean;
 }
 
 export const displayApi = {

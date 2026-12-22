@@ -391,6 +391,8 @@ struct Active {
 /// Download of a remote file copy into a local temporary folder.
 #[derive(Debug)]
 struct Download {
+    /// Folder of this copy.
+    dir: PathBuf,
     roots: Vec<PathBuf>,
     jobs: VecDeque<Job>,
     active: Option<Active>,
@@ -437,9 +439,6 @@ impl Download {
             );
             return None;
         }
-        // A previous copy's files are no longer on the clipboard once a new
-        // copy arrives; keep only one copy on disk.
-        let _ = fs::remove_dir_all(base);
         if let Err(err) = fs::create_dir_all(base) {
             warn!(error = %err, "cliprdr: cannot create download folder");
             return None;
@@ -483,6 +482,7 @@ impl Download {
             "cliprdr: downloading remote files"
         );
         Some(Self {
+            dir: base.to_path_buf(),
             roots,
             active: None,
             failed: 0,
@@ -511,12 +511,14 @@ pub(crate) struct ClipState {
     refusing: Option<Instant>,
     download: Option<Download>,
     download_dir: PathBuf,
+    /// Number of the latest download; each has its own folder.
+    copies: u32,
     next_stream_id: u32,
     outputs: Vec<ClipOutput>,
 }
 
 impl ClipState {
-    /// `download_dir` receives files copied on the server (wiped per copy).
+    /// `download_dir` receives files copied on the server, one folder per copy.
     pub(crate) fn new(download_dir: PathBuf) -> Self {
         Self {
             local: None,
@@ -525,6 +527,7 @@ impl ClipState {
             refusing: None,
             download: None,
             download_dir,
+            copies: 0,
             next_stream_id: 1,
             outputs: Vec::new(),
         }
@@ -582,6 +585,27 @@ impl ClipState {
         announce
     }
 
+    /// Hand a finished download to the local clipboard.
+    fn offer_download(&mut self, done: &Download) {
+        // A file that failed is not there: it would make the paste fail.
+        let roots: Vec<PathBuf> = done.roots.iter().filter(|r| r.exists()).cloned().collect();
+        if roots.is_empty() {
+            let _ = fs::remove_dir_all(&done.dir);
+            return;
+        }
+        // Until now the clipboard could still hold the previous copy.
+        for entry in fs::read_dir(&self.download_dir).into_iter().flatten() {
+            if let Some(old) = entry.ok().map(|e| e.path()).filter(|p| *p != done.dir) {
+                let _ = fs::remove_dir_all(old);
+            }
+        }
+        self.remember_remote(LocalClip::Files(LocalFiles {
+            roots: roots.clone(),
+            entries: Vec::new(),
+        }));
+        self.outputs.push(ClipOutput::Files(roots));
+    }
+
     /// Whether a tick is needed to notice that the server stopped reading.
     pub(crate) fn needs_tick(&self) -> bool {
         self.uploading()
@@ -612,8 +636,9 @@ impl ClipState {
                 if let Some(download) = self.download.take() {
                     let event = download.progress(TransferState::Cancelled);
                     // Closes the open file: Windows cannot delete it otherwise.
+                    let dir = download.dir.clone();
                     drop(download);
-                    let _ = fs::remove_dir_all(&self.download_dir);
+                    let _ = fs::remove_dir_all(dir);
                     self.outputs.push(ClipOutput::Transfer(event));
                 }
             }
@@ -749,6 +774,9 @@ impl ClipState {
                         return Vec::new();
                     };
                     debug!(failed = done.failed, "cliprdr: remote files downloaded");
+                    // The files go first: the end of the copy is the promise that
+                    // they can be pasted.
+                    self.offer_download(&done);
                     if done.file_count > 0 {
                         self.outputs.push(ClipOutput::Transfer(done.progress(
                             if done.failed == 0 {
@@ -758,11 +786,6 @@ impl ClipState {
                             },
                         )));
                     }
-                    self.remember_remote(LocalClip::Files(LocalFiles {
-                        roots: done.roots.clone(),
-                        entries: Vec::new(),
-                    }));
-                    self.outputs.push(ClipOutput::Files(done.roots));
                     return Vec::new();
                 };
                 download.current = (job.name.clone(), job.number);
@@ -975,7 +998,9 @@ pub(crate) fn signal_messages(
             return None;
         }
         ClipboardSignal::RemoteFileList(files) => {
-            state.download = Download::start(&state.download_dir, &files);
+            state.copies = state.copies.wrapping_add(1);
+            let dir = state.download_dir.join(state.copies.to_string());
+            state.download = Download::start(&dir, &files);
             match &state.download {
                 Some(download) if download.file_count > 0 => {
                     let event = download.progress(TransferState::Started);
@@ -1434,7 +1459,7 @@ mod tests {
         let copy: Vec<SvcMessage> = sim.server.initiate_file_copy(files).unwrap().into();
         sim.settle(Vec::new(), copy);
 
-        let base = sim.state.download_dir.clone();
+        let base = sim.state.download_dir.join("1");
         assert_eq!(
             sim.received,
             vec![ClipOutput::Files(vec![
@@ -1567,15 +1592,44 @@ mod tests {
         assert_eq!(last.state, TransferState::Cancelled);
         assert_eq!(last.file_name, "b.bin");
         assert!(sim.received.is_empty(), "nothing reaches the clipboard");
-        assert!(!base.exists(), "no partial files left");
+        assert!(!base.join("1").exists(), "no partial files left");
 
         remote_copy(&mut sim, files);
         assert_eq!(sim.transfers.last().unwrap().state, TransferState::Done);
         assert_eq!(sim.received.len(), 1);
-        assert!(base.join("b.bin").exists());
+        assert!(base.join("2").join("b.bin").exists());
         // The session ends (also when it just drops): the folder goes too.
         drop(sim);
         assert!(!base.exists());
+    }
+
+    #[test]
+    fn the_previous_copy_stays_until_the_next_one_is_ready() {
+        let mut sim = Sim::new("replace-in");
+        let base = sim.state.download_dir.clone();
+        let copy = |name: &str, size| vec![FileDescriptor::new(name).with_file_size(size)];
+        sim.server_files = vec![b"bir".to_vec()];
+        remote_copy(&mut sim, copy("a.txt", 3));
+        let first = base.join("1").join("a.txt");
+        assert!(first.exists());
+
+        // Cancelled, then failed (the server has nothing to give): both leave
+        // the files on the clipboard alone and offer nothing new.
+        sim.server_files = vec![vec![1u8; 3_000_000]];
+        sim.cancel_at = Some(1_000_000);
+        remote_copy(&mut sim, copy("b.bin", 3_000_000));
+        assert!(first.exists());
+        sim.server_files = vec![Vec::new()];
+        remote_copy(&mut sim, copy("c.txt", 3));
+        assert_eq!(sim.transfers.last().unwrap().state, TransferState::Failed);
+        assert_eq!(sim.received.len(), 1);
+        assert!(first.exists());
+
+        sim.server_files = vec![b"iki".to_vec()];
+        remote_copy(&mut sim, copy("d.txt", 3));
+        assert_eq!(sim.received.len(), 2);
+        assert!(!first.exists());
+        assert!(base.join("4").join("d.txt").exists());
     }
 
     fn range(index: i32, position: u64, requested_size: u32) -> FileContentsRequest {

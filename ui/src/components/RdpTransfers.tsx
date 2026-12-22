@@ -9,10 +9,13 @@ import { transferText } from "../transferText";
 const SHOW_AFTER_MS = 400;
 /** How long the result stays. */
 const RESULT_MS = 3000;
+/** A download still has to be pasted: long enough to read that. */
+const PASTE_HINT_MS = 15000;
 
 interface Item extends RdpFileTransfer {
   rate: Rate;
   startedAt: number;
+  endedAt: number | null;
   stopping: boolean;
 }
 
@@ -49,13 +52,17 @@ export function useRdpTransfers(tabKey: string) {
         const old = prev.find((item) => item.direction === direction && running(item));
         const base = event.state === "started" || !old ? { rate: { ...startRate(now), bytes: event.bytesTransferred }, startedAt: now, stopping: false } : old;
         // Too quick to have been shown: no result either.
-        if (!active && event.state !== "failed" && now - base.startedAt < SHOW_AFTER_MS) return others;
-        return [...others, { ...event, startedAt: base.startedAt, stopping: base.stopping, rate: updateRate(base.rate, event.bytesTransferred, now) }];
+        if (event.state === "cancelled" && now - base.startedAt < SHOW_AFTER_MS) return others;
+        if (event.state === "done" && (event.direction === "localToRemote" || event.pasteable) && now - base.startedAt < SHOW_AFTER_MS) return others;
+        return [...others, { ...event, startedAt: base.startedAt, endedAt: active ? null : now, stopping: base.stopping, rate: updateRate(base.rate, event.bytesTransferred, now) }];
       });
       if (!active) {
         live.current.get(direction)?.end();
         live.current.delete(direction);
-        window.setTimeout(() => setItems((prev) => prev.filter((item) => item.direction !== direction || running(item))), RESULT_MS);
+        // Not a later copy's result.
+        const over = (item: Item) => item.direction === direction && !running(item) && item.endedAt === now;
+        const stays = direction === "remoteToLocal" && event.state !== "cancelled" ? PASTE_HINT_MS : RESULT_MS;
+        window.setTimeout(() => setItems((prev) => prev.filter((item) => !over(item))), stays);
       }
     },
     [tabKey],
@@ -96,6 +103,8 @@ export default function RdpTransferBar({ items, onCancel }: { items: Item[]; onC
         const failed = item.state === "failed";
         const pct = percent(item.bytesTransferred, item.totalBytes);
         const down = item.direction === "remoteToLocal";
+        const lost = item.state === "done" && down && !item.pasteable;
+        const hint = !down || item.state === "cancelled" ? null : active ? "rdpcopy.wait" : item.pasteable ? "rdpcopy.ready" : lost ? "rdpcopy.lost" : null;
         return (
           <div key={item.direction} role="status" className="pointer-events-auto w-[34rem] max-w-full rounded-b-md border border-t-0 border-slate-700 bg-slate-900/95 px-3 pb-1.5 pt-1 text-xs shadow-lg">
             <div className="flex items-center gap-2">
@@ -124,6 +133,7 @@ export default function RdpTransferBar({ items, onCancel }: { items: Item[]; onC
                 </button>
               )}
             </div>
+            {hint && !item.stopping && <div className={lost ? "text-red-400" : active ? "text-slate-500" : "text-teal-300"}>{t(hint)}</div>}
             <div className="mt-1 h-0.5 rounded bg-slate-800">
               <div
                 className={`h-0.5 rounded ${failed ? "bg-red-500" : item.state === "cancelled" ? "bg-slate-600" : "bg-teal-500"}`}

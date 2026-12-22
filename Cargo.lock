@@ -4995,6 +4995,7 @@ version = "0.2.1"
 dependencies = [
  "arboard",
  "chrono",
+ "clipboard-win",
  "reqwest",
  "rustls",
  "rustremote-core",

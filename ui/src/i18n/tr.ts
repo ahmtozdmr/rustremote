@@ -615,6 +615,9 @@ const dict: Dict = {
   "shortcut.terminal_paste": "Terminale yapıştır (Ctrl+Shift+V de olur). vim'de blok seçimi için Ctrl+Q kullanın.",
   "shortcut.key.shift_drag": "Shift+sürükle",
   "shortcut.terminal_select": "Fareyi kullanan terminal programlarında (htop, vim, tmux) metin seç",
+  "rdpcopy.wait": "İndirme bitince yapıştırabilirsiniz.",
+  "rdpcopy.ready": "Hazır: istediğiniz klasörde Ctrl+V ile yapıştırın. O zamana kadar bu sekmeyi kapatmayın.",
+  "rdpcopy.lost": "Dosyalar panoya konamadı. Yeniden kopyalayın.",
 };
 
 export default dict;

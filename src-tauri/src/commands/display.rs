@@ -58,6 +58,8 @@ struct TransferEvent<'a> {
     session_id: Uuid,
     #[serde(flatten)]
     transfer: &'a FileTransfer,
+    /// The files of a finished download are on the local clipboard.
+    pasteable: bool,
 }
 
 /// Turns file copy events into messages and leaves out progress that comes too fast.
@@ -67,7 +69,13 @@ struct TransferReporter {
 }
 
 impl TransferReporter {
-    fn message(&mut self, transfer: &FileTransfer, now: Instant) -> Option<Vec<u8>> {
+    fn message(
+        &mut self,
+        transfer: &FileTransfer,
+        pasteable: bool,
+        now: Instant,
+    ) -> Option<Vec<u8>> {
+        let over = matches!(transfer.state, TransferState::Done | TransferState::Failed);
         if transfer.state == TransferState::Progress {
             if self
                 .last
@@ -80,6 +88,7 @@ impl TransferReporter {
         let event = TransferEvent {
             session_id: self.session_id,
             transfer,
+            pasteable: pasteable && over && transfer.direction == TransferDirection::RemoteToLocal,
         };
         serde_json::to_vec(&event).ok()
     }
@@ -219,6 +228,7 @@ async fn spawn_embedded_rdp(
                     session_id,
                     last: None,
                 };
+                let mut pasteable = false;
                 loop {
                     let event = tokio::select! {
                         event = events.recv() => event,
@@ -254,12 +264,17 @@ async fn spawn_embedded_rdp(
                             continue;
                         }
                         RdpEvent::ClipboardFiles(paths) => {
-                            write_local_files(&mut clipboard, &paths);
-                            last_seen = Some(LocalClip::Files(paths));
+                            pasteable = offer_files(&mut clipboard, &paths).await;
+                            if pasteable {
+                                last_seen = Some(LocalClip::Files(paths));
+                            }
                             continue;
                         }
                         RdpEvent::FileTransfer(transfer) => {
-                            match transfers.message(&transfer, Instant::now()) {
+                            if transfer.state == TransferState::Started {
+                                pasteable = false;
+                            }
+                            match transfers.message(&transfer, pasteable, Instant::now()) {
                                 Some(json) => message(KIND_TRANSFER, &[], &json),
                                 None => continue,
                             }
@@ -298,18 +313,22 @@ fn write_local_clipboard(slot: &mut Option<arboard::Clipboard>, text: String) {
 }
 
 /// Put files downloaded from the remote clipboard on the local clipboard.
-fn write_local_files(slot: &mut Option<arboard::Clipboard>, paths: &[std::path::PathBuf]) {
-    if slot.is_none() {
-        *slot = arboard::Clipboard::new().ok();
-    }
-    if let Some(clipboard) = slot.as_mut() {
-        if clipboard.set().file_list(paths).is_err() {
-            *slot = arboard::Clipboard::new().ok();
-            if let Some(clipboard) = slot.as_mut() {
-                let _ = clipboard.set().file_list(paths);
+/// Names never go to the log, only their number.
+async fn offer_files(slot: &mut Option<arboard::Clipboard>, paths: &[std::path::PathBuf]) -> bool {
+    const ATTEMPTS: u32 = 5;
+    for attempt in 1..=ATTEMPTS {
+        match crate::clipboard_files::offer(slot, paths) {
+            Ok(()) => {
+                tracing::info!(count = paths.len(), "rdp: copied files are ready to paste");
+                return true;
             }
+            Err(err) if attempt == ATTEMPTS => {
+                tracing::warn!(error = %err, "rdp: copied files did not get on the clipboard");
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
         }
     }
+    false
 }
 
 /// What the local clipboard holds, as far as RDP redirection is concerned.
@@ -729,7 +748,7 @@ mod tests {
                 total_bytes: None,
                 state,
             };
-            reporter.message(&transfer, now)
+            reporter.message(&transfer, true, now)
         };
         let json = send(TransferState::Started, now).unwrap();
         let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
@@ -744,6 +763,7 @@ mod tests {
                 "bytesTransferred": 5,
                 "totalBytes": null,
                 "state": "started",
+                "pasteable": false,
             })
         );
         assert!(send(TransferState::Progress, now).is_some());

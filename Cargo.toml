@@ -92,6 +92,8 @@ windows = { version = "0.62", features = [
 ] }
 
 # Desktop shell dependencies (Phase 6)
+# File lists on the Windows clipboard; the version arboard already uses.
+clipboard-win = "5.5"
 # `tauri` / `tauri-build` are declared directly in src-tauri/Cargo.toml so the Tauri CLI can manage their features.
 tauri-plugin-dialog = "2"
 # Update check: rustls with the ring provider (as in the RDP client) and the system proxy.

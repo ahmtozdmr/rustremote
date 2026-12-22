@@ -703,13 +703,28 @@ async fn send_outputs(clip: &mut ClipState, events: &mpsc::Sender<RdpEvent>) -> 
     true
 }
 
+/// `%TEMP%` can hold short names (`C:\Users\LONGNA~1`). The clipboard gives file
+/// paths back in their long form, and the files would then look like a new
+/// local copy to be offered to the server.
+fn long_path(path: PathBuf) -> PathBuf {
+    let Ok(full) = path.canonicalize() else {
+        return path;
+    };
+    // `\\?\C:\...`: not every program takes that spelling.
+    match full.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => PathBuf::from(plain),
+        Some(_) => path,
+        None => full,
+    }
+}
+
 /// Per-session folder for files copied on the server (removed at session end).
 fn clipboard_download_dir() -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
-    std::env::temp_dir()
+    long_path(std::env::temp_dir())
         .join("rustremote-clipboard")
         .join(format!("{}-{stamp}", std::process::id()))
 }

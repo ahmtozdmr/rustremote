@@ -10,6 +10,7 @@
 
 mod app_log;
 mod auto_backup;
+mod clipboard_files;
 mod commands;
 mod dto;
 mod error;
