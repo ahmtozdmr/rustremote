@@ -18,8 +18,10 @@ mod session_log;
 mod shell;
 mod state;
 mod target;
+mod web_popup;
 
 use state::AppState;
+use tauri::Manager as _;
 
 /// Build and run the Tauri application.
 pub fn run() {
@@ -63,6 +65,11 @@ pub fn run() {
         .setup(|app| {
             auto_backup::spawn(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                web_popup::close_all(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::vault::vault_status,

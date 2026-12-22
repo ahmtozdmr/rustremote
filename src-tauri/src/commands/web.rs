@@ -234,6 +234,7 @@ fn is_busy(err: &tauri::Error) -> bool {
 
 /// Close a webview and wait until the UI thread has torn it down.
 async fn close_and_wait(app: &AppHandle, label: &str) {
+    crate::web_popup::close_of_tab(app, label);
     let Some(webview) = app.get_webview(label) else {
         return;
     };
@@ -351,8 +352,13 @@ fn add_webview(
 ) -> Result<(), AddError> {
     let url = web_url(&ep.host, ep.port)?;
     let profile = profile_dir(&profile_root(app)?, &url, ep.web_ignore_cert_errors);
-    let mut builder =
-        WebviewBuilder::new(label, WebviewUrl::External(url.clone())).data_directory(profile);
+    let mut builder = WebviewBuilder::new(label, WebviewUrl::External(url.clone()))
+        .data_directory(profile)
+        .on_new_window(crate::web_popup::handler(
+            app.clone(),
+            label.to_owned(),
+            url.host_str().unwrap_or_default().to_owned(),
+        ));
     #[cfg(windows)]
     if ep.web_ignore_cert_errors {
         builder = builder.additional_browser_args(&format!(
