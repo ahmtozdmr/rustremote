@@ -1,7 +1,7 @@
 {
   "name": "rustremote",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.1.10",
   "scripts": {
     "setup": "npm install && npm --prefix ui install",
     "tauri": "tauri",
