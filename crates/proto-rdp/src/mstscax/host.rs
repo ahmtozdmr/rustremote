@@ -23,8 +23,8 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH, HBRUSH};
 use windows::Win32::System::Com::{
     CoCreateInstance, IAdviseSink, IAdviseSink_Impl, IConnectionPoint, IConnectionPointContainer,
-    IDispatch, IDispatch_Impl, IMoniker, ITypeInfo, CLSCTX_INPROC_SERVER, DISPATCH_FLAGS,
-    DISPPARAMS, EXCEPINFO, FORMATETC, STGMEDIUM,
+    IDispatch, IDispatch_Impl, IDispatch_Vtbl, IMoniker, ITypeInfo, CLSCTX_INPROC_SERVER,
+    DISPATCH_FLAGS, DISPPARAMS, EXCEPINFO, FORMATETC, STGMEDIUM,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::{
@@ -48,7 +48,7 @@ use super::{event_from_dispatch, event_id, MstscConfig, MstscEvent, PixelRect, C
 use crate::error::{ProtoRdpError, Result};
 
 /// `IMsTscAxEvents`, the control's outgoing dispatch interface.
-const EVENTS_IID: GUID = GUID::from_u128(0x336D5562_EFA8_482E_8CB3_C5C0FC7A7DB6);
+const EVENTS_IID: GUID = IMsTscAxEvents::IID;
 /// `INPLACE_E_NOTOOLSPACE`: the container offers no room for toolbars.
 const NO_TOOL_SPACE: HRESULT = HRESULT(0x800401A1_u32 as i32);
 /// Newest first; a control only knows the ones up to its own version.
@@ -306,8 +306,17 @@ impl IOleInPlaceFrame_Impl for Frame_Impl {
     }
 }
 
+/// The control's outgoing interface. It has no methods of its own (events
+/// arrive through `IDispatch::Invoke`), but the control asks the sink for
+/// exactly this interface and refuses the subscription
+/// (`CONNECT_E_CANNOTCONNECT`) when the sink only answers to `IDispatch`.
+#[interface("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
+unsafe trait IMsTscAxEvents: IDispatch {}
+
+impl IMsTscAxEvents_Impl for EventSink_Impl {}
+
 /// Receives the control's events.
-#[implement(IDispatch)]
+#[implement(IMsTscAxEvents)]
 struct EventSink {
     handler: Box<dyn Fn(MstscEvent)>,
 }
@@ -567,7 +576,7 @@ impl MstscHost {
             if let Some(in_place) = &self.in_place {
                 let _ = in_place.SetObjectRects(&area, &area);
             }
-            let sink: IDispatch = EventSink { handler: on_event }.into();
+            let sink: IUnknown = EventSink { handler: on_event }.into();
             let container = com(
                 "IConnectionPointContainer",
                 self.control.cast::<IConnectionPointContainer>(),
