@@ -58,7 +58,8 @@ pub enum SmbOpened {
     Opened {
         /// Opened path.
         path: String,
-        /// The app runs as administrator: File Explorer may ask for a login.
+        /// The app runs as administrator and could not connect in the session of
+        /// File Explorer, which may ask for a login.
         elevated: bool,
     },
     /// No complete login is stored; the UI asks for one.
@@ -216,7 +217,8 @@ fn open(host: &SmbHost, share: &Share, login: &SmbLogin) -> AppResult<SmbOpened>
         smb::cancel(&target);
         smb::cancel(&Share::Root.login_path(host));
     };
-    let code = match login {
+    let mut session = smb::ExplorerSession::find();
+    let code = session.run(|| match login {
         SmbLogin::WindowsSession => {
             connect_first(&[()], |()| smb::connect(&target, disk, None), release)
         }
@@ -232,7 +234,7 @@ fn open(host: &SmbHost, share: &Share, login: &SmbLogin) -> AppResult<SmbOpened>
                 release,
             )
         }
-    };
+    });
     if code != NO_ERROR {
         let system = std::io::Error::from_raw_os_error(code as i32).to_string();
         return Err(SmbError::Failed {
@@ -246,11 +248,11 @@ fn open(host: &SmbHost, share: &Share, login: &SmbLogin) -> AppResult<SmbOpened>
     }
     let path = share.explorer_path(host);
     // The connection stays: File Explorer works through it.
-    crate::shell::open(&path)?;
+    session.open(&path)?;
     tracing::info!("smb: opened {path}");
     Ok(SmbOpened::Opened {
         path,
-        elevated: smb::split_from_explorer(),
+        elevated: session.out_of_reach,
     })
 }
 
@@ -265,7 +267,8 @@ fn disconnect(host: &SmbHost) -> AppResult<SmbDisconnected> {
     let prefix = format!(r"{}\", Share::Root.explorer_path(host)).to_lowercase();
     let mut kept = Vec::new();
     let mut paths: Vec<String> = Vec::new();
-    for found in smb::connections() {
+    let mut session = smb::ExplorerSession::find();
+    for found in session.run(smb::connections) {
         if !found.path.to_lowercase().starts_with(&prefix) {
             continue;
         }
@@ -281,14 +284,16 @@ fn disconnect(host: &SmbHost) -> AppResult<SmbDisconnected> {
         paths.push(path);
     }
     let mut closed = 0;
-    for path in paths {
-        match smb::cancel(&path) {
-            NO_ERROR => closed += 1,
-            code if BUSY.contains(&code) => kept.push(path),
-            // Not connected.
-            _ => {}
+    session.run(|| {
+        for path in paths {
+            match smb::cancel(&path) {
+                NO_ERROR => closed += 1,
+                code if BUSY.contains(&code) => kept.push(path),
+                // Not connected.
+                _ => {}
+            }
         }
-    }
+    });
     tracing::info!("smb: {closed} connections closed, {} kept", kept.len());
     Ok(SmbDisconnected { closed, kept })
 }
