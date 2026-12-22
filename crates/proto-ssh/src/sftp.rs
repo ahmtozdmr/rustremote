@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use russh_sftp::client::fs::File;
-use russh_sftp::client::{error::Error as SftpError, SftpSession};
+use russh_sftp::client::{error::Error as SftpError, Config, SftpSession};
 use russh_sftp::protocol::{OpenFlags, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -16,6 +16,11 @@ use tokio::sync::watch;
 use crate::error::{ProtoSshError, Result};
 
 const TRANSFER_CHUNK_SIZE: usize = 32 * 1024;
+/// Longest wait for the answer to one request. A transfer keeps up to 16 blocks
+/// (4 MB with OpenSSH) on their way and the last one has to wait for the others,
+/// so the 10 s default of `russh-sftp` breaks transfers on slow lines. A dead
+/// connection is found by the SSH keepalive.
+const REQUEST_TIMEOUT_SECS: u64 = 120;
 /// Longest wait for the server to close and delete the rest of a cancelled upload.
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -157,7 +162,11 @@ impl SftpClient {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let session = SftpSession::new(stream)
+        let config = Config {
+            request_timeout_secs: REQUEST_TIMEOUT_SECS,
+            ..Config::default()
+        };
+        let session = SftpSession::new_with_config(stream, config)
             .await
             .map_err(|err| ProtoSshError::Sftp(err.to_string()))?;
         Ok(Self { session })
@@ -506,6 +515,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
     /// In-memory SFTP server; a file handle is its path.
@@ -796,6 +807,59 @@ mod tests {
         assert_eq!(std::fs::read(&local).unwrap(), content);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no .part left");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Pass data on at `rate` bytes per second.
+    async fn slow_line(
+        mut from: impl tokio::io::AsyncRead + Unpin,
+        mut to: impl tokio::io::AsyncWrite + Unpin,
+        rate: u32,
+    ) {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = from.read(&mut buf).await {
+            if n == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1) * n as u32 / rate).await;
+            if to.write_all(&buf[..n]).await.is_err() {
+                break;
+            }
+        }
+    }
+
+    /// The clock is paused, so the slow transfers take no real time.
+    #[tokio::test(start_paused = true)]
+    async fn transfers_survive_a_slow_line() {
+        const RATE: u32 = 25_000;
+        let files = Files::default();
+        let (ours, near) = tokio::io::duplex(1024 * 1024);
+        let (far, theirs) = tokio::io::duplex(4096);
+        russh_sftp::server::run(theirs, MemoryServer(files.clone())).await;
+        let (near_read, near_write) = tokio::io::split(near);
+        let (far_read, far_write) = tokio::io::split(far);
+        tokio::spawn(slow_line(near_read, far_write, RATE));
+        tokio::spawn(slow_line(far_read, near_write, RATE));
+        let client = SftpClient::from_stream(ours).await.unwrap();
+
+        let content = vec![5u8; 2 * 1024 * 1024];
+        let sent = client
+            .upload_stream(
+                "/slow.bin",
+                &mut content.as_slice(),
+                None,
+                &CancelFlag::default(),
+                |_| {},
+            )
+            .await;
+        assert_eq!(sent.unwrap(), content.len() as u64);
+        assert_eq!(files.lock().unwrap()["/slow.bin"], content);
+
+        let mut received = Vec::new();
+        let got = client
+            .download_stream("/slow.bin", &mut received, |_| {})
+            .await;
+        assert_eq!(got.unwrap(), content.len() as u64);
+        assert_eq!(received, content);
     }
 
     fn entry(name: &str, is_dir: bool) -> RemoteEntry {
