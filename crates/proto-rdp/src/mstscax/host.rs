@@ -17,12 +17,11 @@ use windows::core::{
     BOOL, BSTR, GUID, HRESULT, PCWSTR,
 };
 use windows::Win32::Foundation::{
-    GetLastError, ERROR_CLASS_ALREADY_EXISTS, E_NOINTERFACE, E_NOTIMPL, HWND, LPARAM, LRESULT,
-    RECT, SIZE, VARIANT_TRUE, WPARAM,
+    GetLastError, COLORREF, ERROR_CLASS_ALREADY_EXISTS, E_NOINTERFACE, E_NOTIMPL, HWND, LPARAM,
+    LRESULT, RECT, SIZE, VARIANT_TRUE, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetStockObject, RedrawWindow, BLACK_BRUSH, HBRUSH, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE,
-    RDW_UPDATENOW,
+    CreateSolidBrush, RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, IAdviseSink, IAdviseSink_Impl, IConnectionPoint, IConnectionPointContainer,
@@ -45,6 +44,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsChild, IsWindowVisible, RegisterClassW, SetWindowPos, ShowWindow, GW_CHILD, HMENU, HWND_TOP,
     MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
     WINDOW_EX_STYLE, WM_SETFOCUS, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, GetClassNameW, GetParent, GetWindowLongPtrW, SetWindowLongPtrW, GWL_STYLE,
+    GW_HWNDNEXT, SWP_FRAMECHANGED,
 };
 
 use super::dispatch::{call, get, int_of, put, Var};
@@ -442,8 +445,10 @@ fn register_class() -> bool {
                 lpfnWndProc: Some(container_proc),
                 hInstance: GetModuleHandleW(None).map(Into::into).unwrap_or_default(),
                 lpszClassName: CLASS_NAME,
-                // Black until the remote desktop is drawn.
-                hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
+                // Dark slate, not the page's black: it tells apart "this window
+                // is in front but the control draws nothing" from "the page is
+                // drawn over this window". The brush lives as long as the class.
+                hbrBackground: CreateSolidBrush(COLORREF(0x003B_291E)),
                 ..Default::default()
             };
             RegisterClassW(&class) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS
@@ -745,6 +750,108 @@ impl MstscHost {
         }
     }
 
+    /// Keep the app's web content from being drawn over this window.
+    ///
+    /// The page is composed by the system from the webview's own child
+    /// window. Unless that window clips its siblings, the page is put on the
+    /// screen over the whole of its area, including the part this window
+    /// covers, and the remote desktop (plain window painting) never shows
+    /// although it is in front. With the style set, the page leaves the
+    /// covered part alone; it gets it back as soon as this window is hidden.
+    fn clip_siblings(&self) {
+        // SAFETY: style changes on windows of this thread's own main window.
+        unsafe {
+            let Ok(parent) = GetParent(self.hwnd) else {
+                return;
+            };
+            let mut next = GetWindow(parent, GW_CHILD).ok();
+            while let Some(sibling) = next {
+                next = GetWindow(sibling, GW_HWNDNEXT).ok();
+                if sibling == self.hwnd {
+                    continue;
+                }
+                let style = GetWindowLongPtrW(sibling, GWL_STYLE);
+                let clip = WS_CLIPSIBLINGS.0 as isize;
+                if style & clip == 0 {
+                    SetWindowLongPtrW(sibling, GWL_STYLE, style | clip);
+                    let _ = SetWindowPos(
+                        sibling,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    );
+                    tracing::info!("mstscax: a sibling window now clips its siblings");
+                }
+            }
+        }
+    }
+
+    /// The main window's child windows from front to back and the windows
+    /// inside the control, for the log.
+    pub fn describe_windows(&self) -> String {
+        fn line(hwnd: HWND) -> String {
+            let mut name = [0_u16; 64];
+            let mut rect = RECT::default();
+            // SAFETY: plain queries on windows of this thread.
+            let (len, visible, style) = unsafe {
+                let _ = GetWindowRect(hwnd, &mut rect);
+                (
+                    GetClassNameW(hwnd, &mut name).max(0) as usize,
+                    IsWindowVisible(hwnd).as_bool(),
+                    GetWindowLongPtrW(hwnd, GWL_STYLE),
+                )
+            };
+            format!(
+                "{} {}x{} {}{}",
+                String::from_utf16_lossy(&name[..len.min(name.len())]),
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                if visible { "visible" } else { "hidden" },
+                if style & WS_CLIPSIBLINGS.0 as isize != 0 {
+                    " clipsiblings"
+                } else {
+                    ""
+                }
+            )
+        }
+        unsafe extern "system" fn collect(hwnd: HWND, list: LPARAM) -> BOOL {
+            // SAFETY: `list` is the `Vec` passed to `EnumChildWindows` below.
+            let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
+            list.push(hwnd);
+            (list.len() < 24).into()
+        }
+        let mut siblings = Vec::new();
+        let mut inner: Vec<HWND> = Vec::new();
+        // SAFETY: window queries on this thread; `inner` outlives the enumeration.
+        unsafe {
+            let mut next = GetParent(self.hwnd)
+                .ok()
+                .and_then(|parent| GetWindow(parent, GW_CHILD).ok());
+            while let Some(sibling) = next {
+                let mark = if sibling == self.hwnd { "*" } else { "" };
+                siblings.push(format!("{mark}{}", line(sibling)));
+                next = GetWindow(sibling, GW_HWNDNEXT).ok();
+                if siblings.len() >= 16 {
+                    break;
+                }
+            }
+            let _ = EnumChildWindows(
+                Some(self.hwnd),
+                Some(collect),
+                LPARAM(&mut inner as *mut Vec<HWND> as isize),
+            );
+        }
+        let inner: Vec<String> = inner.into_iter().map(line).collect();
+        format!(
+            "front to back [{}], inside [{}]",
+            siblings.join("; "),
+            inner.join("; ")
+        )
+    }
+
     /// Sizes and visibility of the windows involved, for the log.
     pub fn describe(&self) -> String {
         let window = |hwnd: HWND| {
@@ -799,6 +906,7 @@ impl MstscHost {
                 if let Some(view) = self.view {
                     let _ = ShowWindow(view, SW_SHOWNA);
                 }
+                self.clip_siblings();
                 // Nothing was painted while the container was hidden.
                 let _ = RedrawWindow(
                     Some(self.hwnd),

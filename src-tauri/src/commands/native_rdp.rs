@@ -465,6 +465,9 @@ mod imp {
                     if visible { "shown" } else { "hidden" },
                     host.describe()
                 );
+                if visible {
+                    tracing::info!("native rdp {id}: windows {}", host.describe_windows());
+                }
                 had_focus
             })?;
             if !visible && had_focus {
