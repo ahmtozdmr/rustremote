@@ -19,6 +19,18 @@ pub enum ProtoSshError {
     #[error("sftp error: {0}")]
     Sftp(String),
 
+    /// A new remote file would take the name of an existing entry.
+    #[error("a file or folder with this name already exists")]
+    AlreadyExists,
+
+    /// The server does not let this user write in the remote folder.
+    #[error("permission denied by the server")]
+    PermissionDenied,
+
+    /// Not usable as the name of a single remote file.
+    #[error("invalid file name")]
+    InvalidFileName,
+
     /// Authentication was rejected or key loading failed.
     #[error("authentication failed: {0}")]
     AuthFailed(&'static str),

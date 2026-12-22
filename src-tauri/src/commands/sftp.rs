@@ -97,6 +97,19 @@ pub async fn sftp_mkdir(
     Ok(client(&state, &session_id).await?.mkdir(&path).await?)
 }
 
+/// Create an empty remote file; an existing entry is never overwritten.
+#[tauri::command]
+pub async fn sftp_create_file(
+    session_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    Ok(client(&state, &session_id)
+        .await?
+        .create_file(&path)
+        .await?)
+}
+
 /// Rename / move a remote entry.
 #[tauri::command]
 pub async fn sftp_rename(

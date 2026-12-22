@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use russh_sftp::client::fs::File;
-use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::OpenFlags;
+use russh_sftp::client::{error::Error as SftpError, SftpSession};
+use russh_sftp::protocol::{OpenFlags, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
@@ -95,6 +95,17 @@ pub fn join_remote_path(dir: &str, name: &str) -> String {
     } else {
         format!("{dir}/{name}")
     }
+}
+
+/// Check that `name` names one entry of a folder: not empty, not `.` or `..`,
+/// without a path separator of either kind and without a NUL character.
+pub fn validate_file_name(name: &str) -> Result<()> {
+    let bad =
+        name.trim().is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0']);
+    if bad {
+        return Err(ProtoSshError::InvalidFileName);
+    }
+    Ok(())
 }
 
 /// Sort directory entries with folders first, then case-insensitive name ascending.
@@ -197,6 +208,41 @@ impl SftpClient {
             .create_dir(path)
             .await
             .map_err(|err| ProtoSshError::Sftp(err.to_string()))
+    }
+
+    /// Create an empty remote file; fails if anything has that name already.
+    ///
+    /// The server is asked to create the file exclusively and never to
+    /// truncate, so an existing file keeps its content in every case.
+    pub async fn create_file(&self, path: &str) -> Result<()> {
+        validate_file_name(path.rsplit('/').next().unwrap_or_default())?;
+        // Asked first as well: a server that ignores the exclusive flag would
+        // open the existing file and report success.
+        if self.entry_exists(path).await {
+            return Err(ProtoSshError::AlreadyExists);
+        }
+        let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
+        match self.session.open_with_flags(path, flags).await {
+            Ok(mut file) => {
+                let _ = file.shutdown().await;
+                Ok(())
+            }
+            Err(SftpError::Status(status))
+                if status.status_code == StatusCode::PermissionDenied =>
+            {
+                Err(ProtoSshError::PermissionDenied)
+            }
+            // SFTP 3 has no code for "exists", servers answer with a plain failure.
+            Err(SftpError::Status(_)) if self.entry_exists(path).await => {
+                Err(ProtoSshError::AlreadyExists)
+            }
+            Err(err) => Err(ProtoSshError::Sftp(err.to_string())),
+        }
+    }
+
+    /// Whether something has this name; a dangling symlink counts too.
+    async fn entry_exists(&self, path: &str) -> bool {
+        self.session.symlink_metadata(path).await.is_ok()
     }
 
     /// Rename or move a remote file or directory.
@@ -449,7 +495,9 @@ impl SftpClient {
 
 #[cfg(test)]
 mod tests {
-    use super::{join_remote_path, sort_entries, CancelFlag, RemoteEntry, SftpClient};
+    use super::{
+        join_remote_path, sort_entries, validate_file_name, CancelFlag, RemoteEntry, SftpClient,
+    };
     use crate::error::ProtoSshError;
     use russh_sftp::protocol::{
         Attrs, Data, FileAttributes, Handle, OpenFlags, SftpHandle, Status, StatusCode,
@@ -501,6 +549,19 @@ mod tests {
             _: FileAttributes,
         ) -> Result<Handle, StatusCode> {
             let mut files = self.0.lock().unwrap();
+            if filename.starts_with("/locked/") {
+                return Err(StatusCode::PermissionDenied);
+            }
+            // As OpenSSH does: a plain failure. "/late" appears between the
+            // client's own check and this request.
+            if flags.contains(OpenFlags::EXCLUDE) {
+                if filename == "/late" {
+                    files.insert(filename.clone(), b"theirs".to_vec());
+                }
+                if files.contains_key(&filename) {
+                    return Err(StatusCode::Failure);
+                }
+            }
             if flags.contains(OpenFlags::CREATE) {
                 let file = files.entry(filename.clone()).or_default();
                 if flags.contains(OpenFlags::TRUNCATE) {
@@ -565,6 +626,10 @@ mod tests {
             self.attrs(id, &name)
         }
 
+        async fn lstat(&mut self, id: u32, name: String) -> Result<Attrs, StatusCode> {
+            self.attrs(id, &name)
+        }
+
         async fn remove(&mut self, id: u32, name: String) -> Result<Status, StatusCode> {
             let removed = self.0.lock().unwrap().remove(&name);
             removed.map(|_| ok(id)).ok_or(StatusCode::NoSuchFile)
@@ -608,6 +673,54 @@ mod tests {
             .await;
         assert_eq!(sent.unwrap(), 8);
         assert_eq!(files.lock().unwrap()["/ok.txt"], b"next one");
+    }
+
+    #[test]
+    fn file_names_must_name_one_entry() {
+        for good in ["notes.txt", ".env", "...", "a b", "şema.sql"] {
+            assert!(validate_file_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", "  ", ".", "..", "a/b", "/", "a\\b", "a\0b"] {
+            assert!(
+                matches!(validate_file_name(bad), Err(ProtoSshError::InvalidFileName)),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn create_file_makes_an_empty_file() {
+        let (client, files) = memory_client().await;
+        client.create_file("/dir/new.txt").await.unwrap();
+        assert_eq!(files.lock().unwrap()["/dir/new.txt"], b"");
+    }
+
+    #[tokio::test]
+    async fn create_file_never_touches_an_existing_one() {
+        let (client, files) = memory_client().await;
+        files.lock().unwrap().insert("/old".into(), b"old".to_vec());
+        let seen = client.create_file("/old").await;
+        assert!(matches!(seen, Err(ProtoSshError::AlreadyExists)));
+        assert_eq!(files.lock().unwrap()["/old"], b"old");
+        // Created by someone else after our check: the exclusive flag decides.
+        let raced = client.create_file("/late").await;
+        assert!(matches!(raced, Err(ProtoSshError::AlreadyExists)));
+        assert_eq!(files.lock().unwrap()["/late"], b"theirs");
+    }
+
+    #[tokio::test]
+    async fn create_file_reports_permission_and_bad_names() {
+        let (client, files) = memory_client().await;
+        let denied = client.create_file("/locked/x").await;
+        assert!(matches!(denied, Err(ProtoSshError::PermissionDenied)));
+        for bad in ["", "/", "/dir/", "/dir/.", "/dir/..", "/dir/a\\b"] {
+            let result = client.create_file(bad).await;
+            assert!(
+                matches!(result, Err(ProtoSshError::InvalidFileName)),
+                "{bad:?}"
+            );
+        }
+        assert!(files.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

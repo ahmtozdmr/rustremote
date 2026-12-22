@@ -440,6 +440,8 @@ export const api = {
   sftpList: (sessionId: string, path: string) => invoke<RemoteEntry[]>("sftp_list", { sessionId, path }),
   sftpRealpath: (sessionId: string, path: string) => invoke<string>("sftp_realpath", { sessionId, path }),
   sftpMkdir: (sessionId: string, path: string) => invoke<void>("sftp_mkdir", { sessionId, path }),
+  /** Empty file; fails with `sftp_exists` instead of touching an existing entry. */
+  sftpCreateFile: (sessionId: string, path: string) => invoke<void>("sftp_create_file", { sessionId, path }),
   sftpRename: (sessionId: string, from: string, to: string) =>
     invoke<void>("sftp_rename", { sessionId, from, to }),
   sftpRemove: (sessionId: string, path: string, isDir: boolean) =>
@@ -487,6 +489,9 @@ const ERROR_TEXT: Record<string, string> = {
   session_not_found: "error.session_not_found",
   host_not_found: "error.host_not_found",
   invalid_ports: "error.invalid_ports",
+  sftp_exists: "error.sftp_exists",
+  sftp_denied: "error.sftp_denied",
+  invalid_file_name: "error.invalid_file_name",
 };
 
 export function errorText(err: unknown): string {

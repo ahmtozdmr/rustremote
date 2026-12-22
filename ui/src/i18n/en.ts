@@ -601,6 +601,14 @@ const dict: Dict = {
   "menu.rdp_native": "Open with Embedded Windows RDP (mstscax)",
   "menu.rdp_mstsc": "Open with external mstsc.exe",
   "display.standard_security": "The server only offers Standard RDP Security (no TLS, no NLA). The built-in RDP viewer does not support it. Open the connection with Windows' own RDP component instead.",
+  "sftp.new_file": "New file",
+  "sftp.menu_new_file": "Create new file",
+  "sftp.file_name": "File name",
+  "sftp.create": "Create",
+  "sftp.hidden_note": "Hidden files are not listed: the file will be created but not shown here.",
+  "error.sftp_exists": "A file or folder with this name already exists. Nothing was changed.",
+  "error.sftp_denied": "The server does not allow you to create files in this folder (permission denied).",
+  "error.invalid_file_name": "Invalid file name. It cannot be empty, \".\" or \"..\", or contain / or \\.",
 };
 
 export default dict;

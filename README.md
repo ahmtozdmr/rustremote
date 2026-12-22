@@ -9,7 +9,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. S
 | Protokol | Nasıl çalışır |
 |---|---|
 | **SSH** | Yerleşik terminal (xterm.js, WebGL). Şifre veya özel anahtarla giriş. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. |
-| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, sürükle-bırak, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
+| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, sürükle-bırak, yeni dosya ve klasör, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
 | **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |

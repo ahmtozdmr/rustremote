@@ -159,6 +159,7 @@ pub fn run() {
             commands::sftp::sftp_list,
             commands::sftp::sftp_realpath,
             commands::sftp::sftp_mkdir,
+            commands::sftp::sftp_create_file,
             commands::sftp::sftp_rename,
             commands::sftp::sftp_remove,
             commands::sftp::sftp_download,

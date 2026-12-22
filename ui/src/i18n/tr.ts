@@ -601,6 +601,14 @@ const dict: Dict = {
   "menu.rdp_native": "Gömülü Windows RDP (mstscax) ile Aç",
   "menu.rdp_mstsc": "Harici mstsc.exe ile Aç",
   "display.standard_security": "Sunucu yalnızca Standart RDP Güvenliği sunuyor (TLS ve NLA yok). Gömülü RDP görüntüleyici bunu desteklemez. Bağlantıyı Windows'un kendi RDP bileşeniyle açın.",
+  "sftp.new_file": "Yeni Dosya",
+  "sftp.menu_new_file": "Yeni Dosya Oluştur",
+  "sftp.file_name": "Dosya adı",
+  "sftp.create": "Oluştur",
+  "sftp.hidden_note": "Gizli dosyalar listelenmiyor: dosya oluşturulur ama burada görünmez.",
+  "error.sftp_exists": "Bu adda bir dosya veya klasör zaten var. Hiçbir şey değiştirilmedi.",
+  "error.sftp_denied": "Sunucu bu klasörde dosya oluşturmanıza izin vermiyor (erişim reddedildi).",
+  "error.invalid_file_name": "Geçersiz dosya adı. Boş, \".\" veya \"..\" olamaz; / ve \\ içeremez.",
 };
 
 export default dict;
