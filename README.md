@@ -31,7 +31,7 @@ RustRemote is an open source remote connection manager for Windows. It keeps con
 
 | Protocol | How it works |
 |---|---|
-| **SSH** | Built-in terminal (xterm.js, WebGL). Login with a password or a private key. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. |
+| **SSH** | Built-in terminal (xterm.js, WebGL). Login with a password or a private key. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. |
 | **SFTP** | Side panel over the same SSH session: browsing, drag and drop, new files and folders, renaming, deleting. Server support is detected automatically. Uploads and downloads show size, percentage, speed and remaining time, and can be cancelled. |
 | **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied. |
 | **VNC** | Embedded viewer with a view-only option. |

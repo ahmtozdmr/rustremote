@@ -45,6 +45,8 @@ interface Tab {
   sftpOpen: boolean;
   /** Null until the SFTP probe (or the host's setting) has answered. */
   sftpSupported: boolean | null;
+  /** Outdated SSH algorithms in use because the server offers nothing newer. */
+  weakCrypto: string[];
   /** Bumped by "Reconnect": the view is mounted again and opens a new session. */
   attempt: number;
   /** When the current connection came up (ms since the epoch). */
@@ -813,7 +815,7 @@ export default function App() {
   const statusTab = useMemo<StatusBarTab | null>(() => {
     if (!active) return null;
     const node = active.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
-    const { key, title, protocol, status: tabStatus, connectedAt, resolution, sftpSupported } = active;
+    const { key, title, protocol, status: tabStatus, connectedAt, resolution, sftpSupported, weakCrypto } = active;
     return {
       key,
       title,
@@ -824,6 +826,7 @@ export default function App() {
       connectedAt,
       resolution,
       sftp: sftpSupported,
+      weakCrypto,
     };
   }, [active, nodesById]);
   const broadcastRef = useRef({ broadcast, broadcastTargets });
@@ -873,6 +876,7 @@ export default function App() {
       sessionId: null,
       sftpOpen: TERMINAL_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
       sftpSupported: null,
+      weakCrypto: [],
       attempt: 0,
       connectedAt: null,
       resolution: null,
@@ -1003,7 +1007,7 @@ export default function App() {
     const restart = (list: Tab[]) =>
       list.map((tb): Tab =>
         tb.key === key
-          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, connectedAt: null, resolution: null, stale: false }
+          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], connectedAt: null, resolution: null, stale: false }
           : tb,
       );
     tabsRef.current = restart(tabsRef.current);
@@ -1560,6 +1564,7 @@ export default function App() {
                     onSession={(sessionId) => patchTab(tab.key, { sessionId })}
                     onInput={(data) => mirrorInput(tab.key, data)}
                     onSftpSupport={(sftpSupported) => patchTab(tab.key, { sftpSupported })}
+                    onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
                   />
                 )}

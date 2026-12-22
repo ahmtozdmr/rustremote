@@ -35,18 +35,20 @@ interface Props {
   onInput?: (data: string) => void;
   /** The server offers SFTP (or the user forced it on); sent once per connection. */
   onSftpSupport?: (supported: boolean) => void;
+  /** The server only offers these outdated algorithms; sent once, before any output. */
+  onWeakCrypto?: (algorithms: string[]) => void;
   /** Short warning for the app's notice bar (e.g. session log write failed). */
   onWarning?: (message: string) => void;
 }
 
-export default function TerminalView({ target, visible, prefs, onStatus, onSession, onInput, onSftpSupport, onWarning }: Props) {
+export default function TerminalView({ target, visible, prefs, onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onWarning }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWarning });
-  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onWarning };
+  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onWarning });
+  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onWarning };
   // Zoomed font size of this tab only; the setting stays the default (Ctrl+0).
   const fontSizeRef = useRef(prefs.fontSize);
   const [zoomHint, setZoomHint] = useState<{ size: number } | null>(null);
@@ -172,6 +174,9 @@ export default function TerminalView({ target, visible, prefs, onStatus, onSessi
         if (event.type === "data") term.write(new Uint8Array(event.bytes));
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
+        } else if (event.type === "weakCrypto") {
+          term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
+          if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
         } else if (event.type === "logError") callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
         else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
         else {

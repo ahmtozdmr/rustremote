@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::{decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey};
-use russh::{ChannelMsg, Disconnect};
+use russh::{cipher, kex, AlgorithmKind, ChannelMsg, Disconnect, Preferred};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
@@ -183,9 +183,96 @@ impl client::Handler for ClientHandler {
     }
 }
 
+/// Key exchanges tried only with a server that offers none of russh's defaults,
+/// strongest first. The NIST curves are fine, russh merely leaves them out.
+const FALLBACK_KEX: &[kex::Name] = &[
+    kex::ECDH_SHA2_NISTP256,
+    kex::ECDH_SHA2_NISTP384,
+    kex::ECDH_SHA2_NISTP521,
+    kex::DH_G14_SHA1,
+    kex::DH_GEX_SHA1,
+    kex::DH_G1_SHA1,
+];
+
+/// The [`FALLBACK_KEX`] entries that are considered weak today.
+const WEAK_KEX: &[kex::Name] = &[kex::DH_G14_SHA1, kex::DH_GEX_SHA1, kex::DH_G1_SHA1];
+
+/// Ciphers tried only with a server that offers no CTR, GCM or ChaCha20 mode.
+const FALLBACK_CIPHERS: &[cipher::Name] = &[
+    cipher::AES_256_CBC,
+    cipher::AES_192_CBC,
+    cipher::AES_128_CBC,
+];
+
+/// Algorithms outside russh's defaults that one server turned out to need.
+#[derive(Default)]
+struct Fallback {
+    kex: bool,
+    cipher: bool,
+    /// Weak algorithms in use, by their SSH names.
+    weak: Vec<String>,
+}
+
+impl Fallback {
+    /// React to a failed negotiation. `true` if another attempt can succeed.
+    fn widen(&mut self, err: &russh::Error) -> bool {
+        let russh::Error::NoCommonAlgo { kind, theirs, .. } = err else {
+            return false;
+        };
+        let offered = |name: &str| theirs.iter().any(|t| t == name);
+        match kind {
+            AlgorithmKind::Kex if !self.kex => {
+                let Some(name) = FALLBACK_KEX.iter().find(|n| offered(n.as_ref())) else {
+                    return false;
+                };
+                self.kex = true;
+                if WEAK_KEX.contains(name) {
+                    self.weak.push(name.as_ref().to_owned());
+                }
+                true
+            }
+            AlgorithmKind::Cipher if !self.cipher => {
+                let Some(name) = FALLBACK_CIPHERS.iter().find(|n| offered(n.as_ref())) else {
+                    return false;
+                };
+                self.cipher = true;
+                self.weak.push(name.as_ref().to_owned());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Client settings; the fallback algorithms come after all the defaults.
+    fn client_config(&self, keepalive: Option<Duration>) -> Result<client::Config> {
+        let mut config = client::Config {
+            keepalive_interval: keepalive,
+            preferred: Preferred::DEFAULT,
+            ..client::Config::default()
+        };
+        // russh also lists the markers only servers send. A server with nothing but
+        // old key exchanges would then "agree" on such a marker: "Unknown algorithm".
+        config.preferred.kex.to_mut().retain(|name| {
+            *name != kex::EXTENSION_SUPPORT_AS_SERVER
+                && *name != kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER
+        });
+        if self.kex {
+            config.preferred.kex.to_mut().extend(FALLBACK_KEX);
+            // Old devices often have no group above 2048 bits, russh's default wants 3072.
+            config.gex = client::GexParams::new(2048, 2048, 8192)
+                .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
+        }
+        if self.cipher {
+            config.preferred.cipher.to_mut().extend(FALLBACK_CIPHERS);
+        }
+        Ok(config)
+    }
+}
+
 /// An authenticated SSH2 session that multiplexes terminal and SFTP channels.
 pub struct SshSession {
     handle: Arc<Handle<ClientHandler>>,
+    weak_algorithms: Vec<String>,
 }
 
 impl fmt::Debug for SshSession {
@@ -204,34 +291,35 @@ impl SshSession {
             return Err(ProtoSshError::InvalidConfig("username must not be empty"));
         }
 
-        let russh_cfg = Arc::new(client::Config {
-            keepalive_interval: config.keepalive_interval,
-            ..client::Config::default()
-        });
-
         let rejected = Arc::new(Mutex::new(None));
-        let handler = ClientHandler {
-            policy: config.host_key_policy,
-            rejected_fingerprint: Arc::clone(&rejected),
-        };
-
-        let mut handle = tokio::time::timeout(
-            config.connect_timeout,
-            client::connect(russh_cfg, (config.host.as_str(), config.port), handler),
-        )
-        .await
-        .map_err(|_| ProtoSshError::Timeout)?
-        .map_err(|err| {
-            if let Ok(slot) = rejected.lock() {
-                if let Some(fp) = slot.clone() {
-                    return ProtoSshError::HostKeyRejected {
-                        host: config.host.clone(),
-                        fingerprint: fp,
-                    };
-                }
+        let mut fallback = Fallback::default();
+        let mut handle = loop {
+            let handler = ClientHandler {
+                policy: config.host_key_policy.clone(),
+                rejected_fingerprint: Arc::clone(&rejected),
+            };
+            let client_config = Arc::new(fallback.client_config(config.keepalive_interval)?);
+            let connected = tokio::time::timeout(
+                config.connect_timeout,
+                client::connect(client_config, (config.host.as_str(), config.port), handler),
+            )
+            .await
+            .map_err(|_| ProtoSshError::Timeout)?;
+            let err = match connected {
+                Ok(handle) => break handle,
+                Err(err) => err,
+            };
+            if let Some(fingerprint) = rejected.lock().ok().and_then(|slot| slot.clone()) {
+                return Err(ProtoSshError::HostKeyRejected {
+                    host: config.host,
+                    fingerprint,
+                });
             }
-            ProtoSshError::Ssh(err.to_string())
-        })?;
+            // Negotiation fails before any credential is sent, so trying again is safe.
+            if !fallback.widen(&err) {
+                return Err(ProtoSshError::Ssh(err.to_string()));
+            }
+        };
 
         let auth_result = match &config.credentials {
             SshCredentials::Password(password) => handle
@@ -280,9 +368,24 @@ impl SshSession {
         }
 
         tracing::debug!(host = %config.host, port = config.port, "ssh session authenticated");
+        if !fallback.weak.is_empty() {
+            tracing::warn!(
+                host = %config.host,
+                port = config.port,
+                algorithms = %fallback.weak.join(", "),
+                "ssh server offers only outdated algorithms"
+            );
+        }
         Ok(Self {
             handle: Arc::new(handle),
+            weak_algorithms: fallback.weak,
         })
+    }
+
+    /// Outdated algorithms used because the server offers nothing newer
+    /// (SSH names, empty for an up-to-date server).
+    pub fn weak_algorithms(&self) -> &[String] {
+        &self.weak_algorithms
     }
 
     /// Open a PTY shell channel multiplexed over this SSH session.
@@ -453,7 +556,7 @@ mod tests {
     use russh::keys::ssh_key::rand_core::OsRng;
     use russh::keys::{Algorithm, PrivateKey};
     use russh::server::{self, Auth, Msg, Server as _, Session};
-    use russh::{Channel, ChannelId};
+    use russh::{cipher, kex, mac, Channel, ChannelId, Preferred};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -572,10 +675,15 @@ mod tests {
     }
 
     async fn session_with(sftp: Sftp) -> SshSession {
+        connect_to(sftp, Preferred::DEFAULT).await.expect("connect")
+    }
+
+    async fn connect_to(sftp: Sftp, preferred: Preferred) -> crate::error::Result<SshSession> {
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("host key");
         let config = Arc::new(server::Config {
             keys: vec![key],
             auth_rejection_time: Duration::ZERO,
+            preferred,
             ..server::Config::default()
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -596,7 +704,59 @@ mod tests {
             keepalive_interval: None,
         })
         .await
-        .expect("connect")
+    }
+
+    #[tokio::test]
+    async fn old_algorithms_are_used_only_when_nothing_newer_is_offered() {
+        let old_kex = Preferred {
+            kex: vec![
+                kex::DH_G1_SHA1,
+                kex::DH_G14_SHA1,
+                kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
+            ]
+            .into(),
+            ..Preferred::DEFAULT
+        };
+        let session = connect_to(Sftp::Works, old_kex)
+            .await
+            .expect("old key exchange");
+        // The stronger one, although the server lists it last.
+        assert_eq!(session.weak_algorithms(), ["diffie-hellman-group14-sha1"]);
+
+        let old_switch = Preferred {
+            kex: vec![kex::DH_G1_SHA1].into(),
+            cipher: vec![cipher::AES_128_CBC].into(),
+            mac: vec![mac::HMAC_SHA1].into(),
+            ..Preferred::DEFAULT
+        };
+        let session = connect_to(Sftp::Works, old_switch)
+            .await
+            .expect("old switch");
+        assert_eq!(
+            session.weak_algorithms(),
+            ["diffie-hellman-group1-sha1", "aes128-cbc"]
+        );
+        let _shell = session.open_terminal("xterm", 80, 24).await.expect("shell");
+        assert!(session.probe_sftp(Duration::from_secs(5)).await);
+
+        // A server with both kinds gets the modern ones.
+        let mut both = Preferred::DEFAULT;
+        both.kex.to_mut().insert(0, kex::DH_G14_SHA1);
+        both.cipher.to_mut().insert(0, cipher::AES_128_CBC);
+        let session = connect_to(Sftp::Works, both).await.expect("modern server");
+        assert!(session.weak_algorithms().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_server_without_any_usable_algorithm_is_an_error() {
+        let none = Preferred {
+            kex: vec![kex::NONE].into(),
+            ..Preferred::DEFAULT
+        };
+        let err = connect_to(Sftp::Works, none)
+            .await
+            .expect_err("nothing in common");
+        assert!(err.to_string().contains("No common"), "{err}");
     }
 
     #[tokio::test]

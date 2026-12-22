@@ -618,6 +618,9 @@ const dict: Dict = {
   "rdpcopy.wait": "You can paste it once the download is done.",
   "rdpcopy.ready": "Ready: press Ctrl+V in the folder you want. Keep this tab open until then.",
   "rdpcopy.lost": "The files could not be put on the clipboard. Copy them again.",
+  "terminal.weak_crypto": "Outdated encryption, the server offers nothing newer: {algorithms}",
+  "status.weak_crypto": "Outdated encryption",
+  "status.weak_crypto_hint": "The server offers nothing newer than: {algorithms}",
 };
 
 export default dict;

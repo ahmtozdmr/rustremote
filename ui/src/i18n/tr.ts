@@ -618,6 +618,9 @@ const dict: Dict = {
   "rdpcopy.wait": "İndirme bitince yapıştırabilirsiniz.",
   "rdpcopy.ready": "Hazır: istediğiniz klasörde Ctrl+V ile yapıştırın. O zamana kadar bu sekmeyi kapatmayın.",
   "rdpcopy.lost": "Dosyalar panoya konamadı. Yeniden kopyalayın.",
+  "terminal.weak_crypto": "Eski şifreleme, sunucu daha yenisini sunmuyor: {algorithms}",
+  "status.weak_crypto": "Eski şifreleme",
+  "status.weak_crypto_hint": "Sunucunun sunduğu en yeni algoritmalar: {algorithms}",
 };
 
 export default dict;

@@ -285,6 +285,7 @@ export type TerminalEvent =
   | { type: "exit"; code: number }
   | { type: "closed" }
   | { type: "sftpSupport"; supported: boolean }
+  | { type: "weakCrypto"; algorithms: string[] }
   | { type: "logError"; error: string };
 
 export interface RemoteEntry {

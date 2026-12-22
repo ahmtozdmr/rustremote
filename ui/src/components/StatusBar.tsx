@@ -20,6 +20,8 @@ export interface StatusBarTab {
   resolution: { w: number; h: number } | null;
   /** Null until the server was checked. */
   sftp: boolean | null;
+  /** Outdated SSH algorithms in use; empty for an up-to-date server. */
+  weakCrypto: string[];
 }
 
 interface Props {
@@ -127,6 +129,11 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, host
         {latency && (
           <span className={`tabular-nums ${latencyColor(latency)}`} title={t("status.latency")}>
             {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
+          </span>
+        )}
+        {ssh && tab?.status === "connected" && tab.weakCrypto.length > 0 && (
+          <span className="text-amber-400" title={t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") })}>
+            {t("status.weak_crypto")}
           </span>
         )}
         {ssh && tab?.status === "connected" && tab.sftp !== null && (

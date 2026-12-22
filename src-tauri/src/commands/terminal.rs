@@ -155,6 +155,11 @@ pub async fn terminal_open(
             let session = Arc::new(connect_ssh(config, &state).await?);
             let (terminal, mut events) =
                 session.open_terminal("xterm-256color", cols, rows).await?;
+            if !session.weak_algorithms().is_empty() {
+                let _ = on_event.send(TerminalEventDto::WeakCrypto {
+                    algorithms: session.weak_algorithms().to_vec(),
+                });
+            }
             let mut log = if logging.ssh_auto_log {
                 open_log(&app, &logging, &host, &on_event)
             } else {

@@ -122,6 +122,11 @@ pub enum TerminalEventDto {
         /// The server answered the SFTP probe, or the user forced it on.
         supported: bool,
     },
+    /// The server only offers outdated encryption (sent before any output).
+    WeakCrypto {
+        /// SSH names of the outdated algorithms in use.
+        algorithms: Vec<String>,
+    },
     /// The session log could not be created or written; logging stopped,
     /// the session goes on.
     LogError {
