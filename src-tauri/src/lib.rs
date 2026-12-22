@@ -18,6 +18,8 @@ mod login;
 mod portable;
 mod session_log;
 mod shell;
+#[cfg(windows)]
+mod smb;
 mod state;
 mod target;
 mod web_popup;
@@ -161,6 +163,8 @@ pub fn run() {
             commands::tree::probe_nodes_batch,
             commands::tree::probe_endpoint,
             commands::port_test::port_test,
+            commands::smb::smb_open_share,
+            commands::smb::smb_disconnect_host,
             commands::sftp::sftp_open,
             commands::sftp::sftp_list,
             commands::sftp::sftp_realpath,

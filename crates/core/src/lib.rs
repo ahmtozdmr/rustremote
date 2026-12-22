@@ -13,6 +13,7 @@ pub mod inherit;
 pub mod ports;
 pub mod protocol;
 pub mod settings;
+pub mod smb;
 pub mod snippet;
 pub mod tree;
 pub mod update;

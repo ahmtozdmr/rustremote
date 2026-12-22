@@ -1,6 +1,7 @@
 //! IPC-facing error type. Messages never include secret material.
 
 use rustremote_core::domain_credentials::DomainEntryError;
+use rustremote_core::smb::{SmbError, SmbFailure};
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -75,6 +76,9 @@ pub enum AppError {
     /// The port test got a list it cannot use.
     #[error(transparent)]
     InvalidPorts(#[from] rustremote_core::ports::PortListError),
+    /// A Windows share could not be opened.
+    #[error(transparent)]
+    Smb(#[from] SmbError),
     /// A host name could not be resolved.
     #[error("host not found: {0}")]
     HostNotFound(String),
@@ -129,6 +133,19 @@ impl AppError {
             Self::DomainEntry(DomainEntryError::NoUser) => "domain_no_user",
             Self::DomainEntry(DomainEntryError::Taken(_)) => "domain_taken",
             Self::InvalidPorts(_) => "invalid_ports",
+            Self::Smb(SmbError::BadHost) => "smb_bad_host",
+            Self::Smb(SmbError::BadShare) => "smb_bad_share",
+            Self::Smb(SmbError::PortClosed { .. }) => "smb_port_closed",
+            Self::Smb(SmbError::Failed { failure, .. }) => match failure {
+                SmbFailure::Logon => "smb_logon",
+                SmbFailure::Account => "smb_account",
+                SmbFailure::Conflict => "smb_conflict",
+                SmbFailure::Denied => "smb_denied",
+                SmbFailure::DeniedAdmin => "smb_denied_admin",
+                SmbFailure::NotFound => "smb_not_found",
+                SmbFailure::Smb1 => "smb_smb1",
+                SmbFailure::Other => "smb_other",
+            },
             Self::HostNotFound(_) => "host_not_found",
             Self::Io(_) => "io",
         }

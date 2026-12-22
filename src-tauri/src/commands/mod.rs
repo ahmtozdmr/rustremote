@@ -10,6 +10,7 @@ pub mod node;
 pub mod port_test;
 pub mod settings;
 pub mod sftp;
+pub mod smb;
 pub mod snippet;
 pub mod terminal;
 pub mod tree;
