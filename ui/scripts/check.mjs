@@ -2,6 +2,7 @@
 // - every language has the same keys and the same {placeholders}
 // - every key used in the code exists
 // - no Turkish text is left in the components (comments aside)
+// - no effect returns the result of a scroll call (a promise in newer browsers)
 // - the library versions in Settings > About match the lockfiles
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -46,6 +47,7 @@ for (const file of sources) {
   // t(cond ? "a.b" : "c.d")
   for (const [, args] of code.matchAll(/\bt\(([^()"]*\?[^()]*)\)/g))
     for (const [, k] of args.matchAll(/[?:]\s*"([^"]+)"/g)) if (!base.has(k)) problems.push(`${file}: unknown key ${k}`);
+  if (/Effect\(\s*\(\) =>\s*[^{\s][^\n]*\.scroll\w*\(/.test(code)) problems.push(`${file}: an effect returns the promise of a scroll call; use braces`);
   code.split("\n").forEach((line, i) => {
     if (/[çğıöşüÇĞİÖŞÜ]/.test(line)) problems.push(`${file}:${i + 1}: untranslated text: ${line.trim().slice(0, 80)}`);
   });

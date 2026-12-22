@@ -243,7 +243,11 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
   }
 
   // A file that was just created may be anywhere in a long list.
-  useEffect(() => selectedRow.current?.scrollIntoView({ block: "nearest" }), [selected]);
+  // In braces: newer WebView2 versions return a promise from scrollIntoView, and
+  // React would call whatever an effect returns as its cleanup function.
+  useEffect(() => {
+    selectedRow.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
 
   async function download(entry: RemoteEntry) {
     const dir = prefsRef.current.defaultLocalDir;
