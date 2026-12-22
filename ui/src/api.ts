@@ -1,6 +1,7 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n";
+import { inOrder } from "./inputOrder";
 
 /** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
 export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web";
@@ -458,8 +459,7 @@ export const api = {
   snippetDelete: (id: string) => invoke<Snippet[]>("snippet_delete", { id }),
   trustHost: (host: string, port: number, fingerprint: string) =>
     invoke<void>("ssh_trust_host", { host, port, fingerprint }),
-  terminalWrite: (sessionId: string, data: string) =>
-    invoke<void>("terminal_write", { sessionId, data }),
+  terminalWrite: inOrder<string>((sessionId, data) => invoke<void>("terminal_write", { sessionId, data })),
   terminalResize: (sessionId: string, cols: number, rows: number) =>
     invoke<void>("terminal_resize", { sessionId, cols, rows }),
   sessionClose: (sessionId: string) => invoke<void>("session_close", { sessionId }),
@@ -640,7 +640,7 @@ export const displayApi = {
   /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
   openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),
   cancelTransfer: (sessionId: string, direction: RdpTransferDirection) => invoke<void>("display_cancel_transfer", { sessionId, direction }),
-  input: (sessionId: string, event: DisplayInput) => invoke<void>("display_input", { sessionId, event }),
+  input: inOrder<DisplayInput>((sessionId, event) => invoke<void>("display_input", { sessionId, event })),
 };
 
 /**
