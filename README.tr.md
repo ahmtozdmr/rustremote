@@ -5,7 +5,7 @@
 # RustRemote
 
 **Bütün uzak bağlantılarınız tek pencerede.**<br>
-SSH, SFTP, RDP, VNC ve web sayfaları sekmelerde, arkalarında şifreli bir kasa.
+SSH, SFTP, RDP, VNC ve web sayfaları sekmelerde, Windows paylaşımları bir tık uzağınızda, arkalarında şifreli bir kasa.
 
 [![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
@@ -19,29 +19,42 @@ SSH, SFTP, RDP, VNC ve web sayfaları sekmelerde, arkalarında şifreli bir kasa
 
 [![Solda bağlantı ağacı, etkin sekmede SSH terminali](docs/readme/ssh.png)](docs/readme/ssh.png)
 
-<sub>Belgeleme adresleri kullanan örnek sunucular. Ekran görüntüleri Linux'taki geliştirme derlemesinde, İngilizce arayüzle alındı.</sub>
+<sub>Belgeleme adresleri ve örnek çıktılar kullanan örnek sunucular. Ekran görüntüleri Linux'ta, İngilizce arayüzle alındı; Windows'ta yazı tipleri biraz farklı görünür.</sub>
 
 RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. Bağlantıları ve şifreleri şifreli bir kasada saklar; mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
 
 | Hepsi sekmelerde | Şifreleriniz sizde kalır | Geçişi kolay |
 |---|---|---|
-| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz. |
+| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Her host için ayrı ayrı yerine klasör veya Windows domaini başına tek giriş bilgisi.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz. |
 
 ## Neler yapar
 
 | Protokol | Nasıl çalışır |
 |---|---|
-| **SSH** | Yerleşik terminal (xterm.js, WebGL). Şifre veya özel anahtarla giriş. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. |
+| **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre veya özel anahtarla giriş. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. |
 | **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, sürükle-bırak, yeni dosya ve klasör, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
-| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
+| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Kendi parolası olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
+| **SMB** | Windows'ta bir hostun `C$`, `D$`, `ADMIN$` veya başka bir paylaşımı, kasadaki giriş bilgisiyle Dosya Gezgini'nde açılır. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
+
+### Switch'ler, eskileri dahil
+
+Cihaz düz metin gönderse bile arayüz durumları, hatalar ve adresler göze çarpar. Yalnızca eski algoritmaları bilen cihazlara da bağlanılır; KAYIT düğmesi o sekmenin oturumunu dosyaya yazar.
+
+[![SSH sekmesinde bir switch'in renkli çıktısı, oturum kaydı açık](docs/readme/switch.png)](docs/readme/switch.png)
 
 ### Dosyalar terminalin yanında
 
 SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Dosyaları sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin.
 
 [![Aynı sunucunun SSH terminali yanında SFTP paneli](docs/readme/sftp.png)](docs/readme/sftp.png)
+
+### Windows paylaşımları Dosya Gezgini'nde
+
+Bir hosta veya sekmesine sağ tıklayıp `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşımı açın. RustRemote o hostun kayıtlı bilgileriyle giriş yapar; sürücü eşlenmez, Windows'a parola kaydedilmez.
+
+[![Bir Windows hostunun sağ tık menüsünde paylaşımları](docs/readme/smb.png)](docs/readme/smb.png)
 
 ### Uzak masaüstü sekmenin içinde
 
@@ -74,7 +87,8 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
-- Domain kimlikleri: istediğiniz kadar Windows domaini için birer kullanıcı ve parola. Kendi parolası olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir.
+- Domain kimlikleri: istediğiniz kadar Windows domaini için birer kullanıcı ve parola. Kendi parolası olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir. Hangi bilgiyle girileceği Özellikler panelinde görünür.
+- Eksik kullanıcı adı veya parola: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
 - Durum çubuğu: bağlantı süresi, TCP gecikmesi, RDP çözünürlüğü, SFTP desteği.
 - Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 

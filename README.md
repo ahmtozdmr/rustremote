@@ -5,7 +5,7 @@
 # RustRemote
 
 **All your remote connections in one window.**<br>
-SSH, SFTP, RDP, VNC and web pages in tabs, with an encrypted vault behind them.
+SSH, SFTP, RDP, VNC and web pages in tabs, Windows shares one click away, with an encrypted vault behind them.
 
 [![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
@@ -19,29 +19,42 @@ English | [Türkçe](README.tr.md)
 
 [![RustRemote with a connection tree on the left and an SSH terminal in the active tab](docs/readme/ssh.png)](docs/readme/ssh.png)
 
-<sub>Sample servers with documentation addresses. The screenshots were taken on a Linux development build.</sub>
+<sub>Sample servers with documentation addresses and sample output. The screenshots were captured on Linux, so fonts look slightly different on Windows.</sub>
 
 RustRemote is an open source remote connection manager for Windows. It keeps connections and passwords in an encrypted vault and is written in Rust and Tauri 2 as a replacement for mRemoteNG.
 
 | Everything in tabs | Your passwords stay yours | Easy to move in |
 |---|---|---|
-| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface. |
+| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>One login per folder or Windows domain instead of one per host.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface. |
 
 ## What it does
 
 | Protocol | How it works |
 |---|---|
-| **SSH** | Built-in terminal (xterm.js, WebGL). Login with a password or a private key. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. |
+| **SSH** | Built-in terminal (xterm.js, WebGL) that colours prompts, commands, states and IP addresses, also on switches that send no colours. Login with a password or a private key. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. |
 | **SFTP** | Side panel over the same SSH session: browsing, drag and drop, new files and folders, renaming, deleting. Server support is detected automatically. Uploads and downloads show size, percentage, speed and remaining time, and can be cancelled. |
-| **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied. |
+| **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection. Hosts without a password of their own can use the login of their Windows domain. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied. |
 | **VNC** | Embedded viewer with a view-only option. |
+| **SMB** | On Windows, `C$`, `D$`, `ADMIN$` or any other share of a host opens in File Explorer with the login stored in the vault. |
 | **Web** | WebView2 tab inside the app or a separate Chrome/Edge window. Optional automatic login. Accepting self-signed certificates is turned on per connection and stays in a separate profile, so other pages are not affected. Windows opened by a page (e.g. the remote console of a server management page) open separately with the same session. |
+
+### Switches, old ones included
+
+Interface states, errors and addresses stand out even when the device sends plain text. Devices that only know outdated algorithms can still be reached, and the LOG button writes the session of that tab to a file.
+
+[![Coloured output of a switch in an SSH tab with the LOG button on](docs/readme/switch.png)](docs/readme/switch.png)
 
 ### Files next to the terminal
 
 The SFTP panel opens over the same SSH session, so there is no second login. Drag files in, create, rename and delete, and follow every transfer with speed and remaining time.
 
 [![SFTP panel next to the SSH terminal of the same server](docs/readme/sftp.png)](docs/readme/sftp.png)
+
+### Windows shares in File Explorer
+
+Right-click a host or its tab and open `C$`, `D$`, `ADMIN$`, all shares or one of your choice. RustRemote signs in with the login stored for that host; no drive is mapped and no password is saved in Windows.
+
+[![Right-click menu of a Windows host with its shares](docs/readme/smb.png)](docs/readme/smb.png)
 
 ### Remote desktops inside the tab
 
@@ -74,7 +87,8 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
-- Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts.
+- Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts. The Properties panel shows which login will be used.
+- Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.
 - Status bar: connection time, TCP latency, RDP resolution, SFTP support.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 
