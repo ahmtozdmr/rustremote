@@ -1,12 +1,33 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128.png" width="96" alt="RustRemote">
+
 # RustRemote
+
+**Bütün uzak bağlantılarınız tek pencerede.**<br>
+SSH, SFTP, RDP, VNC ve web sayfaları sekmelerde, arkalarında şifreli bir kasa.
+
+[![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+[![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
+[![MIT veya Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#lisans)
 
 [English](README.md) | Türkçe
 
-RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. SSH, SFTP, RDP, VNC ve web bağlantılarını tek pencerede, sekmeler halinde açar; bağlantıları ve şifreleri şifreli bir kasada saklar. mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
+<a href="#indirme">İndirme</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
-## Özellikler
+</div>
 
-### Bağlantılar
+[![Solda bağlantı ağacı, etkin sekmede SSH terminali](docs/readme/ssh.png)](docs/readme/ssh.png)
+
+<sub>Belgeleme adresleri kullanan örnek sunucular. Ekran görüntüleri Linux'taki geliştirme derlemesinde, İngilizce arayüzle alındı.</sub>
+
+RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. Bağlantıları ve şifreleri şifreli bir kasada saklar; mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
+
+| Hepsi sekmelerde | Şifreleriniz sizde kalır | Geçişi kolay |
+|---|---|---|
+| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz. |
+
+## Neler yapar
 
 | Protokol | Nasıl çalışır |
 |---|---|
@@ -16,7 +37,34 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. S
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
 
-### Düzen ve arama
+### Dosyalar terminalin yanında
+
+SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Dosyaları sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin.
+
+[![Aynı sunucunun SSH terminali yanında SFTP paneli](docs/readme/sftp.png)](docs/readme/sftp.png)
+
+### Uzak masaüstü sekmenin içinde
+
+VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta RDP için sekme içinde sistemin kendi bileşeni veya ayrı bir `mstsc.exe` penceresi de seçilebilir. Görüntüdeki bir VNC oturumudur.
+
+[![Sekmede VNC ile açılmış Linux masaüstü](docs/readme/vnc.png)](docs/readme/vnc.png)
+
+### Host iki tuşla bulunur
+
+`Ctrl+K` bağlantılarda, snippet'lerde ve komutlarda arar. Noktalar hangi hostlara ulaşılabildiğini gösterir.
+
+[![Hostları protokol, adres ve durumla listeleyen komut paleti](docs/readme/search.png)](docs/readme/search.png)
+
+### Koyu veya açık
+
+Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili hostu ayrı pencere açmadan düzenler.
+
+[![Özellikler paneli açık, açık tema](docs/readme/light.png)](docs/readme/light.png)
+
+### Bütün özellikler
+
+<details>
+<summary><b>Düzen ve arama</b></summary>
 
 - Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar, çevrimiçi/çevrimdışı noktaları.
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
@@ -29,26 +77,39 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. S
 - Durum çubuğu: bağlantı süresi, TCP gecikmesi, RDP çözünürlüğü, SFTP desteği.
 - Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 
-### Araçlar
+</details>
+
+<details>
+<summary><b>Araçlar</b></summary>
 
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
 - Snippet'ler: sık kullanılan komutları kaydedip etkin terminalde çalıştırma.
 - SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez (varsayılan kapalı).
 
-### Güvenlik ve yedekleme
+</details>
+
+<details>
+<summary><b>Güvenlik ve yedekleme</b></summary>
 
 - Kasa anahtarı ana şifreden Argon2id ile türetilir, şifreler AES-256-GCM ile şifrelenir.
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Şifresiz modda bilgisayara veya veritabanı dosyasına erişen herkes kayıtlı şifreleri açabilir.
 - Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Yedek parolası kasa şifresinden ayrıdır.
 
-### Aktarma ve görünüm
+</details>
+
+<details>
+<summary><b>Aktarma ve görünüm</b></summary>
 
 - mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme.
 - Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi.
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
+
+</details>
+
+<a name="indirme"></a>
 
 ## İndirme ve kurulum
 
@@ -69,16 +130,6 @@ Paketler imzasızdır, bu yüzden Windows SmartScreen uyarı gösterebilir.
 
 Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güvenlik) ve düzenli yedek alın (Ayarlar > Yedekleme).
 
-## CSV biçimi
-
-```csv
-name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
-Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
-App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
-```
-
-`folder` alanındaki `/` klasör düzeyidir. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
-
 ## Kısayollar
 
 | Kısayol | İşlev |
@@ -97,7 +148,18 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 
 Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 
-## Kaynaktan derleme
+## Bilinen sınırlamalar
+
+- Gömülü RDP'de ses, yazıcı ve sürücü yönlendirme yoktur; gerekirse `mstsc.exe` modunu kullanın.
+- Gömülü RDP'de uzak bilgisayarda kopyalanan dosyalar hemen indirilir; tek kopyada sınır 4 GB'tır.
+- Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir.
+- SSH agent ile giriş desteklenmez.
+- SFTP'de klasörler tek seferde yüklenemez.
+- Sekmeler yan yana bölünemez.
+
+## Teknik ayrıntılar
+
+### Kaynaktan derleme
 
 Gereksinimler: Rust 1.94+ (MSVC araç zinciri, "Desktop development with C++" bileşeni) ve Node.js 20.19+ veya 22.12+.
 
@@ -121,11 +183,11 @@ npm --prefix ui run check
 npm --prefix ui test        # Node.js 22.18+
 ```
 
-## Tanılama
+### Tanılama
 
 Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski iki dosya saklanır). Ayarlar > Yardım altında log klasörünü açabilir ve son satırları kopyalayabilirsiniz. Ayrıntılı günlük için uygulamayı `RUST_LOG` ile başlatın, ör. `$env:RUST_LOG="rustremote_proto_rdp=debug"; npm run dev`. Günlüğe şifre ve pano içeriği yazılmaz.
 
-## Proje yapısı
+### Proje yapısı
 
 | Yol | İçerik |
 |---|---|
@@ -139,14 +201,15 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `src-tauri` | Tauri kabuğu ve IPC komutları |
 | `ui` | React ve TypeScript arayüzü |
 
-## Bilinen sınırlamalar
+### CSV biçimi
 
-- Gömülü RDP'de ses, yazıcı ve sürücü yönlendirme yoktur; gerekirse `mstsc.exe` modunu kullanın.
-- Gömülü RDP'de uzak bilgisayarda kopyalanan dosyalar hemen indirilir; tek kopyada sınır 4 GB'tır.
-- Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir.
-- SSH agent ile giriş desteklenmez.
-- SFTP'de klasörler tek seferde yüklenemez.
-- Sekmeler yan yana bölünemez.
+```csv
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
+```
+
+`folder` alanındaki `/` klasör düzeyidir. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
 
 ## Lisans
 

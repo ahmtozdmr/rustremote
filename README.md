@@ -1,12 +1,33 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128.png" width="96" alt="RustRemote">
+
 # RustRemote
+
+**All your remote connections in one window.**<br>
+SSH, SFTP, RDP, VNC and web pages in tabs, with an encrypted vault behind them.
+
+[![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+[![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
+[![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#license)
 
 English | [Türkçe](README.tr.md)
 
-RustRemote is an open source remote connection manager for Windows. It opens SSH, SFTP, RDP, VNC and web connections in tabs of a single window and keeps connections and passwords in an encrypted vault. It is written in Rust and Tauri 2 as a replacement for mRemoteNG.
+<a href="#download-and-installation">Download</a> · <a href="#what-it-does">Features</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
 
-## Features
+</div>
 
-### Connections
+[![RustRemote with a connection tree on the left and an SSH terminal in the active tab](docs/readme/ssh.png)](docs/readme/ssh.png)
+
+<sub>Sample servers with documentation addresses. The screenshots were taken on a Linux development build.</sub>
+
+RustRemote is an open source remote connection manager for Windows. It keeps connections and passwords in an encrypted vault and is written in Rust and Tauri 2 as a replacement for mRemoteNG.
+
+| Everything in tabs | Your passwords stay yours | Easy to move in |
+|---|---|---|
+| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface. |
+
+## What it does
 
 | Protocol | How it works |
 |---|---|
@@ -16,7 +37,34 @@ RustRemote is an open source remote connection manager for Windows. It opens SSH
 | **VNC** | Embedded viewer with a view-only option. |
 | **Web** | WebView2 tab inside the app or a separate Chrome/Edge window. Optional automatic login. Accepting self-signed certificates is turned on per connection and stays in a separate profile, so other pages are not affected. Windows opened by a page (e.g. the remote console of a server management page) open separately with the same session. |
 
-### Organization and search
+### Files next to the terminal
+
+The SFTP panel opens over the same SSH session, so there is no second login. Drag files in, create, rename and delete, and follow every transfer with speed and remaining time.
+
+[![SFTP panel next to the SSH terminal of the same server](docs/readme/sftp.png)](docs/readme/sftp.png)
+
+### Remote desktops inside the tab
+
+VNC and RDP sessions open in the same window as your terminals. On Windows, RDP can also use the system's own control inside the tab or a separate `mstsc.exe` window. The picture shows a VNC session.
+
+[![A Linux desktop over VNC in a tab](docs/readme/vnc.png)](docs/readme/vnc.png)
+
+### Find a host in two keys
+
+`Ctrl+K` searches connections, snippets and commands. The dots show which hosts are reachable.
+
+[![Command palette listing hosts with their protocol, address and status](docs/readme/search.png)](docs/readme/search.png)
+
+### Dark or light
+
+Many themes, or simply the one your system uses. The Properties panel edits the selected host without opening a dialog.
+
+[![Light theme with the Properties panel open](docs/readme/light.png)](docs/readme/light.png)
+
+### Every feature in detail
+
+<details>
+<summary><b>Organization and search</b></summary>
 
 - Connection tree with folders: drag and drop, favorites, recent connections, online/offline dots.
 - Settings inherited from folders: user name, password, protocol and protocol options.
@@ -29,26 +77,37 @@ RustRemote is an open source remote connection manager for Windows. It opens SSH
 - Status bar: connection time, TCP latency, RDP resolution, SFTP support.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 
-### Tools
+</details>
+
+<details>
+<summary><b>Tools</b></summary>
 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Broadcast: send a command or your typing to several SSH tabs.
 - Snippets: save frequently used commands and run them in the active terminal.
 - SSH session logging: terminal output is written to a file, keyboard input is not recorded (off by default).
 
-### Security and backup
+</details>
+
+<details>
+<summary><b>Security and backup</b></summary>
 
 - The vault key is derived from the master password with Argon2id; passwords are encrypted with AES-256-GCM.
 - One-time recovery code, automatic locking and an optional passwordless mode. In passwordless mode, anyone with access to the computer or the database file can open the saved passwords.
 - Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. The backup password is separate from the vault password.
 
-### Import, export and appearance
+</details>
+
+<details>
+<summary><b>Import, export and appearance</b></summary>
 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
 - CSV import and export, encrypted `.rustbackup` export and restore.
 - Many dark and light themes, following the system theme, choice of terminal font.
 - English (`en`) and Turkish (`tr`) interface.
 - Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
+
+</details>
 
 ## Download and installation
 
@@ -69,16 +128,6 @@ The packages are not signed, so Windows SmartScreen may show a warning.
 
 A forgotten master password cannot be recovered. Create a recovery code (Settings > Security) and back up regularly (Settings > Backup).
 
-## CSV format
-
-```csv
-name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
-Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
-App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
-```
-
-A `/` in the `folder` field separates folder levels. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
-
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -97,7 +146,18 @@ A `/` in the `folder` field separates folder levels. You can save the sample fil
 
 Shortcuts and short tips are also in the app under Settings > Help.
 
-## Building from source
+## Known limitations
+
+- Embedded RDP has no audio, printer or drive redirection; use the `mstsc.exe` mode if you need them.
+- In embedded RDP, files copied on the remote computer are downloaded right away; the limit is 4 GB per copy.
+- Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`.
+- Login with an SSH agent is not supported.
+- Folders cannot be uploaded in one go over SFTP.
+- Tabs cannot be split side by side.
+
+## Under the hood
+
+### Building from source
 
 Requirements: Rust 1.94+ (MSVC toolchain, "Desktop development with C++" component) and Node.js 20.19+ or 22.12+.
 
@@ -121,11 +181,11 @@ npm --prefix ui run check
 npm --prefix ui test        # Node.js 22.18+
 ```
 
-## Troubleshooting
+### Troubleshooting
 
 Errors are written to `logs\app.log` in the data directory (up to 5 MB, two older files are kept). Under Settings > Help you can open the log folder and copy the last lines. For a detailed log, start the app with `RUST_LOG`, e.g. `$env:RUST_LOG="rustremote_proto_rdp=debug"; npm run dev`. Passwords and clipboard contents are never logged.
 
-## Project structure
+### Project structure
 
 | Path | Contents |
 |---|---|
@@ -139,14 +199,15 @@ Errors are written to `logs\app.log` in the data directory (up to 5 MB, two olde
 | `src-tauri` | Tauri shell and IPC commands |
 | `ui` | React and TypeScript interface |
 
-## Known limitations
+### CSV format
 
-- Embedded RDP has no audio, printer or drive redirection; use the `mstsc.exe` mode if you need them.
-- In embedded RDP, files copied on the remote computer are downloaded right away; the limit is 4 GB per copy.
-- Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`.
-- Login with an SSH agent is not supported.
-- Folders cannot be uploaded in one go over SFTP.
-- Tabs cannot be split side by side.
+```csv
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
+```
+
+A `/` in the `folder` field separates folder levels. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
 
 ## License
 
