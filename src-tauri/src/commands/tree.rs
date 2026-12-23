@@ -1,14 +1,13 @@
 //! Connection tree CRUD commands.
 
-use std::time::Duration;
-
 use rustremote_core::colors::clean_color;
-use rustremote_core::health::HealthStatus;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{Inheritable, NodeId, NodeKind, Protocol};
-use rustremote_proto_ssh::health::probe_tcp_port;
+use rustremote_proto_ssh::{check_host, Reach};
 use rustremote_storage::Vault;
+use tauri::ipc::Channel;
 use tauri::State;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
@@ -280,6 +279,32 @@ pub async fn recent_record(id: String, state: State<'_, AppState>) -> AppResult<
     .await
 }
 
+/// Why a host's dot has its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReachState {
+    /// The service port accepted a connection.
+    Online,
+    /// The device is on, but refused the connection.
+    PortClosed,
+    /// The device answers ping, but not on the service port.
+    PortSilent,
+    /// Nothing answered.
+    NoReply,
+    /// The host name has no address.
+    NameNotFound,
+}
+
+fn reach_state(reach: Reach) -> (ReachState, Option<u32>) {
+    match reach {
+        Reach::Online { latency_ms } => (ReachState::Online, Some(latency_ms)),
+        Reach::PortClosed => (ReachState::PortClosed, None),
+        Reach::PortSilent => (ReachState::PortSilent, None),
+        Reach::NoReply => (ReachState::NoReply, None),
+        Reach::NameNotFound => (ReachState::NameNotFound, None),
+    }
+}
+
 /// Result of [`node_ping`].
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,17 +313,13 @@ pub struct PingResult {
     pub host: String,
     /// Probed TCP port.
     pub port: u16,
-    /// Whether the port accepted a connection.
-    pub up: bool,
-    /// Connect latency when up.
+    /// What the check found.
+    pub state: ReachState,
+    /// Connect latency when online.
     pub latency_ms: Option<u32>,
-    /// Failure reason when down.
-    pub reason: Option<String>,
 }
 
-const PING_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// TCP reachability check of a connection's service port (ICMP needs admin rights).
+/// Check of one connection's service port on request.
 #[tauri::command]
 pub async fn node_ping(id: String, state: State<'_, AppState>) -> AppResult<PingResult> {
     let ep = with_vault(state.vault_slot(), move |vault| {
@@ -306,18 +327,12 @@ pub async fn node_ping(id: String, state: State<'_, AppState>) -> AppResult<Ping
     })
     .await?;
     let (host, port) = probe_address(ep.protocol, &ep.host, ep.port)?;
-    let report = probe_tcp_port(NodeId::new(), &host, port, PING_TIMEOUT).await;
-    let (up, latency_ms, reason) = match report.status {
-        HealthStatus::Up { latency_ms } => (true, Some(latency_ms), None),
-        HealthStatus::Down { reason } => (false, None, Some(reason)),
-        HealthStatus::Unknown => (false, None, None),
-    };
+    let (state, latency_ms) = reach_state(check_host(&host, port).await);
     Ok(PingResult {
         host,
         port,
-        up,
+        state,
         latency_ms,
-        reason,
     })
 }
 
@@ -336,69 +351,64 @@ fn probe_address(protocol: Protocol, host: &str, port: u16) -> AppResult<(String
     }
 }
 
-/// One entry of [`probe_nodes_batch`].
+/// One result of [`probe_nodes_batch`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostStatus {
     /// Tree node id.
     pub node_id: String,
-    /// The service port accepted a TCP connection.
-    pub online: bool,
+    /// What the check found.
+    pub state: ReachState,
     /// Connect latency when online.
-    pub latency_ms: Option<u64>,
+    pub latency_ms: Option<u32>,
 }
 
-/// At most this many probes run at once.
-const BATCH_CONCURRENCY: usize = 15;
-/// Per-host connect timeout for batch probes.
-const BATCH_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Hosts checked at the same time, over all running batches.
+static CHECK_SLOTS: Semaphore = Semaphore::const_new(64);
 /// Upper bound of hosts per batch call.
 const BATCH_MAX: usize = 1000;
 
-/// Probe `(node_id, host, port)` targets concurrently (bounded by a semaphore).
+/// Check `(node_id, host, port)` targets side by side and report each one as
+/// soon as it is known, so silent hosts do not hold up the others.
 async fn probe_batch(
     targets: Vec<(String, String, u16)>,
-    concurrency: usize,
-    timeout: Duration,
-) -> Vec<HostStatus> {
-    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency.max(1)));
+    slots: &'static Semaphore,
+    mut on_status: impl FnMut(HostStatus),
+) {
+    // A clicked host does not wait behind a long batch.
+    let single = targets.len() == 1;
     let mut tasks = tokio::task::JoinSet::new();
-    for (index, (node_id, host, port)) in targets.into_iter().enumerate() {
-        let semaphore = semaphore.clone();
+    for (node_id, host, port) in targets {
         tasks.spawn(async move {
-            let _permit = semaphore.acquire_owned().await.ok();
-            let report = probe_tcp_port(NodeId::new(), &host, port, timeout).await;
-            let (online, latency_ms) = match report.status {
-                HealthStatus::Up { latency_ms } => (true, Some(u64::from(latency_ms))),
-                _ => (false, None),
+            let _slot = if single {
+                None
+            } else {
+                slots.acquire().await.ok()
             };
-            (
-                index,
-                HostStatus {
-                    node_id,
-                    online,
-                    latency_ms,
-                },
-            )
+            let (state, latency_ms) = reach_state(check_host(&host, port).await);
+            HostStatus {
+                node_id,
+                state,
+                latency_ms,
+            }
         });
     }
-    let mut results = Vec::with_capacity(tasks.len());
     while let Some(joined) = tasks.join_next().await {
-        if let Ok(entry) = joined {
-            results.push(entry);
+        if let Ok(status) = joined {
+            on_status(status);
         }
     }
-    results.sort_by_key(|(index, _)| *index);
-    results.into_iter().map(|(_, status)| status).collect()
 }
 
-/// TCP-probe many connections at once (max 15 in parallel, 1.5 s timeout each).
-/// Folders and unknown ids are skipped. Refused while the vault is locked.
+/// Check many connections at once; every result goes to `on_status` when it
+/// is known, and the call returns after the last one. Folders and unknown ids
+/// are skipped. Refused while the vault is locked.
 #[tauri::command]
 pub async fn probe_nodes_batch(
     ids: Vec<String>,
+    on_status: Channel<HostStatus>,
     state: State<'_, AppState>,
-) -> AppResult<Vec<HostStatus>> {
+) -> AppResult<()> {
     let targets = with_vault(state.vault_slot(), move |vault| {
         if !vault.is_unlocked() {
             return Err(AppError::Invalid("vault is locked".into()));
@@ -423,7 +433,12 @@ pub async fn probe_nodes_batch(
         Ok(targets)
     })
     .await?;
-    Ok(probe_batch(targets, BATCH_CONCURRENCY, BATCH_TIMEOUT).await)
+    probe_batch(targets, &CHECK_SLOTS, |status| {
+        // The window may be gone by now.
+        let _ = on_status.send(status);
+    })
+    .await;
+    Ok(())
 }
 
 /// Result of [`probe_endpoint`].
@@ -448,16 +463,10 @@ pub async fn probe_endpoint(
     if host.is_empty() {
         return Err(AppError::Invalid("host is required".into()));
     }
-    let report = probe_tcp_port(NodeId::new(), &host, port, BATCH_TIMEOUT).await;
-    Ok(match report.status {
-        HealthStatus::Up { latency_ms } => EndpointStatus {
-            online: true,
-            latency_ms: Some(latency_ms),
-        },
-        _ => EndpointStatus {
-            online: false,
-            latency_ms: None,
-        },
+    let (state, latency_ms) = reach_state(check_host(&host, port).await);
+    Ok(EndpointStatus {
+        online: state == ReachState::Online,
+        latency_ms,
     })
 }
 
@@ -513,33 +522,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_probe_reports_open_and_closed_ports_in_order() {
+    async fn batch_probe_reports_every_host_with_its_state() {
+        static SLOTS: Semaphore = Semaphore::const_new(3);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let open = listener.local_addr().unwrap().port();
         let closed = {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        let accept = tokio::spawn(async move {
-            loop {
-                if listener.accept().await.is_err() {
-                    break;
-                }
-            }
-        });
-        let mut targets = Vec::new();
-        for i in 0..20 {
-            let port = if i % 2 == 0 { open } else { closed };
-            targets.push((format!("n{i}"), "127.0.0.1".to_owned(), port));
-        }
-        let results = probe_batch(targets, 3, Duration::from_millis(1500)).await;
-        accept.abort();
+        let targets = (0..20)
+            .map(|i| {
+                let port = if i % 2 == 0 { open } else { closed };
+                (format!("n{i}"), "127.0.0.1".to_owned(), port)
+            })
+            .collect();
+        let mut results = std::collections::HashMap::new();
+        probe_batch(targets, &SLOTS, |status| {
+            results.insert(status.node_id.clone(), status);
+        })
+        .await;
         assert_eq!(results.len(), 20);
-        for (i, r) in results.iter().enumerate() {
-            assert_eq!(r.node_id, format!("n{i}"));
-            assert_eq!(r.online, i % 2 == 0, "{r:?}");
-            assert_eq!(r.latency_ms.is_some(), r.online);
+        for i in 0..20 {
+            let status = &results[&format!("n{i}")];
+            let expected = if i % 2 == 0 {
+                ReachState::Online
+            } else {
+                ReachState::PortClosed
+            };
+            assert_eq!(status.state, expected, "{status:?}");
+            assert_eq!(status.latency_ms.is_some(), i % 2 == 0);
         }
+    }
+
+    #[tokio::test]
+    async fn a_single_host_does_not_wait_for_a_free_slot() {
+        static NONE_FREE: Semaphore = Semaphore::const_new(0);
+        let mut results = Vec::new();
+        let target = ("n".to_owned(), String::new(), 22);
+        probe_batch(vec![target], &NONE_FREE, |status| results.push(status)).await;
+        assert_eq!(results[0].state, ReachState::NameNotFound);
+    }
+
+    #[test]
+    fn states_reach_the_ui_in_snake_case() {
+        let status = HostStatus {
+            node_id: "n".into(),
+            state: ReachState::NameNotFound,
+            latency_ms: None,
+        };
+        assert_eq!(
+            serde_json::to_value(status).unwrap(),
+            serde_json::json!({"nodeId": "n", "state": "name_not_found", "latencyMs": null})
+        );
     }
 
     #[test]

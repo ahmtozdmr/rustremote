@@ -174,7 +174,7 @@ For the `mstsc.exe` mode the login is placed in Windows Credential Manager with 
 See also the [privacy policy](PRIVACY.md).
 
 - Asks GitHub for the newest release, at most once a day, without personal data. It never downloads or installs anything. Can be turned off under Settings > General.
-- Opens a TCP connection to the hosts visible in the tree for the online/offline dots. Can be turned off under Settings > General.
+- Opens a TCP connection to the saved hosts for the online/offline dots, and pings those that do not answer (Windows). Can be turned off under Settings > General.
 - The interface is drawn by Microsoft's WebView2 Runtime, which has its own privacy terms.
 
 ### Files that leave the vault

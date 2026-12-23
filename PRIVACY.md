@@ -19,7 +19,7 @@ Passwords are encrypted with AES-256-GCM; the key is derived from your master pa
 ## What the app sends, and to whom
 
 - **To the servers you connect to:** what the connection needs, such as your user name and password for that server.
-- **To the hosts in your list:** a TCP connection to see whether they are online. Settings > General turns this off.
+- **To the hosts in your list:** a TCP connection, and a ping if there is no answer, to see whether they are online. Settings > General turns this off.
 - **To GitHub:** a request for the newest version, at most once a day. GitHub sees your IP address and the app version ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). Settings > General turns this off. The version from the Microsoft Store does not make this request.
 
 The interface uses Microsoft Edge WebView2, a part of Windows, which has its own [privacy statement](https://privacy.microsoft.com/privacystatement). If you install from the Microsoft Store, Microsoft processes data about the installation under the same statement and can show the developer statistics such as the number of installations and crash reports.

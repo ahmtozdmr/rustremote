@@ -32,8 +32,6 @@ interface Props {
   /** Number of target tabs while broadcast is on. */
   broadcast: number | null;
   passwordless: boolean;
-  /** Saved hosts; `checked` of them were probed. */
-  hosts: { total: number; checked: number; online: number };
   /** Newer version to announce. */
   update: string | null;
   onUpdate: () => void;
@@ -107,7 +105,7 @@ function latencyColor(l: Latency): string {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, hosts, update, onUpdate, onSftp }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp }: Props) {
   useLang();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
@@ -142,9 +140,6 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, host
         )}
         {ssh && tab?.status === "connected" && tab.sftp === false && <span className="text-slate-500">{t("status.sftp_no")}</span>}
         {broadcast !== null && <span className="font-semibold text-red-400">{t("status.broadcast", { n: broadcast })}</span>}
-        <span className="tabular-nums" title={hosts.checked > 0 ? t("status.hosts_checked", { n: hosts.checked, total: hosts.total }) : undefined}>
-          {hosts.checked > 0 ? t("status.hosts_online", { n: hosts.online, total: hosts.total }) : t("status.hosts", { n: hosts.total })}
-        </span>
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
         {update && (

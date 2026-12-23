@@ -79,11 +79,12 @@ ironrdp-tls = { version = "0.3", features = ["rustls-ring"] }
 vnc-rs = "0.6"
 # COM macros of `windows` expand to paths in this crate.
 windows-core = "0.62"
-# Host for the Windows RDP control (mstscax.dll) and share connections (mpr.dll);
+# Host for the Windows RDP control (mstscax.dll), share connections (mpr.dll) and ping;
 # the version Tauri already uses.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_WNet",
     "Win32_Security",
     "Win32_Security_Authorization",

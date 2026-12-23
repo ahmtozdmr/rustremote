@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PingResult, RecentEntry, Tree, TreeNode } from "../api";
-
-/** Last probe result of a host, or `"checking"` while a manual refresh runs. */
-export type HostState = { online: boolean; latencyMs: number | null } | "checking";
 import { markText, tone } from "../colors";
+import { reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 
@@ -20,6 +18,8 @@ interface Props {
   hostStatus: Record<string, HostState>;
   /** Hosts below each folder. */
   counts: Map<string, number>;
+  /** Check results of the hosts below each folder. */
+  health: Map<string, FolderHealth>;
   onSelect: (id: string) => void;
   /** Click with Ctrl (`add`) or Shift (`range`). */
   onPick: (id: string, how: { add: boolean; range: boolean }) => void;
@@ -314,10 +314,10 @@ export default function TreeView(props: Props) {
           )}
           {ping && (
             <span
-              className={`ml-1 shrink-0 rounded px-1 text-[9px] ${ping.up ? "bg-emerald-900 text-emerald-300" : "bg-red-900 text-red-300"}`}
-              title={ping.up ? t("tree.port_open", { addr: `${ping.host}:${ping.port}` }) : `${ping.host}:${ping.port} ${ping.reason ?? t("tree.closed")}`}
+              className={`ml-1 shrink-0 rounded px-1 text-[9px] ${PING_COLORS[reachLevel(ping.state)]}`}
+              title={`${ping.host}:${ping.port}: ${t(`reach.${ping.state}`)}`}
             >
-              {ping.up ? `${ping.latencyMs} ms` : t("tree.closed")}
+              {ping.state === "online" ? `${ping.latencyMs} ms` : t("tree.closed")}
             </span>
           )}
           {!node.isFolder && (
@@ -334,9 +334,7 @@ export default function TreeView(props: Props) {
             </button>
           )}
           {node.isFolder && (
-            <span className="ml-auto shrink-0 pl-1 text-[10px] tabular-nums text-slate-600" title={t("tree.host_count", { n: props.counts.get(id) ?? 0 })}>
-              {props.counts.get(id) ?? 0}
-            </span>
+            <FolderCount count={props.counts.get(id) ?? 0} health={isOpen ? undefined : props.health.get(id)} />
           )}
           {!node.isFolder && <span className="text-[10px] uppercase text-slate-500">{node.protocol}</span>}
           {node.sftpBadge && (
@@ -373,15 +371,43 @@ export default function TreeView(props: Props) {
   );
 }
 
-/** Small online/offline dot on a host's icon corner. */
+const PING_COLORS = {
+  online: "bg-emerald-900 text-emerald-300",
+  service: "bg-amber-900 text-amber-300",
+  down: "bg-red-900 text-red-300",
+};
+
+/** Hosts below a folder; a closed one also tells how many are online and whether one is not. */
+function FolderCount({ count, health }: { count: number; health: FolderHealth | undefined }) {
+  const answers = health ? health.online + health.service + health.down : 0;
+  const base = "ml-auto shrink-0 pl-1 text-[10px] tabular-nums";
+  if (!health || answers === 0) {
+    return (
+      <span className={`${base} text-slate-600`} title={t("tree.host_count", { n: count })}>
+        {count}
+      </span>
+    );
+  }
+  const parts = [t("tree.sum_online", { n: health.online, total: health.total })];
+  if (health.service > 0) parts.push(t("tree.sum_service", { n: health.service }));
+  if (health.down > 0) parts.push(t("tree.sum_down", { n: health.down }));
+  if (answers < health.total) parts.push(t("tree.sum_unchecked", { n: health.total - answers }));
+  const color = health.down > 0 ? "font-semibold text-red-400" : health.service > 0 ? "font-semibold text-amber-400" : "text-slate-500";
+  return (
+    <span className={`${base} ${color}`} title={parts.join("\n")}>
+      {health.online}/{health.total}
+    </span>
+  );
+}
+
+const DOT_COLORS = { online: "bg-emerald-500", service: "bg-amber-500", down: "bg-red-500" };
+
 /** Online / offline / unknown dot: on the icon corner, or `inline` in a text row. */
 export function StatusDot({ state, inline = false }: { state: HostState | undefined; inline?: boolean }) {
   const known = state && state !== "checking" ? state : null;
-  const color = known ? (known.online ? "bg-emerald-500" : "bg-red-500") : "bg-slate-500";
+  const color = known ? DOT_COLORS[reachLevel(known.state)] : "bg-slate-500";
   const title = known
-    ? known.online
-      ? `${t("tree.online")}${known.latencyMs !== null ? ` (${known.latencyMs} ms)` : ""}`
-      : t("tree.offline")
+    ? `${t(`reach.${known.state}`)}${known.latencyMs !== null ? ` (${known.latencyMs} ms)` : ""}`
     : state === "checking"
       ? t("tree.checking")
       : t("tree.unchecked");

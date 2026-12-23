@@ -5,7 +5,8 @@ import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
-import { StatusDot, type HostState } from "./TreeView";
+import type { HostState } from "../hostCheck";
+import { StatusDot } from "./TreeView";
 
 /** Rows drawn at most; typing more is faster than scrolling further. */
 export const MAX_ROWS = 50;

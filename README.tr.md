@@ -174,7 +174,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 [Gizlilik politikasına](PRIVACY.tr.md) da bakabilirsiniz.
 
 - Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez. Hiçbir şey indirmez veya kurmaz. Ayarlar > Genel'den kapatılabilir.
-- Çevrimiçi/çevrimdışı noktaları için ağaçta görünen hostlara TCP bağlantısı açar. Ayarlar > Genel'den kapatılabilir.
+- Çevrimiçi/çevrimdışı noktaları için kayıtlı hostlara TCP bağlantısı açar, yanıt vermeyenlere ping atar (Windows). Ayarlar > Genel'den kapatılabilir.
 - Arayüzü Microsoft'un WebView2 Runtime bileşeni çizer; onun kendi gizlilik koşulları vardır.
 
 ### Kasanın dışına çıkan dosyalar

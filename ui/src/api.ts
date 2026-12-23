@@ -208,7 +208,8 @@ export type UpdateCheckResult =
 
 export interface HostStatus {
   nodeId: string;
-  online: boolean;
+  /** `port_closed`: the device refused; `port_silent`: it answers ping only. */
+  state: "online" | "port_closed" | "port_silent" | "no_reply" | "name_not_found";
   latencyMs: number | null;
 }
 
@@ -222,9 +223,8 @@ export interface PortResult {
 export interface PingResult {
   host: string;
   port: number;
-  up: boolean;
+  state: HostStatus["state"];
   latencyMs: number | null;
-  reason: string | null;
 }
 
 export interface ImportReport {
@@ -650,8 +650,12 @@ export const api = {
   /** Opens the default browser; refused for anything but the GitHub pages of this project and its developer. */
   openProjectLink: (url: string) => invoke<void>("update_open_link", { url }),
   ping: (id: string) => invoke<PingResult>("node_ping", { id }),
-  /** TCP-probe many connections (15 in parallel, 1.5 s timeout); refused while locked. */
-  probeBatch: (ids: string[]) => invoke<HostStatus[]>("probe_nodes_batch", { ids }),
+  /** Check many hosts side by side; `onStatus` gets each one as soon as it is known. Refused while locked. */
+  probeBatch: (ids: string[], onStatus: (status: HostStatus) => void) => {
+    const channel = new Channel<HostStatus>();
+    channel.onmessage = onStatus;
+    return invoke<void>("probe_nodes_batch", { ids, onStatus: channel });
+  },
   /** TCP connect time of any host and port (footer latency); `null` port = protocol default. */
   probeEndpoint: (protocol: Protocol, host: string, port: number | null) =>
     invoke<{ online: boolean; latencyMs: number | null }>("probe_endpoint", { protocol, host, port }),

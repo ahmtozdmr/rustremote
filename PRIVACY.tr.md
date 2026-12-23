@@ -19,7 +19,7 @@ Parolalar AES-256-GCM ile şifrelenir, anahtar ana parolanızdan türetilir. Uyg
 ## Uygulamanın gönderdikleri
 
 - **Bağlandığınız sunuculara:** bağlantının gerektirdikleri, örneğin o sunucunun kullanıcı adı ve parolası.
-- **Listenizdeki sunuculara:** çevrimiçi olup olmadıklarını görmek için bir TCP bağlantısı. Ayarlar > Genel'den kapatılabilir.
+- **Listenizdeki sunuculara:** çevrimiçi olup olmadıklarını görmek için bir TCP bağlantısı, yanıt gelmezse bir ping. Ayarlar > Genel'den kapatılabilir.
 - **GitHub'a:** günde en fazla bir kez yeni sürüm sorgusu. GitHub, IP adresinizi ve uygulama sürümünü görür ([GitHub gizlilik bildirimi](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). Ayarlar > Genel'den kapatılabilir. Microsoft Store sürümü bu sorguyu yapmaz.
 
 Arayüz, Windows'un bir parçası olan Microsoft Edge WebView2 ile çizilir; onun ayrı bir [gizlilik bildirimi](https://privacy.microsoft.com/privacystatement) vardır. Uygulamayı Microsoft Store'dan kurarsanız Microsoft kurulumla ilgili verileri aynı bildirime göre işler ve geliştiriciye kurulum sayısı ve çökme raporları gibi istatistikler gösterebilir.

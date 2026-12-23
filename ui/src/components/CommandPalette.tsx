@@ -3,7 +3,8 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { fuzzyScore } from "../search";
-import { StatusDot, type HostState } from "./TreeView";
+import type { HostState } from "../hostCheck";
+import { StatusDot } from "./TreeView";
 
 export interface PaletteItem {
   id: string;

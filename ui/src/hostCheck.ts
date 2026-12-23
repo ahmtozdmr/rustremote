@@ -1,0 +1,101 @@
+// When each host is checked again, and what the hosts of a folder add up to.
+// No imports with side effects: also run by `npm --prefix ui test`.
+import type { HostStatus, TreeNode } from "./api";
+
+/** Last result of a host, or `"checking"` while a check the user asked for runs. */
+export type HostState = Pick<HostStatus, "state" | "latencyMs"> | "checking";
+
+/** First wait after a check without an answer; doubles with every further one. */
+const RETRY_MS = 15_000;
+/** Hosts in closed folders only feed the folder's sum. */
+export const HIDDEN_INTERVAL_MS = 300_000;
+/** Hidden hosts under check at a time; the backend runs 64 checks at once. */
+export const HIDDEN_AT_ONCE = 32;
+
+interface CheckRecord {
+  /** Address of the last started check. */
+  target: string;
+  /** End of the last check. */
+  at: number;
+  /** Checks without an answer since the last answer. */
+  fails: number;
+  running: boolean;
+}
+export type CheckRecords = Map<string, CheckRecord>;
+
+export function checkTarget(node: TreeNode): string {
+  return `${node.protocol} ${node.host} ${node.port}`;
+}
+
+export function checkStarted(records: CheckRecords, node: TreeNode): void {
+  const old = records.get(node.id);
+  records.set(node.id, { target: checkTarget(node), at: old?.at ?? 0, fails: old?.fails ?? 0, running: true });
+}
+
+/** Note a result; false = it is about an address the host no longer has (`target`), so ignore it. */
+export function checkEnded(records: CheckRecords, id: string, online: boolean, now: number, target?: string): boolean {
+  const record = records.get(id);
+  if (!record || (target !== undefined && record.target !== target)) return false;
+  records.set(id, { ...record, at: now, fails: online ? 0 : record.fails + 1, running: false });
+  return true;
+}
+
+/** The call ended without a result for these hosts. */
+export function checkFailed(records: CheckRecords, ids: string[], now: number): void {
+  for (const id of ids) if (records.get(id)?.running) checkEnded(records, id, false, now);
+}
+
+/**
+ * Hosts to check now: the visible ones first, then as many hidden ones as there
+ * are places. Silent hosts take the longest, so last time's are asked last.
+ */
+export function dueHosts(nodes: TreeNode[], visible: Iterable<string>, records: CheckRecords, intervalMs: number, now: number): TreeNode[] {
+  const seen = new Set(visible);
+  const isDue = (node: TreeNode): boolean => {
+    const record = records.get(node.id);
+    if (!record || record.target !== checkTarget(node)) return true;
+    if (record.running) return false;
+    const usual = seen.has(node.id) ? intervalMs : Math.max(intervalMs, HIDDEN_INTERVAL_MS);
+    return now - record.at >= (record.fails > 0 ? Math.min(usual, RETRY_MS * 2 ** (record.fails - 1)) : usual);
+  };
+  const hosts = nodes.filter((n) => !n.isFolder && n.host);
+  const hidden = hosts.filter((n) => !seen.has(n.id));
+  const places = HIDDEN_AT_ONCE - hidden.filter((n) => records.get(n.id)?.running).length;
+  const silent = (n: TreeNode) => ((records.get(n.id)?.fails ?? 0) > 0 ? 1 : 0);
+  const due = hosts.filter((n) => seen.has(n.id) && isDue(n)).sort((a, b) => silent(a) - silent(b));
+  return [...due, ...hidden.filter(isDue).slice(0, Math.max(0, places))];
+}
+
+export interface FolderHealth {
+  /** Hosts with an address. */
+  total: number;
+  online: number;
+  /** The device is on, its service does not answer. */
+  service: number;
+  /** No answer, or an unknown name. */
+  down: number;
+}
+
+/** What a dot's colour says. */
+export function reachLevel(state: HostStatus["state"]): "online" | "service" | "down" {
+  if (state === "online") return "online";
+  return state === "port_closed" || state === "port_silent" ? "service" : "down";
+}
+
+/** Check results of the hosts below every folder, subfolders included. */
+export function folderHealth(nodes: TreeNode[], status: Record<string, HostState>): Map<string, FolderHealth> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const sums = new Map<string, FolderHealth>();
+  for (const node of nodes) if (node.isFolder) sums.set(node.id, { total: 0, online: 0, service: 0, down: 0 });
+  for (const node of nodes) {
+    if (node.isFolder || !node.host) continue;
+    const state = status[node.id];
+    for (let cur = node.parent; cur; cur = byId.get(cur)?.parent ?? null) {
+      const sum = sums.get(cur);
+      if (!sum) continue;
+      sum.total += 1;
+      if (state && state !== "checking") sum[reachLevel(state.state)] += 1;
+    }
+  }
+  return sums;
+}
