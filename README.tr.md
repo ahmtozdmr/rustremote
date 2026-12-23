@@ -295,12 +295,12 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 ### CSV biçimi
 
 ```csv
-name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
-Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
-App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page,firewall
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
 ```
 
-`folder` alanındaki `/` klasör düzeyidir. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
+`folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
 
 ## Lisans
 

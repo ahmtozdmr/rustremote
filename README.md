@@ -295,12 +295,12 @@ Errors are written to `logs\app.log` in the data directory (up to 5 MB, two olde
 ### CSV format
 
 ```csv
-name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
-Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
-App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page,firewall
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
 ```
 
-A `/` in the `folder` field separates folder levels. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
+A `/` in the `folder` field separates folder levels; several tags are separated by `|`. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
 
 ## License
 
