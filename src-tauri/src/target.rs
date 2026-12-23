@@ -1,6 +1,7 @@
 //! Connection targets: saved tree nodes or ad-hoc Quick Connect endpoints,
 //! resolved into everything a protocol needs (secrets included).
 
+use rustremote_core::management::page_url;
 use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
 use rustremote_core::{ConnectionTree, DeviceLogin, NodeKind, Protocol, ResolvedSettings};
 use rustremote_storage::Vault;
@@ -10,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
-use crate::login::{adhoc_login, node_login, Login};
+use crate::login::{adhoc_login, node_login, page_login, Login};
 
 /// What the UI asks to open.
 #[derive(Debug, Clone, Deserialize)]
@@ -20,6 +21,9 @@ pub enum TargetDto {
     Node {
         /// Node id.
         id: String,
+        /// Its management page instead of the connection itself.
+        #[serde(default)]
+        management: bool,
     },
     /// Quick Connect: not saved; inherits the tree defaults.
     Adhoc {
@@ -34,6 +38,16 @@ pub enum TargetDto {
         /// Optional password (never stored).
         password: Option<String>,
     },
+}
+
+impl TargetDto {
+    /// The saved connection `id`.
+    pub fn node(id: String) -> Self {
+        Self::Node {
+            id,
+            management: false,
+        }
+    }
 }
 
 /// Login typed at the connect prompt, used for this one connection only.
@@ -181,7 +195,7 @@ fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> App
 /// Resolve a saved connection of a tree that is loaded already, for work on
 /// many hosts. Fails like [`resolve_with`] when the device list needs a choice.
 pub fn resolve_node(vault: &Vault, tree: &ConnectionTree, id: String) -> AppResult<Endpoint> {
-    let mut endpoint = resolve_in(vault, tree, TargetDto::Node { id }, None)?;
+    let mut endpoint = resolve_in(vault, tree, TargetDto::node(id), None)?;
     endpoint.need_choice()?;
     Ok(endpoint)
 }
@@ -201,7 +215,7 @@ fn resolve_in(
         Ok(login)
     };
     match target {
-        TargetDto::Node { id } => {
+        TargetDto::Node { id, management } => {
             let id = parse_id(&id)?;
             let node = tree
                 .get(id)
@@ -209,6 +223,18 @@ fn resolve_in(
             let NodeKind::Connection(conn) = &node.kind else {
                 return Err(AppError::Invalid("node is a folder".into()));
             };
+            if management {
+                let resolved = tree.resolve_settings(id)?;
+                let url = resolved
+                    .management
+                    .as_deref()
+                    .and_then(|page| page_url(&conn.host, page))
+                    .ok_or(AppError::ManagementAddress)?;
+                let login = choose(page_login(vault, tree, id, &url)?)?;
+                let mut endpoint = from_login(login, url, Protocol::Web.default_port());
+                endpoint.web_auto_login = true;
+                return Ok(endpoint);
+            }
             let login = choose(node_login(vault, tree, id)?)?;
             let port = conn.effective_port(login.resolved.protocol);
             Ok(from_login(login, conn.host.clone(), port))
@@ -367,7 +393,7 @@ mod tests {
             .unwrap();
         vault.save_tree(&tree).unwrap();
 
-        let ep = resolve(&vault, TargetDto::Node { id: id.to_string() }).unwrap();
+        let ep = resolve(&vault, TargetDto::node(id.to_string())).unwrap();
         assert_eq!(ep.username.as_deref(), Some("admin"));
         assert_eq!(ep.domain.as_deref(), Some("BRANCH"));
         assert_eq!(

@@ -9,7 +9,7 @@ import { useNativeRdp } from "../platform";
 import { folderChoices, hostsOf, tally } from "../selection";
 import { draftTags, knownTags, type TagDraft } from "../tags";
 import TagInput from "./TagInput";
-import { ColorPicker, IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** Names listed under "affected hosts". */
 const LISTED = 300;
@@ -102,6 +102,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     web_engine: has("web"),
     web_ignore_cert_errors: has("web"),
     web_auto_login: has("web"),
+    management: has("ssh", "sftp"),
   };
   const fields = [...ticked].filter((f) => shown[f]);
 
@@ -110,7 +111,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     fields.some((f) => {
       const v = values[f];
       if (!v || v === "inherit") return !v;
-      if (f === "username" || f === "domain" || f === "panel") return !String(v.value ?? "").trim();
+      if (f === "username" || f === "domain" || f === "panel" || f === "management") return !String(v.value ?? "").trim();
       return f === "ssh_auth" && typeof v.value === "object" && !(v.value as { private_key: { path: string } }).private_key.path.trim();
     }) ||
     (port !== null && port !== "default" && !/^[1-9]\d{0,4}$/.test(port)) ||
@@ -276,6 +277,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
           {field("ssh_auth", t("editor.ssh_auth"), "password", (v, set) => <SshAuthInput value={v} onChange={set} />)}
           {field("sftp_access", "SFTP", "auto", (v, set) => <Select value={v} options={["auto", "on", "off"]} onChange={set} />)}
           {field("auto_open_sftp", t("editor.auto_sftp"), true, toggle(t("editor.auto_sftp_toggle")))}
+          {field("management", t("management.menu"), "proxmox", (v, set) => <ManagementInput value={v} onChange={set} />)}
           {field("rdp_mode", t("editor.rdp_mode"), "embedded", (v, set) => <Select value={v} options={rdpModes(nativeRdp, v)} onChange={set} />)}
           {field("rdp_resolution", t("editor.resolution"), "fit_to_window", (v, set) => <ResolutionInput value={v} onChange={set} />)}
           {field("rdp_no_nla", t("editor.rdp_security"), false, (v, set) => <Toggle value={!v} onChange={(on) => set(!on)} text={t("editor.nla")} />)}

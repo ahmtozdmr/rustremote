@@ -2,6 +2,7 @@
 
 use rustremote_core::colors::clean_color;
 use rustremote_core::icons::normalize_icon;
+use rustremote_core::management::clean_management;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
     Connection, ConnectionTree, Inheritable, NodeId, NodeKind, Protocol, ResolvedSettings, Settings,
@@ -221,6 +222,41 @@ fn apply_password(
     Ok(())
 }
 
+/// Trim the management page and refuse an address no page can have.
+pub(crate) fn check_management(settings: &mut Settings) -> AppResult<()> {
+    if clean_management(&mut settings.management) {
+        Ok(())
+    } else {
+        Err(AppError::ManagementAddress)
+    }
+}
+
+/// Set the management page of a host or folder; hosts take over the one of
+/// their folder.
+#[tauri::command]
+pub async fn node_set_management(
+    id: String,
+    management: Inheritable<Option<String>>,
+    state: State<'_, AppState>,
+) -> AppResult<TreeDto> {
+    let id = parse_id(&id)?;
+    let mut settings = Settings {
+        management,
+        ..Settings::default()
+    };
+    check_management(&mut settings)?;
+    with_vault(state.vault_slot(), move |vault| {
+        let mut tree = vault.load_tree()?;
+        let node = tree
+            .get_mut(id)
+            .ok_or(AppError::Invalid("node not found".into()))?;
+        node.settings_mut().management = settings.management;
+        vault.save_tree(&tree)?;
+        Ok(TreeDto::from_tree(&tree))
+    })
+    .await
+}
+
 fn clean_name(name: &str) -> AppResult<String> {
     let name = name.trim();
     if name.is_empty() {
@@ -320,6 +356,7 @@ pub async fn node_create(
         let mut tree = vault.load_tree()?;
         let mut settings = input.settings.clone();
         clean_color(&mut settings.color);
+        check_management(&mut settings)?;
         apply_password(vault, &Settings::default(), &mut settings, &input.password)?;
         let id = if is_folder {
             let id = tree.add_folder(parent, name)?;
@@ -381,6 +418,7 @@ fn update_node(vault: &mut Vault, id: NodeId, input: NodeInput) -> AppResult<Con
     let previous = current.settings().clone();
     let mut settings = input.settings.clone();
     clean_color(&mut settings.color);
+    check_management(&mut settings)?;
     apply_password(vault, &previous, &mut settings, &input.password)?;
     let node = tree
         .get_mut(id)

@@ -23,7 +23,7 @@ import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
 import { draftTags, type TagDraft } from "../tags";
 import TagInput from "./TagInput";
-import { ColorPicker, IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
 export type EditorTarget =
@@ -204,6 +204,13 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
   const protocol = s.protocol === "inherit" ? inh.protocol : s.protocol.value;
   const isFolder = detail.isFolder;
   const show = (...ps: Protocol[]) => isFolder || ps.includes(protocol);
+
+  const management = !s.management || s.management === "inherit" ? inh.management : s.management.value;
+  const certificate = (
+    <Field label={t("editor.certificate")} value={s.web_ignore_cert_errors} inherited={inh.web_ignore_cert_errors} fallback={false} onChange={set("web_ignore_cert_errors")}>
+      {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.ignore_cert")} />}
+    </Field>
+  );
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -468,6 +475,15 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 <Field label={t("editor.auto_sftp")} value={s.auto_open_sftp} inherited={inh.auto_open_sftp} fallback={false} onChange={set("auto_open_sftp")}>
                   {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_sftp_toggle")} />}
                 </Field>
+                <Field<string | null> label={t("management.menu")} value={s.management ?? "inherit"} inherited={inh.management ?? null} fallback={null} onChange={set("management")}>
+                  {(v, setV) => (
+                    <>
+                      <ManagementInput value={v} onChange={setV} none />
+                      <p className="mt-1 text-xs text-slate-500">{t("management.hint")}</p>
+                    </>
+                  )}
+                </Field>
+                {!isFolder && management && certificate}
               </>
             )}
 
@@ -499,9 +515,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 <Field<WebEngine> label={t("editor.web_engine")} value={s.web_engine} inherited={inh.web_engine} fallback="embedded_web_view" onChange={set("web_engine")}>
                   {(v, setV) => <Select<WebEngine> value={v} options={["embedded_web_view", "external_chrome"]} onChange={setV} />}
                 </Field>
-                <Field label={t("editor.certificate")} value={s.web_ignore_cert_errors} inherited={inh.web_ignore_cert_errors} fallback={false} onChange={set("web_ignore_cert_errors")}>
-                  {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.ignore_cert")} />}
-                </Field>
+                {certificate}
                 <Field label={t("editor.auto_login")} value={s.web_auto_login} inherited={inh.web_auto_login} fallback={false} onChange={set("web_auto_login")}>
                   {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_login_toggle")} />}
                 </Field>

@@ -148,6 +148,7 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
     state.stop_bulk_run();
     state.close_all().await;
     state.set_bulk_undo(None);
+    state.set_inventory(None);
     crate::commands::native_rdp::close_all(&app, &state).await;
     crate::state::with_vault(state.vault_slot(), |vault| {
         vault.lock();

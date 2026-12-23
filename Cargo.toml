@@ -8,6 +8,7 @@ members = [
     "crates/proto-ssh",
     "crates/proto-rdp",
     "crates/proto-vnc",
+    "crates/proxmox",
     "src-tauri",
 ]
 # Exclude src-tauri by default so headless WSL Debian 13 builds/tests target core crates only.
@@ -20,6 +21,7 @@ default-members = [
     "crates/proto-ssh",
     "crates/proto-rdp",
     "crates/proto-vnc",
+    "crates/proxmox",
 ]
 
 [workspace.package]
@@ -37,6 +39,7 @@ rustremote-storage = { path = "crates/storage" }
 rustremote-proto-ssh = { path = "crates/proto-ssh" }
 rustremote-proto-rdp = { path = "crates/proto-rdp" }
 rustremote-proto-vnc = { path = "crates/proto-vnc" }
+rustremote-proxmox = { path = "crates/proxmox" }
 rustremote-importer = { path = "crates/importer" }
 
 # Core dependencies (Phase 1)
@@ -118,6 +121,10 @@ tauri-plugin-dialog = "2"
 # Update check: rustls with the ring provider (as in the RDP client) and the system proxy.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Proxmox import: certificate check of the operating system, and the fingerprint of a self-signed one;
+# the versions reqwest and russh already use.
+rustls-platform-verifier = "0.7"
+sha2 = "0.11"
 
 [profile.release]
 codegen-units = 1

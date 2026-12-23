@@ -7,6 +7,7 @@ use rustremote_core::bulk::BulkUndo;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_vnc::VncSession;
+use rustremote_proxmox::Inventory;
 use rustremote_storage::Vault;
 use tokio::sync::{oneshot, watch, Mutex as AsyncMutex};
 use uuid::Uuid;
@@ -76,6 +77,7 @@ pub struct AppState {
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
     bulk_run: Mutex<Option<watch::Sender<bool>>>,
+    inventory: Mutex<Option<(Uuid, Inventory)>>,
 }
 
 /// Where the answers to the questions of an SSH login go.
@@ -155,6 +157,24 @@ impl AppState {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// Keep the Proxmox inventory shown in the import window.
+    pub fn set_inventory(&self, inventory: Option<(Uuid, Inventory)>) {
+        *self
+            .inventory
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = inventory;
+    }
+
+    /// The inventory `id`, unless another one was read since.
+    pub fn inventory(&self, id: Uuid) -> Option<Inventory> {
+        let kept = self
+            .inventory
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (known, inventory) = kept.as_ref()?;
+        (*known == id).then(|| inventory.clone())
     }
 
     /// Held while an automatic or "back up now" run writes its file.

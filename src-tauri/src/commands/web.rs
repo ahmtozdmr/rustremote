@@ -299,7 +299,8 @@ pub async fn web_embed_open(
     state: State<'_, AppState>,
 ) -> AppResult<String> {
     let owner = match &target {
-        TargetDto::Node { id } => Some(id.clone()),
+        TargetDto::Node { id, management } if *management => Some(format!("{id}/management")),
+        TargetDto::Node { id, .. } => Some(id.clone()),
         TargetDto::Adhoc { .. } => None,
     };
     let ep = with_vault(state.vault_slot(), move |vault| {
@@ -481,7 +482,7 @@ fn auto_login_script(username: Option<&str>, password: Option<&str>) -> Option<Z
     let pass = Zeroizing::new(serde_json::to_string(password).ok()?);
     let mut script = Zeroizing::new(String::with_capacity(AUTO_LOGIN_JS.len() + 64));
     script.push('(');
-    script.push_str(AUTO_LOGIN_JS);
+    script.push_str(AUTO_LOGIN_JS.trim_end());
     script.push_str(")(");
     script.push_str(&user);
     script.push(',');
@@ -490,47 +491,9 @@ fn auto_login_script(username: Option<&str>, password: Option<&str>) -> Option<Z
     Some(script)
 }
 
-/// Finds the visible password field, the nearest preceding user/email field
-/// and the submit button; sets values through the native setter and fires
-/// `input`/`change` so React/Vue/Angular forms see them. Submits at most once
-/// per browser session per host to avoid lockouts after a wrong password.
-const AUTO_LOGIN_JS: &str = r#"function (u, p) {
-  if (window.__rustremoteAutoLogin) return;
-  window.__rustremoteAutoLogin = true;
-  var KEY = "__rustremote_autologin_" + location.host;
-  try { if (sessionStorage.getItem(KEY)) return; } catch (e) {}
-  function shown(el) { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
-  function setVal(el, v) {
-    var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
-    if (d && d.set) d.set.call(el, v); else el.value = v;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-  function attempt() {
-    var pass = Array.prototype.filter.call(document.querySelectorAll('input[type="password"]'), shown)[0];
-    if (!pass) return false;
-    var scope = pass.form || document;
-    var sel = 'input[type="text"],input[type="email"],input[name*="user" i],input[id*="user" i],input[name*="login" i],input:not([type])';
-    var users = Array.prototype.filter.call(scope.querySelectorAll(sel), function (e) {
-      return e !== pass && shown(e) && !e.disabled && !e.readOnly &&
-        (e.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING);
-    });
-    var user = users[users.length - 1];
-    if (user && u) setVal(user, u);
-    setVal(pass, p);
-    try { sessionStorage.setItem(KEY, "1"); } catch (e) {}
-    setTimeout(function () {
-      var btn = scope.querySelector('button[type="submit"],input[type="submit"]') ||
-        Array.prototype.filter.call(scope.querySelectorAll('button:not([type="button"]),[role="button"]'), shown)[0];
-      if (btn) btn.click();
-      else if (pass.form && pass.form.requestSubmit) pass.form.requestSubmit();
-    }, 200);
-    return true;
-  }
-  if (attempt()) return;
-  var tries = 0;
-  var timer = setInterval(function () { if (attempt() || ++tries > 40) clearInterval(timer); }, 250);
-}"#;
+/// Finds the login form, fills it in and submits it, at most once per browser
+/// session and host, so that a wrong password locks no account.
+const AUTO_LOGIN_JS: &str = include_str!("web_login.js");
 
 #[cfg(test)]
 mod tests {

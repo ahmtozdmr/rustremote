@@ -131,7 +131,7 @@ async fn open_locked(
     state: &State<'_, AppState>,
 ) -> AppResult<NativeOpened> {
     let owner = match &target {
-        TargetDto::Node { id } => Some(id.clone()),
+        TargetDto::Node { id, .. } => Some(id.clone()),
         TargetDto::Adhoc { .. } => None,
     };
     let config = crate::commands::display::rdp_config(target, login, state).await?;

@@ -47,7 +47,7 @@ impl CancelFlag {
     }
 
     /// Resolves once the flag is cancelled.
-    async fn cancelled(&self) {
+    pub async fn cancelled(&self) {
         // Cannot fail: `self` keeps the sender alive.
         let _ = self.0.subscribe().wait_for(|stop| *stop).await;
     }

@@ -144,7 +144,7 @@ pub async fn smb_open_share(
     let share = Share::parse(&share)?;
     let typed = one_time_creds.and_then(SmbLogin::typed);
     let target = match node_id {
-        Some(id) => TargetDto::Node { id },
+        Some(id) => TargetDto::node(id),
         None => {
             let (protocol, username, password) = quick_connect
                 .map_or((Protocol::Ssh, None, None), |q| {

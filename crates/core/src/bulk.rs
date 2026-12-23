@@ -37,6 +37,7 @@ pub enum BulkField {
     WebEngine,
     WebIgnoreCertErrors,
     WebAutoLogin,
+    Management,
 }
 
 impl BulkField {
@@ -51,7 +52,9 @@ impl BulkField {
             | Self::RdpResolution
             | Self::RdpNoNla
             | Self::RdpNoSound => protocol == Rdp,
-            Self::SshAuth | Self::AutoOpenSftp => matches!(protocol, Ssh | Sftp),
+            Self::SshAuth | Self::AutoOpenSftp | Self::Management => {
+                matches!(protocol, Ssh | Sftp)
+            }
             Self::SftpAccess => protocol == Ssh,
             Self::VncViewOnly => protocol == Vnc,
             Self::WebEngine | Self::WebIgnoreCertErrors | Self::WebAutoLogin => protocol == Web,
@@ -86,6 +89,7 @@ impl BulkField {
                 set(&from.web_ignore_cert_errors, &mut to.web_ignore_cert_errors)
             }
             Self::WebAutoLogin => set(&from.web_auto_login, &mut to.web_auto_login),
+            Self::Management => set(&from.management, &mut to.management),
         }
     }
 

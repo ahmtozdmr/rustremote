@@ -9,7 +9,8 @@ export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web";
 
 /** What to open: a saved node or an unsaved Quick Connect endpoint. */
 export type Target =
-  | { kind: "node"; id: string }
+  /** `management`: the host's management page instead of its connection. */
+  | { kind: "node"; id: string; management?: boolean }
   | {
       kind: "adhoc";
       protocol: Protocol;
@@ -66,6 +67,11 @@ export interface TreeNode {
   color: string | null;
   /** The colour (or "no colour") is set on this node itself. */
   ownColor: boolean;
+  /** Management page of an SSH host: an id of `management.ts` or an address. */
+  management: string | null;
+  managementUrl: string | null;
+  /** Set on this node, not taken from a folder above. */
+  ownManagement: boolean;
   /** Tags, those of the folders above included. */
   tags: string[];
   /** Tags set on this node itself. */
@@ -500,6 +506,8 @@ export interface Settings {
   web_engine: Inh<WebEngine>;
   web_ignore_cert_errors: Inh<boolean>;
   web_auto_login: Inh<boolean>;
+  /** Missing in data from older versions. */
+  management?: Inh<string | null>;
   panel: Inh<string | null>;
   /** Missing in data from older versions. */
   color?: Inh<string | null>;
@@ -522,6 +530,7 @@ export interface ResolvedSettings {
   web_engine: WebEngine;
   web_ignore_cert_errors: boolean;
   web_auto_login: boolean;
+  management?: string | null;
   panel: string | null;
   color?: string | null;
 }
@@ -644,7 +653,68 @@ async function cancellable<T>(signal: AbortSignal, run: (transferId: string) => 
   }
 }
 
+/** A stored login for a Proxmox address; without an id it is the one of the SSH host. */
+export interface ProxmoxLogins {
+  logins: { id: string | null; username: string; token: boolean }[];
+  /** The vault has a master password, so a login can be saved. */
+  protected: boolean;
+}
+
+export type ProxmoxLoginChoice = { kind: "device"; id: string } | { kind: "host" } | { kind: "typed"; username: string; secret: string; save: boolean };
+
+export interface ProxmoxUpdate {
+  from: string;
+  to: string;
+}
+
+/** A node or guest of Proxmox and how it stands to the tree. */
+export interface ProxmoxRow {
+  key: string;
+  kind: "node" | "vm" | "container";
+  name: string;
+  node: string;
+  vmid: number | null;
+  running: boolean;
+  windows: boolean;
+  os: string;
+  addresses: string[];
+  noAddress: "stopped" | "no_agent" | "denied" | "unknown" | null;
+  tags: string[];
+  status: "new" | "deleted" | "exists" | "same" | "changed";
+  id: string | null;
+  path: string | null;
+  rename: ProxmoxUpdate | null;
+  readdress: ProxmoxUpdate | null;
+}
+
+export interface ProxmoxInventory {
+  id: string;
+  name: string;
+  rows: ProxmoxRow[];
+  gone: { id: string; path: string }[];
+  templates: number;
+  folder: string | null;
+}
+
+export interface ProxmoxSelection {
+  target: { folder: string } | { new: string };
+  /** Name of the folder for the guests. */
+  guests: string;
+  add: { key: string; host: string }[];
+  rename: string[];
+  readdress: string[];
+  tags: boolean;
+}
+
 export const api = {
+  proxmoxLogins: (address: string) => invoke<ProxmoxLogins>("proxmox_logins", { address }),
+  proxmoxFetch: (request: { address: string; login: ProxmoxLoginChoice; trust: string | null }, onProgress: (p: { done: number; total: number }) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => {
+      const channel = new Channel<{ done: number; total: number }>();
+      channel.onmessage = onProgress;
+      return invoke<ProxmoxInventory>("proxmox_fetch", { request, transferId, onProgress: channel });
+    }),
+  proxmoxApply: (id: string, selection: ProxmoxSelection) => invoke<{ tree: Tree; added: number; updated: number }>("proxmox_apply", { id, selection }),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   vaultCreate: (password: string) => invoke<VaultStatus>("vault_create", { password }),
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
@@ -718,6 +788,7 @@ export const api = {
   /** `"inherit"` = the colour of the folder, `{ value: null }` = none. */
   /** Resolves to null when the host already opens that way. */
   setRdpMode: (id: string, mode: RdpMode) => invoke<Tree | null>("node_set_rdp_mode", { id, mode }),
+  setManagement: (id: string, management: Inh<string | null>) => invoke<Tree>("node_set_management", { id, management }),
   setColor: (id: string, color: Inh<string | null>) => invoke<Tree>("node_set_color", { id, color }),
   /** Replace the tags of the node itself. */
   setTags: (id: string, tags: string[]) => invoke<Tree>("node_set_tags", { id, tags }),
@@ -902,6 +973,13 @@ const ERROR_TEXT: Record<string, string> = {
   file_changed: "error.file_changed",
   bulk_run_busy: "error.bulk_run_busy",
   host_changed: "error.host_changed",
+  management_address: "error.management_address",
+  proxmox_login: "error.proxmox_login",
+  proxmox_second_factor: "error.proxmox_second_factor",
+  proxmox_denied: "error.proxmox_denied",
+  proxmox_not: "error.proxmox_not",
+  proxmox_no_folder: "error.proxmox_no_folder",
+  proxmox_unreachable: "error.proxmox_unreachable",
   invalid_ports: "error.invalid_ports",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
@@ -940,7 +1018,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$/;
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$|^proxmox_(not|unreachable)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

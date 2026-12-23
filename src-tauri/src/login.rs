@@ -4,7 +4,7 @@
 //! folder's, for RDP the domain list (Settings > Default credentials), then the
 //! tree defaults.
 
-use rustremote_core::device_passwords::{find_device_login, DeviceMatch};
+use rustremote_core::device_passwords::{find_device_login, Address, DeviceMatch};
 use rustremote_core::domain_credentials::{find_domain_credential, DomainMatch};
 use rustremote_core::protocol::SshAuthMethod;
 use rustremote_core::settings::CredentialRef;
@@ -325,6 +325,59 @@ pub fn node_login(vault: &impl LoginStore, tree: &ConnectionTree, id: NodeId) ->
     Ok(login)
 }
 
+/// Login for the management page at `url` of the saved SSH host `id`.
+///
+/// The device list comes first, with its rows for web pages: the user of the
+/// SSH connection when it is among them, else the only one or a choice. A page
+/// on the host's own address falls back to the login of the connection, which is
+/// the same account on Proxmox, ESXi or a firewall. Another address, or a page
+/// without encryption, never gets that password: the page asks.
+pub fn page_login(
+    vault: &impl LoginStore,
+    tree: &ConnectionTree,
+    id: NodeId,
+    url: &str,
+) -> AppResult<Login> {
+    let ssh = node_login(vault, tree, id)?;
+    let own_address = match tree.get(id).map(|node| &node.kind) {
+        Some(NodeKind::Connection(conn)) => Address::parse(&conn.host) == Address::parse(url),
+        _ => false,
+    };
+    let encrypted = !url.trim_start().to_ascii_lowercase().starts_with("http:");
+    let mut login = Login::new(tree.resolve_settings(id)?);
+    login.resolved.protocol = Protocol::Web;
+    login.resolved.username = None;
+    login.resolved.domain = None;
+    let entries = vault.device_logins()?;
+    let user = ssh.resolved.username.as_deref();
+    let found = match find_device_login(&entries, url, Protocol::Web, user) {
+        DeviceMatch::OtherUser(_) => find_device_login(&entries, url, Protocol::Web, None),
+        found => found,
+    };
+    match found {
+        DeviceMatch::Found(entry) => {
+            login.take_device(vault, entry)?;
+            if login.resolved.username.is_none() && own_address {
+                // The device only has a password.
+                login.resolved.username = ssh.resolved.username;
+            }
+        }
+        DeviceMatch::Choose(found) | DeviceMatch::OtherUser(found) => {
+            login.choices = found.into_iter().cloned().collect();
+        }
+        // A passphrase of a key file is no password.
+        DeviceMatch::None if own_address && encrypted && !uses_key(&ssh.resolved) => {
+            login.resolved.username = ssh.resolved.username;
+            login.password = ssh.password;
+            login.source = ssh.source;
+            login.entry = ssh.entry;
+            login.choices = ssh.choices;
+        }
+        DeviceMatch::None => {}
+    }
+    Ok(login)
+}
+
 /// Login of an unsaved Quick Connect target. `resolved` holds the tree defaults.
 pub fn adhoc_login(
     vault: &impl LoginStore,
@@ -425,6 +478,67 @@ mod tests {
                 login.miss,
             )
         }
+    }
+
+    #[test]
+    fn a_page_uses_the_web_entry_and_a_foreign_one_never_the_ssh_password() {
+        let mut f = Fixture::new("192.0.2.5");
+        let host = f.host;
+        let own = f.password("own");
+        *f.set(host) = Settings {
+            username: text("root"),
+            credential: own,
+            ..Settings::default()
+        };
+        let page = |f: &Fixture, url: &str| {
+            let login = page_login(&f.vault, &f.tree, f.host, url).unwrap();
+            let users: Vec<_> = login.choices.iter().map(|e| e.username.as_str()).collect();
+            format!(
+                "{}:{} {}",
+                login.resolved.username.unwrap_or_default(),
+                login.password.as_deref().map_or("", String::as_str),
+                users.join(",")
+            )
+        };
+        let (here, bmc) = ("https://192.0.2.5:8006/", "https://192.0.2.9/");
+        assert_eq!(page(&f, here), "root:own-pw ");
+        assert_eq!(page(&f, bmc), ": ");
+        // SSH protects the password on its way; plain http would not.
+        assert_eq!(page(&f, "http://192.0.2.5:81/"), ": ");
+
+        let mut add = |ip: &str, user: &str| {
+            let web = Some(LoginProtocol::Web);
+            let entry = DeviceLogin::checked(Uuid::new_v4(), ip, "", web, user).unwrap();
+            let password = Some(SecretString::new(format!("{user}-pw")));
+            f.vault
+                .update_device_logins(&[(entry, password)], &[])
+                .unwrap();
+        };
+        add("192.0.2.5", "monitor@pve!rr");
+        add("192.0.2.9", "calvin");
+        add("192.0.2.5", "root@pam");
+        assert_eq!(page(&f, here), "root@pam:root@pam-pw ");
+        assert_eq!(page(&f, bmc), "calvin:calvin-pw ");
+        // Two users: a choice, unless one is the user of the connection.
+        let web = Some(LoginProtocol::Web);
+        let web = DeviceLogin::checked(Uuid::new_v4(), "192.0.2.5", "", web, "oper").unwrap();
+        let password = Some(SecretString::new("oper-pw"));
+        f.vault
+            .update_device_logins(&[(web, password)], &[])
+            .unwrap();
+        assert_eq!(page(&f, here), ": oper,root@pam");
+        f.set(host).username = text("oper");
+        assert_eq!(page(&f, here), "oper:oper-pw ");
+
+        // The passphrase of a key file is not sent to the page.
+        let ids: Vec<Uuid> = Vault::device_logins(&f.vault)
+            .unwrap()
+            .iter()
+            .map(|e| e.id)
+            .collect();
+        f.vault.update_device_logins(&[], &ids).unwrap();
+        f.set(host).ssh_auth = Inheritable::Value(SshAuthMethod::PrivateKey { path: "k".into() });
+        assert_eq!(page(&f, here), ": ");
     }
 
     #[test]

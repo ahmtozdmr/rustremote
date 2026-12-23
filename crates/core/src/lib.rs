@@ -15,6 +15,7 @@ pub mod health;
 pub mod icons;
 pub mod id;
 pub mod inherit;
+pub mod management;
 pub mod ports;
 pub mod protocol;
 pub mod settings;

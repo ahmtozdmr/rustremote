@@ -1,6 +1,7 @@
 //! Flat data transfer objects exchanged with the React UI.
 
 use rustremote_core::colors::normalize_color;
+use rustremote_core::management::page_url;
 use rustremote_core::{ConnectionTree, NodeKind, Protocol};
 use serde::Serialize;
 
@@ -40,6 +41,12 @@ pub struct TreeNodeDto {
     pub color: Option<String>,
     /// The colour (or "no colour") is set on this node, not taken from above.
     pub own_color: bool,
+    /// Effective management page (SSH hosts).
+    pub management: Option<String>,
+    /// Address of that page.
+    pub management_url: Option<String>,
+    /// The management page is set on this node, not taken from above.
+    pub own_management: bool,
     /// Shown in the Favorites section.
     pub is_favorite: bool,
     /// Tags, those of the folders above included.
@@ -101,6 +108,12 @@ impl TreeDto {
                         .map(str::to_owned),
                     color: resolved.color.as_deref().and_then(normalize_color),
                     own_color: !node.settings().color.is_inherit(),
+                    management_url: match (&node.kind, &resolved.management) {
+                        (NodeKind::Connection(conn), Some(page)) => page_url(&conn.host, page),
+                        _ => None,
+                    },
+                    management: resolved.management.clone(),
+                    own_management: !node.settings().management.is_inherit(),
                     is_favorite: node.is_favorite,
                     tags: tree.effective_tags(node.id).unwrap_or_default(),
                     own_tags: node.tags.clone(),
