@@ -203,6 +203,7 @@ pub fn run() {
             commands::sftp::sftp_list,
             commands::sftp::sftp_realpath,
             commands::sftp::sftp_mkdir,
+            commands::sftp::sftp_ensure_dir,
             commands::sftp::sftp_create_file,
             commands::sftp::sftp_read_text_file,
             commands::sftp::sftp_write_text_file,

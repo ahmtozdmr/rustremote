@@ -16,6 +16,7 @@ import {
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { isFileName } from "../fileName";
+import { readFolder, uploadFolder } from "../folderUpload";
 import { t } from "../i18n";
 import { transfers as registry } from "../transfers";
 import { formatSize, idleRate, percent, startRate, updateRate, type Rate } from "../transferRate";
@@ -46,24 +47,31 @@ function localJoin(dir: string, name: string): string {
   return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
 }
 
+/** `files` is known for folders only. */
+type Progress = TransferProgress & { files?: { done: number; total: number } };
+
 interface Transfer {
   id: number;
   label: string;
-  progress: TransferProgress;
+  progress: Progress;
   rate: Rate;
   done: boolean;
   /** Stops the transfer. */
   stop: AbortController;
   stopping?: boolean;
   cancelled?: boolean;
+  /** Files of a folder that were there already and stay as they are. */
+  skipped?: number;
   error?: string;
 }
 
 let transferSeq = 0;
 
 /** Until the size is known and nothing has arrived there is nothing to count. */
-function progressText({ progress: { transferred, total }, rate }: Transfer): string {
-  return total === null && transferred === 0 ? t("sftp.preparing") : transferText(transferred, total, rate);
+function progressText({ progress: { transferred, total, files }, rate }: Transfer): string {
+  if (total === null && transferred === 0) return t("sftp.preparing");
+  const text = transferText(transferred, total, rate);
+  return files ? `${t("sftp.file_count", files)} \u00b7 ${text}` : text;
 }
 
 
@@ -146,7 +154,7 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
   }, [sessionId, load]);
 
   const track = useCallback(
-    async (label: string, run: (onProgress: (p: TransferProgress) => void, signal: AbortSignal) => Promise<number>, refresh: boolean) => {
+    async (label: string, run: (onProgress: (p: Progress) => void, signal: AbortSignal, note: (patch: Pick<Transfer, "skipped">) => void) => Promise<number>, refresh: boolean) => {
       const id = ++transferSeq;
       const stop = new AbortController();
       setTransfers((prev) => [...prev, { id, label, stop, progress: { transferred: 0, total: null }, rate: startRate(Date.now()), done: false }]);
@@ -154,9 +162,9 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
         setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
       try {
         stop.signal.addEventListener("abort", () => update({ stopping: true }));
-        const onProgress = (progress: TransferProgress) =>
+        const onProgress = (progress: Progress) =>
           setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, progress, rate: updateRate(t.rate, progress.transferred, Date.now()) } : t)));
-        const bytes = await registry.run(tabKey, "sftp", stop, (signal) => run(onProgress, signal));
+        const bytes = await registry.run(tabKey, "sftp", stop, (signal) => run(onProgress, signal, update));
         update({ done: true, progress: { transferred: bytes, total: bytes } });
         if (refresh && cwdRef.current) await load(cwdRef.current);
       } catch (err) {
@@ -197,6 +205,47 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
     [sessionId, track, mayWrite],
   );
 
+  const uploadDroppedFolder = useCallback(
+    async (entry: FileSystemDirectoryEntry, dir: string) => {
+      await track(
+        `\u2191 ${entry.name}/`,
+        async (onProgress, signal, note) => {
+          const folder = await readFolder(entry, signal);
+          const result = await uploadFolder(
+            folder,
+            dir,
+            {
+              ensureDir: (path) => api.sftpEnsureDir(sessionId, path),
+              fileNames: async (path) => (await api.sftpList(sessionId, path)).filter((e) => !e.is_dir).map((e) => e.name),
+              mayOverwrite: async (paths) => {
+                const policy = prefsRef.current.overwrite;
+                if (policy !== "ask") return policy === "overwrite";
+                return ask(t("sftp.exists_many", { n: paths.length, name: paths[0] }), {
+                  title: "RustRemote",
+                  kind: "warning",
+                  okLabel: t("sftp.overwrite"),
+                  cancelLabel: t("sftp.skip"),
+                });
+              },
+              send: (file, to, sent, stop) => api.sftpUploadFile(sessionId, file, to, (p) => sent(p.transferred), stop),
+            },
+            onProgress,
+            signal,
+          );
+          if (result.first) {
+            throw new Error(t("sftp.folder_failed", { sent: result.sent, failed: result.failed, name: result.first.path, reason: errorText(result.first.reason) }));
+          }
+          note({ skipped: result.skipped });
+          return result.bytes;
+        },
+        false,
+      );
+      // Also after a failure or a stop: part of the folder may have arrived.
+      if (mounted.current && cwdRef.current === dir) await load(dir);
+    },
+    [sessionId, track, load],
+  );
+
   // Files dropped from Explorer arrive as HTML5 `File`s (the window's native
   // file-drop handler is off so in-page drag & drop works on WebView2).
   const uploadFiles = useCallback(
@@ -206,18 +255,18 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
       for (const item of Array.from(items)) {
         if (item.kind !== "file") continue;
         const entry = item.webkitGetAsEntry?.();
-        const file = item.getAsFile();
-        if (!file) continue;
         if (entry?.isDirectory) {
-          void track(`↑ ${file.name}`, () => Promise.reject(new Error(t("sftp.no_folder_upload"))), false);
+          void uploadDroppedFolder(entry as FileSystemDirectoryEntry, dir);
           continue;
         }
+        const file = item.getAsFile();
+        if (!file) continue;
         void mayWrite(file.name).then((ok) => {
           if (ok) void track(`↑ ${file.name}`, (p, signal) => api.sftpUploadFile(sessionId, file, dir, p, signal), true);
         });
       }
     },
-    [sessionId, track, mayWrite],
+    [sessionId, track, mayWrite, uploadDroppedFolder],
   );
 
   const sel = entries.find((e) => e.path === selected) ?? null;
@@ -439,7 +488,7 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
                   <span className="mr-auto truncate">{item.label}</span>
                   {item.done && (
                     <span className={`ml-2 shrink-0 ${item.error ? "text-red-400" : "text-slate-400"}`}>
-                      {item.error ? t("sftp.failed") : item.cancelled ? t("sftp.cancelled") : `${formatSize(item.progress.transferred)} \u00b7 ${t("sftp.done")}`}
+                      {item.error ? t("sftp.failed") : item.cancelled ? t("sftp.cancelled") : `${formatSize(item.progress.transferred)} \u00b7 ${t("sftp.done")}${item.skipped ? ` \u00b7 ${t("sftp.skipped", { n: item.skipped })}` : ""}`}
                     </span>
                   )}
                   {item.error && (

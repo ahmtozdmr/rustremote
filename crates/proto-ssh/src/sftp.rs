@@ -249,6 +249,36 @@ impl SftpClient {
             .map_err(|err| ProtoSshError::Sftp(err.to_string()))
     }
 
+    /// Make sure a remote directory exists. Returns whether it was created now.
+    ///
+    /// Fails with `AlreadyExists` when a file has that name.
+    pub async fn ensure_dir(&self, path: &str) -> Result<bool> {
+        if let Some(is_dir) = self.is_dir(path).await {
+            return if is_dir {
+                Ok(false)
+            } else {
+                Err(ProtoSshError::AlreadyExists)
+            };
+        }
+        match self.session.create_dir(path).await {
+            Ok(()) => Ok(true),
+            Err(SftpError::Status(status))
+                if status.status_code == StatusCode::PermissionDenied =>
+            {
+                Err(ProtoSshError::PermissionDenied)
+            }
+            // Created by someone else since the check.
+            Err(SftpError::Status(_)) if self.is_dir(path).await == Some(true) => Ok(false),
+            Err(err) => Err(ProtoSshError::Sftp(err.to_string())),
+        }
+    }
+
+    /// Whether the path is a directory (links are followed); `None` if it cannot be read.
+    async fn is_dir(&self, path: &str) -> Option<bool> {
+        let meta = self.session.metadata(path).await.ok()?;
+        Some(meta.is_dir())
+    }
+
     /// Create an empty remote file; fails if anything has that name already.
     ///
     /// The server is asked to create the file exclusively and never to
@@ -800,6 +830,24 @@ mod tests {
             Ok(ok(id))
         }
 
+        async fn mkdir(
+            &mut self,
+            id: u32,
+            name: String,
+            _: FileAttributes,
+        ) -> Result<Status, StatusCode> {
+            if name.starts_with("/locked/") {
+                return Err(StatusCode::PermissionDenied);
+            }
+            let mut files = self.0.lock().unwrap();
+            if files.contains_key(&name) {
+                return Err(StatusCode::Failure);
+            }
+            files.insert(name.clone(), Vec::new());
+            self.1.lock().unwrap().insert(name, 0o040_755);
+            Ok(ok(id))
+        }
+
         async fn remove(&mut self, id: u32, name: String) -> Result<Status, StatusCode> {
             let removed = self.0.lock().unwrap().remove(&name);
             removed.map(|_| ok(id)).ok_or(StatusCode::NoSuchFile)
@@ -862,6 +910,19 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn ensure_dir_creates_once_and_never_replaces_a_file() {
+        let (client, files) = memory_client().await;
+        assert!(client.ensure_dir("/site").await.unwrap());
+        assert!(!client.ensure_dir("/site").await.unwrap());
+        files.lock().unwrap().insert("/a".into(), b"old".to_vec());
+        let taken = client.ensure_dir("/a").await;
+        assert!(matches!(taken, Err(ProtoSshError::AlreadyExists)));
+        assert_eq!(files.lock().unwrap()["/a"], b"old");
+        let denied = client.ensure_dir("/locked/x").await;
+        assert!(matches!(denied, Err(ProtoSshError::PermissionDenied)));
     }
 
     #[tokio::test]

@@ -33,7 +33,7 @@ RustRemote is an open source remote connection manager for Windows. It keeps con
 | Protocol | How it works |
 |---|---|
 | **SSH** | Built-in terminal (xterm.js, WebGL) that colours prompts, commands, states and IP addresses, also on switches that send no colours. Login with a password, a private key or the questions of the server (keyboard-interactive, e.g. ESXi or one-time codes): the stored password answers only the password question, everything else is asked in the tab. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. |
-| **SFTP** | Side panel over the same SSH session: browsing, drag and drop, new files and folders, renaming, deleting. Server support is detected automatically. Uploads and downloads show size, percentage, speed and remaining time, and can be cancelled. |
+| **SFTP** | Side panel over the same SSH session: browsing, drag and drop of files and whole folders, new files and folders, renaming, deleting. Server support is detected automatically. Uploads and downloads show size, percentage, speed and remaining time, and can be cancelled. |
 | **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection. Hosts without a password of their own can use the login of their Windows domain. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied. |
 | **VNC** | Embedded viewer with a view-only option. |
 | **SMB** | On Windows, `C$`, `D$`, `ADMIN$` or any other share of a host opens in File Explorer with the login stored in the vault. |
@@ -59,7 +59,7 @@ Import addresses, users and passwords from Excel or CSV once, and every host wit
 
 ### Files next to the terminal
 
-The SFTP panel opens over the same SSH session, so there is no second login. Drag files in, create, rename and delete, and follow every transfer with speed and remaining time.
+The SFTP panel opens over the same SSH session, so there is no second login. Drag files or folders in, create, rename and delete, and follow every transfer with speed and remaining time.
 
 [![SFTP panel next to the SSH terminal of the same server](docs/readme/sftp.png)](docs/readme/sftp.png)
 
@@ -245,7 +245,6 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - In embedded RDP, files copied on the remote computer are downloaded right away; the limit is 4 GB per copy.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`.
 - Login with an SSH agent is not supported.
-- Folders cannot be uploaded in one go over SFTP.
 - Tabs cannot be split side by side.
 
 ## Under the hood

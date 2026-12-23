@@ -99,6 +99,16 @@ pub async fn sftp_mkdir(
     Ok(client(&state, &session_id).await?.mkdir(&path).await?)
 }
 
+/// Make sure a remote directory exists (folder upload). Returns whether it is new.
+#[tauri::command]
+pub async fn sftp_ensure_dir(
+    session_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> AppResult<bool> {
+    Ok(client(&state, &session_id).await?.ensure_dir(&path).await?)
+}
+
 /// Create an empty remote file; an existing entry is never overwritten.
 #[tauri::command]
 pub async fn sftp_create_file(
