@@ -5,63 +5,111 @@
 use std::collections::HashSet;
 
 use rustremote_core::settings::CredentialRef;
-use rustremote_core::{CommandLibrary, Inheritable, NodeId, ResolvedSettings, Settings};
+use rustremote_core::{
+    CommandLibrary, ConnectionTree, Inheritable, NodeId, ResolvedSettings, Settings,
+};
 use rustremote_storage::backup::{BackupCredential, BackupPayload};
 use rustremote_storage::Vault;
 use uuid::Uuid;
 
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
 use crate::error::AppResult;
-use crate::login::{blank, node_login, PasswordSource};
+use crate::login::{blank, node_login, LoginStore, PasswordSource};
 
 /// What a backup of `folder` contains. The command vault is not part of it.
 ///
 /// A vault that has default logins of its own cannot take over others. So the
 /// hosts that use the default login get it as their own.
 pub fn folder_payload(vault: &Vault, folder: NodeId) -> AppResult<BackupPayload> {
-    let mut tree = vault.load_tree()?.branch(folder)?;
+    let mut payload = vault.payload_of(
+        vault.load_tree()?.branch(folder)?,
+        vault.domain_credentials()?,
+        vault.device_logins()?,
+        CommandLibrary::default(),
+    )?;
+    let mut tree = payload.tree.clone();
     let above = tree.ancestors(folder)?;
-    let mut defaults = ResolvedSettings::default();
-    defaults.apply(tree.defaults());
 
     // Entries of the device and domain lists, by id.
     let mut entries = HashSet::new();
     // Folder above whose password a host uses.
     let mut password_above = None;
-    let mut own: Vec<(NodeId, Settings)> = Vec::new();
-    let mut own_passwords = Vec::new();
-    for node in tree.nodes().filter(|n| !n.is_folder()) {
-        let login = node_login(vault, &tree, node.id)?;
+    for id in hosts(&tree) {
+        let login = node_login(&payload, &tree, id)?;
         entries.extend(login.entry);
         entries.extend(login.choices.iter().map(|entry| entry.id));
+        if let Some(PasswordSource::Folder(_)) = login.source {
+            let owner = tree.ancestors(id)?.into_iter().rev().find(|id| {
+                tree.get(*id)
+                    .is_some_and(|n| !n.settings().credential.is_inherit())
+            });
+            password_above = owner.filter(|id| above.contains(id)).or(password_above);
+        }
+    }
+    let own_passwords = own_default_logins(&payload, &mut tree)?;
+    for id in above.into_iter().filter(|id| Some(*id) != password_above) {
+        if let Some(node) = tree.get_mut(id) {
+            node.settings_mut().credential = Inheritable::Inherit;
+        }
+    }
+
+    let refs: HashSet<&str> = tree
+        .nodes()
+        .filter_map(|n| match &n.settings().credential {
+            Inheritable::Value(Some(cref)) => Some(cref.0.as_str()),
+            _ => None,
+        })
+        .collect();
+    let domains: Vec<_> = payload
+        .domain_credentials
+        .iter()
+        .filter(|entry| entries.contains(&entry.id))
+        .cloned()
+        .collect();
+    let mut credentials = std::mem::take(&mut payload.credentials);
+    payload.domain_credentials = domains;
+    credentials.retain(|c| refs.contains(c.id.as_str()) || payload.is_domain_password(c));
+    credentials.extend(own_passwords);
+    payload.credentials = credentials;
+    payload
+        .device_logins
+        .retain(|saved| entries.contains(&saved.entry.id));
+    payload.tree = tree;
+    Ok(payload)
+}
+
+fn hosts(tree: &ConnectionTree) -> Vec<NodeId> {
+    let hosts = tree.nodes().filter(|n| !n.is_folder());
+    hosts.map(|n| n.id).collect()
+}
+
+/// Take the login out of the defaults of `tree` and give it to the hosts that
+/// use it. Returns their passwords under the new references.
+pub fn own_default_logins(
+    store: &impl LoginStore,
+    tree: &mut ConnectionTree,
+) -> AppResult<Vec<BackupCredential>> {
+    let mut defaults = ResolvedSettings::default();
+    defaults.apply(tree.defaults());
+    let mut own: Vec<(NodeId, Settings)> = Vec::new();
+    let mut passwords = Vec::new();
+    for node in tree.nodes().filter(|n| !n.is_folder()) {
+        let login = node_login(store, tree, node.id)?;
         let mut settings = node.settings().clone();
-        let mut folders = tree.ancestors(node.id)?;
-        folders.reverse();
-        match &login.source {
+        match (&login.source, &login.password) {
             // The domain list answers with a user and a domain of its own.
-            Some(PasswordSource::Domain(_)) => continue,
-            Some(PasswordSource::Folder(_)) => {
-                let owner = folders.iter().find(|id| {
-                    tree.get(**id)
-                        .is_some_and(|n| !n.settings().credential.is_inherit())
+            (Some(PasswordSource::Domain(_)), _) => continue,
+            (Some(PasswordSource::Defaults), Some(password)) => {
+                let cref = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
+                passwords.push(BackupCredential {
+                    id: cref.0.clone(),
+                    secret: password.to_string(),
                 });
-                password_above = owner
-                    .copied()
-                    .filter(|id| above.contains(id))
-                    .or(password_above);
-            }
-            Some(PasswordSource::Defaults) => {
-                if let Some(password) = &login.password {
-                    let cref = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
-                    own_passwords.push(BackupCredential {
-                        id: cref.0.clone(),
-                        secret: password.to_string(),
-                    });
-                    settings.credential = Inheritable::Value(Some(cref));
-                }
+                settings.credential = Inheritable::Value(Some(cref));
             }
             _ => {}
         }
+        let folders = tree.ancestors(node.id)?;
         // Set neither by the host nor by a folder, and the default is in use.
         let from_defaults = |field: fn(&Settings) -> &Inheritable<Option<String>>,
                              used: &Option<String>,
@@ -81,34 +129,50 @@ pub fn folder_payload(vault: &Vault, folder: NodeId) -> AppResult<BackupPayload>
         }
         own.push((node.id, settings));
     }
-
     for (id, settings) in own {
         if let Some(node) = tree.get_mut(id) {
             *node.settings_mut() = settings;
-        }
-    }
-    for id in above.into_iter().filter(|id| Some(*id) != password_above) {
-        if let Some(node) = tree.get_mut(id) {
-            node.settings_mut().credential = Inheritable::Inherit;
         }
     }
     let shared = tree.defaults_mut();
     shared.username = Inheritable::Inherit;
     shared.domain = Inheritable::Inherit;
     shared.credential = Inheritable::Inherit;
+    Ok(passwords)
+}
 
-    let mut domains = vault.domain_credentials()?;
-    domains.retain(|entry| entries.contains(&entry.id));
-    let mut devices = vault.device_logins()?;
-    devices.retain(|entry| entries.contains(&entry.id));
-    let mut payload = vault.payload_of(tree, domains, devices, CommandLibrary::default())?;
-    payload.credentials.extend(own_passwords);
-    Ok(payload)
+/// Whether every host of a backup would log in as before with the defaults as
+/// settings of a folder around everything. There they come before the device
+/// and domain lists.
+pub fn defaults_fit_a_folder(payload: &BackupPayload) -> AppResult<bool> {
+    let mut moved = payload.tree.clone();
+    let roots = moved.roots().to_vec();
+    let folder = moved.add_folder(None, "")?;
+    for id in roots {
+        moved.move_node(id, Some(folder), None)?;
+    }
+    let defaults = std::mem::take(moved.defaults_mut());
+    if let Some(node) = moved.get_mut(folder) {
+        *node.settings_mut() = defaults;
+    }
+    for id in hosts(&payload.tree) {
+        let before = node_login(payload, &payload.tree, id)?;
+        let after = node_login(payload, &moved, id)?;
+        let text = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
+        if text(&before.resolved.username) != text(&after.resolved.username)
+            || text(&before.resolved.domain) != text(&after.resolved.domain)
+            || before.password != after.password
+            || before.choices != after.choices
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
-    use rustremote_core::{Connection, ConnectionTree, DeviceLogin, DomainCredential, Protocol};
+    use rustremote_core::{Connection, DeviceLogin, DomainCredential, Protocol};
     use rustremote_crypto::{KdfParams, SecretString};
     use uuid::Uuid;
 
@@ -284,5 +348,45 @@ mod tests {
         assert_eq!(login(&src, "router"), "\\: [\"a\", \"b\"]");
         assert_eq!(login(&src, "dc"), "firma.local\\svc:firma.local-pw []");
         assert_eq!(login(&src, "db"), "X\\root:defaults-pw []");
+    }
+
+    /// The defaults are different here, so they cannot be taken over.
+    #[test]
+    fn a_full_backup_logs_in_as_before_in_a_vault_with_other_defaults() {
+        let used = || {
+            let mut used = vault();
+            let mut tree = ConnectionTree::new();
+            tree.defaults_mut().username = text("someone");
+            tree.defaults_mut().credential = password(&mut used, "theirs");
+            let own = tree.add_folder(None, "Own").unwrap();
+            host(&mut tree, own, "own", "192.0.2.99", Protocol::Ssh);
+            used.save_tree(&tree).unwrap();
+            used
+        };
+        let wrapper = |vault: &Vault| {
+            let tree = vault.load_tree().unwrap();
+            let node = tree.nodes().find(|n| n.name == "Yedek").unwrap();
+            node.settings().clone()
+        };
+        let src = source();
+        let mut dst = used();
+        let payload = src.backup_payload().unwrap();
+        let report = restore_backup(&mut dst, &payload, "Yedek".into()).unwrap();
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        for host in ["web", "switch", "router", "dc", "db"] {
+            assert_eq!(login(&dst, host), login(&src, host), "{host}");
+        }
+        assert_eq!(login(&dst, "own"), "\\someone:theirs-pw []");
+        assert!(wrapper(&dst).credential.is_inherit());
+
+        // Without the lists the folder can hold the login: one place to change it.
+        let mut payload = src.backup_payload().unwrap();
+        payload.device_logins.clear();
+        payload.domain_credentials.clear();
+        let mut dst = used();
+        restore_backup(&mut dst, &payload, "Yedek".into()).unwrap();
+        assert_eq!(login(&dst, "db"), "X\\root:defaults-pw []");
+        assert_eq!(wrapper(&dst).username, text("root"));
+        assert!(!wrapper(&dst).credential.is_inherit());
     }
 }

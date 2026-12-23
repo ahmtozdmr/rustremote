@@ -9,9 +9,11 @@ use rustremote_core::domain_credentials::{find_domain_credential, DomainMatch};
 use rustremote_core::protocol::SshAuthMethod;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
-    ConnectionTree, DeviceLogin, Inheritable, NodeId, NodeKind, Protocol, ResolvedSettings,
-    Settings,
+    ConnectionTree, DeviceLogin, DomainCredential, Inheritable, NodeId, NodeKind, Protocol,
+    ResolvedSettings, Settings,
 };
+use rustremote_crypto::SecretString;
+use rustremote_storage::backup::BackupPayload;
 use rustremote_storage::Vault;
 use serde::Serialize;
 use uuid::Uuid;
@@ -75,7 +77,7 @@ impl Login {
     }
 
     /// Log in with `entry` of the device list: its user and its password.
-    pub fn take_device(&mut self, vault: &Vault, entry: &DeviceLogin) -> AppResult<()> {
+    pub fn take_device(&mut self, vault: &impl LoginStore, entry: &DeviceLogin) -> AppResult<()> {
         let Some(password) = vault.device_password(entry.id)? else {
             return Ok(());
         };
@@ -94,13 +96,65 @@ impl Login {
     }
 }
 
+/// Where logins are looked up: the vault, or a backup without a vault.
+pub trait LoginStore {
+    /// Password behind a reference.
+    fn credential(&self, cref: &CredentialRef) -> AppResult<Option<SecretString>>;
+    /// The device password list.
+    fn device_logins(&self) -> AppResult<Vec<DeviceLogin>>;
+    /// Password of an entry of the device list.
+    fn device_password(&self, id: Uuid) -> AppResult<Option<SecretString>>;
+    /// The domain list.
+    fn domain_credentials(&self) -> AppResult<Vec<DomainCredential>>;
+    /// Password of an entry of the domain list.
+    fn domain_password(&self, id: Uuid) -> AppResult<Option<SecretString>>;
+}
+
+impl LoginStore for Vault {
+    fn credential(&self, cref: &CredentialRef) -> AppResult<Option<SecretString>> {
+        Ok(self.get_credential(cref)?)
+    }
+    fn device_logins(&self) -> AppResult<Vec<DeviceLogin>> {
+        Ok(Vault::device_logins(self)?)
+    }
+    fn device_password(&self, id: Uuid) -> AppResult<Option<SecretString>> {
+        Ok(Vault::device_password(self, id)?)
+    }
+    fn domain_credentials(&self) -> AppResult<Vec<DomainCredential>> {
+        Ok(Vault::domain_credentials(self)?)
+    }
+    fn domain_password(&self, id: Uuid) -> AppResult<Option<SecretString>> {
+        Ok(Vault::domain_password(self, id)?)
+    }
+}
+
+impl LoginStore for BackupPayload {
+    fn credential(&self, cref: &CredentialRef) -> AppResult<Option<SecretString>> {
+        let found = self.credentials.iter().find(|c| c.id == cref.0);
+        Ok(found.map(|c| SecretString::new(c.secret.as_str())))
+    }
+    fn device_logins(&self) -> AppResult<Vec<DeviceLogin>> {
+        Ok(self.device_logins.iter().map(|d| d.entry.clone()).collect())
+    }
+    fn device_password(&self, id: Uuid) -> AppResult<Option<SecretString>> {
+        let found = self.device_logins.iter().find(|d| d.entry.id == id);
+        Ok(found.map(|d| SecretString::new(d.secret.as_str())))
+    }
+    fn domain_credentials(&self) -> AppResult<Vec<DomainCredential>> {
+        Ok(self.domain_credentials.clone())
+    }
+    fn domain_password(&self, id: Uuid) -> AppResult<Option<SecretString>> {
+        Ok(BackupPayload::domain_password(self, id).map(SecretString::new))
+    }
+}
+
 pub(crate) fn blank(value: &Option<String>) -> bool {
     value.as_deref().is_none_or(|s| s.trim().is_empty())
 }
 
-fn secret(vault: &Vault, cref: &CredentialRef) -> AppResult<Option<Zeroizing<String>>> {
+fn secret(vault: &impl LoginStore, cref: &CredentialRef) -> AppResult<Option<Zeroizing<String>>> {
     Ok(vault
-        .get_credential(cref)?
+        .credential(cref)?
         .filter(|s| !s.expose().is_empty())
         .map(|s| Zeroizing::new(s.expose().to_owned())))
 }
@@ -114,7 +168,7 @@ fn uses_key(resolved: &ResolvedSettings) -> bool {
 /// `domain` are those of the connection and its folders. Returns whether the
 /// search is over: the login is complete, or the person has to choose.
 fn apply_device(
-    vault: &Vault,
+    vault: &impl LoginStore,
     tree: &ConnectionTree,
     login: &mut Login,
     domain: Option<&str>,
@@ -155,7 +209,7 @@ fn apply_device(
 
 /// Fill an RDP login without a password from the domain list.
 fn apply_domain(
-    vault: &Vault,
+    vault: &impl LoginStore,
     login: &mut Login,
     domain: Option<&str>,
     username: Option<&str>,
@@ -192,7 +246,11 @@ fn apply_domain(
 /// Covers hosts that store an explicit empty value (e.g. imported ones), which
 /// normal inheritance does not replace. Key-file passphrases are left alone,
 /// and so is a login from the domain or the device list.
-fn apply_defaults(vault: &Vault, tree: &ConnectionTree, login: &mut Login) -> AppResult<()> {
+fn apply_defaults(
+    vault: &impl LoginStore,
+    tree: &ConnectionTree,
+    login: &mut Login,
+) -> AppResult<()> {
     if matches!(login.source, Some(PasswordSource::Domain(_))) {
         login.choices.clear();
         return Ok(());
@@ -219,7 +277,7 @@ fn apply_defaults(vault: &Vault, tree: &ConnectionTree, login: &mut Login) -> Ap
 }
 
 /// Effective login of the saved connection `id`.
-pub fn node_login(vault: &Vault, tree: &ConnectionTree, id: NodeId) -> AppResult<Login> {
+pub fn node_login(vault: &impl LoginStore, tree: &ConnectionTree, id: NodeId) -> AppResult<Login> {
     let node = tree
         .get(id)
         .ok_or(AppError::Invalid("node not found".into()))?;
@@ -266,7 +324,7 @@ pub fn node_login(vault: &Vault, tree: &ConnectionTree, id: NodeId) -> AppResult
 
 /// Login of an unsaved Quick Connect target. `resolved` holds the tree defaults.
 pub fn adhoc_login(
-    vault: &Vault,
+    vault: &impl LoginStore,
     tree: &ConnectionTree,
     mut resolved: ResolvedSettings,
     host: &str,
@@ -291,8 +349,7 @@ pub fn adhoc_login(
 mod tests {
     use super::*;
     use rustremote_core::device_passwords::LoginProtocol;
-    use rustremote_core::{Connection, DomainCredential};
-    use rustremote_crypto::SecretString;
+    use rustremote_core::Connection;
 
     struct Fixture {
         vault: Vault,

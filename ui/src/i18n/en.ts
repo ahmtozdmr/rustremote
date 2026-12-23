@@ -398,7 +398,7 @@ const dict: Dict = {
   "import.template_button": "Save an example CSV",
   "import.preview": "Preview: {folders} folders, {connections} connections, {credentials} passwords.",
   "import.backup_password": "Backup password",
-  "import.restore_help": "The backup is restored into a new root folder named \"Yedek - <file name>\" without touching existing connections. Its default settings become the defaults of an empty vault, otherwise those of that folder. Passwords are re-encrypted into your vault.",
+  "import.restore_help": "The backup is restored into a new root folder named \"Yedek - <file name>\" without touching existing connections. Its default settings become the defaults of an empty vault, otherwise those of that folder; if needed, the default login goes to the hosts that use it. Passwords are re-encrypted into your vault.",
   "export.scope": "What to export",
   "export.scope_all": "All connections",
   "export.scope_all_hint": "{n} connections.",

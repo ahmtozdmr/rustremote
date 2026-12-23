@@ -20,7 +20,7 @@ use crate::commands::node::OWN_CREDENTIAL_PREFIX;
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
-use crate::folder_export::folder_payload;
+use crate::folder_export::{defaults_fit_a_folder, folder_payload, own_default_logins};
 use crate::state::{with_vault, AppState};
 
 /// Largest confCons.xml we are willing to read into memory.
@@ -344,7 +344,7 @@ pub async fn backup_export(
 
 /// Restore a `.rustbackup` into a new root folder (nothing existing is
 /// overwritten). The backup's tree defaults become those of an empty vault, else
-/// that folder's settings.
+/// that folder's settings, with the default login where it changes no host's.
 #[tauri::command]
 pub async fn backup_import(
     path: String,
@@ -388,7 +388,8 @@ enum BackupDefaults {
     TakeOver,
     /// They are the same here already.
     Same,
-    /// Hosts that are here must not get another login: keep them in the folder.
+    /// Hosts that are here must not get another login: keep them in the folder,
+    /// and the login with the hosts that use it if a folder would change others.
     Folder,
 }
 
@@ -447,13 +448,27 @@ pub(crate) fn restore_backup(
     }
     restore_device_logins(vault, payload, &mut report)?;
     super::command::restore(vault, &payload.commands)?;
+    let mut restored = payload.tree.clone();
+    let mut own_logins = Vec::new();
+    let to_hosts = plan == BackupDefaults::Folder && !defaults_fit_a_folder(payload)?;
+    if to_hosts {
+        own_logins = own_default_logins(payload, &mut restored)?;
+    }
+    let used_by_node = |id: &str| {
+        restored.nodes().any(
+            |n| matches!(&n.settings().credential, Inheritable::Value(Some(cref)) if cref.0 == id),
+        )
+    };
     let mut refs: HashMap<String, CredentialRef> = HashMap::new();
-    for cred in &payload.credentials {
+    for cred in payload.credentials.iter().chain(&own_logins) {
         let is_default = matches!(
             &payload.tree.defaults().credential,
             Inheritable::Value(Some(cref)) if cref.0 == cred.id
         );
-        if payload.is_domain_password(cred) || (is_default && plan == BackupDefaults::Same) {
+        let default_kept = plan != BackupDefaults::Same && !to_hosts;
+        if payload.is_domain_password(cred)
+            || (is_default && !default_kept && !used_by_node(&cred.id))
+        {
             continue;
         }
         let own = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
@@ -462,26 +477,18 @@ pub(crate) fn restore_backup(
         report.credentials += 1;
     }
     let root = tree.add_folder(None, folder_name.clone())?;
-    let defaults = remap(payload.tree.defaults(), &refs);
+    let defaults = remap(restored.defaults(), &refs);
     match plan {
         BackupDefaults::TakeOver => *tree.defaults_mut() = defaults,
         BackupDefaults::Same => {}
         BackupDefaults::Folder => {
-            let has_login = matches!(defaults.credential, Inheritable::Value(Some(_)))
-                || matches!(defaults.username, Inheritable::Value(Some(_)))
-                || matches!(defaults.domain, Inheritable::Value(Some(_)));
-            if has_login && !payload.domain_credentials.is_empty() {
-                report.warnings.push(format!(
-                    "Yedeğin varsayılan girişi \"{folder_name}\" klasörüne yazıldı ve orada etki alanı girişlerinden önce gelir. RDP girişi reddedilirse klasörün kullanıcı adını, etki alanını ve şifresini temizleyin."
-                ));
-            }
             if let Some(NodeKind::Folder(folder)) = tree.get_mut(root).map(|n| &mut n.kind) {
                 folder.settings = defaults;
             }
         }
     }
     graft(
-        &payload.tree,
+        &restored,
         None,
         &mut tree,
         Some(root),
@@ -696,7 +703,8 @@ mod tests {
         used.save_tree(&tree).unwrap();
         let report = restore_backup(&mut used, &payload, "Yedek".into()).unwrap();
         assert_eq!(secret(&used), None);
-        assert_eq!(report.warnings.len(), 1);
+        assert_eq!(login(&used), expected);
+        assert!(report.warnings.is_empty());
     }
 
     #[test]

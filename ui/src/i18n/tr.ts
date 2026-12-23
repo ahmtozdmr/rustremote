@@ -398,7 +398,7 @@ const dict: Dict = {
   "import.template_button": "Örnek CSV Şablonu İndir",
   "import.preview": "Önizleme: {folders} klasör, {connections} bağlantı, {credentials} şifre.",
   "import.backup_password": "Yedek parolası",
-  "import.restore_help": "Yedek, mevcut bağlantılara dokunmadan \"Yedek - <dosya adı>\" adlı yeni bir kök klasöre geri yüklenir; yedeğin varsayılan ayarları boş bir kasada varsayılan ayar olur, dolu bir kasada bu klasöre yazılır; şifreler kasanıza yeniden şifrelenir.",
+  "import.restore_help": "Yedek, mevcut bağlantılara dokunmadan \"Yedek - <dosya adı>\" adlı yeni bir kök klasöre geri yüklenir; yedeğin varsayılan ayarları boş bir kasada varsayılan ayar olur, dolu bir kasada bu klasöre, gerekirse varsayılan giriş onu kullanan hostlara yazılır; şifreler kasanıza yeniden şifrelenir.",
   "export.scope": "Dışa aktarılacak",
   "export.scope_all": "Tüm bağlantılar",
   "export.scope_all_hint": "{n} bağlantı.",
