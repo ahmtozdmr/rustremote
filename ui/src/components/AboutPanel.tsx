@@ -1,21 +1,44 @@
-import type { AppInfo, UpdateInfo } from "../api";
+import { useState } from "react";
+import { api, errorText, type AppInfo, type UpdateInfo } from "../api";
 import { t } from "../i18n";
 import { LIBRARIES } from "../libraries";
 import { runMode } from "../runMode";
 import Logo from "./Logo";
 import UpdateCheck from "./UpdateCheck";
 
-/**
- * Sections to be filled in later (developer/contact, source code, release
- * notes). Each entry renders as its own block; give it
- * `content` when the information is decided. Nothing here is guessed.
- */
-const FUTURE_SECTIONS: { titleKey: string; content?: React.ReactNode }[] = [
-  { titleKey: "about.developer" },
-  { titleKey: "about.license", content: <p className="text-xs text-slate-300">MIT OR Apache-2.0 · Copyright (c) 2026 RustRemote Contributors</p> },
-  { titleKey: "about.source" },
-  { titleKey: "about.changelog" },
-];
+// The app opens nothing outside these pages, see `is_project_url` in `crates/core/src/update.rs`.
+const DEVELOPER = "https://github.com/ahmtozdmr";
+const REPOSITORY = `${DEVELOPER}/rustremote`;
+
+/** GitHub page, shown without "https://" and opened in the default browser. */
+function GitHubLink({ url, label }: { url: string; label?: string }) {
+  const [error, setError] = useState<string | null>(null);
+  async function open() {
+    setError(null);
+    try {
+      await api.openProjectLink(url);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+  return (
+    <>
+      <button type="button" title={url} className="break-all text-left text-sky-400 hover:underline" onClick={() => void open()}>
+        {label ?? url.replace("https://", "")}
+      </button>
+      {error && <span className="ml-2 text-red-400">{error}</span>}
+    </>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-md border border-slate-800 p-3">
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h4>
+      <div className="text-xs text-slate-300">{children}</div>
+    </section>
+  );
+}
 
 /** Settings > About: name, logo, version and data location from the running app. */
 export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; onUpdate: (update: UpdateInfo) => void }) {
@@ -44,12 +67,27 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
         )}
       </section>
 
-      {FUTURE_SECTIONS.map(({ titleKey, content }) => (
-        <section key={titleKey} className="rounded-md border border-slate-800 p-3">
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t(titleKey)}</h4>
-          {content ?? <p className="text-xs text-slate-600">{t("about.not_yet")}</p>}
-        </section>
-      ))}
+      <Section title={t("about.developer")}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt className="text-slate-500">{t("about.publisher")}</dt>
+          <dd className="select-text">Ozdemir Labs</dd>
+          <dt className="text-slate-500">GitHub</dt>
+          <dd>
+            <GitHubLink url={DEVELOPER} />
+          </dd>
+          <dt className="text-slate-500">{t("about.feedback")}</dt>
+          <dd>
+            <GitHubLink url={`${REPOSITORY}/issues`} />
+          </dd>
+        </dl>
+      </Section>
+      <Section title={t("about.source")}>
+        <GitHubLink url={REPOSITORY} />
+      </Section>
+      <Section title={t("about.changelog")}>
+        <GitHubLink url={`${REPOSITORY}/releases`} label={t("about.changelog_link")} />
+      </Section>
+      <Section title={t("about.license")}>MIT OR Apache-2.0 · Copyright (c) 2026 RustRemote Contributors</Section>
 
       <section className="rounded-md border border-slate-800 p-3">
         <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("about.libraries")}</h4>

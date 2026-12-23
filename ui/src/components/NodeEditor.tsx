@@ -21,7 +21,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
-import { IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
 export type EditorTarget =
@@ -364,6 +364,10 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 <option key={p} value={p} />
               ))}
             </datalist>
+
+            <Field<string | null> label={t("color.label")} value={s.color ?? "inherit"} inherited={inh.color ?? null} fallback={null} onChange={set("color")}>
+              {(v, setV) => <ColorPicker value={v} onChange={setV} />}
+            </Field>
 
             {show("ssh", "sftp", "telnet", "rdp", "vnc", "web") && (
               <Field<string | null> label={t("editor.username")} value={s.username} inherited={inh.username} fallback={""} onChange={set("username")}>

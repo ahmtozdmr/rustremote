@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -40,6 +40,7 @@ import { useNativeRdp, useSmbShares } from "./platform";
 import { useTabDrag } from "./tabDrag";
 import { moveInGroup, stableOrder } from "./tabOrder";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
+import { COLOR_NAMES, markText, markTint, tone } from "./colors";
 import { NodeIcon } from "./icons";
 import { detectLang, setLang, t, useLang } from "./i18n";
 
@@ -109,13 +110,13 @@ const STATUS_DOT: Record<TabStatus, string> = {
   error: "bg-red-500",
 };
 
+/** Without red, so a red group is always one the user has marked. */
 const GROUP_COLORS = [
   { border: "border-sky-500", text: "text-sky-400", bg: "bg-sky-500/15" },
   { border: "border-emerald-500", text: "text-emerald-400", bg: "bg-emerald-500/15" },
   { border: "border-amber-500", text: "text-amber-400", bg: "bg-amber-500/15" },
   { border: "border-violet-500", text: "text-violet-400", bg: "bg-violet-500/15" },
   { border: "border-teal-500", text: "text-teal-400", bg: "bg-teal-500/15" },
-  { border: "border-red-500", text: "text-red-400", bg: "bg-red-500/15" },
 ];
 const GENERAL_COLOR = { border: "border-slate-600", text: "text-slate-400", bg: "bg-slate-500/15" };
 
@@ -123,16 +124,18 @@ interface TabGroup {
   id: string;
   label: string;
   color: (typeof GROUP_COLORS)[number];
+  /** Colour mark of the group's folder; replaces `color`. */
+  mark: string | null;
   tabs: Tab[];
 }
 
 /** Group of a host's tab: its (inherited) panel, else its folder, else none. */
-function tabGroupOf(tab: Tab, nodes: Map<string, TreeNode>): { id: string; label: string } {
+function tabGroupOf(tab: Tab, nodes: Map<string, TreeNode>): { id: string; label: string; mark: string | null } {
   const node = tab.target.kind === "node" ? nodes.get(tab.target.id) : undefined;
-  if (node?.panel) return { id: `panel:${node.panel}`, label: node.panel };
+  if (node?.panel) return { id: `panel:${node.panel}`, label: node.panel, mark: null };
   const folder = node?.parent ? nodes.get(node.parent) : undefined;
   // By id, not name: two customers can both have a "Linux" folder.
-  return folder ? { id: `folder:${folder.id}`, label: folder.name } : { id: "", label: "" };
+  return folder ? { id: `folder:${folder.id}`, label: folder.name, mark: folder.color } : { id: "", label: "", mark: null };
 }
 
 /** Stable colour for a group, so it does not change as other groups come and go. */
@@ -149,10 +152,10 @@ function groupColor(id: string) {
 function groupTabs(tabs: Tab[], nodes: Map<string, TreeNode>): TabGroup[] {
   const groups = new Map<string, TabGroup>();
   for (const tab of tabs) {
-    const { id, label } = tabGroupOf(tab, nodes);
+    const { id, label, mark } = tabGroupOf(tab, nodes);
     let g = groups.get(id);
     if (!g) {
-      g = { id, label, color: id ? groupColor(id) : GENERAL_COLOR, tabs: [] };
+      g = { id, label, color: id ? groupColor(id) : GENERAL_COLOR, mark, tabs: [] };
       groups.set(id, g);
     }
     g.tabs.push(tab);
@@ -1311,6 +1314,22 @@ export default function App() {
     });
   }
 
+  /** "Colour" with its submenu, for a folder or host. */
+  function colorItem(node: TreeNode): MenuItem {
+    const own = node.ownColor ? node.color : undefined;
+    const set = (color: Inh<string | null>) => () => void api.setColor(node.id, color).then(setTree).catch((err) => setError(errorText(err)));
+    return {
+      label: t("color.label"),
+      run: () => undefined,
+      submenu: [
+        ...COLOR_NAMES.map((name) => ({ label: t(`color.${name}`), swatch: name, checked: own === name, run: set({ value: name }) })),
+        "separator",
+        { label: t("color.none"), swatch: null, checked: own === null, run: set({ value: null }) },
+        { label: t("color.inherit"), checked: !node.ownColor, run: set("inherit") },
+      ],
+    };
+  }
+
   async function openAll(folder: TreeNode) {
     const nodes = connectionsIn(folder);
     const ok = await ask(t("app.open_all_confirm", { n: nodes.length, name: folder.name }), {
@@ -1352,6 +1371,8 @@ export default function App() {
         run: () => void toggleLog(tab),
       });
     }
+    const node = tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined;
+    if (node) items.push(colorItem(node));
     items.push(
       "separator",
       { label: t("tabmenu.close"), hint: tab.key === activeTab ? "Ctrl+Shift+W" : undefined, run: () => closeTab(tab.key) },
@@ -1405,6 +1426,7 @@ export default function App() {
       { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
       { label: t("menu.rename"), run: () => setRenaming(node.id) },
       { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
+      colorItem(node),
     );
     if (!node.isFolder) {
       items.push(
@@ -1547,6 +1569,7 @@ export default function App() {
   if (!status.unlocked)
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
+  const tabColor = (tab: Tab) => (tab.target.kind === "node" ? nodesById.get(tab.target.id)?.color : null);
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -1699,8 +1722,8 @@ export default function App() {
             onList={(anchor) => togglePopover("tabs", anchor)}
           >
             {tabGroups.map((group) => (
-              <div key={group.id} className={`flex h-8 shrink-0 items-center gap-0.5 rounded-lg ${group.id ? `px-1 ${group.color.bg}` : ""}`}>
-                {group.id && <div className={`group/chip flex h-6 shrink-0 items-center whitespace-nowrap text-[11px] font-semibold ${group.color.text}`}>
+              <div key={group.id} className={`flex h-8 shrink-0 items-center gap-0.5 rounded-lg ${group.id ? `px-1 ${group.mark ? "" : group.color.bg}` : ""}`} style={markTint(group.mark)}>
+                {group.id && <div className={`group/chip flex h-6 shrink-0 items-center whitespace-nowrap text-[11px] font-semibold ${group.mark ? "" : group.color.text}`} style={markText(group.mark)}>
                   <button
                     type="button"
                     className="flex h-6 items-center gap-1 rounded-full px-1.5 hover:bg-slate-800"
@@ -1739,7 +1762,9 @@ export default function App() {
                       className={`relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] ${
                         activeTab === tab.key ? "bg-slate-950 text-slate-100 shadow-sm" : "text-slate-400 hover:bg-slate-800"
                       } ${tabDrag?.key === tab.key ? "cursor-grabbing opacity-60 ring-1 ring-inset ring-sky-500" : "cursor-pointer"}`}
+                      style={markTint(tabColor(tab))}
                     >
+                      {tabColor(tab) && <span className="pointer-events-none absolute inset-x-1 top-0 h-[3px] rounded-b" style={{ backgroundColor: tone(tabColor(tab)) ?? undefined }} />}
                       {tabDrag?.group === group.id && tabDrag.index === at && (
                         <span className={`pointer-events-none absolute inset-y-0 w-0.5 rounded bg-sky-400 ${at === 0 ? "left-0" : "-left-0.5"}`} />
                       )}

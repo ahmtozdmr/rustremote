@@ -3,6 +3,7 @@ import type { PingResult, RecentEntry, Tree, TreeNode } from "../api";
 
 /** Last probe result of a host, or `"checking"` while a manual refresh runs. */
 export type HostState = { online: boolean; latencyMs: number | null } | "checking";
+import { markText, tone } from "../colors";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 
@@ -154,9 +155,10 @@ export default function TreeView(props: Props) {
           onSelect(node.id);
           onContextMenu(node, e.clientX, e.clientY);
         }}
-        className={`group/q flex cursor-pointer items-center gap-1.5 rounded py-0.5 pl-5 pr-2 text-sm ${active ? "bg-sky-900/60" : "hover:bg-slate-800"}`}
+        className={`group/q relative flex cursor-pointer items-center gap-1.5 rounded py-0.5 pl-5 pr-2 text-sm ${active ? "bg-sky-900/60" : "hover:bg-slate-800"}`}
         title={`${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`}
       >
+        {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
         <span className="relative inline-flex shrink-0">
           <NodeIcon icon={node.icon} protocol={node.protocol} isFolder={false} className={PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"} />
           {node.host && <StatusDot state={hostStatus[node.id]} />}
@@ -288,6 +290,7 @@ export default function TreeView(props: Props) {
           style={{ paddingLeft: 8 + depth * 14 }}
           title={node.isFolder ? node.name : `${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`}
         >
+          {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
           {hint === "before" && <div className="pointer-events-none absolute inset-x-1 top-0 h-0.5 rounded bg-sky-400" />}
           {hint === "after" && <div className="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 rounded bg-sky-400" />}
           {node.isFolder ? (
@@ -295,12 +298,12 @@ export default function TreeView(props: Props) {
           ) : (
             <span className="w-3" />
           )}
-          <span className="relative inline-flex shrink-0">
+          <span className="relative inline-flex shrink-0" style={node.isFolder ? markText(node.color) : undefined}>
             <NodeIcon
               icon={node.icon}
               protocol={node.protocol}
               isFolder={node.isFolder}
-              className={node.isFolder ? "text-amber-400" : PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"}
+              className={node.isFolder ? (node.color ? "" : "text-amber-400") : PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"}
             />
             {!node.isFolder && node.host && <StatusDot state={hostStatus[id]} />}
           </span>

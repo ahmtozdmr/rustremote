@@ -5,6 +5,7 @@
 
 pub mod app_settings;
 pub mod bulk;
+pub mod colors;
 pub mod command;
 pub mod device_passwords;
 pub mod domain_credentials;

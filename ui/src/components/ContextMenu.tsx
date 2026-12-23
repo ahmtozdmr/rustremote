@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
+import { Swatch } from "./nodeFields";
 
 export interface MenuItem {
   label: string;
@@ -9,6 +10,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** Marks the current choice with a check. */
   checked?: boolean;
+  /** Colour sample before the label; `null` = no colour. */
+  swatch?: string | null;
   run: () => void;
   /** Opens to the side on hover or click; `run` is not used then. */
   submenu?: (MenuItem | "separator")[];
@@ -100,6 +103,11 @@ function Rows({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: 
             item.run();
           }}
         >
+          {item.swatch !== undefined && (
+            <span className="mr-2 flex">
+              <Swatch color={item.swatch} />
+            </span>
+          )}
           <span className="mr-auto truncate">{item.label}</span>
           {item.checked && <span className="ml-3 text-sky-400">✓</span>}
           {item.hint && <kbd className="ml-4 min-w-0 truncate text-xs text-slate-500">{item.hint}</kbd>}

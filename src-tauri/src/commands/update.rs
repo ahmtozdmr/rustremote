@@ -5,7 +5,9 @@
 
 use std::time::Duration;
 
-use rustremote_core::update::{check_due, is_matching_package, is_repository_url, Version};
+use rustremote_core::update::{
+    check_due, is_matching_package, is_project_url, is_repository_url, Version,
+};
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -328,10 +330,10 @@ pub async fn update_dismiss(version: String, state: State<'_, AppState>) -> AppR
     .await
 }
 
-/// Open a page or file of the project's repository in the default browser.
+/// Open a page of the project or its developer on GitHub in the default browser.
 #[tauri::command]
 pub fn update_open_link(url: String) -> AppResult<()> {
-    if !is_repository_url(&url) {
+    if !is_project_url(&url) {
         return Err(AppError::Invalid("not a link of this project".into()));
     }
     crate::shell::open(url)

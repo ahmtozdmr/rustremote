@@ -6,7 +6,7 @@ import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
 import { folderChoices, hostsOf, tally } from "../selection";
-import { IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** Names listed under "affected hosts". */
 const LISTED = 300;
@@ -82,6 +82,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     protocol: true,
     username: true,
     panel: true,
+    color: true,
     domain: has("rdp"),
     ssh_auth: has("ssh", "sftp"),
     auto_open_sftp: has("ssh", "sftp"),
@@ -200,6 +201,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     protocol: describe(hosts.map((h) => h.protocol.toUpperCase())),
     username: describe(hosts.map((h) => h.username)),
     panel: describe(hosts.map((h) => h.panel)),
+    color: describe(hosts.map((h) => h.color && t(`color.${h.color}`))),
     port: describe(hosts.filter((h) => h.protocol !== "web").map((h) => String(h.port ?? ""))),
     icon: describe(hosts.map((h) => h.icon ?? t("editor.default"))),
   };
@@ -236,6 +238,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
               <option key={p} value={p} />
             ))}
           </datalist>
+          {field("color", t("color.label"), shared(hosts.map((h) => h.color)), (v, set) => <ColorPicker value={v} onChange={set} />, now.color)}
           <Line label={t("editor.icon")} now={now.icon} on={!!icon} count={hostCount(summary?.icons)} onToggle={(on) => setIcon(on ? { name: null } : null)}>
             <IconPicker value={icon?.name ?? null} onChange={(name) => setIcon({ name })} />
           </Line>
