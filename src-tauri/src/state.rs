@@ -8,7 +8,7 @@ use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_vnc::VncSession;
 use rustremote_storage::Vault;
-use tokio::sync::{oneshot, Mutex as AsyncMutex};
+use tokio::sync::{oneshot, watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -75,6 +75,7 @@ pub struct AppState {
     transfers: Mutex<HashMap<String, CancelFlag>>,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
+    bulk_run: Mutex<Option<watch::Sender<bool>>>,
 }
 
 /// Where the answers to the questions of an SSH login go.
@@ -100,7 +101,41 @@ fn lock_transfers(
     slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A command running on several hosts; dropping it lets the next one start.
+pub struct BulkRunGuard<'a>(&'a AppState);
+
+impl Drop for BulkRunGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock_bulk_run().take();
+    }
+}
+
 impl AppState {
+    fn lock_bulk_run(&self) -> MutexGuard<'_, Option<watch::Sender<bool>>> {
+        self.bulk_run
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Claim the one place for a command on several hosts. The receiver turns
+    /// `true` when it is to stop; `None` while another one runs.
+    pub fn start_bulk_run(&self) -> Option<(BulkRunGuard<'_>, watch::Receiver<bool>)> {
+        let mut slot = self.lock_bulk_run();
+        if slot.is_some() {
+            return None;
+        }
+        let (tx, rx) = watch::channel(false);
+        *slot = Some(tx);
+        Some((BulkRunGuard(self), rx))
+    }
+
+    /// Stop the command running on several hosts, if there is one.
+    pub fn stop_bulk_run(&self) {
+        if let Some(stop) = self.lock_bulk_run().as_ref() {
+            stop.send_replace(true);
+        }
+    }
+
     /// Shared handle to the vault slot (used from `spawn_blocking`).
     pub fn vault_slot(&self) -> Arc<Mutex<Option<Vault>>> {
         Arc::clone(&self.vault)
@@ -226,6 +261,20 @@ where
 #[cfg(test)]
 mod tests {
     use super::AppState;
+
+    #[test]
+    fn one_bulk_run_at_a_time() {
+        let state = AppState::default();
+        let (guard, stop) = state.start_bulk_run().unwrap();
+        assert!(state.start_bulk_run().is_none());
+        assert!(!*stop.borrow());
+        state.stop_bulk_run();
+        assert!(*stop.borrow());
+        drop(guard);
+        // The next one does not inherit the stop.
+        let (_guard, stop) = state.start_bulk_run().unwrap();
+        assert!(!*stop.borrow());
+    }
 
     #[test]
     fn transfer_cancelled_before_it_starts_is_cancelled() {

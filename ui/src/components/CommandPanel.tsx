@@ -41,6 +41,8 @@ interface Props {
   /** Null while no connected terminal is in front. */
   target: CommandTarget | null;
   onSend: (text: string, run: boolean) => SendResult;
+  /** Run it on several hosts; secrets are not passed on. */
+  onMany?: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   /** Command chosen in the palette; a new object opens it again. */
   pick?: { id: string } | null;
   onClose?: () => void;
@@ -75,7 +77,7 @@ interface GroupDraft {
 }
 
 /** The command vault: beside a terminal, and in the sidebar's Tools view. */
-export default function CommandPanel({ library, onLibrary, target, onSend, pick, onClose }: Props) {
+export default function CommandPanel({ library, onLibrary, target, onSend, onMany, pick, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   /** Sections opened or closed by hand; the others follow the host. */
@@ -383,6 +385,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
                             command={command}
                             target={target}
                             onSend={onSend}
+                            onMany={onMany}
                             onEdit={() => setDraft({ ...command, description: command.description ?? "" })}
                             onDelete={() => void remove(command)}
                           />
@@ -403,12 +406,13 @@ interface RunnerProps {
   command: SavedCommand;
   target: CommandTarget | null;
   onSend: (text: string, run: boolean) => SendResult;
+  onMany: Props["onMany"];
   onEdit: () => void;
   onDelete: () => void;
 }
 
 /** Parameters, preview and the two ways to send one command. */
-function Runner({ command, target, onSend, onEdit, onDelete }: RunnerProps) {
+function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerProps) {
   const params = useMemo(() => commandParams(command.command), [command.command]);
   /** Typed here; what is not typed comes from the connection or the default. */
   const [typed, setTyped] = useState<CommandValues>(() => remembered.get(command.id) ?? {});
@@ -521,6 +525,11 @@ function Runner({ command, target, onSend, onEdit, onDelete }: RunnerProps) {
             {t("common.delete")}
           </button>
           <span className="mr-auto text-slate-400">{!params.some((p) => p.secret) && missing.length === 0 && <CopyButton text={text} />}</span>
+          {onMany && (
+            <button type="button" className={plain} title={t("run.many_hint")} onClick={() => onMany({ text: command.command, values: forHost(typed), risky: command.risky })}>
+              {t("run.many")}
+            </button>
+          )}
           <button type="button" className={plain} disabled={!target} title={t("command.insert_hint")} onClick={(e) => again(e) || send(false)}>
             {t("command.insert")}
           </button>

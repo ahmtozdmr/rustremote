@@ -1,5 +1,6 @@
 import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
+import type { CommandValues } from "../commands";
 import CommandPanel, { type CommandTarget } from "./CommandPanel";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
@@ -22,6 +23,8 @@ interface Props {
   onLibrary: (library: CommandLibrary) => void;
   /** Connected terminal in front, for the command vault. */
   commandTarget: CommandTarget | null;
+  /** Run a command of the vault on several hosts. */
+  onMany: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   commandPick: { id: string } | null;
   onCommand: (text: string, run: boolean) => SendResult;
 }
@@ -38,6 +41,7 @@ export default function ToolsPanel({
   library,
   onLibrary,
   commandTarget,
+  onMany,
   commandPick,
   onCommand,
 }: Props) {
@@ -99,7 +103,7 @@ export default function ToolsPanel({
         )}
       </section>
       <section className="-mx-3 h-[32rem] border-t border-slate-800">
-        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} onSend={onCommand} pick={commandPick} />
+        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} onSend={onCommand} onMany={onMany} pick={commandPick} />
       </section>
     </div>
   );

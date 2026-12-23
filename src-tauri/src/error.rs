@@ -79,6 +79,12 @@ pub enum AppError {
     /// The file changed between the preview and the import.
     #[error("the file was changed in the meantime")]
     FileChanged,
+    /// A command is running on several hosts already.
+    #[error("a command is already running on several hosts")]
+    BulkRunBusy,
+    /// The host is not the one that was confirmed any more.
+    #[error("the connection was changed after it was confirmed")]
+    HostChanged,
     /// No session with the requested identifier exists.
     #[error("session not found")]
     SessionNotFound,
@@ -119,7 +125,7 @@ impl AppError {
         }
     }
 
-    fn code(&self) -> &'static str {
+    pub(crate) fn code(&self) -> &'static str {
         match self {
             Self::Storage(rustremote_storage::StorageError::WrongPassword) => "wrong_password",
             Self::Storage(rustremote_storage::StorageError::MasterPasswordRequired) => {
@@ -180,6 +186,8 @@ impl AppError {
             Self::Command(CommandError::NotACommandFile) => "command_file",
             Self::Command(CommandError::NewerFile) => "command_file_newer",
             Self::FileChanged => "file_changed",
+            Self::BulkRunBusy => "bulk_run_busy",
+            Self::HostChanged => "host_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",
             Self::Join => "internal",

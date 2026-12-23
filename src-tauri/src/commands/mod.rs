@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod bulk;
+pub mod bulk_run;
 pub mod command;
 pub mod default_login;
 pub mod device;

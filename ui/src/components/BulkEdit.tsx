@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api, errorText, type BulkChange, type BulkField, type BulkSummary, type Inh, type Protocol, type Settings, type Tree } from "../api";
+import { canRun } from "../bulkRun";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
@@ -321,7 +322,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 }
 
 /** Under the tree while several rows are selected. */
-export function SelectionPanel({ tree, ids, onEdit, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onClear: () => void }) {
+export function SelectionPanel({ tree, ids, onEdit, onRun, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
   const kinds = tally(hosts.map((h) => h.protocol.toUpperCase()));
   return (
@@ -334,6 +335,9 @@ export function SelectionPanel({ tree, ids, onEdit, onClear }: { tree: Tree; ids
       <div className="flex flex-wrap gap-2">
         <button className="rounded-md bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500" title="F2" onClick={onEdit}>
           {t("bulk.edit")}
+        </button>
+        <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>
+          {t("run.menu")}
         </button>
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800" title="Esc" onClick={onClear}>
           {t("bulk.clear")}

@@ -121,11 +121,11 @@ fn accept_host_key(
 /// to a key that is not pinned.
 async fn connect_ssh(
     config: SshConnectConfig,
-    questions: LoginQuestions,
+    questions: Option<LoginQuestions>,
     state: &AppState,
 ) -> AppResult<SshSession> {
     let mut retry = config.clone();
-    match SshSession::connect_asking(config, Some(questions.clone())).await {
+    match SshSession::connect_asking(config, questions.clone()).await {
         Err(ProtoSshError::HostKeyRejected { fingerprint, .. }) => {
             let (host, port, key) = (retry.host.clone(), retry.port, fingerprint.clone());
             with_vault(state.vault_slot(), move |vault| {
@@ -133,10 +133,31 @@ async fn connect_ssh(
             })
             .await?;
             retry.host_key_policy = HostKeyPolicy::PinnedSha256(fingerprint);
-            Ok(SshSession::connect_asking(retry, Some(questions)).await?)
+            Ok(SshSession::connect_asking(retry, questions).await?)
         }
         other => Ok(other?),
     }
+}
+
+/// How to connect to an SSH host without anyone to ask: what a login needs
+/// beyond the stored one is an error.
+pub(super) fn unattended(
+    ep: Endpoint,
+    vault: &rustremote_storage::Vault,
+) -> AppResult<SshConnectConfig> {
+    if ep.protocol != Protocol::Ssh {
+        return Err(AppError::Invalid("not an SSH connection".into()));
+    }
+    let Plan::Ssh { config, .. } = plan_for(ep, vault)?;
+    Ok(config)
+}
+
+/// Connect with the plan of [`unattended`], under the same host key rules as a tab.
+pub(super) async fn connect_unattended(
+    config: SshConnectConfig,
+    state: &AppState,
+) -> AppResult<SshSession> {
+    connect_ssh(config, None, state).await
 }
 
 /// [`connect_ssh`], passing what the server asks during the login on to the tab.
@@ -146,7 +167,7 @@ async fn connect_and_ask(
     state: &AppState,
 ) -> AppResult<SshSession> {
     let (tx, mut questions) = mpsc::channel(1);
-    let connect = connect_ssh(config, tx, state);
+    let connect = connect_ssh(config, Some(tx), state);
     tokio::pin!(connect);
     let mut waiting = None;
     let result = loop {
