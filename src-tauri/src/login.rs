@@ -14,6 +14,7 @@ use rustremote_core::{
 };
 use rustremote_storage::Vault;
 use serde::Serialize;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::error::{AppError, AppResult};
@@ -52,6 +53,8 @@ pub struct Login {
     pub password: Option<Zeroizing<String>>,
     /// Where `password` comes from.
     pub source: Option<PasswordSource>,
+    /// Entry of the device or domain list the password is from.
+    pub entry: Option<Uuid>,
     /// Set when no own or folder password applies and the list has none either.
     pub miss: Option<DomainMiss>,
     /// Entries of the device list for this address when it cannot decide: there
@@ -65,6 +68,7 @@ impl Login {
             resolved,
             password: None,
             source: None,
+            entry: None,
             miss: None,
             choices: Vec::new(),
         }
@@ -77,6 +81,7 @@ impl Login {
         };
         self.password = Some(Zeroizing::new(password.expose().to_owned()));
         self.source = Some(PasswordSource::Device(entry.address().to_string()));
+        self.entry = Some(entry.id);
         self.choices.clear();
         if !entry.username.is_empty() {
             if entry.username.contains(['\\', '@']) {
@@ -89,7 +94,7 @@ impl Login {
     }
 }
 
-fn blank(value: &Option<String>) -> bool {
+pub(crate) fn blank(value: &Option<String>) -> bool {
     value.as_deref().is_none_or(|s| s.trim().is_empty())
 }
 
@@ -165,6 +170,7 @@ fn apply_domain(
             if let Some(password) = vault.domain_password(entry.id)? {
                 login.password = Some(Zeroizing::new(password.expose().to_owned()));
                 login.source = Some(PasswordSource::Domain(entry.title().to_owned()));
+                login.entry = Some(entry.id);
                 login.resolved.username = Some(entry.username.clone());
                 login.resolved.domain = domain;
             }
@@ -287,7 +293,6 @@ mod tests {
     use rustremote_core::device_passwords::LoginProtocol;
     use rustremote_core::{Connection, DomainCredential};
     use rustremote_crypto::SecretString;
-    use uuid::Uuid;
 
     struct Fixture {
         vault: Vault,

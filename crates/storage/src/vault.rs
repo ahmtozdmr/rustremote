@@ -395,7 +395,22 @@ impl Vault {
 
     /// Collect the tree and every credential it references for a backup.
     pub fn backup_payload(&self) -> Result<crate::backup::BackupPayload> {
-        let tree = self.load_tree()?;
+        self.payload_of(
+            self.load_tree()?,
+            self.domain_credentials()?,
+            self.device_logins()?,
+            self.command_library()?,
+        )
+    }
+
+    /// A backup of just these parts, with the passwords that belong to them.
+    pub fn payload_of(
+        &self,
+        tree: ConnectionTree,
+        domain_credentials: Vec<DomainCredential>,
+        devices: Vec<DeviceLogin>,
+        commands: CommandLibrary,
+    ) -> Result<crate::backup::BackupPayload> {
         let mut refs: Vec<CredentialRef> = tree
             .nodes()
             .filter_map(|n| match &n.settings().credential {
@@ -406,7 +421,6 @@ impl Vault {
         if let rustremote_core::Inheritable::Value(Some(cref)) = &tree.defaults().credential {
             refs.push(cref.clone());
         }
-        let domain_credentials = self.domain_credentials()?;
         refs.extend(
             domain_credentials
                 .iter()
@@ -424,7 +438,7 @@ impl Vault {
             }
         }
         let mut device_logins = Vec::new();
-        for entry in self.device_logins()? {
+        for entry in devices {
             if let Some(secret) = self.device_password(entry.id)? {
                 device_logins.push(crate::backup::BackupDeviceLogin {
                     entry,
@@ -437,7 +451,7 @@ impl Vault {
             credentials,
             domain_credentials,
             device_logins,
-            commands: self.command_library()?,
+            commands,
         })
     }
 

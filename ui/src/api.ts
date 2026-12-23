@@ -660,8 +660,10 @@ export const api = {
   importCsvPreview: (path: string) => invoke<CsvPreview>("import_csv_preview", { path }),
   importCsvFile: (path: string) => invoke<{ tree: Tree; report: ImportReport }>("import_csv_file", { path }),
   csvTemplateSave: (path: string) => invoke<void>("csv_template_save", { path }),
-  exportCsvFile: (path: string, includePasswords: boolean) => invoke<number>("export_csv_file", { path, includePasswords }),
-  backupExport: (path: string, password: string) => invoke<number>("backup_export", { path, password }),
+  /** `folder`: only this folder with its subfolders; null = everything. */
+  exportCsvFile: (path: string, includePasswords: boolean, folder: string | null) =>
+    invoke<number>("export_csv_file", { path, includePasswords, folder }),
+  backupExport: (path: string, password: string, folder: string | null) => invoke<number>("backup_export", { path, password, folder }),
   backupImport: (path: string, password: string) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password }),
   autoBackupStatus: () => invoke<AutoBackupStatus>("auto_backup_status"),
   /** Stored encrypted in the vault. */

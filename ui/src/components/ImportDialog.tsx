@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type CsvPreview, type ImportReport, type Tree } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
+import { exportName } from "../fileName";
 import { t } from "../i18n";
+import { folderChoices, hostsOf } from "../selection";
 
 interface Props {
+  tree: Tree;
   onClose: () => void;
   onImported: (tree: Tree) => void;
 }
@@ -29,12 +32,18 @@ function Warnings({ items }: { items: string[] }) {
   );
 }
 
-export default function ImportDialog({ onClose, onImported }: Props) {
+export default function ImportDialog({ tree, onClose, onImported }: Props) {
   const [source, setSource] = useState<Source>("mremoteng");
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [folder, setFolder] = useState("mRemoteNG");
+  // What the export contains; null = everything.
+  const [exported, setExported] = useState<string | null>(null);
+  const folders = useMemo(() => folderChoices(tree, new Set()), [tree]);
+  const exportedName = tree.nodes.find((n) => n.id === exported)?.name ?? null;
+  const exportedHosts = exported ? hostsOf(tree, [exported]).length : tree.nodes.filter((n) => !n.isFolder).length;
+  const nothing = exported !== null && exportedHosts === 0;
   const [includePasswords, setIncludePasswords] = useState(false);
   const [busy, setBusy] = useState(false);
   // A running import or export is not interrupted.
@@ -118,10 +127,10 @@ export default function ImportDialog({ onClose, onImported }: Props) {
       });
       if (!ok) return;
     }
-    const target = await save({ defaultPath: t("export.csv_name"), filters: [{ name: "CSV", extensions: ["csv"] }] });
+    const target = await save({ defaultPath: exportName(t("export.csv_name"), exportedName), filters: [{ name: "CSV", extensions: ["csv"] }] });
     if (!target) return;
     await busyRun(async () => {
-      const n = await api.exportCsvFile(target, includePasswords);
+      const n = await api.exportCsvFile(target, includePasswords, exported);
       setNotice(t("export.csv_done", { n, path: target }));
     });
   }
@@ -129,10 +138,10 @@ export default function ImportDialog({ onClose, onImported }: Props) {
   async function exportBackup() {
     if (password.length < 8) return setError(t("export.password_short"));
     if (password !== password2) return setError(t("export.password_mismatch"));
-    const target = await save({ defaultPath: "rustremote.rustbackup", filters: [{ name: t("import.backup_file"), extensions: ["rustbackup"] }] });
+    const target = await save({ defaultPath: exportName("rustremote.rustbackup", exportedName), filters: [{ name: t("import.backup_file"), extensions: ["rustbackup"] }] });
     if (!target) return;
     await busyRun(async () => {
-      const n = await api.backupExport(target, password);
+      const n = await api.backupExport(target, password, exported);
       setPassword("");
       setPassword2("");
       setNotice(t("export.backup_done", { n, path: target }));
@@ -271,7 +280,29 @@ export default function ImportDialog({ onClose, onImported }: Props) {
             )}
 
             {source === "export" && (
-              <div className="flex flex-col gap-4">
+              <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-slate-400">{t("export.scope")}</span>
+                  <select
+                    className={input}
+                    value={exported ?? ""}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setExported(e.target.value || null);
+                      setNotice(null);
+                    }}
+                  >
+                    <option value="">{t("export.scope_all")}</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-xs text-slate-500">
+                    {t(exported ? "export.scope_folder_hint" : "export.scope_all_hint", { n: exportedHosts })}
+                  </span>
+                </label>
                 <section className="flex flex-col gap-2 rounded-md border border-slate-800 p-3">
                   <h3 className="font-semibold">{t("export.csv_title")}</h3>
                   <p className="text-xs text-slate-500">
@@ -287,7 +318,7 @@ export default function ImportDialog({ onClose, onImported }: Props) {
                     </p>
                   )}
                   <div>
-                    <button type="button" className={secondary} disabled={busy} onClick={() => void exportCsv()}>
+                    <button type="button" className={secondary} disabled={busy || nothing} onClick={() => void exportCsv()}>
                       {t("export.csv_button")}
                     </button>
                   </div>
@@ -296,11 +327,12 @@ export default function ImportDialog({ onClose, onImported }: Props) {
                   <h3 className="font-semibold">{t("export.backup_title")}</h3>
                   <p className="text-xs text-slate-500">
                     {t("export.backup_help")}
+                    {exported && ` ${t("export.backup_folder_help")}`}
                   </p>
                   <input className={input} type="password" placeholder={t("export.password_new")} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
                   <input className={input} type="password" placeholder={t("export.password_again")} value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
                   <div>
-                    <button type="button" className={secondary} disabled={busy || !password} onClick={() => void exportBackup()}>
+                    <button type="button" className={secondary} disabled={busy || nothing || !password} onClick={() => void exportBackup()}>
                       {t("export.backup_button")}
                     </button>
                   </div>

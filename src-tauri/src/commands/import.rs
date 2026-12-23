@@ -17,8 +17,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
+use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
+use crate::folder_export::folder_payload;
 use crate::state::{with_vault, AppState};
 
 /// Largest confCons.xml we are willing to read into memory.
@@ -277,16 +279,22 @@ pub async fn csv_template_save(path: String) -> AppResult<()> {
     .await?
 }
 
-/// Export every connection as CSV in the import format. Passwords are only
-/// written when `include_passwords` is set (plain text!).
+/// Export the connections as CSV in the import format, all or those in
+/// `folder`. Passwords are only written when `include_passwords` is set (plain
+/// text!).
 #[tauri::command]
 pub async fn export_csv_file(
     path: String,
     include_passwords: bool,
+    folder: Option<String>,
     state: State<'_, AppState>,
 ) -> AppResult<usize> {
+    let folder = folder.as_deref().map(parse_id).transpose()?;
     with_vault(state.vault_slot(), move |vault| {
-        let tree = vault.load_tree()?;
+        let mut tree = vault.load_tree()?;
+        if let Some(id) = folder {
+            tree = tree.branch(id)?;
+        }
         let lookup = |cref: &CredentialRef| {
             vault
                 .get_credential(cref)
@@ -311,16 +319,22 @@ pub(crate) fn backup_password(password: String) -> AppResult<SecretString> {
     Ok(secret)
 }
 
-/// Write an encrypted `.rustbackup` (tree, inherited settings, icons, credentials).
+/// Write an encrypted `.rustbackup` (tree, inherited settings, icons,
+/// credentials): of everything, or of `folder` and what its hosts need.
 #[tauri::command]
 pub async fn backup_export(
     path: String,
     password: String,
+    folder: Option<String>,
     state: State<'_, AppState>,
 ) -> AppResult<usize> {
     let secret = backup_password(password)?;
+    let folder = folder.as_deref().map(parse_id).transpose()?;
     with_vault(state.vault_slot(), move |vault| {
-        let payload = vault.backup_payload()?;
+        let payload = match folder {
+            Some(id) => folder_payload(vault, id)?,
+            None => vault.backup_payload()?,
+        };
         let bytes = seal_backup(&payload, &secret)?;
         std::fs::write(&path, bytes).map_err(|err| AppError::Io(err.to_string()))?;
         Ok(payload.tree.nodes().filter(|n| !n.is_folder()).count())
@@ -410,7 +424,7 @@ fn plan_defaults(
 }
 
 /// Graft a decrypted backup into `vault` under a new root folder.
-fn restore_backup(
+pub(crate) fn restore_backup(
     vault: &mut rustremote_storage::Vault,
     payload: &BackupPayload,
     folder_name: String,

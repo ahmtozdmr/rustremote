@@ -1999,7 +1999,7 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog onClose={() => setOverlay(null)} onImported={setTree} />}
+      {overlay === "import" && <ImportDialog tree={tree} onClose={() => setOverlay(null)} onImported={setTree} />}
       {overlay === "palette" && <CommandPalette items={paletteItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
     </div>
   );

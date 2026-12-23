@@ -15,6 +15,7 @@ mod commands;
 mod device_import;
 mod dto;
 mod error;
+mod folder_export;
 mod link;
 mod login;
 mod portable;

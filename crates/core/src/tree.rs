@@ -353,6 +353,40 @@ impl ConnectionTree {
         Ok(())
     }
 
+    /// The folder `id` with everything in it. The folders above it stay, without
+    /// their other content, so that paths and inherited settings are the same.
+    pub fn branch(&self, id: NodeId) -> Result<Self> {
+        let folder = self.nodes.get(&id).ok_or(CoreError::NodeNotFound(id))?;
+        if !folder.is_folder() {
+            return Err(CoreError::NotAFolder(id));
+        }
+        let mut nodes = BTreeMap::new();
+        let mut below = id;
+        for above in self.ancestors(id)?.into_iter().rev() {
+            if let Some(mut node) = self.nodes.get(&above).cloned() {
+                if let NodeKind::Folder(folder) = &mut node.kind {
+                    folder.children = vec![below];
+                }
+                nodes.insert(above, node);
+            }
+            below = above;
+        }
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if let Some(node) = self.nodes.get(&current) {
+                if let NodeKind::Folder(folder) = &node.kind {
+                    stack.extend(folder.children.iter().copied());
+                }
+                nodes.insert(current, node.clone());
+            }
+        }
+        Ok(Self {
+            nodes,
+            roots: vec![below],
+            defaults: self.defaults.clone(),
+        })
+    }
+
     /// Set the persisted expanded/collapsed state of a folder.
     pub fn set_expanded(&mut self, id: NodeId, expanded: bool) -> Result<()> {
         match self.nodes.get_mut(&id) {
@@ -625,6 +659,45 @@ mod tests {
         let resolved_override = tree.resolve_settings(override_id).expect("resolve");
         assert_eq!(resolved_override.username.as_deref(), Some("ops"));
         assert!(!resolved_override.auto_open_sftp);
+    }
+
+    #[test]
+    fn a_branch_keeps_the_path_and_the_inherited_settings() {
+        let mut tree = ConnectionTree::new();
+        let host = |tree: &mut ConnectionTree, parent, name: &str| {
+            tree.add_connection(parent, name, Connection::default())
+                .unwrap()
+        };
+        let site = tree.add_folder(None, "Site").unwrap();
+        let other = tree.add_folder(None, "Other").unwrap();
+        let rack = tree.add_folder(Some(site), "Rack").unwrap();
+        let inner = tree.add_folder(Some(rack), "Inner").unwrap();
+        set_folder_settings(&mut tree, site, |s| {
+            s.username = Inheritable::Value(Some("ops".into()));
+        });
+        tree.defaults_mut().protocol = Inheritable::Value(Protocol::Rdp);
+        let a = host(&mut tree, Some(rack), "a");
+        let b = host(&mut tree, Some(inner), "b");
+        host(&mut tree, Some(site), "beside");
+        host(&mut tree, Some(other), "elsewhere");
+        host(&mut tree, None, "root");
+
+        let branch = tree.branch(rack).unwrap();
+        assert_eq!(branch.roots(), [site]);
+        assert_eq!(branch.children(Some(site)).unwrap(), [rack]);
+        assert_eq!(branch.children(Some(rack)).unwrap(), [inner, a]);
+        assert_eq!(branch.len(), 5);
+        for id in [a, b] {
+            assert_eq!(branch.resolve_settings(id), tree.resolve_settings(id));
+        }
+        // Consistent enough to be saved.
+        let nodes = branch.nodes().cloned().collect();
+        let roots = branch.roots().to_vec();
+        ConnectionTree::from_parts(branch.defaults().clone(), roots, nodes).unwrap();
+
+        assert_eq!(tree.branch(a), Err(CoreError::NotAFolder(a)));
+        let gone = NodeId::new();
+        assert_eq!(tree.branch(gone), Err(CoreError::NodeNotFound(gone)));
     }
 
     #[test]
