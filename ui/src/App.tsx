@@ -37,6 +37,8 @@ import { folderChoices, pick, single, type Selection } from "./selection";
 import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
 import { useNativeRdp, useSmbShares } from "./platform";
+import { useTabDrag } from "./tabDrag";
+import { moveInGroup, stableOrder } from "./tabOrder";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { NodeIcon } from "./icons";
 import { detectLang, setLang, t, useLang } from "./i18n";
@@ -704,6 +706,9 @@ export default function App() {
     [tree],
   );
   const tabGroups = useMemo(() => groupTabs(tabs, nodesById), [tabs, nodesById]);
+  // The sessions are drawn in an order of their own: sorting the tabs must not touch them.
+  const sessions = useMemo(() => stableOrder(tabs), [tabs]);
+  const { drag: tabDrag, onPointerDown: pressTab } = useTabDrag((key, group, index) => setTabs((prev) => moveInGroup(prev, group, key, index)));
   // Selecting a tab (history, tab list, new connection) opens its collapsed group.
   const tabGroupsRef = useRef(tabGroups);
   tabGroupsRef.current = tabGroups;
@@ -1689,7 +1694,7 @@ export default function App() {
           {sidebarOpen && narrowSidebar && historyButtons}
           <TabBar
             activeTab={activeTab}
-            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${g.tabs.map((tb) => `${tb.key}${tb.title}${tb.status}${!!tb.logPath}`)}`).join() + settings.general.tab_show_protocol}
+            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${stableOrder(g.tabs).map((tb) => `${tb.key}${tb.title}${tb.status}${!!tb.logPath}`)}`).join() + settings.general.tab_show_protocol}
             listOpen={popover?.kind === "tabs"}
             onList={(anchor) => togglePopover("tabs", anchor)}
           >
@@ -1717,7 +1722,7 @@ export default function App() {
                   </button>
                 </div>}
                 {!collapsedGroups.has(group.id) &&
-                  group.tabs.map((tab) => (
+                  group.tabs.map((tab, at) => (
                     <div
                       key={tab.key}
                       data-tab-key={tab.key}
@@ -1725,15 +1730,22 @@ export default function App() {
                       aria-selected={activeTab === tab.key}
                       title={tab.title}
                       onClick={() => setActiveTab(tab.key)}
+                      onPointerDown={(e) => pressTab(e, tab.key, group.id, group.tabs.map((tb) => tb.key))}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         setTabMenu({ key: tab.key, x: e.clientX, y: e.clientY });
                       }}
                       onAuxClick={(e) => e.button === 1 && closeTab(tab.key)}
-                      className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] ${
+                      className={`relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] ${
                         activeTab === tab.key ? "bg-slate-950 text-slate-100 shadow-sm" : "text-slate-400 hover:bg-slate-800"
-                      }`}
+                      } ${tabDrag?.key === tab.key ? "cursor-grabbing opacity-60 ring-1 ring-inset ring-sky-500" : "cursor-pointer"}`}
                     >
+                      {tabDrag?.group === group.id && tabDrag.index === at && (
+                        <span className={`pointer-events-none absolute inset-y-0 w-0.5 rounded bg-sky-400 ${at === 0 ? "left-0" : "-left-0.5"}`} />
+                      )}
+                      {tabDrag?.group === group.id && tabDrag.index === group.tabs.length && at === group.tabs.length - 1 && (
+                        <span className="pointer-events-none absolute inset-y-0 right-0 w-0.5 rounded bg-sky-400" />
+                      )}
                       <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[tab.status]}`} />
                       <NodeIcon
                         icon={tab.target.kind === "node" ? nodesById.get(tab.target.id)?.icon : null}
@@ -1824,7 +1836,7 @@ export default function App() {
               <p className="text-sm">{t("app.empty_keys")}</p>
             </div>
           )}
-          {tabs.map((tab) => (
+          {sessions.map((tab) => (
             <div
               key={tab.key}
               className={`absolute inset-0 flex ${activeTab === tab.key ? "" : "invisible"}`}

@@ -925,6 +925,8 @@ const dict: Dict = {
   "help.file_editor.text": "Right-click a file in the SFTP panel and choose Edit. Ctrl+S saves straight to the server, Ctrl+F searches. LF / CRLF at the top sets the line endings. Text files in UTF-8 up to 2 MB can be opened; the file keeps its permissions.",
   "error.disconnected": "The connection to the server was lost.",
   "fileedit.lost_hint": "Your edits are still here. Copy the text with Ctrl+A and Ctrl+C, reconnect the tab, then open the file again and paste it.",
+  "shortcut.key.drag_tab": "Drag a tab",
+  "shortcut.tab_order": "Move the tab left or right within its group; Esc cancels",
 };
 
 export default dict;

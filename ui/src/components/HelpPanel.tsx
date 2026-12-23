@@ -21,6 +21,7 @@ const SHORTCUTS: [string, string][] = [
   ["shortcut.key.shift_drag", "shortcut.terminal_select"],
   ["shortcut.key.ctrl_click", "shortcut.terminal_link"],
   ["shortcut.key.ctrl_wheel", "shortcut.font_size"],
+  ["shortcut.key.drag_tab", "shortcut.tab_order"],
   ["Esc", "shortcut.escape"],
   ["shortcut.key.double_click", "shortcut.open"],
   ["shortcut.key.right_click", "shortcut.right_click"],
