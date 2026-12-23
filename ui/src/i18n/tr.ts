@@ -975,6 +975,22 @@ const dict: Dict = {
   "update.on_github": "GitHub'da görüntüle",
   "help.colors.title": "Klasör ve sekme renkleri",
   "help.colors.text": "Klasöre veya hosta sağ tıklayıp Renk'i seçin. Klasörün içindeki her şey ve açık sekmeler o rengi alır; örneğin üretim sunucuları hep kırmızı görünür. Bir hosta ayrı renk de verilebilir, sekmenin sağ tık menüsü de aynı rengi değiştirir.",
+  "split.menu": "Bölünmüş ekran",
+  "split.row": "Yan yana göster",
+  "split.column": "Alt alta göster",
+  "split.new_session": "Yeni oturum: {title}",
+  "split.to_row": "Yan yana diz",
+  "split.to_column": "Alt alta diz",
+  "split.swap": "Yer değiştir",
+  "split.other_pane": "Diğer terminale geç",
+  "split.end": "Bölmeyi kaldır",
+  "split.hide_pane": "Yalnızca diğer terminali göster (bu sekme açık kalır)",
+  "split.open_beside": "Etkin terminalle birlikte aç",
+  "split.tab_hint": "{title} ile bölünmüş ekranda",
+  "split.resize": "Boyut için sürükleyin, eşitlemek için çift tıklayın",
+  "shortcut.other_pane": "Bölünmüş ekranda diğer terminale geç",
+  "help.split.title": "Aynı anda iki terminal",
+  "help.split.text": "Bir SSH sekmesine sağ tıklayın veya durum çubuğundaki bölme düğmesini kullanın, yanında ya da altında görünecek terminali seçin. İkisi de normal sekme olarak kalır. Klavye, mavi çizgili ve parlak başlıklı terminale yazar; tıklamak veya Ctrl+Shift+E diğerine geçirir. Boyutları aradaki çizgiyi sürükleyerek değiştirebilirsiniz.",
 };
 
 export default dict;

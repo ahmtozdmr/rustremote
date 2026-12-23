@@ -25,6 +25,7 @@ import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
 import TabBar from "./components/TabBar";
 import UpdateDialog from "./components/UpdateDialog";
+import PaneHeader from "./components/PaneHeader";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
 import CommandPanel, { forgetCommandValues, type CommandTarget } from "./components/CommandPanel";
@@ -39,6 +40,7 @@ import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
 import { useNativeRdp, useSmbShares } from "./platform";
 import { useTabDrag } from "./tabDrag";
+import { barBox, changeSplit, joinTabs, paneBox, partnerOf, ratioAt, splitOf, swapped, turned, withoutTabs, type Split, type SplitDirection } from "./split";
 import { moveInGroup, stableOrder } from "./tabOrder";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { COLOR_NAMES, markText, markTint, tone } from "./colors";
@@ -94,8 +96,8 @@ interface EditedFile {
   draft: Draft | null;
 }
 
-/** Menus of the top bar; `anchor` is the button they hang from. */
-type Popover = { kind: "main" | "new" | "tabs" | "theme"; anchor: HTMLElement; x: number; y: number };
+/** Menus of the top bar and (`split`) the status bar; `anchor` is the button they hang from. */
+type Popover = { kind: "main" | "new" | "tabs" | "theme" | "split"; anchor: HTMLElement; x: number; y: number };
 
 type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
@@ -180,6 +182,16 @@ function servicePort(host: string, port: number | null, protocol: Protocol): { h
   }
 }
 
+/** Only SSH terminals can share the tab area. */
+const canSplit = (tab: Tab) => tab.protocol === "ssh";
+
+/** Give the keyboard to a terminal in view, or to the login it is asking for. */
+function focusPane(key: string) {
+  const pane = document.querySelector(`[data-pane="${key}"]`);
+  const field = pane?.querySelector<HTMLElement>("[data-ask] input, [data-ask] button") ?? pane?.querySelector<HTMLElement>(".xterm-helper-textarea");
+  field?.focus();
+}
+
 /** The tab can show the SFTP panel: the server offers SFTP on a session of this tab. */
 function hasSftp(tab: Tab): boolean {
   return TERMINAL_PROTOCOLS.includes(tab.protocol) && !!tab.sessionId && tab.sftpSupported === true;
@@ -210,6 +222,10 @@ export default function App() {
   const setSelected = useCallback((id: string | null) => setSelection(single(id)), []);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
+  /** Pairs of SSH tabs shown together; the active tab is the one with the keyboard. */
+  const [splits, setSplits] = useState<Split[]>([]);
+  const splitsRef = useRef(splits);
+  splitsRef.current = splits;
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [library, setLibrary] = useState<CommandLibrary>(NO_COMMANDS);
@@ -673,8 +689,8 @@ export default function App() {
   const togglePopover = (kind: Popover["kind"], anchor: HTMLElement) =>
     {
     // Measured once: the tab list's button goes away when the tabs fit again.
-    const { left, bottom } = anchor.getBoundingClientRect();
-    setPopover((p) => (p?.kind === kind ? null : { kind, anchor, x: left, y: bottom + 4 }));
+    const { left, top, bottom } = anchor.getBoundingClientRect();
+    setPopover((p) => (p?.kind === kind ? null : { kind, anchor, x: left, y: kind === "split" ? top - 4 : bottom + 4 }));
   };
   useEffect(() => {
     if (tabs.length === 0) setPopover((p) => (p?.kind === "tabs" ? null : p));
@@ -973,21 +989,22 @@ export default function App() {
     }
   }, []);
 
-  const openTarget = useCallback(async (target: Target, title: string, protocol: Protocol, autoSftp = false, rdpMode?: RdpMode) => {
+  /** Returns the key of the new tab, null if none was opened. */
+  const openTarget = useCallback(async (target: Target, title: string, protocol: Protocol, autoSftp = false, rdpMode?: RdpMode): Promise<string | null> => {
     if (protocol === "telnet") {
       setNotice(t("app.telnet_removed", { title }));
-      return;
+      return null;
     }
     if (protocol === "web") {
       try {
         const opened = await api.webOpen(target);
         if (opened.mode === "external") {
           setNotice(t("app.opened_external", { title, program: opened.program }));
-          return;
+          return null;
         }
       } catch (err) {
         setError(errorText(err));
-        return;
+        return null;
       }
     }
     const key = crypto.randomUUID();
@@ -1014,6 +1031,7 @@ export default function App() {
     tabsRef.current = [...tabsRef.current, tab];
     setTabs((prev) => [...prev, tab]);
     setActiveTab(key);
+    return key;
   }, []);
 
   /** Bring a tab to the front and into view, also when its group is collapsed. */
@@ -1127,15 +1145,97 @@ export default function App() {
   async function closeTabs(keys: string[], focus?: string) {
     if (hasTransfers(keys, "tab") && !(await mayStop(keys, "tab"))) return;
     const gone = new Set(keys);
+    const shownWith = splitsRef.current;
+    /** The other terminal of the split stays in view. */
+    const beside = (key: string) => {
+      const other = partnerOf(shownWith, key);
+      return other && !gone.has(other) ? other : null;
+    };
+    setSplits((prev) => withoutTabs(prev, keys));
     setTabs((prev) => {
       const next = prev.filter((t) => !gone.has(t.key));
-      setActiveTab((cur) => (cur && gone.has(cur) ? (focus ?? next.at(-1)?.key ?? null) : cur));
+      setActiveTab((cur) => (cur && gone.has(cur) ? (focus ?? beside(cur) ?? next.at(-1)?.key ?? null) : cur));
       return next;
     });
   }
 
   function closeTab(key: string) {
     void closeTabs([key]);
+  }
+
+  function join(first: string, second: string, direction: SplitDirection) {
+    setSplits((prev) => joinTabs(prev, first, second, direction));
+  }
+
+  /** Show two open tabs together. */
+  function splitTabs(tab: Tab, other: Tab, direction: SplitDirection) {
+    join(tab.key, other.key, direction);
+    setActiveTab((now) => (now === other.key ? now : tab.key));
+  }
+
+  /** A second session of the tab's host in the other half. */
+  async function splitWithNew(tab: Tab, direction: SplitDirection) {
+    const key = await openTarget(tab.target, tab.title, tab.protocol);
+    if (key) join(tab.key, key, direction);
+  }
+
+  /** A host from the tree next to the active terminal: its open tab, or a new one. */
+  async function openBeside(node: TreeNode, beside: Tab, direction: SplitDirection) {
+    const action = openAction(tabsRef.current, node);
+    if (action.kind === "new" || action.key === beside.key) {
+      const key = await openTarget({ kind: "node", id: node.id }, node.name, node.protocol, node.sftpBadge);
+      if (key) join(beside.key, key, direction);
+      return;
+    }
+    join(beside.key, action.key, direction);
+    focusTab(action.key);
+    if (action.kind === "reconnect") restartTab(action.key);
+  }
+
+  const endSplit = (key: string) => setSplits((prev) => withoutTabs(prev, [key]));
+
+  /** Menu entries about the split of an SSH tab. */
+  function splitItems(tab: Tab): (MenuItem | "separator")[] {
+    const split = splitOf(splits, tab.key);
+    if (split) {
+      const other = partnerOf(splits, tab.key);
+      return [
+        { label: t(split.direction === "row" ? "split.to_column" : "split.to_row"), run: () => setSplits((prev) => changeSplit(prev, tab.key, turned)) },
+        { label: t("split.swap"), run: () => setSplits((prev) => changeSplit(prev, tab.key, swapped)) },
+        { label: t("split.other_pane"), hint: "Ctrl+Shift+E", disabled: tab.key !== activeTab, run: () => setActiveTab(other) },
+        { label: t("split.end"), run: () => endSplit(tab.key) },
+      ];
+    }
+    const partners = (direction: SplitDirection): (MenuItem | "separator")[] => {
+      const others = tabGroups.flatMap((g) =>
+        g.tabs.filter((tb) => tb.key !== tab.key && canSplit(tb)).map((tb) => ({ label: tb.title, hint: g.label || undefined, run: () => splitTabs(tab, tb, direction) })),
+      );
+      const fresh: MenuItem = { label: t("split.new_session", { title: tab.title }), run: () => void splitWithNew(tab, direction) };
+      return others.length > 0 ? [...others, "separator", fresh] : [fresh];
+    };
+    return [
+      { label: t("split.row"), run: () => undefined, submenu: partners("row") },
+      { label: t("split.column"), run: () => undefined, submenu: partners("column") },
+    ];
+  }
+
+  function startSplitResize(e: React.PointerEvent, split: Split) {
+    const area = e.currentTarget.parentElement?.getBoundingClientRect();
+    if (e.button !== 0 || !area) return;
+    e.preventDefault();
+    const right = commandsOpen ? commandsWidth : 0;
+    const move = (ev: PointerEvent) => {
+      const ratio = split.direction === "row" ? ratioAt(ev.clientX - area.left, area.width - right) : ratioAt(ev.clientY - area.top, area.height);
+      setSplits((prev) => changeSplit(prev, split.first, (now) => ({ ...now, ratio })));
+    };
+    const up = () => {
+      setDragging(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    setDragging(true);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   }
 
   /** The SFTP panel of a tab; closing it stops its transfers, so it asks first. */
@@ -1366,6 +1466,11 @@ export default function App() {
         run: () => void toggleLog(tab),
       });
     }
+    if (canSplit(tab)) {
+      const split = splitItems(tab);
+      if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
+      else items.push(...split);
+    }
     const node = tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined;
     if (node) items.push(colorItem(node));
     items.push(
@@ -1400,6 +1505,10 @@ export default function App() {
     if (!node.isFolder) {
       items.push({ label: t("menu.connect"), run: () => void openNode(node) });
       if (node.protocol === "ssh") items.push({ label: t("menu.open_another"), run: () => void openNode(node, { another: true }) });
+      if (node.protocol === "ssh" && active && canSplit(active)) {
+        const open = (label: string, direction: SplitDirection): MenuItem => ({ label, run: () => void openBeside(node, active, direction) });
+        items.push({ label: t("split.open_beside"), run: () => undefined, submenu: [open(t("split.row"), "row"), open(t("split.column"), "column")] });
+      }
       items.push({ label: node.isFavorite ? t("tree.unfavorite") : t("tree.favorite"), run: () => toggleFavorite(node) });
       items.push({ label: t("palette.reveal"), run: () => revealInTree(node.id) });
       if (node.protocol === "ssh" || node.protocol === "sftp") {
@@ -1444,6 +1553,7 @@ export default function App() {
     const draft = editedDraft.current?.() ?? null;
     setEdited((now) => (now && draft ? { ...now, draft } : null));
     setTabs([]);
+    setSplits([]);
     setOverlay(null);
     setReveal(null);
     setBulkOpen(false);
@@ -1463,7 +1573,25 @@ export default function App() {
   const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
-  // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab, Ctrl+Shift+S SFTP panel.
+  const activeSplit = splitOf(splits, activeTab);
+  // Two terminals in view: the keyboard follows the active tab, never the one beside it.
+  // The menus and buttons that arrange the panes give it back too.
+  const layout = activeSplit ? `${activeSplit.first} ${activeSplit.second} ${activeSplit.direction}` : "";
+  const lastLayout = useRef(layout);
+  useEffect(() => {
+    const before = lastLayout.current;
+    lastLayout.current = layout;
+    if ((!layout && !before) || !activeTab || covered) return;
+    const focused = document.activeElement;
+    const pane = focused?.closest<HTMLElement>("[data-pane]");
+    // Text fields elsewhere (search, properties, command vault) keep it.
+    if (pane ? pane.dataset.pane === activeTab : focused?.matches("input, textarea, select, [contenteditable='true']")) return;
+    focusPane(activeTab);
+    // Not when a dialog closes: it gives the keyboard back by itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, layout]);
+
+  // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab, Ctrl+Shift+S SFTP panel, Ctrl+Shift+E other terminal.
   useEffect(() => {
     if (!status?.unlocked) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1498,11 +1626,15 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat && !covered && hasSftp(active)) void toggleSftp(active);
+      } else if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "e" && activeSplit) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat && !covered) setActiveTab(partnerOf(splits, activeTab));
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited]);
+  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
@@ -1554,6 +1686,8 @@ export default function App() {
           "separator",
           { label: t("palette.lock"), run: lock },
         ];
+      case "split":
+        return active && canSplit(active) ? splitItems(active) : [];
       case "tabs":
         return tabGroups.flatMap((g) =>
           g.tabs.map((tb) => ({ label: tb.title, hint: g.label || undefined, checked: tb.key === activeTab, run: () => focusTab(tb.key), remove: { label: t("tabs.close_named", { name: tb.title }), run: () => closeTab(tb.key) } })),
@@ -1568,6 +1702,12 @@ export default function App() {
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
   const tabColor = (tab: Tab) => (tab.target.kind === "node" ? nodesById.get(tab.target.id)?.color : null);
+  const addressOf = (tab: Tab) => {
+    const at = tab.target.kind === "node" ? nodesById.get(tab.target.id) : tab.target;
+    return at?.host ? (at.port ? `${at.host}:${at.port}` : at.host) : "";
+  };
+  /** Width the command vault takes from every terminal. */
+  const vaultWidth = commandsOpen ? commandsWidth : 0;
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -1716,7 +1856,7 @@ export default function App() {
           {sidebarOpen && narrowSidebar && historyButtons}
           <TabBar
             activeTab={activeTab}
-            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${stableOrder(g.tabs).map((tb) => `${tb.key}${tb.title}${tb.status}${!!tb.logPath}`)}`).join() + settings.general.tab_show_protocol}
+            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${stableOrder(g.tabs).map((tb) => `${tb.key}${tb.title}${tb.status}${!!tb.logPath}${!!splitOf(splits, tb.key)}`)}`).join() + settings.general.tab_show_protocol}
             listOpen={popover?.kind === "tabs"}
             onList={(anchor) => togglePopover("tabs", anchor)}
           >
@@ -1759,7 +1899,11 @@ export default function App() {
                       }}
                       onAuxClick={(e) => e.button === 1 && closeTab(tab.key)}
                       className={`relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] ${
-                        activeTab === tab.key ? "bg-slate-950 text-slate-100 shadow-sm" : "text-slate-400 hover:bg-slate-800"
+                        activeTab === tab.key
+                          ? "bg-slate-950 text-slate-100 shadow-sm"
+                          : activeSplit && splitOf(splits, tab.key) === activeSplit
+                            ? "bg-slate-950/50 text-slate-300 hover:bg-slate-800"
+                            : "text-slate-400 hover:bg-slate-800"
                       } ${tabDrag?.key === tab.key ? "cursor-grabbing opacity-60 ring-1 ring-inset ring-sky-500" : "cursor-pointer"}`}
                       style={markTint(tabColor(tab))}
                     >
@@ -1781,6 +1925,11 @@ export default function App() {
                         <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
                       )}
                       <span className="max-w-40 truncate">{tab.title}</span>
+                      {splitOf(splits, tab.key) && (
+                        <span role="img" aria-label={t("split.tab_hint", { title: tabs.find((tb) => tb.key === partnerOf(splits, tab.key))?.title ?? "" })} title={t("split.tab_hint", { title: tabs.find((tb) => tb.key === partnerOf(splits, tab.key))?.title ?? "" })} className="shrink-0 text-slate-500">
+                          <ChromeIcon name={splitOf(splits, tab.key)?.direction === "column" ? "splitColumn" : "splitRow"} size={12} />
+                        </span>
+                      )}
                       {tab.logPath && (
                         <span role="img" aria-label={t("tabs.log_on", { path: tab.logPath })} title={t("tabs.log_on", { path: tab.logPath })} className="shrink-0 text-red-400">
                           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -1853,14 +2002,41 @@ export default function App() {
               <p className="text-sm">{t("app.empty_keys")}</p>
             </div>
           )}
-          {sessions.map((tab) => (
+          {sessions.map((tab) => {
+            const split = splitOf(splits, tab.key);
+            const isActive = activeTab === tab.key;
+            const shown = isActive || (!!split && split === activeSplit);
+            // Too narrow for the file panel beside the terminal: it goes below.
+            const stacked = split?.direction === "row";
+            return (
             <div
               key={tab.key}
-              className={`absolute inset-0 flex ${activeTab === tab.key ? "" : "invisible"}`}
+              data-pane={tab.key}
+              className={`absolute inset-0 flex flex-col ${shown ? "" : "invisible"}`}
               // All terminals make room, so that switching between them resizes none.
-              style={commandsOpen && TERMINAL_PROTOCOLS.includes(tab.protocol) ? { right: commandsWidth } : undefined}
+              style={split ? paneBox(split, tab.key, vaultWidth) : TERMINAL_PROTOCOLS.includes(tab.protocol) ? { right: vaultWidth } : undefined}
+              // A click or a field that takes the keyboard makes this the active one of a split.
+              onPointerDownCapture={() => shown && !isActive && setActiveTab(tab.key)}
+              onFocusCapture={() => shown && !isActive && setActiveTab(tab.key)}
             >
-              <div className="min-w-0 flex-1">
+              {split && (
+                <PaneHeader
+                  title={tab.title}
+                  address={addressOf(tab)}
+                  dot={STATUS_DOT[tab.status]}
+                  color={tabColor(tab)}
+                  active={isActive}
+                  direction={split.direction}
+                  onMenu={(x, y) => setTabMenu({ key: tab.key, x, y })}
+                  onTurn={() => setSplits((prev) => changeSplit(prev, tab.key, turned))}
+                  onClose={() => {
+                    setActiveTab(partnerOf(splits, tab.key));
+                    endSplit(tab.key);
+                  }}
+                />
+              )}
+              <div className={`flex min-h-0 flex-1 ${stacked ? "flex-col" : ""}`}>
+              <div className="min-h-0 min-w-0 flex-1">
                 {tab.protocol === "web" ? (
                   <WebTab
                     key={tab.attempt}
@@ -1898,8 +2074,9 @@ export default function App() {
                   <TerminalView
                     key={tab.attempt}
                     target={tab.target}
-                    visible={activeTab === tab.key}
-                    exposed={activeTab === tab.key && !covered}
+                    visible={shown}
+                    active={isActive}
+                    exposed={isActive && !covered}
                     prefs={termPrefs}
                     log={tab.log}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
@@ -1919,6 +2096,7 @@ export default function App() {
                 )}
               </div>
               {tab.sessionId && sftpShown(tab) && (
+                <div className={stacked ? "h-1/2 shrink-0 border-t border-slate-800 [&>*]:w-full [&>*]:border-l-0" : "contents"}>
                 <SftpPanel
                   tabKey={tab.key}
                   sessionId={tab.sessionId}
@@ -1927,9 +2105,23 @@ export default function App() {
                   onEdit={(path, file) => tab.sessionId && setEdited((now) => now ?? { sessionId: tab.sessionId!, tabKey: tab.key, title: tab.title, path, file, draft: null })}
                   onClose={() => void toggleSftp(tab)}
                 />
+                </div>
               )}
+              </div>
             </div>
-          ))}
+            );
+          })}
+          {activeSplit && (
+            <div
+              role="separator"
+              aria-orientation={activeSplit.direction === "row" ? "vertical" : "horizontal"}
+              className={`absolute bg-slate-800 hover:bg-sky-700 ${activeSplit.direction === "row" ? "cursor-col-resize" : "cursor-row-resize"}`}
+              style={barBox(activeSplit, vaultWidth)}
+              title={t("split.resize")}
+              onPointerDown={(e) => startSplitResize(e, activeSplit)}
+              onDoubleClick={() => setSplits((prev) => changeSplit(prev, activeSplit.first, (now) => ({ ...now, ratio: 0.5 })))}
+            />
+          )}
           {commandsOpen && active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
             <aside className="absolute inset-y-0 right-0 border-l border-slate-800 bg-slate-900" style={{ width: commandsWidth }}>
               <div className="absolute inset-y-0 -left-0.5 z-10 w-1.5 cursor-col-resize hover:bg-sky-600/60" onPointerDown={startCommandsResize} />
@@ -1947,6 +2139,7 @@ export default function App() {
         update={update && !update.dismissed ? update.latestVersion : null}
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}
+        split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
       />
 
       {editor && (
@@ -1988,6 +2181,7 @@ export default function App() {
           key={popover.kind}
           x={popover.x}
           y={popover.y}
+          above={popover.kind === "split"}
           items={popover.kind === "theme" ? undefined : popoverItems(popover.kind)}
           footer={popover.kind === "main" ? `RustRemote ${version}` : undefined}
           anchor={popover.anchor}

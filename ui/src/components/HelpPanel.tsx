@@ -16,6 +16,7 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+Shift+W", "shortcut.close_tab"],
   ["Ctrl+Shift+F", "shortcut.terminal_search"],
   ["Ctrl+Shift+S", "shortcut.sftp"],
+  ["Ctrl+Shift+E", "shortcut.other_pane"],
   ["Ctrl+C", "shortcut.terminal_copy"],
   ["Ctrl+V", "shortcut.terminal_paste"],
   ["shortcut.key.shift_drag", "shortcut.terminal_select"],
@@ -27,7 +28,7 @@ const SHORTCUTS: [string, string][] = [
   ["shortcut.key.right_click", "shortcut.right_click"],
 ];
 
-const TIPS = ["search", "bulk", "colors", "single_tab", "sftp", "file_editor", "port_test", "smb", "devices", "commands", "old_windows", "web_cert", "backup"];
+const TIPS = ["search", "bulk", "colors", "single_tab", "split", "sftp", "file_editor", "port_test", "smb", "devices", "commands", "old_windows", "web_cert", "backup"];
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (

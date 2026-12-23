@@ -975,6 +975,22 @@ const dict: Dict = {
   "update.on_github": "View on GitHub",
   "help.colors.title": "Colours for folders and tabs",
   "help.colors.text": "Right-click a folder or host and choose Colour. Everything in the folder takes its colour, also the open tabs, so production servers for example are always red. A host can have a colour of its own; the tab's right-click menu changes it too.",
+  "split.menu": "Split screen",
+  "split.row": "Show side by side",
+  "split.column": "Show one above the other",
+  "split.new_session": "New session: {title}",
+  "split.to_row": "Arrange side by side",
+  "split.to_column": "Arrange one above the other",
+  "split.swap": "Swap places",
+  "split.other_pane": "Go to the other terminal",
+  "split.end": "End split screen",
+  "split.hide_pane": "Show only the other terminal (this tab stays open)",
+  "split.open_beside": "Open next to the active terminal",
+  "split.tab_hint": "On split screen with {title}",
+  "split.resize": "Drag to resize, double-click for equal halves",
+  "shortcut.other_pane": "Go to the other terminal of a split screen",
+  "help.split.title": "Two terminals at once",
+  "help.split.text": "Right-click an SSH tab, or use the split button in the status bar, and choose which terminal to show beside or below it. Both stay normal tabs. The keyboard goes to the terminal with the blue line and the bright title; a click or Ctrl+Shift+E moves to the other one. Drag the bar between them to change their sizes.",
 };
 
 export default dict;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Protocol } from "../api";
+import { ChromeIcon } from "../chromeIcons";
 import { t, useLang } from "../i18n";
 import type { TabStatus } from "./TerminalView";
 
@@ -37,6 +38,8 @@ interface Props {
   onUpdate: () => void;
   /** Open or close the SFTP panel of the active tab. */
   onSftp: () => void;
+  /** Split of the active tab; null when it cannot be split. */
+  split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
 }
 
 type Latency = { online: boolean; latencyMs: number | null };
@@ -109,7 +112,7 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, split }: Props) {
   useLang();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
@@ -151,6 +154,19 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
         {update && (
           <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={t("update.badge", { version: update })} onClick={onUpdate}>
             ↑ v{update}
+          </button>
+        )}
+        {split && (
+          <button
+            type="button"
+            aria-label={t("split.menu")}
+            aria-haspopup="menu"
+            aria-expanded={split.open}
+            className={`rounded px-1 leading-4 hover:bg-slate-800 hover:text-slate-200 ${split.on ? "text-sky-400" : "text-slate-400"} ${split.open ? "bg-slate-800" : ""}`}
+            title={t("split.menu")}
+            onClick={(e) => split.onMenu(e.currentTarget)}
+          >
+            <ChromeIcon name="splitRow" size={14} />
           </button>
         )}
         {tab && tab.sftpOpen !== null && (

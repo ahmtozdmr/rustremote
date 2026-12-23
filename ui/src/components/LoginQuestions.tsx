@@ -4,6 +4,8 @@ import { t } from "../i18n";
 
 interface Props {
   question: LoginQuestion;
+  /** Take the keyboard; not while the user types into another terminal in view. */
+  focus: boolean;
   /** One answer per prompt; null cancels the login. */
   onAnswer: (answers: string[] | null) => void;
 }
@@ -12,7 +14,7 @@ interface Props {
  * What an SSH server asks during the login. The answers stay in the input
  * elements, never in React state, and are cleared once handed on.
  */
-export default function LoginQuestions({ question, onAnswer }: Props) {
+export default function LoginQuestions({ question, focus, onAnswer }: Props) {
   const form = useRef<HTMLFormElement>(null);
 
   function finish(send: boolean) {
@@ -49,7 +51,7 @@ export default function LoginQuestions({ question, onAnswer }: Props) {
         <label key={i} className="block break-words text-slate-300">
           {prompt.text || t("question.answer", { n: i + 1 })}
           <input
-            autoFocus={i === 0}
+            autoFocus={focus && i === 0}
             type={prompt.hidden ? "password" : "text"}
             autoComplete="off"
             spellCheck={false}

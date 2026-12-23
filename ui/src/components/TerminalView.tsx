@@ -49,6 +49,8 @@ export interface TerminalHandle {
 interface Props {
   target: Target;
   visible: boolean;
+  /** The active tab: the keyboard is for this terminal. In a split another one is visible too. */
+  active: boolean;
   /** In front, with no dialog or menu over it: the search key is for this one. */
   exposed: boolean;
   prefs: TerminalPrefs;
@@ -83,7 +85,7 @@ function realAddress(uri: string): string {
   }
 }
 
-export default function TerminalView({ target, visible, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -92,6 +94,8 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
   prefsRef.current = prefs;
   const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning });
   callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning };
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const logRef = useRef(log);
   logRef.current = log;
   // Zoomed font size of this tab only; the setting stays the default (Ctrl+0).
@@ -280,7 +284,8 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
         callbacks.current.onHandle?.({ send });
         // The shell may already have ended before its id arrived.
         callbacks.current.onStatus(ended ? "closed" : "connected");
-        term.focus();
+        // The user may be typing into the other terminal of a split.
+        if (activeRef.current) term.focus();
       })
       .catch((err) => {
         if (disposed) return;
@@ -432,7 +437,7 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
         <TerminalSearch
           term={search.term}
           start={search}
-          active={visible}
+          active={active}
           onClose={() => {
             setSearch(null);
             search.term.focus();
@@ -462,10 +467,11 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
         </div>
       )}
       {askLogin && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+        <div data-ask className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
           <PasswordPrompt
             target={target}
             missing={askLogin}
+            focus={active}
             onTree={onTree}
             onDone={(oneTime) => {
               oneTimeLogin.current = oneTime;
@@ -476,10 +482,11 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
         </div>
       )}
       {question && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+        <div data-ask className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
           <LoginQuestions
             key={question.id}
             question={question}
+            focus={active}
             onAnswer={(answers) => {
               setQuestion(null);
               void api.terminalAnswer(question.id, answers).catch((err) => onWarning?.(errorText(err)));

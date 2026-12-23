@@ -36,6 +36,19 @@ const DRAW = {
       <path d="M8 12h.01M10 8h.01M14.5 8h.01" />
     </>
   ),
+  splitRow: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M12 4v16" />
+    </>
+  ),
+  splitColumn: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M3 12h18" />
+    </>
+  ),
+  close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   commands: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2.5" />

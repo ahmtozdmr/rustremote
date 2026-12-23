@@ -6,6 +6,8 @@ interface Props {
   target: Target;
   /** What to ask for. */
   missing: MissingLogin;
+  /** Take the keyboard (default); not while the user types into another terminal in view. */
+  focus?: boolean;
   /** The login is in the vault now (`null`), or was typed for this one connection only. */
   onDone: (oneTime: TypedLogin | null) => void;
   /** Tree after the login was saved to the vault. */
@@ -20,7 +22,7 @@ const box = "absolute w-80 space-y-3 rounded-lg border border-slate-700 bg-slate
  * the device list to use. The typed password stays in the input element, never
  * in React state, and is cleared once handed on.
  */
-export default function PasswordPrompt({ target, missing, onDone, onTree }: Props) {
+export default function PasswordPrompt({ target, missing, focus = true, onDone, onTree }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [username, setUsername] = useState("");
   const [save, setSave] = useState(true);
@@ -67,7 +69,7 @@ export default function PasswordPrompt({ target, missing, onDone, onTree }: Prop
             <button
               key={entry.id}
               type="button"
-              autoFocus={i === 0}
+              autoFocus={focus && i === 0}
               className="flex w-full items-center gap-2 rounded-md border border-slate-700 px-3 py-1.5 text-left hover:border-sky-600 hover:bg-slate-800 focus:border-sky-500 focus:outline-none"
               onClick={() => void choose(entry)}
             >
@@ -95,7 +97,7 @@ export default function PasswordPrompt({ target, missing, onDone, onTree }: Prop
       <p className="text-slate-300">{t(!missing.username ? "display.password_required" : missing.password ? "display.login_required" : "display.username_required")}</p>
       {missing.username && (
         <input
-          autoFocus
+          autoFocus={focus}
           autoComplete="off"
           spellCheck={false}
           placeholder={t("display.username")}
@@ -109,7 +111,7 @@ export default function PasswordPrompt({ target, missing, onDone, onTree }: Prop
         <input
           ref={input}
           type="password"
-          autoFocus={!missing.username}
+          autoFocus={focus && !missing.username}
           autoComplete="off"
           placeholder={t("display.password")}
           aria-label={t("display.password")}

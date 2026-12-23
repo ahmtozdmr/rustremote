@@ -22,6 +22,8 @@ export interface MenuItem {
 interface Props {
   x: number;
   y: number;
+  /** `y` is the lower edge of the menu, for a button at the bottom of the window. */
+  above?: boolean;
   items?: (MenuItem | "separator")[];
   /** Custom content instead of `items`. */
   children?: React.ReactNode;
@@ -138,7 +140,7 @@ function Rows({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: 
 }
 
 /** Small floating menu, clamped to the viewport; closes on outside click, Escape, blur or scroll. */
-export default function ContextMenu({ x, y, items = [], children, footer, anchor, onClose }: Props) {
+export default function ContextMenu({ x, y, above = false, items = [], children, footer, anchor, onClose }: Props) {
   useLayer(ESC.menu, onClose);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -149,9 +151,9 @@ export default function ContextMenu({ x, y, items = [], children, footer, anchor
     const { width, height } = el.getBoundingClientRect();
     setPos({
       left: Math.max(4, Math.min(x, window.innerWidth - width - 4)),
-      top: Math.max(4, Math.min(y, window.innerHeight - height - 4)),
+      top: Math.max(4, Math.min(above ? y - height : y, window.innerHeight - height - 4)),
     });
-  }, [x, y]);
+  }, [x, y, above]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
