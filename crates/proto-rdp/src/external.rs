@@ -198,6 +198,7 @@ mod tests {
             connect_timeout: Duration::from_secs(10),
             client_name: "RustRemote".into(),
             nla: true,
+            sound: true,
         }
     }
 

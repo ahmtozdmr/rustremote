@@ -68,6 +68,8 @@ const dict: Dict = {
   "editor.pw_saved": "Saved on this host",
   "editor.rdp_mode": "RDP mode",
   "editor.rdp_security": "Security (embedded mode only)",
+  "editor.rdp_sound": "Sound (IronRDP)",
+  "editor.rdp_sound_toggle": "Play the sound of the remote computer on this computer",
   "editor.resolution": "Resolution",
   "editor.save_title": "Save (Ctrl+S)",
   "editor.ssh_auth": "SSH authentication",

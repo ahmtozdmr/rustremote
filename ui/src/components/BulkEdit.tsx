@@ -96,6 +96,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     rdp_mode: has("rdp"),
     rdp_resolution: has("rdp"),
     rdp_no_nla: has("rdp"),
+    rdp_no_sound: has("rdp"),
     vnc_view_only: has("vnc"),
     web_engine: has("web"),
     web_ignore_cert_errors: has("web"),
@@ -277,6 +278,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
           {field("rdp_mode", t("editor.rdp_mode"), "embedded", (v, set) => <Select value={v} options={rdpModes(nativeRdp, v)} onChange={set} />)}
           {field("rdp_resolution", t("editor.resolution"), "fit_to_window", (v, set) => <ResolutionInput value={v} onChange={set} />)}
           {field("rdp_no_nla", t("editor.rdp_security"), false, (v, set) => <Toggle value={!v} onChange={(on) => set(!on)} text={t("editor.nla")} />)}
+          {field("rdp_no_sound", t("editor.rdp_sound"), false, (v, set) => <Toggle value={!v} onChange={(on) => set(!on)} text={t("editor.rdp_sound_toggle")} />)}
           {field("vnc_view_only", t("editor.vnc"), true, toggle(t("editor.view_only")))}
           {field("web_engine", t("editor.web_engine"), "embedded_web_view", (v, set) => <Select value={v} options={["embedded_web_view", "external_chrome"]} onChange={set} />)}
           {field("web_ignore_cert_errors", t("editor.certificate"), false, toggle(t("editor.ignore_cert")))}

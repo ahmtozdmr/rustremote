@@ -4,6 +4,7 @@
 //! - **Mode C**: The Windows RDP control (`mstscax.dll`) hosted in a tab ([`mstscax`]).
 //!   It needs a window on the UI thread, so the app drives it directly.
 
+mod audio;
 mod clipboard;
 pub mod config;
 pub mod embedded;

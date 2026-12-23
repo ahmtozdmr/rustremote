@@ -241,7 +241,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 
 ## Known limitations
 
-- Embedded RDP has no audio, printer or drive redirection; use the `mstsc.exe` mode if you need them.
+- Embedded RDP plays the sound of the remote computer (Windows only, can be turned off per host or folder), but has no microphone, printer or drive redirection; use the `mstsc.exe` mode if you need them.
 - In embedded RDP, files copied on the remote computer are downloaded right away; the limit is 4 GB per copy.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`. Once the embedded one connects, the app keeps using it for that host.
 - Login with an SSH agent is not supported.

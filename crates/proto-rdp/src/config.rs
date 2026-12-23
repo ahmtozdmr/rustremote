@@ -31,6 +31,8 @@ pub struct RdpConnectConfig {
     pub client_name: String,
     /// Use NLA (CredSSP); when off, only TLS security is offered.
     pub nla: bool,
+    /// Play the sound of the remote computer (embedded sessions).
+    pub sound: bool,
 }
 
 impl fmt::Debug for RdpConnectConfig {
@@ -45,6 +47,7 @@ impl fmt::Debug for RdpConnectConfig {
             .field("resolution", &self.resolution)
             .field("connect_timeout", &self.connect_timeout)
             .field("client_name", &self.client_name)
+            .field("sound", &self.sound)
             .finish()
     }
 }
@@ -113,6 +116,7 @@ mod tests {
             connect_timeout: Duration::from_secs(10),
             client_name: "RustRemote".into(),
             nla: true,
+            sound: true,
         }
     }
 

@@ -73,6 +73,8 @@ pub struct Endpoint {
     pub rdp_resolution: RdpResolution,
     /// Embedded RDP without NLA/CredSSP.
     pub rdp_no_nla: bool,
+    /// Embedded RDP without the sound of the remote computer.
+    pub rdp_no_sound: bool,
     /// VNC view-only.
     pub vnc_view_only: bool,
     /// Web engine.
@@ -133,6 +135,7 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         rdp_mode: resolved.rdp_mode,
         rdp_resolution: resolved.rdp_resolution,
         rdp_no_nla: resolved.rdp_no_nla,
+        rdp_no_sound: resolved.rdp_no_sound,
         vnc_view_only: resolved.vnc_view_only,
         web_engine: resolved.web_engine,
         web_ignore_cert_errors: resolved.web_ignore_cert_errors,

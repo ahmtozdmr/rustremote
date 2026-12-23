@@ -457,6 +457,7 @@ export interface Settings {
   rdp_mode: Inh<RdpMode>;
   rdp_resolution: Inh<RdpResolution>;
   rdp_no_nla?: Inh<boolean>;
+  rdp_no_sound?: Inh<boolean>;
   vnc_view_only: Inh<boolean>;
   web_engine: Inh<WebEngine>;
   web_ignore_cert_errors: Inh<boolean>;
@@ -478,6 +479,7 @@ export interface ResolvedSettings {
   rdp_mode: RdpMode;
   rdp_resolution: RdpResolution;
   rdp_no_nla?: boolean;
+  rdp_no_sound?: boolean;
   vnc_view_only: boolean;
   web_engine: WebEngine;
   web_ignore_cert_errors: boolean;

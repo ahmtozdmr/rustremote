@@ -16,7 +16,10 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 
 /// Default levels; `RUSTREMOTE_LOG` or `RUST_LOG` replace them.
-const DEFAULT_FILTER: &str = "warn,rustremote=info";
+/// The sound libraries (`ironrdp_rdpsnd`, `ironrdp_rdpsnd_native`) are off:
+/// without a sound device they log every block, 20 lines a second. The RDP crate
+/// reports such trouble once.
+const DEFAULT_FILTER: &str = "warn,rustremote=info,ironrdp_rdpsnd=off";
 const FILE_NAME: &str = "app.log";
 /// Size at which `app.log` becomes `app.log.1`.
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
