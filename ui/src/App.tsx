@@ -8,7 +8,7 @@ import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
-import FileEditor, { type Draft } from "./components/FileEditor";
+import FileEditor, { type Draft, type Sudo } from "./components/FileEditor";
 import DisplayView from "./components/DisplayView";
 import QuickConnect from "./components/QuickConnect";
 import CommandPalette, { type PaletteItem } from "./components/CommandPalette";
@@ -260,8 +260,10 @@ export default function App() {
   const editedDraft = useRef<(() => Draft | null) | null>(null);
   const [savedFile, setSavedFile] = useState<{ tabKey: string; path: string } | null>(null);
   const saveEdited = useCallback(
-    async (file: EditedFile, content: string, lineEnding: LineEnding, expected: string | null) => {
-      const result = await api.sftpWriteText(file.sessionId, file.path, content, lineEnding, expected);
+    async (file: EditedFile, content: string, lineEnding: LineEnding, expected: string | null, sudo: Sudo | null) => {
+      const result = await (sudo
+        ? api.sftpSudoWriteText(file.sessionId, file.path, content, lineEnding, expected, sudo.password)
+        : api.sftpWriteText(file.sessionId, file.path, content, lineEnding, expected));
       setSavedFile({ tabKey: file.tabKey, path: file.path });
       return result;
     },
@@ -1651,6 +1653,8 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       // The file editor has unsaved text and its own keys.
       if (edited) return;
+      // The file lists of the SFTP panel have keys of their own (F2).
+      if ((e.key === "F2" || e.key.toLowerCase() === "d") && document.activeElement?.closest("[data-files]")) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -2095,7 +2099,7 @@ export default function App() {
                   }}
                 />
               )}
-              <div className={`flex min-h-0 flex-1 ${stacked ? "flex-col" : ""}`}>
+              <div className={`relative flex min-h-0 flex-1 ${stacked ? "flex-col" : ""}`}>
               <div className="min-h-0 min-w-0 flex-1">
                 {tab.protocol === "web" ? (
                   <WebTab
@@ -2286,7 +2290,7 @@ export default function App() {
           draft={edited.draft}
           fontFamily={settings.terminal.font_family}
           fontSize={settings.terminal.font_size}
-          onSave={(content, lineEnding, expected) => saveEdited(edited, content, lineEnding, expected)}
+          onSave={(content, lineEnding, expected, sudo) => saveEdited(edited, content, lineEnding, expected, sudo)}
           onReload={() => api.sftpReadText(edited.sessionId, edited.path)}
           draftRef={editedDraft}
           onClose={() => setEdited(null)}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFolder, uploadFolder, type FolderTarget } from "../src/folderUpload.ts";
+import type { FileEntry } from "../src/fileList.ts";
+import { readDropped, readTree, sendBatch, type Batch, type Target } from "../src/fileTransfer.ts";
 
 type Kids = Record<string, unknown>;
 
@@ -28,7 +29,7 @@ function folder(name: string, kids: unknown[]) {
   };
 }
 
-const read = (entry: unknown, signal = new AbortController().signal) => readFolder(entry as FileSystemDirectoryEntry, signal);
+const read = (entry: unknown, signal = new AbortController().signal) => readDropped([{ entry: entry as FileSystemEntry, file: null }], signal);
 
 /** Server with folders and files; `deny` lists paths that cannot be written. */
 function server(there: Kids = {}, deny: string[] = []) {
@@ -36,7 +37,8 @@ function server(there: Kids = {}, deny: string[] = []) {
   const asked: number[] = [];
   let busy = 0;
   const seen = { most: 0 };
-  const target: FolderTarget = {
+  const target: Target<unknown> = {
+    at: (path) => (path ? `/srv/${path}` : "/srv"),
     async ensureDir(path) {
       if (deny.includes(path)) throw new Error("denied");
       if (items.has(path)) return false;
@@ -50,28 +52,28 @@ function server(there: Kids = {}, deny: string[] = []) {
       asked.push(names.length);
       return false;
     },
-    async send(file, dir, onProgress) {
+    async send(item, dir, onProgress) {
       busy++;
       seen.most = Math.max(seen.most, busy);
       await new Promise((r) => setTimeout(r, 1));
       busy--;
-      if (deny.includes(`${dir}/${file.name}`)) throw new Error("denied");
-      onProgress(file.size);
-      items.set(`${dir}/${file.name}`, file.size);
+      if (deny.includes(`${dir}/${item.name}`)) throw new Error("denied");
+      onProgress(item.size);
+      items.set(`${dir}/${item.name}`, item.size);
     },
   };
   return { items, asked, seen, target };
 }
 
-const go = (tree: Awaited<ReturnType<typeof read>>, target: FolderTarget, signal = new AbortController().signal, report = () => {}) =>
-  uploadFolder(tree, "/srv", target, report, signal);
+const go = (tree: Batch<unknown>, target: Target<unknown>, signal = new AbortController().signal, report = () => {}) =>
+  sendBatch(tree, target, report, signal);
 
 test("every file and folder arrives, empty folders and more than 100 entries too", async () => {
   const many = Array.from({ length: 250 }, (_, i) => fileEntry(`f${i}`, 1));
   const tree = await read(folder("site", [folder("empty", []), folder("a", [folder("b", many)]), fileEntry("index", 5)]));
   const { items, asked, seen, target } = server();
   const reports: { transferred: number; files: { done: number; total: number } }[] = [];
-  const result = await uploadFolder(tree, "/srv", target, (p) => reports.push(structuredClone(p)), new AbortController().signal);
+  const result = await sendBatch(tree as Batch<unknown>, target, (p) => reports.push(structuredClone(p)), new AbortController().signal);
   assert.equal(items.get("/srv/site/empty"), "dir");
   assert.equal(items.get("/srv/site/a/b/f249"), 1);
   assert.equal(items.get("/srv/site/index"), 5);
@@ -126,4 +128,51 @@ test("cancelling ends with an abort and starts no further file", async () => {
 test("the folder itself cannot be made: the reason is thrown", async () => {
   const { target } = server({}, ["/srv/site"]);
   await assert.rejects(go(await read(folder("site", [fileEntry("a", 1)])), target), /denied/);
+});
+
+const DIR = 0o040755;
+const FILE = 0o100644;
+const row = (path: string, permissions: number, size = 0): FileEntry => ({
+  name: path.slice(path.lastIndexOf("/") + 1), path, size, permissions, modified_unix: null,
+  is_dir: (permissions & 0o170000) === 0o040000, is_symlink: (permissions & 0o170000) === 0o120000,
+});
+
+test("chosen files and folders are read by path; pipes and links to folders are left out", async () => {
+  const link = 0o120777;
+  const lists: Record<string, FileEntry[]> = {
+    "/r/site": [row("/r/site/a", FILE, 3), row("/r/site/loop", link), row("/r/site/cfg", link), row("/r/site/gone", link), row("/r/site/pipe", 0o010644), row("/r/site/sub", DIR)],
+    "/r/site/sub": [row("/r/site/sub/b", FILE, 4)],
+    "/r/current": [row("/r/current/c", FILE, 5)],
+  };
+  const batch = await readTree([row("/r/site", DIR), row("/r/top", FILE, 1), row("/r/current", link)], {
+    list: async (path) => lists[path] ?? Promise.reject(new Error(`no ${path}`)),
+    stat: async (path) => {
+      if (path.endsWith("gone")) throw new Error("dangling");
+      return { is_dir: !path.endsWith("cfg"), size: 9 };
+    },
+    special: new Error("special"),
+  }, new AbortController().signal);
+  assert.deepEqual(batch.dirs, ["site", "current", "site/sub"]);
+  assert.deepEqual(batch.files.map((f) => `${f.dir}|${f.name}|${f.size}|${f.source}`).sort(), [
+    "current|c|5|/r/current/c", "site/sub|b|4|/r/site/sub/b", "site|a|3|/r/site/a", "site|cfg|9|/r/site/cfg", "|top|1|/r/top",
+  ].sort());
+  assert.equal(batch.links, 1);
+  assert.deepEqual(batch.unreadable.map((f) => f.path), ["site/gone", "site/pipe"]);
+});
+
+test("single files are compared with the target folder, without case where it has none", async () => {
+  const batch: Batch<unknown> = { dirs: [], files: ["README", "new"].map((name) => ({ dir: "", name, size: 1, source: name })), unreadable: [], links: 0 };
+  const { asked, items, target } = server({ "/srv/readme": 7 });
+  assert.equal((await go(batch, { ...target, ignoresCase: true })).skipped, 1);
+  assert.deepEqual(asked, [1]);
+  assert.equal(items.get("/srv/new"), 1);
+  assert.equal((await go(batch, target)).skipped, 1);
+  assert.equal(items.get("/srv/README"), 1);
+});
+
+test("one of several folders cannot be made: the others are sent", async () => {
+  const batch: Batch<unknown> = { dirs: ["no", "yes"], files: ["no", "yes"].map((dir) => ({ dir, name: "f", size: 1, source: null })), unreadable: [], links: 0 };
+  const { target } = server({}, ["/srv/no"]);
+  const result = await go(batch, target);
+  assert.deepEqual({ sent: result.sent, failed: result.failed, first: result.first?.path }, { sent: 1, failed: 2, first: "no" });
 });

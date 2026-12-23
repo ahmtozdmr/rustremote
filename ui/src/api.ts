@@ -1,5 +1,6 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { FileEntry } from "./fileList";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
 
@@ -548,14 +549,19 @@ export type TerminalEvent =
   | { type: "logStarted"; path: string }
   | { type: "logError"; error: string };
 
-export interface RemoteEntry {
-  name: string;
-  path: string;
+export type RemoteEntry = FileEntry;
+
+/** What a path is, with links followed. */
+export interface PathStat {
   is_dir: boolean;
-  is_symlink: boolean;
   size: number;
-  modified_unix: number | null;
-  permissions: number | null;
+}
+
+/** Content of a folder on this computer; `parent` is null for a drive or `/`. */
+export interface LocalFolder {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
 }
 
 export interface TransferProgress {
@@ -764,12 +770,24 @@ export const api = {
   sftpMkdir: (sessionId: string, path: string) => invoke<void>("sftp_mkdir", { sessionId, path }),
   /** True when the folder was created now, false when it was there; `sftp_exists` when a file has the name. */
   sftpEnsureDir: (sessionId: string, path: string) => invoke<boolean>("sftp_ensure_dir", { sessionId, path }),
+  sftpStat: (sessionId: string, path: string) => invoke<PathStat>("sftp_stat", { sessionId, path }),
+  localList: (path: string) => invoke<LocalFolder>("local_list", { path }),
+  localStat: (path: string) => invoke<PathStat>("local_stat", { path }),
+  /** True when the folder was created now. */
+  localEnsureDir: (path: string) => invoke<boolean>("local_ensure_dir", { path }),
+  /** The downloads folder, else the home folder. */
+  localStart: () => invoke<string>("local_start"),
+  /** `C:\\`, ...; empty where there are no drives. */
+  localDrives: () => invoke<string[]>("local_drives"),
   /** Empty file; fails with `sftp_exists` instead of touching an existing entry. */
   sftpCreateFile: (sessionId: string, path: string) => invoke<void>("sftp_create_file", { sessionId, path }),
   sftpReadText: (sessionId: string, path: string) => invoke<RemoteText>("sftp_read_text_file", { sessionId, path }),
   /** Fails with `file_modified` when the server no longer has version `expected`; null overwrites. */
   sftpWriteText: (sessionId: string, path: string, content: string, lineEnding: LineEnding, expected: string | null) =>
     invoke<SavedText>("sftp_write_text_file", { sessionId, path, content, lineEnding, expected }),
+  /** As root through sudo. `password` null: only where sudo asks for none, else `sudo_password_needed`. */
+  sftpSudoWriteText: (sessionId: string, path: string, content: string, lineEnding: LineEnding, expected: string | null, password: string | null) =>
+    invoke<SavedText>("sftp_sudo_write_text_file", { sessionId, path, content, lineEnding, expected, password }),
   sftpRename: (sessionId: string, from: string, to: string) =>
     invoke<void>("sftp_rename", { sessionId, from, to }),
   sftpRemove: (sessionId: string, path: string, isDir: boolean) =>
@@ -842,6 +860,10 @@ const ERROR_TEXT: Record<string, string> = {
   file_write_denied: "error.file_write_denied",
   file_modified: "error.file_modified",
   file_incomplete: "error.file_incomplete",
+  folder_not_empty: "error.folder_not_empty",
+  sudo_password_needed: "error.sudo_password_needed",
+  sudo_wrong_password: "error.sudo_wrong_password",
+  sudo_failed: "error.sudo_failed",
   smb_bad_host: "error.smb_bad_host",
   smb_bad_share: "error.smb_bad_share",
   smb_port_closed: "error.smb_port_closed",
@@ -861,7 +883,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^file_incomplete$/;
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

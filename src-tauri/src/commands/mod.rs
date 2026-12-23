@@ -8,6 +8,7 @@ pub mod device;
 pub mod display;
 pub mod domain;
 pub mod import;
+pub mod local;
 pub mod logs;
 pub mod native_rdp;
 pub mod node;

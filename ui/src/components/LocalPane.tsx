@@ -1,0 +1,184 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, errorText, type LocalFolder } from "../api";
+import { keep, NOTHING, sortFiles, type FileEntry, type Picked } from "../fileList";
+import { t } from "../i18n";
+import { localJoin } from "../localNames";
+import CopyButton from "./CopyButton";
+import FileList, { dragType, type Sort } from "./FileList";
+
+/** The folder shown last, for the next panel of this run. */
+let lastFolder: string | null = null;
+
+interface Props {
+  startDir: string | null;
+  showHidden: boolean;
+  picked: Picked;
+  onPicked: (picked: Picked) => void;
+  /** What the pane shows now; null while there is nothing. */
+  onFolder: (folder: LocalFolder | null) => void;
+  /** Counts up when files have arrived here. */
+  changed: number;
+  onUpload: (entries: FileEntry[]) => void;
+  onMenu: (x: number, y: number, entry: FileEntry | null, newFolder: () => void, refresh: () => void) => void;
+  /** Rows of the server were dropped here. */
+  onDropRemote: () => void;
+}
+
+/** This computer, beside the server. Shows folders and creates them; it never changes or deletes files. */
+export default function LocalPane({ startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote }: Props) {
+  const [folder, setFolder] = useState<LocalFolder | null>(null);
+  const [pathInput, setPathInput] = useState("");
+  const [drives, setDrives] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [sort, setSort] = useState<Sort>({ key: "name", down: false });
+  const [hover, setHover] = useState(false);
+
+  const shown = useMemo(
+    () => sortFiles((folder?.entries ?? []).filter((e) => showHidden || !e.name.startsWith(".")), sort.key, sort.down),
+    [folder, showHidden, sort],
+  );
+  const now = useRef({ folder, picked, onPicked, onFolder, shown });
+  now.current = { folder, picked, onPicked, onFolder, shown };
+  /** Only the answer to the newest request counts. */
+  const request = useRef(0);
+
+  const load = useCallback(async (path: string): Promise<boolean> => {
+    const id = ++request.current;
+    setLoading(true);
+    try {
+      const next = await api.localList(path);
+      if (id !== request.current) return true;
+      const same = next.path === now.current.folder?.path;
+      lastFolder = next.path;
+      setFolder(next);
+      setPathInput(next.path);
+      setError(null);
+      now.current.onFolder(next);
+      now.current.onPicked(same ? keep(next.entries.map((e) => e.path), now.current.picked) : NOTHING);
+      return true;
+    } catch (err) {
+      if (id === request.current) setError(errorText(err));
+      return false;
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    void api.localDrives().then((list) => live && setDrives(list)).catch(() => undefined);
+    void (async () => {
+      for (const dir of [lastFolder, startDir]) if (dir && live && (await load(dir))) return;
+      if (live) await load(await api.localStart());
+    })().catch((err) => live && setError(errorText(err)));
+    return () => {
+      live = false;
+      request.current++;
+      now.current.onFolder(null);
+    };
+    // Only once: later the person decides which folder is shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load]);
+
+  const refresh = useCallback(() => {
+    if (now.current.folder) void load(now.current.folder.path);
+  }, [load]);
+  useEffect(() => {
+    if (changed > 0) refresh();
+  }, [changed, refresh]);
+
+  async function newFolder() {
+    const name = folder && window.prompt(t("sftp.folder_name"));
+    if (!folder || !name) return;
+    try {
+      const created = await api.localEnsureDir(localJoin(folder.path, name));
+      await load(folder.path);
+      if (!created) setError(t("error.sftp_exists"));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function open(entry: FileEntry) {
+    try {
+      if (entry.is_dir || (entry.is_symlink && (await api.localStat(entry.path)).is_dir)) await load(entry.path);
+      else onUpload([entry]);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  const drive = drives.find((d) => folder?.path.toLowerCase().startsWith(d.toLowerCase())) ?? "";
+  const btn = "rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40";
+  return (
+    <div
+      className={`@container relative flex min-w-0 flex-1 flex-col ${hover ? "ring-2 ring-inset ring-sky-500" : ""}`}
+      onDragOver={(e) => {
+        if (!folder || !e.dataTransfer.types.includes(dragType("remote"))) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setHover(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHover(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes(dragType("remote"))) return;
+        e.preventDefault();
+        setHover(false);
+        onDropRemote();
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 p-1.5">
+        <span className="px-1 font-semibold text-sky-400">{t("sftp.computer")}</span>
+        {drives.length > 0 && (
+          <select className="rounded bg-slate-950 px-1 py-1 text-xs outline-none focus:ring-1 focus:ring-sky-500" aria-label={t("sftp.drive")} title={t("sftp.drive")} value={drive} onChange={(e) => void load(e.target.value)}>
+            {!drive && <option value="" />}
+            {drives.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+        )}
+        <button className={btn} title={t("sftp.up")} aria-label={t("sftp.up")} disabled={!folder?.parent} onClick={() => folder?.parent && void load(folder.parent)}>⬆</button>
+        <button className={btn} title={t("sftp.refresh")} aria-label={t("sftp.refresh")} disabled={!folder} onClick={refresh}>⟳</button>
+        <button className={btn} title={t("sftp.new_folder")} aria-label={t("sftp.new_folder")} disabled={!folder} onClick={() => void newFolder()}>+📁</button>
+      </div>
+      <form
+        className="border-b border-slate-800 p-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load(pathInput);
+        }}
+      >
+        <input
+          className="w-full rounded bg-slate-950 px-2 py-1 font-mono text-xs outline-none focus:ring-1 focus:ring-sky-500"
+          aria-label={t("sftp.path")}
+          spellCheck={false}
+          value={pathInput}
+          onChange={(e) => setPathInput(e.target.value)}
+        />
+      </form>
+      {error && (
+        <div role="alert" className="flex bg-red-950 px-2 py-1 text-xs text-red-300">
+          <span className="mr-auto select-text">{error}</span>
+          <CopyButton text={error} />
+          <button title={t("common.close")} aria-label={t("common.close")} onClick={() => setError(null)}>×</button>
+        </div>
+      )}
+      <FileList
+        side="local"
+        entries={shown}
+        sort={sort}
+        onSort={setSort}
+        picked={picked}
+        onPicked={onPicked}
+        loading={loading || !folder}
+        wide
+        onOpen={(entry) => void open(entry)}
+        onMenu={(x, y, entry) => onMenu(x, y, entry, () => void newFolder(), refresh)}
+        onKey={(key) => key === "up" && folder?.parent && void load(folder.parent)}
+      />
+    </div>
+  );
+}

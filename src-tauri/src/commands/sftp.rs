@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 
 use rustremote_proto_ssh::sftp::join_remote_path;
 use rustremote_proto_ssh::{
-    LineEnding, RemoteEntry, RemoteText, SavedText, SftpClient, TransferProgress,
+    LineEnding, RemoteEntry, RemoteStat, RemoteText, SavedText, SftpClient, TransferProgress,
 };
 use tauri::ipc::Channel;
 use tauri::State;
+use zeroize::Zeroizing;
 
 use crate::error::{AppError, AppResult};
 use crate::state::{parse_session, AppState};
@@ -156,6 +157,52 @@ pub async fn sftp_write_text_file(
         .await?
         .write_text_file(&path, &content, line_ending, expected.as_deref())
         .await?)
+}
+
+/// Save the editor's text as root through `sudo`.
+///
+/// Neither the content nor the password may ever reach the log.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn sftp_sudo_write_text_file(
+    session_id: String,
+    path: String,
+    content: String,
+    line_ending: LineEnding,
+    expected: Option<String>,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> AppResult<SavedText> {
+    let password = password.map(Zeroizing::new);
+    let sid = parse_session(&session_id)?;
+    let ssh = state
+        .sessions()
+        .lock()
+        .await
+        .get(&sid)
+        .and_then(|entry| entry.ssh.clone())
+        .ok_or(AppError::SessionNotFound)?;
+    let sftp = client(&state, &session_id).await?;
+    Ok(ssh
+        .sudo_write_text_file(
+            &sftp,
+            &path,
+            &content,
+            line_ending,
+            expected.as_deref(),
+            password.as_ref().map(|p| p.as_str()),
+        )
+        .await?)
+}
+
+/// What a remote path is; links are followed.
+#[tauri::command]
+pub async fn sftp_stat(
+    session_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> AppResult<RemoteStat> {
+    Ok(client(&state, &session_id).await?.stat(&path).await?)
 }
 
 /// Rename / move a remote entry.

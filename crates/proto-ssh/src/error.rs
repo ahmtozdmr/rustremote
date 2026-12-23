@@ -59,6 +59,22 @@ pub enum ProtoSshError {
     #[error("the file was not written completely: {0}")]
     FileIncomplete(String),
 
+    /// A folder with something in it is never deleted.
+    #[error("the folder is not empty")]
+    FolderNotEmpty,
+
+    /// `sudo` asks for a password and none was given.
+    #[error("sudo asks for a password")]
+    SudoPasswordNeeded,
+
+    /// `sudo` did not accept the password.
+    #[error("sudo rejected the password")]
+    SudoWrongPassword,
+
+    /// `sudo` or the command it runs failed; the file was not touched.
+    #[error("{0}")]
+    Sudo(String),
+
     /// Not usable as the name of a single remote file.
     #[error("invalid file name")]
     InvalidFileName,

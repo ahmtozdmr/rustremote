@@ -153,6 +153,14 @@ impl AppError {
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileWriteDenied) => "file_write_denied",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileModified) => "file_modified",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileIncomplete(_)) => "file_incomplete",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::FolderNotEmpty) => "folder_not_empty",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::SudoPasswordNeeded) => {
+                "sudo_password_needed"
+            }
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::SudoWrongPassword) => {
+                "sudo_wrong_password"
+            }
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Sudo(_)) => "sudo_failed",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Disconnected) => "disconnected",
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
             Self::HostKeyUnknown { .. } => "host_key_unknown",
