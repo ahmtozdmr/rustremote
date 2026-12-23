@@ -6,6 +6,7 @@ import { t } from "../i18n";
 const SHORTCUTS: [string, string][] = [
   ["Ctrl+K", "shortcut.palette"],
   ["Ctrl+Shift+Q", "shortcut.quick"],
+  ["Ctrl+Shift+K", "shortcut.commands"],
   ["Ctrl+,", "shortcut.settings"],
   ["Ctrl+S", "shortcut.save"],
   ["Ctrl+D", "shortcut.clone"],
@@ -20,7 +21,7 @@ const SHORTCUTS: [string, string][] = [
   ["shortcut.key.right_click", "shortcut.right_click"],
 ];
 
-const TIPS = ["search", "single_tab", "sftp", "port_test", "smb", "devices", "old_windows", "web_cert", "backup"];
+const TIPS = ["search", "single_tab", "sftp", "port_test", "smb", "devices", "commands", "old_windows", "web_cert", "backup"];
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (

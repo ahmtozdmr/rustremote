@@ -4,7 +4,7 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
-use rustremote_core::{ConnectionTree, DeviceLogin, DomainCredential};
+use rustremote_core::{CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential};
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -77,6 +77,9 @@ pub struct BackupPayload {
     /// Device password list. Missing in old files.
     #[serde(default)]
     pub device_logins: Vec<BackupDeviceLogin>,
+    /// Command vault. Missing in old files.
+    #[serde(default)]
+    pub commands: CommandLibrary,
 }
 
 impl BackupPayload {
@@ -176,6 +179,7 @@ mod tests {
             }],
             domain_credentials: Vec::new(),
             device_logins: Vec::new(),
+            commands: CommandLibrary::default(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

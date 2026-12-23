@@ -1,5 +1,6 @@
 //! IPC-facing error type. Messages never include secret material.
 
+use rustremote_core::command::CommandError;
 use rustremote_core::device_passwords::DeviceLoginError;
 use rustremote_core::domain_credentials::DomainEntryError;
 use rustremote_core::smb::{SmbError, SmbFailure};
@@ -72,6 +73,9 @@ pub enum AppError {
     /// An entry of the device password list cannot be stored as typed.
     #[error(transparent)]
     DeviceEntry(#[from] DeviceLoginError),
+    /// A command of the command vault cannot be stored as typed.
+    #[error(transparent)]
+    Command(#[from] CommandError),
     /// The file changed between the preview and the import.
     #[error("the file was changed in the meantime")]
     FileChanged,
@@ -151,6 +155,9 @@ impl AppError {
             Self::DeviceEntry(DeviceLoginError::NoAddress) => "device_no_address",
             Self::DeviceEntry(DeviceLoginError::BadAddress(_)) => "device_bad_address",
             Self::DeviceEntry(DeviceLoginError::Taken(_)) => "device_taken",
+            Self::Command(CommandError::Empty) => "command_empty",
+            Self::Command(CommandError::TooLong) => "command_too_long",
+            Self::Command(CommandError::ControlCharacters) => "command_control",
             Self::FileChanged => "file_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",

@@ -387,6 +387,7 @@ fn restore_backup(
         }
     }
     restore_device_logins(vault, payload, &mut report)?;
+    super::command::restore(vault, &payload.commands)?;
     let mut refs: HashMap<String, CredentialRef> = HashMap::new();
     for cred in &payload.credentials {
         if payload.is_domain_password(cred) {

@@ -36,6 +36,12 @@ const DRAW = {
       <path d="M8 12h.01M10 8h.01M14.5 8h.01" />
     </>
   ),
+  commands: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M7 9.5l3 2.5-3 2.5M12.5 15h4" />
+    </>
+  ),
   broadcast: (
     <>
       <circle cx="12" cy="12" r="1.8" />

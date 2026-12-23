@@ -2,12 +2,12 @@
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::{decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey};
-use russh::{cipher, kex, AlgorithmKind, ChannelMsg, Disconnect, Preferred};
+use russh::{cipher, kex, AlgorithmKind, ChannelId, ChannelMsg, Disconnect, Preferred};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
@@ -161,6 +161,7 @@ impl SshTerminal {
 struct ClientHandler {
     policy: HostKeyPolicy,
     rejected_fingerprint: Arc<Mutex<Option<String>>>,
+    server_id: Arc<OnceLock<String>>,
 }
 
 impl client::Handler for ClientHandler {
@@ -181,6 +182,28 @@ impl client::Handler for ClientHandler {
             Ok(false)
         }
     }
+
+    async fn channel_open_confirmation(
+        &mut self,
+        _id: ChannelId,
+        _max_packet_size: u32,
+        _window_size: u32,
+        session: &mut client::Session,
+    ) -> std::result::Result<(), Self::Error> {
+        let _ = self
+            .server_id
+            .get_or_init(|| printable(session.remote_sshid()));
+        Ok(())
+    }
+}
+
+/// Identification line of a server (`SSH-2.0-HUAWEI-1.5`), safe to show.
+fn printable(id: &[u8]) -> String {
+    id.iter()
+        .filter(|b| (0x20..0x7f).contains(*b))
+        .take(255)
+        .map(|b| char::from(*b))
+        .collect()
 }
 
 /// Key exchanges tried only with a server that offers none of russh's defaults,
@@ -273,6 +296,7 @@ impl Fallback {
 pub struct SshSession {
     handle: Arc<Handle<ClientHandler>>,
     weak_algorithms: Vec<String>,
+    server_id: Arc<OnceLock<String>>,
 }
 
 impl fmt::Debug for SshSession {
@@ -292,11 +316,13 @@ impl SshSession {
         }
 
         let rejected = Arc::new(Mutex::new(None));
+        let server_id = Arc::new(OnceLock::new());
         let mut fallback = Fallback::default();
         let mut handle = loop {
             let handler = ClientHandler {
                 policy: config.host_key_policy.clone(),
                 rejected_fingerprint: Arc::clone(&rejected),
+                server_id: Arc::clone(&server_id),
             };
             let client_config = Arc::new(fallback.client_config(config.keepalive_interval)?);
             let connected = tokio::time::timeout(
@@ -379,7 +405,14 @@ impl SshSession {
         Ok(Self {
             handle: Arc::new(handle),
             weak_algorithms: fallback.weak,
+            server_id,
         })
+    }
+
+    /// How the server names itself (`SSH-2.0-OpenSSH_9.2p1 Debian-2`). Known
+    /// once a channel is open, at the latest with its first output.
+    pub fn server_id(&self) -> Option<&str> {
+        self.server_id.get().map(String::as_str)
     }
 
     /// Outdated algorithms used because the server offers nothing newer

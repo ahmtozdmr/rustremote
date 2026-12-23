@@ -1,8 +1,8 @@
-import type { Snippet, Target } from "../api";
+import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
+import CommandPanel, { type CommandTarget } from "./CommandPanel";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
-import SnippetManager from "./SnippetManager";
 
 export interface BroadcastState {
   on: boolean;
@@ -17,26 +17,28 @@ interface Props {
   onBroadcast: (patch: Partial<BroadcastState>) => void;
   onSend: () => void;
   onConnect: (target: Extract<Target, { kind: "adhoc" }>, title: string) => void;
-  snippets: Snippet[];
-  /** A connected terminal tab is active. */
-  canRunSnippet: boolean;
-  onSnippets: (list: Snippet[]) => void;
-  onRunSnippet: (snippet: Snippet) => void;
+  library: CommandLibrary;
+  onLibrary: (library: CommandLibrary) => void;
+  /** Connected terminal in front, for the command vault. */
+  commandTarget: CommandTarget | null;
+  commandPick: { id: string } | null;
+  onCommand: (text: string, run: boolean) => boolean;
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
 
-/** Sidebar "Tools" view: quick connect, broadcast and snippets. */
+/** Sidebar "Tools" view: quick connect, broadcast and the command vault. */
 export default function ToolsPanel({
   broadcast,
   targetCount,
   onBroadcast,
   onSend,
   onConnect,
-  snippets,
-  canRunSnippet,
-  onSnippets,
-  onRunSnippet,
+  library,
+  onLibrary,
+  commandTarget,
+  commandPick,
+  onCommand,
 }: Props) {
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
@@ -95,9 +97,8 @@ export default function ToolsPanel({
           </div>
         )}
       </section>
-      <section className="border-t border-slate-800 pt-4">
-        <h2 className={heading}>{t("app.snippets")}</h2>
-        <SnippetManager snippets={snippets} canRun={canRunSnippet} onChange={onSnippets} onRun={onRunSnippet} />
+      <section className="-mx-3 h-[32rem] border-t border-slate-800">
+        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} onSend={onCommand} pick={commandPick} />
       </section>
     </div>
   );

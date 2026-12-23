@@ -18,13 +18,23 @@ export type Target =
       password: string | null;
     };
 
-export interface Snippet {
+/** A command of the command vault. */
+export interface SavedCommand {
   id: string;
   name: string;
+  /** May have several lines and `{{parameters}}`, see `commands.ts`. */
   command: string;
   description: string | null;
-  tags: string[];
-  protocols: Protocol[];
+  /** Device type or any other name; empty = none. */
+  group: string;
+  /** Asks once more before it runs. */
+  risky: boolean;
+}
+
+export interface CommandLibrary {
+  commands: SavedCommand[];
+  /** Groups with words of their own; see `defaultWords` for the others. */
+  groups: { name: string; words: string[] }[];
 }
 
 export interface VaultStatus {
@@ -420,6 +430,7 @@ export type TerminalEvent =
   | { type: "exit"; code: number }
   | { type: "closed" }
   | { type: "sftpSupport"; supported: boolean }
+  | { type: "serverId"; id: string }
   | { type: "weakCrypto"; algorithms: string[] }
   | { type: "logStarted"; path: string }
   | { type: "logError"; error: string };
@@ -594,9 +605,11 @@ export const api = {
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
   autoBackupNow: (dir: string | null) => invoke<BackupRun>("auto_backup_now", { dir }),
-  snippetList: () => invoke<Snippet[]>("snippet_list"),
-  snippetSave: (snippet: Snippet) => invoke<Snippet[]>("snippet_save", { snippet }),
-  snippetDelete: (id: string) => invoke<Snippet[]>("snippet_delete", { id }),
+  commandList: () => invoke<CommandLibrary>("command_list"),
+  commandSave: (commands: SavedCommand[]) => invoke<CommandLibrary>("command_save", { commands }),
+  commandDelete: (ids: string[]) => invoke<CommandLibrary>("command_delete", { ids }),
+  /** No words = back to the built-in ones. */
+  commandGroupSave: (group: { name: string; words: string[] }) => invoke<CommandLibrary>("command_group_save", { group }),
   trustHost: (host: string, port: number, fingerprint: string) =>
     invoke<void>("ssh_trust_host", { host, port, fingerprint }),
   terminalWrite: inOrder<string>((sessionId, data) => invoke<void>("terminal_write", { sessionId, data })),

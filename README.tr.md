@@ -64,7 +64,7 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 
 ### Host iki tuşla bulunur
 
-`Ctrl+K` bağlantılarda, snippet'lerde ve komutlarda arar. Noktalar hangi hostlara ulaşılabildiğini gösterir.
+`Ctrl+K` bağlantılarda ve komutlarda arar. Noktalar hangi hostlara ulaşılabildiğini gösterir.
 
 [![Hostları protokol, adres ve durumla listeleyen komut paleti](docs/readme/search.png)](docs/readme/search.png)
 
@@ -101,7 +101,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
-- Snippet'ler: sık kullanılan komutları kaydedip etkin terminalde çalıştırma.
+- Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
 - SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesindeki KAYIT düğmesi oturum sürerken yalnızca o sekme için açıp kapatır.
 
@@ -154,6 +154,7 @@ Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güven
 |---|---|
 | `Ctrl+K` | Komut paleti |
 | `Ctrl+Shift+Q` | Hızlı bağlan |
+| `Ctrl+Shift+K` | Komut kasası |
 | `Ctrl+,` | Ayarlar |
 | `Ctrl+S` | Özelliklerdeki değişiklikleri kaydet |
 | `Ctrl+D` | Seçili öğeyi klonla |

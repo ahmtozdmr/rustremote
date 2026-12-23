@@ -1,6 +1,7 @@
 //! Tauri IPC command handlers.
 
 pub mod backup;
+pub mod command;
 pub mod device;
 pub mod display;
 pub mod domain;
@@ -12,7 +13,6 @@ pub mod port_test;
 pub mod settings;
 pub mod sftp;
 pub mod smb;
-pub mod snippet;
 pub mod terminal;
 pub mod tree;
 pub mod update;

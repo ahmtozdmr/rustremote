@@ -64,7 +64,7 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 
 ### Find a host in two keys
 
-`Ctrl+K` searches connections, snippets and commands. The dots show which hosts are reachable.
+`Ctrl+K` searches connections and commands. The dots show which hosts are reachable.
 
 [![Command palette listing hosts with their protocol, address and status](docs/readme/search.png)](docs/readme/search.png)
 
@@ -101,7 +101,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Shares in File Explorer (Windows): right-click a host or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Broadcast: send a command or your typing to several SSH tabs.
-- Snippets: save frequently used commands and run them in the active terminal.
+- Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
 - SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the LOG button on an SSH tab switches it on and off for that tab while it runs.
 
@@ -152,6 +152,7 @@ A forgotten master password cannot be recovered. Create a recovery code (Setting
 |---|---|
 | `Ctrl+K` | Command palette |
 | `Ctrl+Shift+Q` | Quick connect |
+| `Ctrl+Shift+K` | Command vault |
 | `Ctrl+,` | Settings |
 | `Ctrl+S` | Save changes in Properties |
 | `Ctrl+D` | Clone the selected item |

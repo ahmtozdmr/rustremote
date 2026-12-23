@@ -29,6 +29,12 @@ const MAX_FONT = 32;
 /** Wheel travel for one step; a mouse notch is ~100, touchpads send many small deltas. */
 const ZOOM_WHEEL_STEP = 50;
 
+/** What the app can do with a connected terminal. */
+export interface TerminalHandle {
+  /** Send a command; `run` starts it. False = nothing was sent, the lines would have run at once. */
+  send: (text: string, run: boolean) => boolean;
+}
+
 interface Props {
   target: Target;
   visible: boolean;
@@ -41,6 +47,10 @@ interface Props {
   onInput?: (data: string) => void;
   /** The server offers SFTP (or the user forced it on); sent once per connection. */
   onSftpSupport?: (supported: boolean) => void;
+  /** How the SSH server names itself; sent once per connection. */
+  onServerId?: (id: string) => void;
+  /** The terminal is ready for commands (null = no longer). */
+  onHandle?: (handle: TerminalHandle | null) => void;
   /** The server only offers these outdated algorithms; sent once, before any output. */
   onWeakCrypto?: (algorithms: string[]) => void;
   /** Session logging started (file path) or ended (null) by itself. */
@@ -51,15 +61,15 @@ interface Props {
   onTree?: (tree: Tree) => void;
 }
 
-export default function TerminalView({ target, visible, prefs, log, onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, visible, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const highlighterRef = useRef<TerminalHighlighter | null>(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning });
-  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onWeakCrypto, onLog, onWarning };
+  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning });
+  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning };
   const logRef = useRef(log);
   logRef.current = log;
   // Zoomed font size of this tab only; the setting stays the default (Ctrl+0).
@@ -194,6 +204,8 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
         if (event.type === "data") term.write(new Uint8Array(event.bytes));
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
+        } else if (event.type === "serverId") {
+          if (!disposed) callbacks.current.onServerId?.(event.id);
         } else if (event.type === "weakCrypto") {
           term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
           if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
@@ -220,6 +232,7 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
         oneTimeLogin.current = null;
         setConnecting(false);
         callbacks.current.onSession(id);
+        callbacks.current.onHandle?.({ send });
         // The shell may already have ended before its id arrived.
         callbacks.current.onStatus(ended ? "closed" : "connected");
         term.focus();
@@ -239,6 +252,22 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
         }
         callbacks.current.onStatus("error");
       });
+
+    // Only to this terminal, also while typing is mirrored to other tabs.
+    const send = (text: string, run: boolean): boolean => {
+      if (!sessionId || ended) return false;
+      const lines = text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").replace(/\n+$/, "");
+      const several = /[\n\t]/.test(lines);
+      const bracketed = term.modes.bracketedPasteMode;
+      if (!run && !bracketed && lines.includes("\n")) return false;
+      // As a paste the shell takes all lines at once and a tab completes nothing.
+      const typed = lines.replace(/\n/g, "\r");
+      const data = several && bracketed ? `\x1b[200~${typed}\x1b[201~` : typed;
+      void api.terminalWrite(sessionId, run ? `${data}\r` : data).catch((err) => callbacks.current.onWarning?.(errorText(err)));
+      term.scrollToBottom();
+      term.focus();
+      return true;
+    };
 
     const dataSub = term.onData((data) => {
       if (sessionId && !ended) void api.terminalWrite(sessionId, data).catch(() => undefined);
@@ -263,6 +292,7 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
       if (sessionId) {
         void api.sessionClose(sessionId);
         callbacks.current.onSession(null);
+        callbacks.current.onHandle?.(null);
       }
       termRef.current = null;
       highlighterRef.current = null;

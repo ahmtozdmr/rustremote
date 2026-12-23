@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type Snippet, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
-import TerminalView, { type TabStatus } from "./components/TerminalView";
+import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import DisplayView from "./components/DisplayView";
 import QuickConnect from "./components/QuickConnect";
@@ -24,6 +24,7 @@ import TabBar from "./components/TabBar";
 import UpdateDialog from "./components/UpdateDialog";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
+import CommandPanel, { forgetCommandValues, type CommandTarget } from "./components/CommandPanel";
 import ToolsPanel, { type BroadcastState } from "./components/ToolsPanel";
 import { ChromeIcon, IconButton } from "./chromeIcons";
 import { installEscape, useEscape } from "./escape";
@@ -48,6 +49,8 @@ interface Tab {
   sftpSupported: boolean | null;
   /** Outdated SSH algorithms in use because the server offers nothing newer. */
   weakCrypto: string[];
+  /** How the SSH server names itself; empty until its first output. */
+  serverId: string;
   /** Session logging chosen on this tab, kept over reconnects; null = the setting decides. */
   log: boolean | null;
   /** File the session is being logged to; null while logging is off. */
@@ -78,6 +81,7 @@ type Popover = { kind: "main" | "new" | "tabs" | "theme"; anchor: HTMLElement; x
 type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
 const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
+const NO_COMMANDS: CommandLibrary = { commands: [], groups: [] };
 const DEFAULT_PORT: Partial<Record<Protocol, number>> = { ssh: 22, sftp: 22, rdp: 3389, vnc: 5900 };
 const DISPLAY_PROTOCOLS: Protocol[] = ["rdp", "vnc"];
 
@@ -171,7 +175,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
-  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [library, setLibrary] = useState<CommandLibrary>(NO_COMMANDS);
+  /** Connected terminals by tab. */
+  const terminals = useRef(new Map<string, TerminalHandle>());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -351,7 +357,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!status?.unlocked) return;
+    if (!status?.unlocked) {
+      setLibrary(NO_COMMANDS);
+      setCommandPick(null);
+      forgetCommandValues();
+      return;
+    }
     api
       .treeLoad()
       .then(async (loaded) => {
@@ -370,7 +381,7 @@ export default function App() {
       .finally(() => {
         restoredRef.current = true;
       });
-    api.snippetList().then(setSnippets).catch((err) => setError(errorText(err)));
+    api.commandList().then(setLibrary).catch((err) => setError(errorText(err)));
     // openNode is stable (its deps never change).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.unlocked]);
@@ -542,6 +553,36 @@ export default function App() {
       const w = Math.max(200, Math.min(500, startW + ev.clientX - startX));
       setSidebarWidth(w);
       localStorage.setItem("rustremote.sidebar.width", String(Math.round(w)));
+    };
+    const up = () => {
+      setDragging(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    setDragging(true);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  // The command vault beside the terminals: open/closed and width persist locally.
+  const [commandsOpen, setCommandsOpen] = useState(() => localStorage.getItem("rustremote.commands.open") === "1");
+  const [commandPick, setCommandPick] = useState<{ id: string } | null>(null);
+  const [commandsWidth, setCommandsWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("rustremote.commands.width"));
+    return saved >= 260 && saved <= 700 ? saved : 340;
+  });
+  useEffect(() => localStorage.setItem("rustremote.commands.open", commandsOpen ? "1" : "0"), [commandsOpen]);
+  const closeCommands = () => {
+    setCommandsOpen(false);
+    setCommandPick(null);
+  };
+  function startCommandsResize(e: React.PointerEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = commandsWidth;
+    const move = (ev: PointerEvent) => {
+      const w = Math.max(260, Math.min(700, startW + startX - ev.clientX));
+      setCommandsWidth(w);
+      localStorage.setItem("rustremote.commands.width", String(Math.round(w)));
     };
     const up = () => {
       setDragging(false);
@@ -821,6 +862,22 @@ export default function App() {
   const activeTerminal =
     active && TERMINAL_PROTOCOLS.includes(active.protocol) && active.sessionId && active.status === "connected" ? active : null;
 
+  // Where the command vault sends to, and what finds the matching commands.
+  const commandTarget = useMemo<CommandTarget | null>(() => {
+    if (!activeTerminal) return null;
+    const { key, title, target, serverId, protocol } = activeTerminal;
+    const node = target.kind === "node" ? nodesById.get(target.id) : undefined;
+    const own = target.kind === "adhoc" ? target : node;
+    const names = [title, serverId, own?.host ?? "", node?.name ?? "", node?.panel ?? ""];
+    for (let up = node?.parent; up; up = nodesById.get(up)?.parent) names.push(nodesById.get(up)?.name ?? "");
+    return {
+      key,
+      title,
+      host: { host: own?.host ?? "", user: own?.username ?? "", port: String(own?.port ?? DEFAULT_PORT[protocol] ?? "") },
+      text: names.join(" "),
+    };
+  }, [activeTerminal, nodesById]);
+
   // Live SSH tabs the broadcast goes to; closed or failed tabs drop out on their own.
   const broadcastTargets = useMemo(() => {
     if (!broadcast.on) return [];
@@ -896,6 +953,7 @@ export default function App() {
       sftpOpen: TERMINAL_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
       sftpSupported: null,
       weakCrypto: [],
+      serverId: "",
       log: null,
       logPath: null,
       attempt: 0,
@@ -1204,13 +1262,13 @@ export default function App() {
     return items;
   }
 
-  function runSnippet(snippet: Snippet) {
-    if (!activeTerminal?.sessionId || activeTerminal.status !== "connected") {
-      setError(t("app.snippet_needs_terminal"));
-      return;
-    }
-    const text = snippet.command.replace(/\r?\n/g, "\r");
-    void api.terminalWrite(activeTerminal.sessionId, text.endsWith("\r") ? text : `${text}\r`).catch((err) => setError(errorText(err)));
+  const sendCommand = (text: string, run: boolean) => (commandTarget && terminals.current.get(commandTarget.key)?.send(text, run)) ?? false;
+
+  /** The command vault: beside the terminal, without one in the sidebar. */
+  function showCommands(id?: string) {
+    if (activeTerminal) setCommandsOpen(true);
+    else showTools();
+    if (id) setCommandPick({ id });
   }
 
   function menuItems(node: TreeNode): (MenuItem | "separator")[] {
@@ -1275,7 +1333,11 @@ export default function App() {
     if (!status?.unlocked) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      if (mod && e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (activeTerminal) setCommandsOpen((o) => !o);
+        else showTools();
+      } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOverlay((o) => (o === "palette" ? null : "palette"));
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
@@ -1297,7 +1359,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, editor, activeTab, overlay, renaming, duplicateNode]);
+  }, [status?.unlocked, selected, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal]);
 
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
@@ -1313,16 +1375,15 @@ export default function App() {
         reveal: () => revealInTree(node.id),
       });
     }
-    if (activeTerminal) {
-      for (const sn of snippets) {
-        items.push({ id: `s-${sn.id}`, group: "Snippet", label: sn.name, hint: sn.command, run: () => runSnippet(sn) });
-      }
+    // Opens the command with its preview, nothing runs from here.
+    for (const c of library.commands) {
+      items.push({ id: `c-${c.id}`, group: c.group || t("palette.group_vault"), label: c.name, hint: c.command, run: () => showCommands(c.id) });
     }
     const actions: [string, string, () => void][] = [
       ["quick", t("palette.quick"), () => setOverlay("quick")],
       ["new-conn", t("palette.new_conn"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: false })],
       ["new-folder", t("palette.new_folder"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: true })],
-      ["snippets", t("palette.snippets"), showTools],
+      ["commands", t("palette.commands"), () => showCommands()],
       ["import", t("palette.import"), () => setOverlay("import")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
       ["lock", t("palette.lock"), lock],
@@ -1411,10 +1472,11 @@ export default function App() {
             onBroadcast={(patch) => setBroadcast((b) => ({ ...b, ...patch }))}
             onSend={sendBroadcast}
             onConnect={(target, title) => void openTarget(target, title, target.protocol)}
-            snippets={snippets}
-            canRunSnippet={!!activeTerminal}
-            onSnippets={setSnippets}
-            onRunSnippet={runSnippet}
+            library={library}
+            onLibrary={setLibrary}
+            commandTarget={commandTarget}
+            commandPick={commandPick}
+            onCommand={sendCommand}
           />
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
@@ -1623,6 +1685,9 @@ export default function App() {
                 {broadcastTargets.length}
               </button>
             )}
+            {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
+              <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => setCommandsOpen((o) => !o)} />
+            )}
             <IconButton icon="palette" label={t("settings.theme")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />
           </div>
         </div>
@@ -1648,7 +1713,12 @@ export default function App() {
             </div>
           )}
           {tabs.map((tab) => (
-            <div key={tab.key} className={`absolute inset-0 flex ${activeTab === tab.key ? "" : "invisible"}`}>
+            <div
+              key={tab.key}
+              className={`absolute inset-0 flex ${activeTab === tab.key ? "" : "invisible"}`}
+              // All terminals make room, so that switching between them resizes none.
+              style={commandsOpen && TERMINAL_PROTOCOLS.includes(tab.protocol) ? { right: commandsWidth } : undefined}
+            >
               <div className="min-w-0 flex-1">
                 {tab.protocol === "web" ? (
                   <WebTab
@@ -1692,6 +1762,11 @@ export default function App() {
                     onSession={(sessionId) => patchTab(tab.key, sessionId ? { sessionId } : { sessionId, logPath: null })}
                     onInput={(data) => mirrorInput(tab.key, data)}
                     onSftpSupport={(sftpSupported) => patchTab(tab.key, { sftpSupported })}
+                    onServerId={(serverId) => patchTab(tab.key, { serverId })}
+                    onHandle={(handle) => {
+                      if (handle) terminals.current.set(tab.key, handle);
+                      else terminals.current.delete(tab.key);
+                    }}
                     onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
                     onLog={(logPath) => patchTab(tab.key, { logPath })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
@@ -1704,6 +1779,12 @@ export default function App() {
               )}
             </div>
           ))}
+          {commandsOpen && active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
+            <aside className="absolute inset-y-0 right-0 border-l border-slate-800 bg-slate-900" style={{ width: commandsWidth }}>
+              <div className="absolute inset-y-0 -left-0.5 z-10 w-1.5 cursor-col-resize hover:bg-sky-600/60" onPointerDown={startCommandsResize} />
+              <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} onSend={sendCommand} pick={commandPick} onClose={closeCommands} />
+            </aside>
+          )}
         </div>
       </main>
       </div>

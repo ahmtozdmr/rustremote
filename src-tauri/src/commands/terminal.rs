@@ -199,6 +199,7 @@ pub async fn terminal_open(
                     sftp: None,
                 },
             );
+            let mut unnamed = Some(Arc::clone(&session));
             // The probe runs beside the shell and can only end in "no SFTP".
             let sftp_event = on_event.clone();
             tauri::async_runtime::spawn(async move {
@@ -211,6 +212,12 @@ pub async fn terminal_open(
             });
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = events.recv().await {
+                    if let Some(id) = unnamed
+                        .take()
+                        .and_then(|s| s.server_id().map(str::to_owned))
+                    {
+                        let _ = on_event.send(TerminalEventDto::ServerId { id });
+                    }
                     let dto = match event {
                         TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes) => {
                             // Output only; a write error stops logging, not the session.

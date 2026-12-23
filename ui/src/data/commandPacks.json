@@ -1,0 +1,231 @@
+{
+  "params": {
+    "lines": { "en": "lines", "tr": "satır" },
+    "container": { "en": "container", "tr": "container" },
+    "service": { "en": "service", "tr": "servis" },
+    "folder": { "en": "folder", "tr": "klasör" },
+    "vmid": { "en": "vmid", "tr": "vmid" },
+    "database": { "en": "database", "tr": "veritabanı" },
+    "interface": { "en": "interface", "tr": "arayüz" },
+    "policy": { "en": "policy", "tr": "kural" },
+    "address": { "en": "address", "tr": "adres" }
+  },
+  "packs": [
+    {
+      "kind": "proxmox",
+      "commands": [
+        { "en": "Cluster status", "tr": "Cluster durumu", "command": "pvecm status" },
+        { "en": "VMs and containers of the whole cluster", "tr": "Tüm cluster'daki VM ve container'lar", "command": "pvesh get /cluster/resources --type vm" },
+        { "en": "VMs on this node", "tr": "Bu node'daki VM'ler", "command": "qm list" },
+        { "en": "LXC containers on this node", "tr": "Bu node'daki LXC container'lar", "command": "pct list" },
+        { "en": "Settings of a VM", "tr": "VM ayarları", "command": "qm config {{vmid}}" },
+        { "en": "Storage status", "tr": "Depolama durumu", "command": "pvesm status" },
+        { "en": "HA status", "tr": "HA durumu", "command": "ha-manager status" },
+        { "en": "Last tasks of this node", "tr": "Bu node'un son görevleri", "command": "pvesh get /nodes/$(hostname)/tasks --limit {{lines=20}}" },
+        { "en": "Package versions", "tr": "Paket sürümleri", "command": "pveversion -v" },
+        { "en": "Proxmox services with errors", "tr": "Hatalı servisler", "command": "systemctl --failed --no-pager" },
+        { "en": "ZFS pools", "tr": "ZFS havuzları", "command": "zpool status" },
+        { "en": "Ceph status", "tr": "Ceph durumu", "command": "ceph -s" },
+        { "en": "Ceph health details", "tr": "Ceph sağlık ayrıntısı", "command": "ceph health detail" },
+        { "en": "Ceph OSD tree", "tr": "Ceph OSD ağacı", "command": "ceph osd tree" },
+        { "en": "Ceph OSD usage", "tr": "Ceph OSD doluluğu", "command": "ceph osd df tree" },
+        { "en": "Ceph pool usage", "tr": "Ceph pool doluluğu", "command": "ceph df" }
+      ]
+    },
+    {
+      "kind": "docker",
+      "commands": [
+        { "en": "Running containers", "tr": "Çalışan container'lar", "command": "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Image}}'" },
+        { "en": "All containers", "tr": "Tüm container'lar", "command": "docker ps -a --format 'table {{.Names}}\\t{{.Status}}\\t{{.Image}}'" },
+        { "en": "Last log lines", "tr": "Son log satırları", "command": "docker logs --tail {{lines=100}} {{container}}" },
+        { "en": "Follow the log", "tr": "Logu canlı izle", "command": "docker logs -f --tail {{lines=50}} {{container}}", "note": { "en": "Stop with Ctrl+C.", "tr": "Ctrl+C ile durdurun." } },
+        { "en": "CPU and memory of the containers", "tr": "Container'ların CPU ve bellek kullanımı", "command": "docker stats --no-stream" },
+        { "en": "Why did it stop?", "tr": "Neden durdu?", "command": "docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} {{.State.Error}}' {{container}}", "note": { "en": "State, exit code, killed for lack of memory, number of restarts.", "tr": "Durum, çıkış kodu, bellek yetersizliği ve yeniden başlama sayısı." } },
+        { "en": "Processes in a container", "tr": "Container içindeki işlemler", "command": "docker top {{container}}" },
+        { "en": "Ports of a container", "tr": "Container portları", "command": "docker port {{container}}" },
+        { "en": "Disk usage of Docker", "tr": "Docker disk kullanımı", "command": "docker system df" },
+        { "en": "Images", "tr": "İmajlar", "command": "docker images" },
+        { "en": "Compose projects", "tr": "Compose projeleri", "command": "docker compose ls -a" },
+        { "en": "Networks", "tr": "Ağlar", "command": "docker network ls" }
+      ]
+    },
+    {
+      "kind": "linux",
+      "commands": [
+        { "en": "Disk usage", "tr": "Disk kullanımı", "command": "df -hT -x tmpfs -x devtmpfs -x overlay" },
+        { "en": "Largest folders", "tr": "En çok yer kaplayan klasörler", "command": "sudo du -xh --max-depth=1 {{folder=/var}} 2>/dev/null | sort -h | tail -n 20" },
+        { "en": "Memory", "tr": "Bellek", "command": "free -h" },
+        { "en": "Uptime and load", "tr": "Çalışma süresi ve yük", "command": "uptime" },
+        { "en": "Busiest processes", "tr": "En çok CPU kullanan işlemler", "command": "ps aux --sort=-%cpu | head -n {{lines=15}}" },
+        { "en": "Processes by memory", "tr": "En çok bellek kullanan işlemler", "command": "ps aux --sort=-%mem | head -n {{lines=15}}" },
+        { "en": "Services with errors", "tr": "Hatalı servisler", "command": "systemctl --failed --no-pager" },
+        { "en": "Status of a service", "tr": "Servis durumu", "command": "systemctl status {{service}} --no-pager" },
+        { "en": "Log of a service", "tr": "Servis logu", "command": "journalctl -u {{service}} -n {{lines=100}} --no-pager" },
+        { "en": "Errors since the start", "tr": "Açılıştan beri hatalar", "command": "journalctl -b -p err -n {{lines=100}} --no-pager" },
+        { "en": "Kernel messages", "tr": "Kernel mesajları", "command": "sudo dmesg -T | tail -n {{lines=50}}" },
+        { "en": "Listening ports", "tr": "Dinlenen portlar", "command": "sudo ss -tulpn" },
+        { "en": "IP addresses", "tr": "IP adresleri", "command": "ip -br addr" },
+        { "en": "Routes", "tr": "Yönlendirme tablosu", "command": "ip route" },
+        { "en": "Disks and partitions", "tr": "Diskler ve bölümler", "command": "lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL" },
+        { "en": "Clock and NTP", "tr": "Saat ve NTP", "command": "timedatectl" },
+        { "en": "Last logins", "tr": "Son girişler", "command": "last -n {{lines=20}}" },
+        { "en": "Release", "tr": "İşletim sistemi sürümü", "command": "cat /etc/os-release && uname -r" },
+        { "en": "Pending updates", "tr": "Bekleyen güncellemeler", "command": "apt list --upgradable" }
+      ]
+    },
+    {
+      "kind": "postgres",
+      "commands": [
+        { "en": "Clusters and their state", "tr": "Cluster'lar ve durumları", "command": "pg_lsclusters" },
+        { "en": "Database sizes", "tr": "Veritabanı boyutları", "command": "sudo -u postgres psql -c \"select datname, pg_size_pretty(pg_database_size(datname)) as size from pg_database order by pg_database_size(datname) desc;\"" },
+        { "en": "Running queries", "tr": "Çalışan sorgular", "command": "sudo -u postgres psql -c \"select pid, usename, datname, state, now() - query_start as duration, left(query, 80) as query from pg_stat_activity where state <> 'idle' order by query_start;\"" },
+        { "en": "Blocked queries", "tr": "Bekleyen (kilitli) sorgular", "command": "sudo -u postgres psql -c \"select pid, pg_blocking_pids(pid) as blocked_by, wait_event_type, left(query, 80) as query from pg_stat_activity where cardinality(pg_blocking_pids(pid)) > 0;\"" },
+        { "en": "Connections per database", "tr": "Veritabanı başına bağlantı", "command": "sudo -u postgres psql -c \"select datname, state, count(*) from pg_stat_activity group by 1, 2 order by 3 desc;\"" },
+        { "en": "Connection limit", "tr": "Bağlantı sınırı", "command": "sudo -u postgres psql -c \"show max_connections;\"" },
+        { "en": "Replication (primary)", "tr": "Replikasyon (ana sunucu)", "command": "sudo -u postgres psql -c \"select client_addr, state, sync_state, replay_lag from pg_stat_replication;\"" },
+        { "en": "Replication delay (replica)", "tr": "Replikasyon gecikmesi (yedek sunucu)", "command": "sudo -u postgres psql -c \"select pg_is_in_recovery(), now() - pg_last_xact_replay_timestamp() as delay;\"" },
+        { "en": "Largest tables", "tr": "En büyük tablolar", "command": "sudo -u postgres psql -d {{database}} -c \"select schemaname, relname, pg_size_pretty(pg_total_relation_size(relid)) as size from pg_stat_user_tables order by pg_total_relation_size(relid) desc limit {{lines=20}};\"" },
+        { "en": "Tables waiting for vacuum", "tr": "Vacuum bekleyen tablolar", "command": "sudo -u postgres psql -d {{database}} -c \"select relname, n_live_tup, n_dead_tup, last_autovacuum from pg_stat_user_tables order by n_dead_tup desc limit {{lines=20}};\"" },
+        { "en": "Server log", "tr": "Sunucu logu", "command": "sudo sh -c 'tail -n {{lines=100}} /var/log/postgresql/*.log'" }
+      ]
+    },
+    {
+      "kind": "esxi",
+      "commands": [
+        { "en": "Version", "tr": "Sürüm", "command": "vmware -vl" },
+        { "en": "Hardware model and serial number", "tr": "Donanım modeli ve seri numarası", "command": "esxcli hardware platform get" },
+        { "en": "All VMs", "tr": "Tüm VM'ler", "command": "vim-cmd vmsvc/getallvms" },
+        { "en": "Running VMs", "tr": "Çalışan VM'ler", "command": "esxcli vm process list" },
+        { "en": "Power state of a VM", "tr": "VM güç durumu", "command": "vim-cmd vmsvc/power.getstate {{vmid}}" },
+        { "en": "Snapshots of a VM", "tr": "VM snapshot'ları", "command": "vim-cmd vmsvc/get.snapshotinfo {{vmid}}" },
+        { "en": "Datastores and free space", "tr": "Datastore'lar ve boş alan", "command": "esxcli storage filesystem list" },
+        { "en": "Disks", "tr": "Diskler", "command": "esxcli storage core device list" },
+        { "en": "Network cards", "tr": "Ağ kartları", "command": "esxcli network nic list" },
+        { "en": "VMkernel addresses", "tr": "VMkernel adresleri", "command": "esxcli network ip interface ipv4 get" },
+        { "en": "Virtual switches", "tr": "Sanal switch'ler", "command": "esxcli network vswitch standard list" },
+        { "en": "Maintenance mode", "tr": "Bakım modu", "command": "esxcli system maintenanceMode get" },
+        { "en": "Hardware event log (IPMI)", "tr": "Donanım olay kaydı (IPMI)", "command": "esxcli hardware ipmi sel list" },
+        { "en": "VMkernel log", "tr": "VMkernel logu", "command": "tail -n {{lines=100}} /var/log/vmkernel.log" }
+      ]
+    },
+    {
+      "kind": "nutanix",
+      "commands": [
+        { "en": "Cluster information", "tr": "Cluster bilgisi", "command": "ncli cluster info", "note": { "en": "These commands run on a CVM.", "tr": "Bu komutlar CVM üzerinde çalışır." } },
+        { "en": "Services that are not up", "tr": "Çalışmayan servisler", "command": "cluster status | grep -v UP" },
+        { "en": "Fault tolerance", "tr": "Hata toleransı", "command": "ncli cluster get-domain-fault-tolerance-status type=node" },
+        { "en": "Hosts", "tr": "Hostlar", "command": "ncli host ls" },
+        { "en": "Alerts", "tr": "Uyarılar", "command": "ncli alerts ls" },
+        { "en": "Storage pools", "tr": "Depolama havuzları", "command": "ncli sp ls" },
+        { "en": "Storage containers", "tr": "Storage container'lar", "command": "ncli ctr ls" },
+        { "en": "VMs (AHV)", "tr": "VM'ler (AHV)", "command": "acli vm.list" },
+        { "en": "Hosts and their state (AHV)", "tr": "Hostlar ve durumları (AHV)", "command": "acli host.list" },
+        { "en": "Metadata ring", "tr": "Metadata halkası", "command": "nodetool -h 0 ring" },
+        { "en": "Free space of all CVMs", "tr": "Tüm CVM'lerde boş alan", "command": "allssh 'df -h /home'" }
+      ]
+    },
+    {
+      "kind": "huawei",
+      "commands": [
+        { "en": "No paging in this session", "tr": "Bu oturumda sayfalamayı kapat", "command": "screen-length 0 temporary", "note": { "en": "Only until you log out; nothing is saved.", "tr": "Yalnızca oturum kapanana kadar; hiçbir ayar kaydedilmez." } },
+        { "en": "Version and uptime", "tr": "Sürüm ve çalışma süresi", "command": "display version" },
+        { "en": "Interfaces", "tr": "Arayüzler", "command": "display interface brief" },
+        { "en": "Interface descriptions", "tr": "Arayüz açıklamaları", "command": "display interface description" },
+        { "en": "IP interfaces", "tr": "IP arayüzleri", "command": "display ip interface brief" },
+        { "en": "Details and errors of an interface", "tr": "Arayüz ayrıntısı ve hatalar", "command": "display interface {{interface}}" },
+        { "en": "Configuration of an interface", "tr": "Arayüz yapılandırması", "command": "display current-configuration interface {{interface}}" },
+        { "en": "VLANs", "tr": "VLAN'lar", "command": "display vlan" },
+        { "en": "MAC addresses", "tr": "MAC adresleri", "command": "display mac-address" },
+        { "en": "ARP table", "tr": "ARP tablosu", "command": "display arp" },
+        { "en": "Neighbours (LLDP)", "tr": "Komşular (LLDP)", "command": "display lldp neighbor brief" },
+        { "en": "Eth-Trunk", "tr": "Eth-Trunk", "command": "display eth-trunk" },
+        { "en": "Spanning tree", "tr": "Spanning tree", "command": "display stp brief" },
+        { "en": "Routes", "tr": "Yönlendirme tablosu", "command": "display ip routing-table" },
+        { "en": "CPU", "tr": "CPU", "command": "display cpu-usage" },
+        { "en": "Memory", "tr": "Bellek", "command": "display memory-usage" },
+        { "en": "Active alarms", "tr": "Aktif alarmlar", "command": "display alarm active" },
+        { "en": "Log", "tr": "Log", "command": "display logbuffer" }
+      ]
+    },
+    {
+      "kind": "juniper",
+      "commands": [
+        { "en": "No paging in this session", "tr": "Bu oturumda sayfalamayı kapat", "command": "set cli screen-length 0", "note": { "en": "Only until you log out; nothing is saved.", "tr": "Yalnızca oturum kapanana kadar; hiçbir ayar kaydedilmez." } },
+        { "en": "Version", "tr": "Sürüm", "command": "show version" },
+        { "en": "Uptime", "tr": "Çalışma süresi", "command": "show system uptime" },
+        { "en": "Interfaces", "tr": "Arayüzler", "command": "show interfaces terse" },
+        { "en": "Interface descriptions", "tr": "Arayüz açıklamaları", "command": "show interfaces descriptions" },
+        { "en": "Details and errors of an interface", "tr": "Arayüz ayrıntısı ve hatalar", "command": "show interfaces {{interface}} extensive" },
+        { "en": "Configuration of an interface", "tr": "Arayüz yapılandırması", "command": "show configuration interfaces {{interface}} | display set" },
+        { "en": "VLANs", "tr": "VLAN'lar", "command": "show vlans" },
+        { "en": "MAC addresses", "tr": "MAC adresleri", "command": "show ethernet-switching table" },
+        { "en": "ARP table", "tr": "ARP tablosu", "command": "show arp no-resolve" },
+        { "en": "Neighbours (LLDP)", "tr": "Komşular (LLDP)", "command": "show lldp neighbors" },
+        { "en": "LACP", "tr": "LACP", "command": "show lacp interfaces" },
+        { "en": "Virtual chassis", "tr": "Virtual chassis", "command": "show virtual-chassis" },
+        { "en": "Routes, summary", "tr": "Yönlendirme özeti", "command": "show route summary" },
+        { "en": "CPU and memory", "tr": "CPU ve bellek", "command": "show chassis routing-engine" },
+        { "en": "Alarms", "tr": "Alarmlar", "command": "show chassis alarms" },
+        { "en": "Log", "tr": "Log", "command": "show log messages | last {{lines=50}}" }
+      ]
+    },
+    {
+      "kind": "cisco",
+      "commands": [
+        { "en": "No paging in this session", "tr": "Bu oturumda sayfalamayı kapat", "command": "terminal length 0", "note": { "en": "Only until you log out; nothing is saved.", "tr": "Yalnızca oturum kapanana kadar; hiçbir ayar kaydedilmez." } },
+        { "en": "Version and uptime", "tr": "Sürüm ve çalışma süresi", "command": "show version" },
+        { "en": "Ports", "tr": "Portlar", "command": "show interfaces status" },
+        { "en": "IP interfaces", "tr": "IP arayüzleri", "command": "show ip interface brief" },
+        { "en": "Details and errors of an interface", "tr": "Arayüz ayrıntısı ve hatalar", "command": "show interfaces {{interface}}" },
+        { "en": "Configuration of an interface", "tr": "Arayüz yapılandırması", "command": "show running-config interface {{interface}}" },
+        { "en": "VLANs", "tr": "VLAN'lar", "command": "show vlan brief" },
+        { "en": "MAC addresses", "tr": "MAC adresleri", "command": "show mac address-table" },
+        { "en": "ARP table", "tr": "ARP tablosu", "command": "show ip arp" },
+        { "en": "Neighbours (CDP)", "tr": "Komşular (CDP)", "command": "show cdp neighbors" },
+        { "en": "Neighbours (LLDP)", "tr": "Komşular (LLDP)", "command": "show lldp neighbors" },
+        { "en": "EtherChannel", "tr": "EtherChannel", "command": "show etherchannel summary" },
+        { "en": "Spanning tree", "tr": "Spanning tree", "command": "show spanning-tree summary" },
+        { "en": "Routes", "tr": "Yönlendirme tablosu", "command": "show ip route" },
+        { "en": "CPU", "tr": "CPU", "command": "show processes cpu sorted" },
+        { "en": "Hardware and serial numbers", "tr": "Donanım ve seri numaraları", "command": "show inventory" },
+        { "en": "Log", "tr": "Log", "command": "show logging" }
+      ]
+    },
+    {
+      "kind": "fortigate",
+      "commands": [
+        { "en": "Version, serial number, mode", "tr": "Sürüm, seri numarası, mod", "command": "get system status", "note": { "en": "With VDOMs, change to the VDOM first.", "tr": "VDOM kullanılıyorsa önce ilgili VDOM'a geçin." } },
+        { "en": "CPU, memory, sessions", "tr": "CPU, bellek, oturumlar", "command": "get system performance status" },
+        { "en": "HA status", "tr": "HA durumu", "command": "get system ha status" },
+        { "en": "Interfaces", "tr": "Arayüzler", "command": "get system interface physical" },
+        { "en": "Errors of a port", "tr": "Port ayrıntısı ve hatalar", "command": "get hardware nic {{interface}}" },
+        { "en": "Routes", "tr": "Yönlendirme tablosu", "command": "get router info routing-table all" },
+        { "en": "ARP table", "tr": "ARP tablosu", "command": "get system arp" },
+        { "en": "IPsec tunnels", "tr": "IPsec tünelleri", "command": "get vpn ipsec tunnel summary" },
+        { "en": "Session statistics", "tr": "Oturum istatistiği", "command": "diagnose sys session stat" },
+        { "en": "Show a policy", "tr": "Kuralı göster", "command": "show firewall policy {{policy}}" },
+        { "en": "Ping from the firewall", "tr": "Firewall'dan ping", "command": "execute ping {{address}}" },
+        { "en": "Crash log", "tr": "Çökme kaydı", "command": "diagnose debug crashlog read" }
+      ]
+    },
+    {
+      "kind": "paloalto",
+      "commands": [
+        { "en": "No paging in this session", "tr": "Bu oturumda sayfalamayı kapat", "command": "set cli pager off", "note": { "en": "Only until you log out; nothing is saved.", "tr": "Yalnızca oturum kapanana kadar; hiçbir ayar kaydedilmez." } },
+        { "en": "Version, serial number, uptime", "tr": "Sürüm, seri numarası, çalışma süresi", "command": "show system info" },
+        { "en": "CPU and memory", "tr": "CPU ve bellek", "command": "show system resources" },
+        { "en": "Disk usage", "tr": "Disk kullanımı", "command": "show system disk-space" },
+        { "en": "HA status", "tr": "HA durumu", "command": "show high-availability state" },
+        { "en": "Interfaces", "tr": "Arayüzler", "command": "show interface all" },
+        { "en": "Routes", "tr": "Yönlendirme tablosu", "command": "show routing route" },
+        { "en": "ARP table", "tr": "ARP tablosu", "command": "show arp all" },
+        { "en": "Sessions, summary", "tr": "Oturum özeti", "command": "show session info" },
+        { "en": "Sessions of an address", "tr": "Bir adresin oturumları", "command": "show session all filter source {{address}}" },
+        { "en": "Dropped packets", "tr": "Düşürülen paketler", "command": "show counter global filter delta yes severity drop" },
+        { "en": "IPsec tunnels", "tr": "IPsec tünelleri", "command": "show vpn ipsec-sa" },
+        { "en": "Jobs (commit, updates)", "tr": "İşler (commit, güncelleme)", "command": "show jobs all" },
+        { "en": "System log", "tr": "Sistem logu", "command": "show log system direction equal backward" }
+      ]
+    }
+  ]
+}

@@ -122,6 +122,11 @@ pub enum TerminalEventDto {
         /// The server answered the SFTP probe, or the user forced it on.
         supported: bool,
     },
+    /// How the SSH server names itself; sent once, before the first output.
+    ServerId {
+        /// Identification line, printable ASCII only.
+        id: String,
+    },
     /// The server only offers outdated encryption (sent before any output).
     WeakCrypto {
         /// SSH names of the outdated algorithms in use.

@@ -1,9 +1,10 @@
 //! Pure domain models, tree/folder inheritance engine, protocol configs,
-//! snippet types, and health-check definitions for RustRemote.
+//! saved commands, and health-check definitions for RustRemote.
 //!
 //! This crate intentionally has zero I/O, database, GUI, or protocol dependencies.
 
 pub mod app_settings;
+pub mod command;
 pub mod device_passwords;
 pub mod domain_credentials;
 pub mod error;
@@ -15,11 +16,11 @@ pub mod ports;
 pub mod protocol;
 pub mod settings;
 pub mod smb;
-pub mod snippet;
 pub mod tree;
 pub mod update;
 
 pub use app_settings::AppSettings;
+pub use command::{CommandGroup, CommandLibrary, SavedCommand};
 pub use device_passwords::DeviceLogin;
 pub use domain_credentials::DomainCredential;
 pub use error::CoreError;

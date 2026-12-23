@@ -1,4 +1,4 @@
-//! SQLite-backed vault storing the connection tree, encrypted credentials, and snippets.
+//! SQLite-backed vault storing the connection tree, encrypted credentials, and commands.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -6,9 +6,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
+use rustremote_core::command::OldSnippet;
 use rustremote_core::settings::{CredentialRef, Settings};
-use rustremote_core::snippet::{Snippet, SnippetLibrary};
 use rustremote_core::{AppSettings, DeviceLogin, DomainCredential};
+use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
 use rustremote_crypto::{
@@ -44,6 +45,20 @@ pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
 /// The whole entry is encrypted, not only its password: which users exist on
 /// which device is nobody's business either.
 const DEVICE_ENTRY_PREFIX: &str = "device-entry:";
+
+/// Credential prefix of the encrypted commands of the command vault. A command
+/// can contain addresses, names or even a password.
+const COMMAND_PREFIX: &str = "command:";
+
+/// Credential holding a command.
+fn command_ref(id: Uuid) -> CredentialRef {
+    CredentialRef(format!("{COMMAND_PREFIX}{id}"))
+}
+
+/// Credential holding the words of all command groups.
+fn command_groups_ref() -> CredentialRef {
+    CredentialRef("command-groups".into())
+}
 
 /// Credential holding an entry (address, purpose, user) of the device list.
 fn device_entry_ref(id: Uuid) -> CredentialRef {
@@ -422,6 +437,7 @@ impl Vault {
             credentials,
             domain_credentials,
             device_logins,
+            commands: self.command_library()?,
         })
     }
 
@@ -806,54 +822,90 @@ impl Vault {
         Ok(())
     }
 
-    /// Replace all stored snippets with `lib`, preserving iteration order.
-    pub fn save_snippets(&mut self, lib: &SnippetLibrary) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM snippets", [])?;
-        for (pos, snippet) in lib.iter().enumerate() {
-            let data = serde_json::to_string(snippet)?;
-            tx.execute(
-                "INSERT INTO snippets (id, position, data) VALUES (?1, ?2, ?3)",
-                params![snippet.id.to_string(), pos as i64, data],
-            )?;
+    /// The command vault, commands by group and name (requires unlocked vault,
+    /// unless it is empty).
+    pub fn command_library(&self) -> Result<CommandLibrary> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, secret FROM credentials WHERE id GLOB ?1")?;
+        let rows = stmt.query_map(params![format!("{COMMAND_PREFIX}*")], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        let mut commands: Vec<SavedCommand> = Vec::new();
+        for row in rows {
+            let (id, blob) = row?;
+            let json = decrypt_secret(self.key()?, &blob, &credential_aad(&id))?;
+            commands.push(serde_json::from_str(json.expose())?);
+        }
+        commands.sort_by_cached_key(|c| (c.group.to_lowercase(), c.name.to_lowercase(), c.id));
+        let groups = match self.get_credential(&command_groups_ref())? {
+            Some(json) => serde_json::from_str(json.expose())?,
+            None => Vec::new(),
+        };
+        Ok(CommandLibrary { commands, groups })
+    }
+
+    /// Store and delete commands, all or nothing.
+    pub fn update_commands(&mut self, save: &[SavedCommand], delete: &[Uuid]) -> Result<()> {
+        self.key()?;
+        // Undone when dropped before the commit.
+        let tx = self.conn.unchecked_transaction()?;
+        for id in delete {
+            self.delete_credential(&command_ref(*id))?;
+        }
+        for command in save {
+            let json = SecretString::new(serde_json::to_string(command)?);
+            self.put_credential(&command_ref(command.id), &json)?;
         }
         tx.commit()?;
         Ok(())
     }
 
-    /// Load all snippets ordered by their persisted position.
-    pub fn load_snippets(&self) -> Result<SnippetLibrary> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT data FROM snippets ORDER BY position")?;
-        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-        let mut lib = SnippetLibrary::default();
-        for row in rows {
-            let snippet: Snippet = serde_json::from_str(&row?)?;
-            lib.add(snippet);
+    /// Set the words that tie a command group to hosts; without words the
+    /// group goes back to the built-in ones.
+    pub fn save_command_group(&mut self, group: CommandGroup) -> Result<()> {
+        let mut groups = self.command_library()?.groups;
+        groups.retain(|g| g.name != group.name);
+        if !group.words.is_empty() {
+            groups.push(group);
+            groups.sort_by_cached_key(|g| g.name.to_lowercase());
         }
-        Ok(lib)
+        let json = SecretString::new(serde_json::to_string(&groups)?);
+        self.put_credential(&command_groups_ref(), &json)
     }
 
-    /// Insert or update a single snippet (new rows are appended at the end).
-    pub fn upsert_snippet(&self, snippet: &Snippet) -> Result<()> {
-        let data = serde_json::to_string(snippet)?;
-        self.conn.execute(
-            "INSERT INTO snippets (id, position, data) \
-             VALUES (?1, COALESCE((SELECT MAX(position) FROM snippets), -1) + 1, ?2) \
-             ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-            params![snippet.id.to_string(), data],
-        )?;
-        Ok(())
-    }
-
-    /// Delete a snippet by identifier; returns `true` if a row was removed.
-    pub fn delete_snippet(&self, id: Uuid) -> Result<bool> {
-        let affected = self.conn.execute(
-            "DELETE FROM snippets WHERE id = ?1",
-            params![id.to_string()],
-        )?;
-        Ok(affected > 0)
+    /// Move the snippets of version 0.2.3 and older into the command vault. They
+    /// were stored as plain text; the old rows are deleted in the same step.
+    pub fn move_old_snippets(&mut self) -> Result<usize> {
+        let old = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT data FROM snippets ORDER BY position")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            let mut old = Vec::new();
+            for row in rows {
+                old.push(SavedCommand::from(serde_json::from_str::<OldSnippet>(
+                    &row?,
+                )?));
+            }
+            old
+        };
+        if old.is_empty() {
+            return Ok(0);
+        }
+        self.key()?;
+        let tx = self.conn.unchecked_transaction()?;
+        for command in &old {
+            let json = SecretString::new(serde_json::to_string(command)?);
+            self.put_credential(&command_ref(command.id), &json)?;
+        }
+        tx.execute("DELETE FROM snippets", [])?;
+        tx.commit()?;
+        // The plain text may still be in the write-ahead log.
+        let _ = self
+            .conn
+            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(old.len())
     }
 
     /// Pinned SSH host key fingerprint (SHA-256) for `host:port`, if trusted before.
@@ -1020,11 +1072,12 @@ mod tests {
     use super::{Vault, DOMAIN_CREDENTIALS_KV};
     use crate::error::StorageError;
     use crate::migrations::{migrate, SCHEMA_VERSION};
+    use rusqlite::params;
     use rusqlite::Connection;
     use rustremote_core::inherit::Inheritable;
     use rustremote_core::protocol::Protocol;
     use rustremote_core::settings::CredentialRef;
-    use rustremote_core::snippet::{Snippet, SnippetLibrary};
+    use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
     use rustremote_core::{
         Connection as ConnData, ConnectionTree, DeviceLogin, DomainCredential, NodeKind,
     };
@@ -1380,35 +1433,107 @@ mod tests {
         assert_eq!(loaded.roots(), &[f, copy]);
     }
 
+    fn command(group: &str, name: &str, text: &str) -> SavedCommand {
+        SavedCommand {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            command: text.into(),
+            description: None,
+            group: group.into(),
+            risky: false,
+        }
+    }
+
     #[test]
-    fn snippets_crud_and_ordering() {
+    fn commands_are_encrypted_and_sorted() {
         let mut vault = unlocked_test_vault();
-        let mut lib = SnippetLibrary::default();
-        let s1 = Snippet::new("First", "ls -la");
-        let s2 = Snippet::new("Second", "df -h");
-        let s1_id = lib.add(s1.clone());
-        let s2_id = lib.add(s2);
+        assert_eq!(
+            vault.command_library().expect("empty"),
+            CommandLibrary::default()
+        );
+        let logs = command("Docker", "Logs", "docker logs gizli-kap");
+        let ps = command("docker", "containers", "docker ps");
+        let disk = command("", "Disk", "df -h");
+        vault
+            .update_commands(&[logs.clone(), disk.clone(), ps.clone()], &[])
+            .expect("save");
+        let list = vault.command_library().expect("list").commands;
+        assert_eq!(list, [disk.clone(), ps.clone(), logs.clone()]);
 
-        vault.save_snippets(&lib).expect("save snippets");
-        let loaded = vault.load_snippets().expect("load snippets");
-        let ids: Vec<Uuid> = loaded.iter().map(|s| s.id).collect();
-        assert_eq!(ids, vec![s1_id, s2_id]);
+        let blob: Vec<u8> = vault
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = ?1",
+                [format!("command:{}", logs.id)],
+                |row| row.get(0),
+            )
+            .expect("row");
+        assert!(!blob.windows(9).any(|w| w == b"gizli-kap"));
 
-        let mut s1_updated = s1;
-        s1_updated.command = "ls -lah".into();
-        vault.upsert_snippet(&s1_updated).expect("update s1");
+        let mut renamed = ps.clone();
+        renamed.name = "Zz".into();
+        vault
+            .update_commands(std::slice::from_ref(&renamed), &[disk.id])
+            .expect("update");
+        assert_eq!(
+            vault.command_library().expect("list").commands,
+            [logs, renamed]
+        );
+        vault.lock();
+        assert!(matches!(vault.command_library(), Err(StorageError::Locked)));
+    }
 
-        let s3 = Snippet::new("Third", "free -m");
-        let s3_id = s3.id;
-        vault.upsert_snippet(&s3).expect("insert s3");
+    #[test]
+    fn command_groups_replace_and_reset_their_words() {
+        let mut vault = unlocked_test_vault();
+        let group = |words: &[&str]| CommandGroup {
+            name: "Docker".into(),
+            words: words.iter().map(|w| (*w).to_owned()).collect(),
+        };
+        vault.save_command_group(group(&["lc"])).expect("save");
+        vault
+            .save_command_group(group(&["lc", "anpr"]))
+            .expect("replace");
+        assert_eq!(
+            vault.command_library().expect("list").groups,
+            [group(&["lc", "anpr"])]
+        );
+        vault.save_command_group(group(&[])).expect("reset");
+        assert!(vault.command_library().expect("list").groups.is_empty());
+    }
 
-        let after_upsert = vault.load_snippets().expect("reload");
-        let ids_after: Vec<Uuid> = after_upsert.iter().map(|s| s.id).collect();
-        assert_eq!(ids_after, vec![s1_id, s2_id, s3_id]);
-        assert_eq!(after_upsert.get(s1_id).expect("s1").command, "ls -lah");
-
-        assert!(vault.delete_snippet(s2_id).expect("delete s2"));
-        assert!(!vault.delete_snippet(s2_id).expect("delete missing"));
+    #[test]
+    fn old_snippets_move_into_the_command_vault_once() {
+        let mut vault = unlocked_test_vault();
+        for (pos, (name, text)) in [("Disk", "df -h"), ("Uptime", "uptime")].iter().enumerate() {
+            let id = Uuid::new_v4().to_string();
+            let data = format!(
+                r#"{{"id":"{id}","name":"{name}","command":"{text}","description":null,"tags":["Linux"],"protocols":[]}}"#
+            );
+            vault
+                .conn
+                .execute(
+                    "INSERT INTO snippets (id, position, data) VALUES (?1, ?2, ?3)",
+                    params![id, pos as i64, data],
+                )
+                .expect("old row");
+        }
+        assert_eq!(vault.move_old_snippets().expect("move"), 2);
+        assert_eq!(vault.move_old_snippets().expect("again"), 0);
+        let list = vault.command_library().expect("list").commands;
+        let names: Vec<_> = list
+            .iter()
+            .map(|c| (c.group.as_str(), c.name.as_str(), c.command.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [("Linux", "Disk", "df -h"), ("Linux", "Uptime", "uptime")]
+        );
+        let left: i64 = vault
+            .conn
+            .query_row("SELECT COUNT(*) FROM snippets", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(left, 0);
     }
 
     #[test]
