@@ -229,3 +229,33 @@ export function commandSections(
   }
   return [...sections.values()].sort((a, b) => Number(b.fits) - Number(a.fits) || Number(a.group === "") - Number(b.group === "") || a.group.localeCompare(b.group));
 }
+
+const MAX_NAME = 120;
+
+/** A pasted list, one command per line. A line with `# text` names the command after it. */
+export function parseCommandList(text: string): { name: string; command: string }[] {
+  const found: { name: string; command: string }[] = [];
+  let title = "";
+  for (const line of text.split(/\r\n?|\n/).map((l) => l.trim())) {
+    if (line.startsWith("#")) title = line.replace(/^#+\s*/, "");
+    else if (line) {
+      found.push({ name: [...(title || line).replace(/\s+/g, " ")].slice(0, MAX_NAME).join(""), command: line });
+      title = "";
+    }
+  }
+  return found;
+}
+
+/** `---(more)---`, `--More--`, `---- More ----`, `<--- More --->` and what may follow them. */
+const MORE = /^<?-{2,}\s*\(?more\b[^-]*-{2,}>?(\s*\(\d+%\))?(\s*,.*|\s+or\s.*)?$/i;
+/** The last line of `less`, which systemctl, journalctl, git and Palo Alto use too. */
+const LESS = /^(lines \d+(-\d+)?(\/\d+)?(\s+(\d+%|\(END\)))?|\(END\))$/;
+
+/**
+ * Whether the line of the cursor belongs to a pager: it would take the letters of
+ * a command as its own keys. `fullScreen` = the program has a screen of its own.
+ */
+export function waitsForKey(line: string, fullScreen: boolean): boolean {
+  const text = line.trim();
+  return MORE.test(text) || LESS.test(text) || (fullScreen && (text === ":" || text.endsWith("(END)")));
+}

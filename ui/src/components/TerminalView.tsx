@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { t } from "../i18n";
+import { waitsForKey } from "../commands";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
 import CopyButton from "./CopyButton";
@@ -32,10 +33,17 @@ const MAX_FONT = 32;
 /** Wheel travel for one step; a mouse notch is ~100, touchpads send many small deltas. */
 const ZOOM_WHEEL_STEP = 50;
 
+/**
+ * What became of a command. Everything but `sent` means that nothing was sent:
+ * `lines` = they would have run at once instead of only being written, `pager` =
+ * the device waits at `---(more)---` and would take the letters as keys.
+ */
+export type SendResult = "sent" | "lines" | "pager" | "closed";
+
 /** What the app can do with a connected terminal. */
 export interface TerminalHandle {
-  /** Send a command; `run` starts it. False = nothing was sent, the lines would have run at once. */
-  send: (text: string, run: boolean) => boolean;
+  /** Send a command; `run` starts it. */
+  send: (text: string, run: boolean) => SendResult;
 }
 
 interface Props {
@@ -228,8 +236,9 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
     setConnecting(true);
     setFailure(null);
 
+    const { cols, rows } = term;
     api
-      .terminalOpen(target, term.cols, term.rows, logRef.current, oneTimeLogin.current, (event) => {
+      .terminalOpen(target, cols, rows, logRef.current, oneTimeLogin.current, (event) => {
         if (event.type === "data") term.write(new Uint8Array(event.bytes));
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
@@ -262,6 +271,8 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
           return;
         }
         sessionId = id;
+        // The window or a panel may have changed the size during the login.
+        if (term.cols !== cols || term.rows !== rows) void api.terminalResize(id, term.cols, term.rows).catch(() => undefined);
         setQuestion(null);
         oneTimeLogin.current = null;
         setConnecting(false);
@@ -289,19 +300,26 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
       });
 
     // Only to this terminal, also while typing is mirrored to other tabs.
-    const send = (text: string, run: boolean): boolean => {
-      if (!sessionId || ended) return false;
+    const send = (text: string, run: boolean): SendResult => {
+      if (!sessionId || ended) return "closed";
+      const screen = term.buffer.active;
+      if (waitsForKey(screen.getLine(screen.baseY + screen.cursorY)?.translateToString(true) ?? "", screen.type === "alternate")) {
+        // The keys for the pager can be pressed right away.
+        term.scrollToBottom();
+        term.focus();
+        return "pager";
+      }
       const lines = text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").replace(/\n+$/, "");
       const several = /[\n\t]/.test(lines);
       const bracketed = term.modes.bracketedPasteMode;
-      if (!run && !bracketed && lines.includes("\n")) return false;
+      if (!run && !bracketed && lines.includes("\n")) return "lines";
       // As a paste the shell takes all lines at once and a tab completes nothing.
       const typed = lines.replace(/\n/g, "\r");
       const data = several && bracketed ? `\x1b[200~${typed}\x1b[201~` : typed;
       void api.terminalWrite(sessionId, run ? `${data}\r` : data).catch((err) => callbacks.current.onWarning?.(errorText(err)));
       term.scrollToBottom();
       term.focus();
-      return true;
+      return "sent";
     };
 
     const dataSub = term.onData((data) => {

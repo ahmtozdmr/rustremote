@@ -9,6 +9,7 @@ import {
   groupFits,
   hasShellCharacters,
   missingParams,
+  parseCommandList,
   riskyPart,
   startValue,
   type CommandHost,
@@ -19,6 +20,7 @@ import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
+import type { SendResult } from "./TerminalView";
 
 /** Terminal the commands go to. */
 export interface CommandTarget {
@@ -35,8 +37,7 @@ interface Props {
   onLibrary: (library: CommandLibrary) => void;
   /** Null while no connected terminal is in front. */
   target: CommandTarget | null;
-  /** Send to the terminal; false = it would run the lines at once instead of only writing them. */
-  onSend: (text: string, run: boolean) => boolean;
+  onSend: (text: string, run: boolean) => SendResult;
   /** Command chosen in the palette; a new object opens it again. */
   pick?: { id: string } | null;
   onClose?: () => void;
@@ -55,7 +56,20 @@ export function forgetCommandValues() {
   remembered.clear();
 }
 
+/** The second click of a double click: the habit from the tree must not send a command twice. */
+const again = (e: React.MouseEvent) => e.detail > 1;
+
 type Draft = Omit<SavedCommand, "description"> & { description: string };
+
+interface GroupDraft {
+  /** Name before the change; null = a new group. */
+  old: string | null;
+  name: string;
+  /** As typed, separated by commas. Empty = the words follow from the name. */
+  words: string;
+  /** Commands to add, one per line. */
+  list: string;
+}
 
 /** The command vault: beside a terminal, and in the sidebar's Tools view. */
 export default function CommandPanel({ library, onLibrary, target, onSend, pick, onClose }: Props) {
@@ -65,7 +79,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState<Draft | null>(null);
   const [packs, setPacks] = useState(false);
-  const [words, setWords] = useState<{ group: string; text: string } | null>(null);
+  const [groupDraft, setGroupDraft] = useState<GroupDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -81,6 +95,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     if (!command) return;
     setQuery("");
     setDraft(null);
+    setGroupDraft(null);
     setPacks(false);
     setFolded((f) => ({ ...f, [command.group]: true }));
     setOpenId(command.id);
@@ -93,13 +108,13 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     ESC.search,
     () => {
       if (draft) setDraft(null);
-      else if (words) setWords(null);
+      else if (groupDraft) setGroupDraft(null);
       else if (packs) setPacks(false);
       else if (query) setQuery("");
       else if (openId) setOpenId(null);
       else return false;
     },
-    !!(draft || words || packs || query || openId),
+    !!(draft || groupDraft || packs || query || openId),
   );
 
   async function change(call: () => Promise<CommandLibrary>): Promise<boolean> {
@@ -127,6 +142,42 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     if (await change(() => api.commandDelete([command.id]))) setOpenId(null);
   }
 
+  async function saveGroup(next: GroupDraft) {
+    const name = next.name.trim();
+    const moved = next.old !== null && next.old !== name;
+    const commands = [
+      ...(moved ? library.commands.filter((c) => c.group === next.old).map((c) => ({ ...c, group: name })) : []),
+      ...newCommands(next, library).map((c) => ({ id: crypto.randomUUID(), ...c, description: null, group: name, risky: false })),
+    ];
+    const words = splitWords(next.words);
+    const byName = words.join() === defaultWords(name).join();
+    // A group that is joined keeps its words, unless others were typed.
+    const keep = words.length === 0 && next.old !== name && library.groups.some((g) => g.name === name);
+    // The words come first: if the commands cannot be stored, saving again does not double them.
+    const saved = await change(async () => {
+      let result = library;
+      if (!keep) result = await api.commandGroupSave({ name, words: byName ? [] : words });
+      if (commands.length > 0) result = await api.commandSave(commands);
+      if (moved && next.old) result = await api.commandGroupSave({ name: next.old, words: [] });
+      return result;
+    });
+    if (!saved) return;
+    setGroupDraft(null);
+    setPacks(false);
+    setQuery("");
+    setFolded((f) => ({ ...f, [name]: true }));
+  }
+
+  async function removeGroup(group: string) {
+    const ids = library.commands.filter((c) => c.group === group).map((c) => c.id);
+    if (!(await confirmDelete(t("command.group_delete_confirm", { group, n: ids.length })))) return;
+    const removed = await change(async () => {
+      await api.commandDelete(ids);
+      return api.commandGroupSave({ name: group, words: [] });
+    });
+    if (removed) setGroupDraft(null);
+  }
+
   async function addPack(kind: string) {
     const commands = packCommands(kind, library.commands);
     const title = DEVICE_KINDS.find((k) => k.id === kind)?.title ?? kind;
@@ -140,35 +191,64 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     const names = new Set([...library.commands.map((c) => c.group).filter(Boolean), ...DEVICE_KINDS.map((k) => k.title)]);
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [library]);
-  const wordsOf = (group: string) => library.groups.find((g) => g.name === group)?.words ?? defaultWords(group);
-  const newCommand = () =>
-    setDraft({ id: crypto.randomUUID(), name: "", command: "", description: "", group: sections.find((s) => s.fits)?.group ?? "", risky: false });
+  const newCommand = (group = sections.find((s) => s.fits)?.group ?? "") => {
+    setNote(null);
+    setGroupDraft(null);
+    setDraft({ id: crypto.randomUUID(), name: "", command: "", description: "", group, risky: false });
+  };
+  const editGroup = (old: string | null) => {
+    setNote(null);
+    setDraft(null);
+    const words = old === null ? [] : (library.groups.find((g) => g.name === old)?.words ?? defaultWords(old));
+    setGroupDraft({ old, name: old ?? "", words: words.join(", "), list: "" });
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col text-sm">
       <div className="flex shrink-0 items-center gap-1 border-b border-slate-800 p-1.5">
         <span className="mr-auto truncate px-1 font-semibold text-sky-400">{t("command.title")}</span>
-        <button type="button" aria-pressed={packs} className={`${action} ${packs ? "bg-slate-700 text-slate-200" : ""}`} title={t("command.packs_hint")} onClick={() => {
-            setPacks((p) => !p);
-            setDraft(null);
-            setNote(null);
-          }}>
-          {t("command.packs")}
-        </button>
-        <button type="button" className={action} title={t("command.new")} aria-label={t("command.new")} onClick={newCommand}>
-          +
-        </button>
         {onClose && (
           <button type="button" className={action} title={t("common.close")} aria-label={t("common.close")} onClick={onClose}>
             ×
           </button>
         )}
       </div>
-      {error && <p className="shrink-0 select-text bg-red-950 px-2 py-1 text-xs text-red-300">{error}</p>}
-      {note && <p className="shrink-0 bg-emerald-950 px-2 py-1 text-xs text-emerald-300">{note}</p>}
+      <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2">
+        <button type="button" className={plain} onClick={() => newCommand()}>
+          + {t("command.new")}
+        </button>
+        <button type="button" className={plain} title={t("command.group_new_hint")} onClick={() => editGroup(null)}>
+          + {t("command.group_new")}
+        </button>
+        <button
+          type="button"
+          aria-pressed={packs && !draft && !groupDraft}
+          className={`${plain} ${packs && !draft && !groupDraft ? "bg-slate-700" : ""}`}
+          title={t("command.packs_hint")}
+          onClick={() => {
+            setPacks((p) => !p || !!draft || !!groupDraft);
+            setDraft(null);
+            setGroupDraft(null);
+            setNote(null);
+          }}
+        >
+          {t("command.packs")}
+        </button>
+      </div>
+      {error && <p className="mt-2 shrink-0 select-text bg-red-950 px-2 py-1 text-xs text-red-300">{error}</p>}
+      {note && <p className="mt-2 shrink-0 bg-emerald-950 px-2 py-1 text-xs text-emerald-300">{note}</p>}
 
       {draft ? (
         <Editor draft={draft} groups={groupNames} onChange={setDraft} onSave={() => void save(draft)} onCancel={() => setDraft(null)} />
+      ) : groupDraft ? (
+        <GroupEditor
+          draft={groupDraft}
+          library={library}
+          onChange={setGroupDraft}
+          onSave={() => void saveGroup(groupDraft)}
+          onDelete={() => groupDraft.old !== null && void removeGroup(groupDraft.old)}
+          onCancel={() => setGroupDraft(null)}
+        />
       ) : packs ? (
         <Packs library={library} hostText={hostText} onAdd={(kind) => void addPack(kind)} />
       ) : (
@@ -200,7 +280,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
               const open = isOpen(group, fits);
               return (
                 <section key={group} className="border-t border-slate-800/70">
-                  <div className="group/head flex items-center pr-1">
+                  <div className="flex items-center pr-1">
                     <button
                       type="button"
                       aria-expanded={open}
@@ -212,41 +292,15 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
                       <span className="shrink-0 tabular-nums text-slate-500">{commands.length}</span>
                       {fits && <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("command.fits")}</span>}
                     </button>
+                    <button type="button" className={action} title={t("command.add_here")} aria-label={t("command.add_here")} onClick={() => newCommand(group)}>
+                      +
+                    </button>
                     {group && (
-                      <button
-                        type="button"
-                        className={`${action} opacity-0 focus:opacity-100 group-hover/head:opacity-100`}
-                        title={t("command.words_hint")}
-                        onClick={() => setWords(words?.group === group ? null : { group, text: wordsOf(group).join(", ") })}
-                      >
-                        {t("command.words")}
+                      <button type="button" className={action} title={t("command.group_edit_hint")} onClick={() => editGroup(group)}>
+                        {t("command.edit")}
                       </button>
                     )}
                   </div>
-                  {words?.group === group && (
-                    <form
-                      className="space-y-1 px-2 pb-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const next = words.text.split(/[,\s]+/).filter(Boolean);
-                        void change(() => api.commandGroupSave({ name: group, words: next })).then((ok) => ok && setWords(null));
-                      }}
-                    >
-                      <label className="block text-[11px] text-slate-400">
-                        {t("command.words_label")}
-                        <input autoFocus className={`${field} mt-1`} value={words.text} onChange={(e) => setWords({ group, text: e.target.value })} />
-                      </label>
-                      <p className="text-[11px] text-slate-500">{t("command.words_text")}</p>
-                      <div className="flex justify-end gap-1">
-                        <button type="button" className={plain} onClick={() => setWords(null)}>
-                          {t("common.cancel")}
-                        </button>
-                        <button type="submit" className={primary}>
-                          {t("common.save")}
-                        </button>
-                      </div>
-                    </form>
-                  )}
                   {open &&
                     commands.map((command) => (
                       <div key={command.id} data-command={command.id} className={openId === command.id ? "bg-slate-800/50" : ""}>
@@ -291,7 +345,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
 interface RunnerProps {
   command: SavedCommand;
   target: CommandTarget | null;
-  onSend: (text: string, run: boolean) => boolean;
+  onSend: (text: string, run: boolean) => SendResult;
   onEdit: () => void;
   onDelete: () => void;
 }
@@ -342,8 +396,10 @@ function Runner({ command, target, onSend, onEdit, onDelete }: RunnerProps) {
       return;
     }
     setAsked(null);
-    if (!onSend(text, run)) setHint(t("command.multiline"));
-    else setTyped((v) => Object.fromEntries(Object.entries(v).filter(([name]) => !params.some((p) => p.secret && p.name === name))));
+    const result = onSend(text, run);
+    if (result === "lines") setHint(t("command.multiline"));
+    else if (result === "pager") setHint(t("command.pager"));
+    else if (result === "sent") setTyped((v) => Object.fromEntries(Object.entries(v).filter(([name]) => !params.some((p) => p.secret && p.name === name))));
   }
 
   return (
@@ -394,7 +450,7 @@ function Runner({ command, target, onSend, onEdit, onDelete }: RunnerProps) {
             <button ref={refuse} type="button" className={plain} onClick={() => setAsked(null)}>
               {t("common.cancel")}
             </button>
-            <button type="button" className="rounded-md bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-600" onClick={() => send(true, true)}>
+            <button type="button" className="rounded-md bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-600" onClick={(e) => again(e) || send(true, true)}>
               {t("command.run_anyway")}
             </button>
           </div>
@@ -408,10 +464,10 @@ function Runner({ command, target, onSend, onEdit, onDelete }: RunnerProps) {
             {t("common.delete")}
           </button>
           <span className="mr-auto text-slate-400">{!params.some((p) => p.secret) && missing.length === 0 && <CopyButton text={text} />}</span>
-          <button type="button" className={plain} disabled={!target} title={t("command.insert_hint")} onClick={() => send(false)}>
+          <button type="button" className={plain} disabled={!target} title={t("command.insert_hint")} onClick={(e) => again(e) || send(false)}>
             {t("command.insert")}
           </button>
-          <button type="submit" className={primary} disabled={!target}>
+          <button type="submit" className={primary} disabled={!target} onClick={(e) => again(e) && e.preventDefault()}>
             {danger || command.risky ? "⚠ " : ""}
             {t("command.run")}
           </button>
@@ -494,6 +550,108 @@ function Editor({ draft, groups, onChange, onSave, onCancel }: EditorProps) {
           {t("common.cancel")}
         </button>
         <button type="submit" className={primary} disabled={!draft.name.trim() || !draft.command.trim()}>
+          {t("common.save")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const splitWords = (text: string) => text.split(/[,\s]+/).filter(Boolean);
+
+/** The commands of the list that the group does not have yet. */
+function newCommands(draft: GroupDraft, library: CommandLibrary) {
+  const known = new Set(library.commands.filter((c) => c.group === draft.name.trim() || c.group === draft.old).map((c) => c.command));
+  return parseCommandList(draft.list).filter((c) => !known.has(c.command) && known.add(c.command));
+}
+
+interface GroupEditorProps {
+  draft: GroupDraft;
+  library: CommandLibrary;
+  onChange: (draft: GroupDraft) => void;
+  onSave: () => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}
+
+/** A group of the user's own: name, the hosts it is for, and many commands in one go. */
+function GroupEditor({ draft, library, onChange, onSave, onDelete, onCancel }: GroupEditorProps) {
+  const added = newCommands(draft, library);
+  const name = draft.name.trim();
+  const joins = name !== draft.old && library.commands.some((c) => c.group === name && name !== "");
+  return (
+    <form
+      className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 text-xs"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave();
+      }}
+    >
+      <label className="block text-slate-400">
+        {t("command.group_name")}
+        <input
+          autoFocus
+          name="group"
+          className={`${field} mt-1 text-slate-100`}
+          maxLength={120}
+          placeholder={t("command.group_name_hint")}
+          value={draft.name}
+          onChange={(e) => onChange({ ...draft, name: e.target.value })}
+        />
+      </label>
+      {joins && <p className="text-[11px] text-amber-400">{t("command.group_joins")}</p>}
+      <label className="block text-slate-400">
+        {t("command.words_label")}
+        <input
+          name="words"
+          className={`${field} mt-1 text-slate-100`}
+          placeholder={defaultWords(name).join(", ")}
+          value={draft.words}
+          onChange={(e) => onChange({ ...draft, words: e.target.value })}
+        />
+      </label>
+      <p className="text-[11px] leading-relaxed text-slate-500">{t("command.words_text")}</p>
+      <label className="block text-slate-400">
+        {t(draft.old === null ? "command.list" : "command.list_more")}
+        <textarea
+          name="list"
+          className={`${field} mt-1 h-36 whitespace-pre font-mono text-slate-100`}
+          spellCheck={false}
+          placeholder={t("command.list_example")}
+          value={draft.list}
+          onChange={(e) => onChange({ ...draft, list: e.target.value })}
+        />
+      </label>
+      <p className="text-[11px] leading-relaxed text-slate-500">{t("command.list_text")}</p>
+      {added.length > 0 && (
+        <div className="rounded-md border border-slate-800">
+          <p className="px-2 py-1 text-slate-400">{t("command.list_found", { n: added.length })}</p>
+          <ul className="max-h-40 space-y-1 overflow-y-auto border-t border-slate-800 px-2 py-1.5">
+            {added.map((c) => (
+              <li key={c.command}>
+                {c.name}
+                {riskyPart(c.command) && (
+                  <span className="text-amber-400" title={t("command.risky")}>
+                    {" "}
+                    ⚠
+                  </span>
+                )}
+                {c.name !== c.command && <code className="block break-all text-[11px] text-slate-500">{c.command}</code>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex gap-1">
+        {draft.old !== null && (
+          <button type="button" className={action} onClick={onDelete}>
+            {t("command.group_delete")}
+          </button>
+        )}
+        <button type="button" className={`${plain} ml-auto`} onClick={onCancel}>
+          {t("common.cancel")}
+        </button>
+        <button type="submit" className={primary} disabled={!name || (draft.old === null && added.length === 0)}>
           {t("common.save")}
         </button>
       </div>

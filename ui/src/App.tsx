@@ -1308,7 +1308,7 @@ export default function App() {
     return items;
   }
 
-  const sendCommand = (text: string, run: boolean) => (commandTarget && terminals.current.get(commandTarget.key)?.send(text, run)) ?? false;
+  const sendCommand = (text: string, run: boolean) => (commandTarget && terminals.current.get(commandTarget.key)?.send(text, run)) ?? "closed";
 
   /** The command vault: beside the terminal, without one in the sidebar. */
   function showCommands(id?: string) {

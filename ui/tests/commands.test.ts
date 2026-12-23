@@ -11,8 +11,10 @@ import {
   hasShellCharacters,
   matchesWord,
   missingParams,
+  parseCommandList,
   riskyPart,
   startValue,
+  waitsForKey,
 } from "../src/commands.ts";
 
 const host = { host: "192.0.2.5", user: "root", port: "22" };
@@ -172,4 +174,27 @@ test("the ready-made commands only read", () => {
       for (const p of commandParams(c.command)) assert.ok(params[p.name]?.en && params[p.name]?.tr, `${label}: ${p.name}`);
     }
   }
+});
+
+test("a list becomes commands; a # line names the next one", () => {
+  const list = "# S\u00fcr\u00fcm\nshow version\n\nshow interfaces terse | no-more\r\n#\n  # Alarmlar  \n   show chassis alarms  \n# kalan ad";
+  assert.deepEqual(parseCommandList(list), [
+    { name: "S\u00fcr\u00fcm", command: "show version" },
+    { name: "show interfaces terse | no-more", command: "show interfaces terse | no-more" },
+    { name: "Alarmlar", command: "show chassis alarms" },
+  ]);
+  assert.deepEqual(parseCommandList(" \n# yaln\u0131z ad\n"), []);
+  // A name has to fit into the list.
+  assert.equal(parseCommandList("x".repeat(300))[0].name.length, 120);
+  assert.equal(parseCommandList("x".repeat(300))[0].command.length, 300);
+});
+
+test("a pager that waits for a key is seen, a prompt is not", () => {
+  for (const line of ["---(more)---", "---(more 45%)---", " --More-- ", "--More--(12%)", "  ---- More ----", "<--- More --->", "lines 1-23", "lines 1-23/90 43%", "(END)", "-- MORE --, next page: Space, next line: Enter, quit: Control-C"])
+    assert.equal(waitsForKey(line, false), true, line);
+  for (const line of ["", "ops@sw1> ", "ops@sw1> show version", "root@pve01:~# more dosya", "<HUAWEI>", "sw1#", ":", "# -- more notes --", "read more"])
+    assert.equal(waitsForKey(line, false), false, line);
+  // `less` shows only a colon, on a screen of its own.
+  assert.equal(waitsForKey(":", true), true);
+  assert.equal(waitsForKey("~", true), false);
 });

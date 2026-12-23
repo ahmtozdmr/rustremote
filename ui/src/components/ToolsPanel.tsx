@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import CommandPanel, { type CommandTarget } from "./CommandPanel";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
+import type { SendResult } from "./TerminalView";
 
 export interface BroadcastState {
   on: boolean;
@@ -22,7 +23,7 @@ interface Props {
   /** Connected terminal in front, for the command vault. */
   commandTarget: CommandTarget | null;
   commandPick: { id: string } | null;
-  onCommand: (text: string, run: boolean) => boolean;
+  onCommand: (text: string, run: boolean) => SendResult;
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
@@ -89,7 +90,7 @@ export default function ToolsPanel({
             <button
               type="button"
               className="w-full rounded-md bg-red-600 py-1 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
-              disabled={targetCount === 0}
+              disabled={targetCount === 0 || !broadcast.text.trim()}
               onClick={onSend}
             >
               {t("broadcast.send")}
