@@ -24,6 +24,7 @@ pub enum BulkField {
     Username,
     Domain,
     Panel,
+    Color,
     SshAuth,
     AutoOpenSftp,
     SftpAccess,
@@ -42,7 +43,7 @@ impl BulkField {
     fn fits(self, protocol: Protocol) -> bool {
         use Protocol::{Rdp, Sftp, Ssh, Vnc, Web};
         match self {
-            Self::Protocol | Self::Username | Self::Panel => true,
+            Self::Protocol | Self::Username | Self::Panel | Self::Color => true,
             Self::Domain | Self::RdpMode | Self::RdpResolution | Self::RdpNoNla => protocol == Rdp,
             Self::SshAuth | Self::AutoOpenSftp => matches!(protocol, Ssh | Sftp),
             Self::SftpAccess => protocol == Ssh,
@@ -65,6 +66,7 @@ impl BulkField {
             Self::Username => set(&from.username, &mut to.username),
             Self::Domain => set(&from.domain, &mut to.domain),
             Self::Panel => set(&from.panel, &mut to.panel),
+            Self::Color => set(&from.color, &mut to.color),
             Self::SshAuth => set(&from.ssh_auth, &mut to.ssh_auth),
             Self::AutoOpenSftp => set(&from.auto_open_sftp, &mut to.auto_open_sftp),
             Self::SftpAccess => set(&from.sftp_access, &mut to.sftp_access),

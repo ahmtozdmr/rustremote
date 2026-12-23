@@ -77,6 +77,8 @@ pub struct Settings {
     pub web_auto_login: Inheritable<bool>,
     /// Tab panel (group) name; `None` leaves the tab ungrouped.
     pub panel: Inheritable<Option<String>>,
+    /// Colour mark from [`crate::colors::COLORS`]; `None` = no colour.
+    pub color: Inheritable<Option<String>>,
     /// Periodic health-check configuration.
     pub health_check: Inheritable<HealthCheckConfig>,
 }
@@ -118,6 +120,8 @@ pub struct ResolvedSettings {
     pub web_auto_login: bool,
     /// Effective tab panel name.
     pub panel: Option<String>,
+    /// Effective colour mark.
+    pub color: Option<String>,
     /// Effective health-check configuration.
     pub health_check: HealthCheckConfig,
 }
@@ -144,6 +148,7 @@ impl ResolvedSettings {
             .apply_to(&mut self.web_ignore_cert_errors);
         layer.web_auto_login.apply_to(&mut self.web_auto_login);
         layer.panel.apply_to(&mut self.panel);
+        layer.color.apply_to(&mut self.color);
         layer.health_check.apply_to(&mut self.health_check);
     }
 }
@@ -160,5 +165,6 @@ mod tests {
         assert!(settings.auto_open_sftp.is_inherit());
         assert!(settings.username.is_inherit());
         assert!(settings.panel.is_inherit());
+        assert!(settings.color.is_inherit());
     }
 }

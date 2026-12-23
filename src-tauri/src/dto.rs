@@ -1,5 +1,6 @@
 //! Flat data transfer objects exchanged with the React UI.
 
+use rustremote_core::colors::normalize_color;
 use rustremote_core::{ConnectionTree, NodeKind, Protocol};
 use serde::Serialize;
 
@@ -35,6 +36,10 @@ pub struct TreeNodeDto {
     pub icon: Option<String>,
     /// Effective tab panel name.
     pub panel: Option<String>,
+    /// Effective colour mark (own or from a folder above).
+    pub color: Option<String>,
+    /// The colour (or "no colour") is set on this node, not taken from above.
+    pub own_color: bool,
     /// Shown in the Favorites section.
     pub is_favorite: bool,
 }
@@ -90,6 +95,8 @@ impl TreeDto {
                         .map(str::trim)
                         .filter(|p| !p.is_empty())
                         .map(str::to_owned),
+                    color: resolved.color.as_deref().and_then(normalize_color),
+                    own_color: !node.settings().color.is_inherit(),
                     is_favorite: node.is_favorite,
                 }
             })
@@ -164,4 +171,36 @@ pub enum TerminalEventDto {
         /// OS error text (no session data).
         error: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use rustremote_core::{Connection, ConnectionTree, Inheritable};
+
+    use super::*;
+
+    #[test]
+    fn a_host_shows_the_colour_of_its_folder_until_it_has_its_own() {
+        let mut tree = ConnectionTree::new();
+        let folder = tree.add_folder(None, "Production").unwrap();
+        let mut add = |name: &str| {
+            tree.add_connection(Some(folder), name, Connection::default())
+                .unwrap()
+        };
+        let (inherits, blue, plain) = (add("a"), add("b"), add("c"));
+        for (id, color) in [(folder, Some("red")), (blue, Some("blue")), (plain, None)] {
+            tree.get_mut(id).unwrap().settings_mut().color =
+                Inheritable::Value(color.map(str::to_owned));
+        }
+
+        let dto = TreeDto::from_tree(&tree);
+        let shown = |id: rustremote_core::NodeId| {
+            let node = dto.nodes.iter().find(|n| n.id == id.to_string()).unwrap();
+            (node.color.as_deref(), node.own_color)
+        };
+        assert_eq!(shown(folder), (Some("red"), true));
+        assert_eq!(shown(inherits), (Some("red"), false));
+        assert_eq!(shown(blue), (Some("blue"), true));
+        assert_eq!(shown(plain), (None, true));
+    }
 }

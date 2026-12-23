@@ -934,10 +934,23 @@ const dict: Dict = {
   "fileedit.reloading": "Loading...",
   "fileedit.reload_hint": "Replaces the text in the editor. Ctrl+Z brings yours back.",
   "fileedit.overwrite": "Overwrite with mine",
+  "color.label": "Colour",
+  "color.none": "No colour",
+  "color.inherit": "Same as its folder",
+  "color.red": "Red",
+  "color.orange": "Orange",
+  "color.yellow": "Yellow",
+  "color.green": "Green",
+  "color.teal": "Teal",
+  "color.blue": "Blue",
+  "color.violet": "Violet",
+  "color.pink": "Pink",
   "about.publisher": "Publisher",
   "about.feedback": "Bugs and ideas",
   "about.changelog_link": "All versions and release notes on GitHub",
   "update.on_github": "View on GitHub",
+  "help.colors.title": "Colours for folders and tabs",
+  "help.colors.text": "Right-click a folder or host and choose Colour. Everything in the folder takes its colour, also the open tabs, so production servers for example are always red. A host can have a colour of its own; the tab's right-click menu changes it too.",
 };
 
 export default dict;

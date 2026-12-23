@@ -1,5 +1,6 @@
 //! Full node editing: names, endpoints, inheritable settings and stored passwords.
 
+use rustremote_core::colors::clean_color;
 use rustremote_core::icons::normalize_icon;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
@@ -304,6 +305,7 @@ pub async fn node_create(
     with_vault(state.vault_slot(), move |vault| {
         let mut tree = vault.load_tree()?;
         let mut settings = input.settings.clone();
+        clean_color(&mut settings.color);
         apply_password(vault, &Settings::default(), &mut settings, &input.password)?;
         let id = if is_folder {
             let id = tree.add_folder(parent, name)?;
@@ -363,6 +365,7 @@ fn update_node(vault: &mut Vault, id: NodeId, input: NodeInput) -> AppResult<Con
     }
     let previous = current.settings().clone();
     let mut settings = input.settings.clone();
+    clean_color(&mut settings.color);
     apply_password(vault, &previous, &mut settings, &input.password)?;
     let node = tree
         .get_mut(id)

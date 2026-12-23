@@ -934,10 +934,23 @@ const dict: Dict = {
   "fileedit.reloading": "Yükleniyor...",
   "fileedit.reload_hint": "Düzenleyicideki metnin yerine geçer. Ctrl+Z ile kendi metninize dönersiniz.",
   "fileedit.overwrite": "Benimkiyle üzerine yaz",
+  "color.label": "Renk",
+  "color.none": "Renk yok",
+  "color.inherit": "Klasörden devral",
+  "color.red": "Kırmızı",
+  "color.orange": "Turuncu",
+  "color.yellow": "Sarı",
+  "color.green": "Yeşil",
+  "color.teal": "Camgöbeği",
+  "color.blue": "Mavi",
+  "color.violet": "Mor",
+  "color.pink": "Pembe",
   "about.publisher": "Yayıncı",
   "about.feedback": "Hata ve öneriler",
   "about.changelog_link": "GitHub'da tüm sürümler ve notları",
   "update.on_github": "GitHub'da görüntüle",
+  "help.colors.title": "Klasör ve sekme renkleri",
+  "help.colors.text": "Klasöre veya hosta sağ tıklayıp Renk'i seçin. Klasörün içindeki her şey ve açık sekmeler o rengi alır; örneğin üretim sunucuları hep kırmızı görünür. Bir hosta ayrı renk de verilebilir, sekmenin sağ tık menüsü de aynı rengi değiştirir.",
 };
 
 export default dict;

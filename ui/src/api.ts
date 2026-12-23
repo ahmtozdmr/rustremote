@@ -61,6 +61,10 @@ export interface TreeNode {
   isFavorite: boolean;
   /** Effective tab panel; null = ungrouped tab. */
   panel: string | null;
+  /** Colour mark: its own or the one of a folder above. */
+  color: string | null;
+  /** The colour (or "no colour") is set on this node itself. */
+  ownColor: boolean;
 }
 
 /** Settings that can be changed on several hosts; a password is not one of them. */
@@ -414,6 +418,8 @@ export interface Settings {
   web_ignore_cert_errors: Inh<boolean>;
   web_auto_login: Inh<boolean>;
   panel: Inh<string | null>;
+  /** Missing in data from older versions. */
+  color?: Inh<string | null>;
   health_check: Inh<unknown>;
 }
 
@@ -433,6 +439,7 @@ export interface ResolvedSettings {
   web_ignore_cert_errors: boolean;
   web_auto_login: boolean;
   panel: string | null;
+  color?: string | null;
 }
 
 export interface NodeDetail {
@@ -600,6 +607,8 @@ export const api = {
   /** Store what was typed at the connect prompt as the node's own login. */
   nodeSetLogin: (id: string, login: TypedLogin) => invoke<Tree>("node_set_login", { id, login }),
   setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),
+  /** `"inherit"` = the colour of the folder, `{ value: null }` = none. */
+  setColor: (id: string, color: Inh<string | null>) => invoke<Tree>("node_set_color", { id, color }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
   /** Write a UI error to the app log. */

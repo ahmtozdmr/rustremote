@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use rustremote_core::colors::clean_color;
 use rustremote_core::health::HealthStatus;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{Inheritable, NodeId, NodeKind, Protocol};
@@ -208,6 +209,27 @@ pub async fn node_set_favorite(
             .get_mut(id)
             .ok_or_else(|| AppError::Invalid(format!("unknown node `{id}`")))?;
         node.is_favorite = favorite;
+        vault.save_tree(&tree)?;
+        Ok(TreeDto::from_tree(&tree))
+    })
+    .await
+}
+
+/// Mark a folder or host with a colour; hosts take over the one of their folder.
+#[tauri::command]
+pub async fn node_set_color(
+    id: String,
+    mut color: Inheritable<Option<String>>,
+    state: State<'_, AppState>,
+) -> AppResult<TreeDto> {
+    let id = parse_id(&id)?;
+    clean_color(&mut color);
+    with_vault(state.vault_slot(), move |vault| {
+        let mut tree = vault.load_tree()?;
+        let node = tree
+            .get_mut(id)
+            .ok_or_else(|| AppError::Invalid(format!("unknown node `{id}`")))?;
+        node.settings_mut().color = color;
         vault.save_tree(&tree)?;
         Ok(TreeDto::from_tree(&tree))
     })

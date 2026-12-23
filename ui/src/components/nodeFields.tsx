@@ -1,6 +1,7 @@
 // Controls shared by the editor of one node and the one for several hosts.
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Protocol, RdpMode, RdpResolution, SshAuth } from "../api";
+import { COLOR_NAMES, tone } from "../colors";
 import { Icon, ICON_GROUPS } from "../icons";
 import { t } from "../i18n";
 
@@ -124,6 +125,40 @@ export function ResolutionInput({ value, onChange }: { value: RdpResolution; onC
         </>
       )}
     </div>
+  );
+}
+
+/** Colour marks to choose from; `null` = no colour. */
+export function ColorPicker({ value, onChange }: { value: string | null; onChange: (name: string | null) => void }) {
+  const swatch = (name: string | null) => {
+    const label = t(name ? `color.${name}` : "color.none");
+    return (
+      <button
+        key={label}
+        type="button"
+        title={label}
+        aria-label={label}
+        aria-pressed={value === name}
+        onClick={() => onChange(name)}
+        className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${value === name ? "border-slate-100" : "border-transparent hover:border-slate-600"}`}
+      >
+        <Swatch color={name} />
+      </button>
+    );
+  };
+  return <div className="flex flex-wrap gap-0.5">{[null, ...COLOR_NAMES].map(swatch)}</div>;
+}
+
+/** Round sample of a colour; crossed out for "no colour". */
+export function Swatch({ color }: { color: string | null }) {
+  const fill = tone(color);
+  return fill ? (
+    <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: fill }} />
+  ) : (
+    <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+      <circle cx="7" cy="7" r="6" />
+      <path d="M2.8 11.2 11.2 2.8" />
+    </svg>
   );
 }
 

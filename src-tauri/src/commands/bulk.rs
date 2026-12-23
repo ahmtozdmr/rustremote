@@ -1,6 +1,7 @@
 //! Changes to several hosts at once: preview, save, undo.
 
 use rustremote_core::bulk::{self, BulkChange, BulkField, BulkOutcome};
+use rustremote_core::colors::clean_color;
 use rustremote_core::icons::normalize_icon;
 use rustremote_core::{Inheritable, NodeId};
 use rustremote_storage::Vault;
@@ -83,6 +84,7 @@ fn clean(mut change: BulkChange) -> AppResult<BulkChange> {
                 .filter(|v| !v.is_empty());
         }
     }
+    clean_color(&mut settings.color);
     if change.port.is_some_and(|port| port.port == Some(0)) {
         return Err(AppError::Invalid("port 0 is not a port".into()));
     }
@@ -186,8 +188,8 @@ mod tests {
         let request = |parent: Option<NodeId>| {
             clean(
                 serde_json::from_value(serde_json::json!({
-                    "fields": ["username", "panel"],
-                    "settings": { "username": { "value": " ops " }, "panel": { "value": "  " } },
+                    "fields": ["username", "panel", "color"],
+                    "settings": { "username": { "value": " ops " }, "panel": { "value": "  " }, "color": { "value": "mauve" } },
                     "icon": { "name": "no-such-icon" },
                     "move_to": { "parent": parent },
                 }))
@@ -205,6 +207,7 @@ mod tests {
             &Settings {
                 username: Inheritable::Value(Some("ops".into())),
                 panel: Inheritable::Value(None),
+                color: Inheritable::Value(None),
                 ..Settings::default()
             }
         );
