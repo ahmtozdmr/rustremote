@@ -31,6 +31,7 @@ pub enum BulkField {
     RdpMode,
     RdpResolution,
     RdpNoNla,
+    RdpNoSound,
     VncViewOnly,
     WebEngine,
     WebIgnoreCertErrors,
@@ -44,7 +45,11 @@ impl BulkField {
         use Protocol::{Rdp, Sftp, Ssh, Vnc, Web};
         match self {
             Self::Protocol | Self::Username | Self::Panel | Self::Color => true,
-            Self::Domain | Self::RdpMode | Self::RdpResolution | Self::RdpNoNla => protocol == Rdp,
+            Self::Domain
+            | Self::RdpMode
+            | Self::RdpResolution
+            | Self::RdpNoNla
+            | Self::RdpNoSound => protocol == Rdp,
             Self::SshAuth | Self::AutoOpenSftp => matches!(protocol, Ssh | Sftp),
             Self::SftpAccess => protocol == Ssh,
             Self::VncViewOnly => protocol == Vnc,
@@ -73,6 +78,7 @@ impl BulkField {
             Self::RdpMode => set(&from.rdp_mode, &mut to.rdp_mode),
             Self::RdpResolution => set(&from.rdp_resolution, &mut to.rdp_resolution),
             Self::RdpNoNla => set(&from.rdp_no_nla, &mut to.rdp_no_nla),
+            Self::RdpNoSound => set(&from.rdp_no_sound, &mut to.rdp_no_sound),
             Self::VncViewOnly => set(&from.vnc_view_only, &mut to.vnc_view_only),
             Self::WebEngine => set(&from.web_engine, &mut to.web_engine),
             Self::WebIgnoreCertErrors => {
@@ -470,9 +476,14 @@ mod tests {
         let mut s = sample();
         let [ssh1, _, rdp, web] = s.hosts;
         let mut change = BulkChange {
-            fields: vec![BulkField::RdpNoNla, BulkField::VncViewOnly],
+            fields: vec![
+                BulkField::RdpNoNla,
+                BulkField::RdpNoSound,
+                BulkField::VncViewOnly,
+            ],
             settings: Settings {
                 rdp_no_nla: Inheritable::Value(true),
+                rdp_no_sound: Inheritable::Value(true),
                 vnc_view_only: Inheritable::Value(true),
                 protocol: Inheritable::Value(Protocol::Vnc),
                 ..Settings::default()
@@ -490,6 +501,7 @@ mod tests {
             [
                 (BulkField::Protocol, 4),
                 (BulkField::RdpNoNla, 0),
+                (BulkField::RdpNoSound, 0),
                 (BulkField::VncViewOnly, 4)
             ]
         );

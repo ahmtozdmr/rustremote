@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use ironrdp::connector::{
-    self, BitmapConfig, ClientConnector, ConnectionOutcome, ConnectionResult, Credentials,
-    DesktopSize, ServerName,
+    self, AudioPlaybackMode, BitmapConfig, ClientConnector, ConnectionOutcome, ConnectionResult,
+    Credentials, DesktopSize, ServerName,
 };
 use ironrdp::graphics::image_processing::PixelFormat;
 use ironrdp::input::{Database, MouseButton, MousePosition, Operation, Scancode, WheelRotations};
@@ -26,6 +26,7 @@ use ironrdp::cliprdr::CliprdrClient;
 use ironrdp::session::ActiveStage;
 use ironrdp::svc::SvcProcessorMessages;
 
+use crate::audio;
 use crate::clipboard::{
     signal_messages, ChannelBackend, ClipOutput, ClipState, ClipboardSignal, FileTransfer,
     TransferDirection,
@@ -227,7 +228,11 @@ pub fn build_connector_config(
         enable_audio_playback: false,
         enable_audio_capture: false,
         redirect_multiple_audio_devices: false,
-        audio_playback_mode: None,
+        audio_playback_mode: Some(if config.sound && audio::available() {
+            AudioPlaybackMode::Client
+        } else {
+            AudioPlaybackMode::Disabled
+        }),
         performance_flags: PerformanceFlags::default(),
         license_cache: None,
         timezone_info: TimezoneInfo::default(),
@@ -545,6 +550,14 @@ async fn establish(
     connector_cfg.enable_credssp = nla;
     let mut connector = ClientConnector::new(connector_cfg, client_addr)
         .with_static_channel(CliprdrClient::new(Box::new(ChannelBackend::new(clip_tx))));
+    if let Some((sound, devices)) = config
+        .sound
+        .then(|| audio::channels(&config.client_name))
+        .flatten()
+    {
+        connector.attach_static_channel(sound);
+        connector.attach_static_channel(devices);
+    }
     let mut framed = TokioFramed::new(stream);
 
     let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
@@ -792,6 +805,7 @@ mod tests {
             connect_timeout: Duration::from_secs(10),
             client_name: "RustRemote".into(),
             nla: true,
+            sound: true,
         };
         let built = build_connector_config(&cfg, 1280, 720);
         assert_eq!(built.desktop_size.width, 1280);
@@ -855,6 +869,7 @@ mod tests {
             connect_timeout: Duration::from_secs(1),
             client_name: "RustRemote".into(),
             nla: true,
+            sound: true,
         };
         let err = || ProtoRdpError::Connector("[CredSSP] CredSSP, caused by: x".into());
         let msg = explain_credssp_error(&cfg, err(), None).to_string();
@@ -919,6 +934,7 @@ mod tests {
             connect_timeout: Duration::from_secs(5),
             client_name: "RustRemote".into(),
             nla: true,
+            sound: true,
         };
         let err = super::EmbeddedRdpSession::connect(config, 800, 600)
             .await

@@ -460,6 +460,9 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 <Field label={t("editor.rdp_security")} value={s.rdp_no_nla ?? "inherit"} inherited={inh.rdp_no_nla ?? false} fallback={false} onChange={set("rdp_no_nla")}>
                   {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.nla")} />}
                 </Field>
+                <Field label={t("editor.rdp_sound")} value={s.rdp_no_sound ?? "inherit"} inherited={inh.rdp_no_sound ?? false} fallback={false} onChange={set("rdp_no_sound")}>
+                  {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.rdp_sound_toggle")} />}
+                </Field>
               </>
             )}
 

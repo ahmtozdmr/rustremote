@@ -68,6 +68,8 @@ const dict: Dict = {
   "editor.pw_saved": "Hostta kayıtlı",
   "editor.rdp_mode": "RDP modu",
   "editor.rdp_security": "Güvenlik (yalnızca gömülü mod)",
+  "editor.rdp_sound": "Ses (IronRDP)",
+  "editor.rdp_sound_toggle": "Uzak bilgisayarın sesini bu bilgisayarda çal",
   "editor.resolution": "Çözünürlük",
   "editor.save_title": "Kaydet (Ctrl+S)",
   "editor.ssh_auth": "SSH kimlik doğrulama",

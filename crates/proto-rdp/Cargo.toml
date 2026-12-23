@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 
+[features]
+# Remote sound on other systems than Windows; needs the ALSA development files.
+system-audio = ["dep:ironrdp-rdpsnd-native"]
+
 [dependencies]
 ironrdp = { workspace = true }
 ironrdp-tls = { workspace = true }
@@ -17,7 +21,11 @@ tracing = { workspace = true }
 rustremote-core = { workspace = true }
 zeroize = { workspace = true }
 
+[target.'cfg(not(windows))'.dependencies]
+ironrdp-rdpsnd-native = { workspace = true, optional = true }
+
 [target.'cfg(windows)'.dependencies]
+ironrdp-rdpsnd-native = { workspace = true }
 windows = { workspace = true }
 windows-core = { workspace = true }
 

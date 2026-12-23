@@ -40,6 +40,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "ironrdp", version: "0.19.0", license: DUAL },
       { name: "ironrdp-tokio", version: "0.14.0", license: DUAL },
       { name: "ironrdp-tls", version: "0.3.2", license: DUAL },
+      { name: "ironrdp-rdpsnd-native", version: "0.10.0", license: DUAL },
       { name: "vnc-rs", version: "0.6.1", license: DUAL },
       { name: "windows", version: "0.62.2", license: DUAL },
     ],

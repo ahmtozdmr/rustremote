@@ -148,6 +148,7 @@ fn plan_for(ep: Endpoint) -> AppResult<Plan> {
             mode: ep.rdp_mode,
             resolution: ep.rdp_resolution,
             nla: !ep.rdp_no_nla,
+            sound: !ep.rdp_no_sound,
             connect_timeout: CONNECT_TIMEOUT,
             client_name: "RustRemote".into(),
         })),
