@@ -18,7 +18,7 @@ export type OpenAction = { kind: "new" } | { kind: "focus" | "reconnect"; key: s
  */
 export function openAction(tabs: OpenTab[], node: { id: string; protocol: Protocol }, another = false): OpenAction {
   if (another && node.protocol === "ssh") return { kind: "new" };
-  const own = tabs.filter((tab) => tab.target.kind === "node" && tab.target.id === node.id && tab.protocol === node.protocol);
+  const own = tabs.filter((tab) => tab.target.kind === "node" && !tab.target.management && tab.target.id === node.id && tab.protocol === node.protocol);
   const live = own.find((tab) => tab.status === "connecting" || tab.status === "connected");
   const tab = live ?? own.at(-1);
   if (!tab) return { kind: "new" };

@@ -4,6 +4,7 @@ import type { Protocol, RdpMode, RdpResolution, SshAuth } from "../api";
 import { COLOR_NAMES, tone } from "../colors";
 import { Icon, ICON_GROUPS } from "../icons";
 import { t } from "../i18n";
+import { isKnownPage, PAGES } from "../management";
 
 export const input =
   "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500 disabled:opacity-50";
@@ -122,6 +123,32 @@ export function ResolutionInput({ value, onChange }: { value: RdpResolution; onC
         <>
           <input className={`${input} w-24`} value={value.fixed.width} onChange={(e) => onChange({ fixed: { ...value.fixed, width: Number(e.target.value) || 0 } })} />
           <input className={`${input} w-24`} value={value.fixed.height} onChange={(e) => onChange({ fixed: { ...value.fixed, height: Number(e.target.value) || 0 } })} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Management page of an SSH host: a known product or an address. `none`: may be left empty. */
+export function ManagementInput({ value, onChange, none = false }: { value: string | null; onChange: (v: string | null) => void; none?: boolean }) {
+  const custom = value !== null && !isKnownPage(value);
+  return (
+    <div className="space-y-1">
+      <select className={input} aria-label={t("management.menu")} value={custom ? "custom" : (value ?? "")} onChange={(e) => onChange(e.target.value === "custom" ? "" : e.target.value || null)}>
+        {none && <option value="">{t("management.none")}</option>}
+        {PAGES.map((page) => (
+          <option key={page.id} value={page.id}>
+            {`${page.label} (${page.at})`}
+          </option>
+        ))}
+        <option value="custom">{t("management.custom")}</option>
+      </select>
+      {custom && (
+        <>
+          <input className={input} aria-label={t("management.address")} placeholder=":8443/admin" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />
+          <p className="text-xs text-slate-500">
+            {t("management.address_hint")} {t("management.other_login")}
+          </p>
         </>
       )}
     </div>

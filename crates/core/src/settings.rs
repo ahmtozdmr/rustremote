@@ -75,6 +75,8 @@ pub struct Settings {
     pub web_ignore_cert_errors: Inheritable<bool>,
     /// Fill and submit the login form of embedded Web tabs with the stored credentials.
     pub web_auto_login: Inheritable<bool>,
+    /// Management page of an SSH host, see [`crate::management`]; `None` = it has none.
+    pub management: Inheritable<Option<String>>,
     /// Tab panel (group) name; `None` leaves the tab ungrouped.
     pub panel: Inheritable<Option<String>>,
     /// Colour mark from [`crate::colors::COLORS`]; `None` = no colour.
@@ -118,6 +120,8 @@ pub struct ResolvedSettings {
     pub web_ignore_cert_errors: bool,
     /// Effective Web auto-login flag.
     pub web_auto_login: bool,
+    /// Effective management page.
+    pub management: Option<String>,
     /// Effective tab panel name.
     pub panel: Option<String>,
     /// Effective colour mark.
@@ -147,6 +151,7 @@ impl ResolvedSettings {
             .web_ignore_cert_errors
             .apply_to(&mut self.web_ignore_cert_errors);
         layer.web_auto_login.apply_to(&mut self.web_auto_login);
+        layer.management.apply_to(&mut self.management);
         layer.panel.apply_to(&mut self.panel);
         layer.color.apply_to(&mut self.color);
         layer.health_check.apply_to(&mut self.health_check);
@@ -166,5 +171,6 @@ mod tests {
         assert!(settings.username.is_inherit());
         assert!(settings.panel.is_inherit());
         assert!(settings.color.is_inherit());
+        assert!(settings.management.is_inherit());
     }
 }

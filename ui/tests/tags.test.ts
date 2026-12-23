@@ -7,7 +7,7 @@ import { draftTags, knownTags, splitTags, tagKey } from "../src/tags.ts";
 function node(id: string, extra: Partial<TreeNode> = {}): TreeNode {
   return {
     id, name: id, parent: null, isFolder: false, children: [], host: null, port: null, protocol: "ssh", username: null,
-    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false,
+    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false, management: null, managementUrl: null, ownManagement: false,
     tags: [], ownTags: [], ...extra,
   };
 }

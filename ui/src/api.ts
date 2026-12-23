@@ -8,7 +8,8 @@ export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web";
 
 /** What to open: a saved node or an unsaved Quick Connect endpoint. */
 export type Target =
-  | { kind: "node"; id: string }
+  /** `management`: the host's management page instead of its connection. */
+  | { kind: "node"; id: string; management?: boolean }
   | {
       kind: "adhoc";
       protocol: Protocol;
@@ -65,6 +66,11 @@ export interface TreeNode {
   color: string | null;
   /** The colour (or "no colour") is set on this node itself. */
   ownColor: boolean;
+  /** Management page of an SSH host: an id of `management.ts` or an address. */
+  management: string | null;
+  managementUrl: string | null;
+  /** Set on this node, not taken from a folder above. */
+  ownManagement: boolean;
   /** Tags, those of the folders above included. */
   tags: string[];
   /** Tags set on this node itself. */
@@ -460,6 +466,8 @@ export interface Settings {
   web_engine: Inh<WebEngine>;
   web_ignore_cert_errors: Inh<boolean>;
   web_auto_login: Inh<boolean>;
+  /** Missing in data from older versions. */
+  management?: Inh<string | null>;
   panel: Inh<string | null>;
   /** Missing in data from older versions. */
   color?: Inh<string | null>;
@@ -481,6 +489,7 @@ export interface ResolvedSettings {
   web_engine: WebEngine;
   web_ignore_cert_errors: boolean;
   web_auto_login: boolean;
+  management?: string | null;
   panel: string | null;
   color?: string | null;
 }
@@ -663,6 +672,7 @@ export const api = {
   /** `"inherit"` = the colour of the folder, `{ value: null }` = none. */
   /** Resolves to null when the host already opens that way. */
   setRdpMode: (id: string, mode: RdpMode) => invoke<Tree | null>("node_set_rdp_mode", { id, mode }),
+  setManagement: (id: string, management: Inh<string | null>) => invoke<Tree>("node_set_management", { id, management }),
   setColor: (id: string, color: Inh<string | null>) => invoke<Tree>("node_set_color", { id, color }),
   /** Replace the tags of the node itself. */
   setTags: (id: string, tags: string[]) => invoke<Tree>("node_set_tags", { id, tags }),
@@ -829,6 +839,7 @@ const ERROR_TEXT: Record<string, string> = {
   device_bad_address: "error.device_bad_address",
   device_taken: "error.device_taken",
   file_changed: "error.file_changed",
+  management_address: "error.management_address",
   invalid_ports: "error.invalid_ports",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",

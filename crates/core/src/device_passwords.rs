@@ -208,12 +208,34 @@ impl DeviceLogin {
         }
     }
 
-    fn is_for(&self, address: &Address) -> bool {
+    /// The user name is a Proxmox API token (`user@realm!name`) and the password
+    /// its secret. Nobody can log in to a terminal or a page with it.
+    pub fn is_api_token(&self) -> bool {
+        is_api_token(&self.username)
+    }
+
+    /// Whether the entry is for the device at `address`.
+    pub fn is_for(&self, address: &Address) -> bool {
         match address {
             Address::Ip(ip) => self.ip == Some(*ip),
             Address::Name(name) => self.host.as_deref() == Some(name),
         }
     }
+}
+
+/// Whether `username` is the id of a Proxmox API token, `user@realm!name`.
+pub fn is_api_token(username: &str) -> bool {
+    let part =
+        |s: &str| !s.is_empty() && !s.contains(['!', '@']) && !s.contains(char::is_whitespace);
+    username
+        .trim()
+        .split_once('!')
+        .is_some_and(|(user, token)| {
+            part(token)
+                && user
+                    .rsplit_once('@')
+                    .is_some_and(|(name, realm)| !name.is_empty() && part(realm))
+        })
 }
 
 /// What the list has for a connection.
@@ -244,7 +266,10 @@ pub fn find_device_login<'a>(
     let (Some(address), Some(wanted)) = (Address::parse(host), LoginProtocol::of(protocol)) else {
         return DeviceMatch::None;
     };
-    let of_device: Vec<_> = entries.iter().filter(|e| e.is_for(&address)).collect();
+    let of_device: Vec<_> = entries
+        .iter()
+        .filter(|e| e.is_for(&address) && !e.is_api_token())
+        .collect();
     let with = |protocol: Option<LoginProtocol>| -> Vec<&DeviceLogin> {
         let same = of_device.iter().filter(|e| e.protocol == protocol);
         same.copied().collect()
@@ -393,6 +418,21 @@ mod tests {
         assert_eq!(find(&list, "192.0.2.5", Protocol::Web, ""), "root@pam");
         assert_eq!(find(&list, "192.0.2.5", Protocol::Rdp, ""), "admin");
         assert_eq!(find(&list[1..2], "192.0.2.5", Protocol::Ssh, ""), "-");
+    }
+
+    #[test]
+    fn api_tokens_are_no_logins() {
+        for token in ["monitor@pve!rustremote", "a@corp@ldap!t1"] {
+            assert!(is_api_token(token), "{token}");
+        }
+        for user in ["root@pam", "admin!", "a!b", "oper", "a@b!c d", "@pve!x"] {
+            assert!(!is_api_token(user), "{user}");
+        }
+        let list = [
+            entry("192.0.2.5", "", None, "root"),
+            entry("192.0.2.5", "", Some(LoginProtocol::Web), "monitor@pve!x"),
+        ];
+        assert_eq!(find(&list, "192.0.2.5", Protocol::Web, ""), "root");
     }
 
     #[test]

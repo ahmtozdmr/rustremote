@@ -27,6 +27,8 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
   const [username, setUsername] = useState("");
   const [save, setSave] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The login of a management page is not the one of the host. */
+  const saveTo = target.kind === "node" && !target.management ? target.id : null;
   const [typing, setTyping] = useState(!missing.choices?.length);
 
   async function submit(e: React.FormEvent) {
@@ -37,9 +39,9 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
     };
     if (login.username === "" || login.password === "") return;
     setError(null);
-    const keep = save && target.kind === "node";
+    const keep = save && saveTo !== null;
     try {
-      if (keep && target.kind === "node") onTree?.(await api.nodeSetLogin(target.id, login));
+      if (keep) onTree?.(await api.nodeSetLogin(saveTo, login));
     } catch (err) {
       setError(errorText(err));
       return;
@@ -52,7 +54,7 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
   async function choose(entry: DeviceLogin) {
     setError(null);
     try {
-      if (save && target.kind === "node" && entry.username) onTree?.(await api.nodeSetLogin(target.id, { username: entry.username, password: null }));
+      if (save && saveTo && entry.username) onTree?.(await api.nodeSetLogin(saveTo, { username: entry.username, password: null }));
     } catch (err) {
       setError(errorText(err));
       return;
@@ -78,7 +80,7 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
             </button>
           ))}
         </div>
-        {target.kind === "node" && (
+        {saveTo && (
           <label className="flex items-center gap-2 text-xs text-slate-400">
             <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
             {t("devices.remember")}
@@ -118,7 +120,7 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
           className={field}
         />
       )}
-      {target.kind === "node" && (
+      {saveTo && (
         <label className="flex items-center gap-2 text-xs text-slate-400">
           <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
           {t("display.save_password")}

@@ -1013,6 +1013,21 @@ const dict: Dict = {
   "smart.delete_confirm": "Delete the smart folder \"{name}\"? Its hosts stay.",
   "help.tags.title": "Tags and smart folders",
   "help.tags.text": "Right-click a host or folder and choose Tags; a folder's tags count for every host in it. New smart folder in the + menu saves a rule such as ssh + #proxmox + 10.20.* and always lists the hosts that match. Right-click it to open or select all of them. #tag also works in the search box.",
+  "management.menu": "Management page",
+  "management.open": "Open {name}",
+  "management.other": "Other address…",
+  "management.address": "Address of the page",
+  "management.address_hint": "A port (8443), a port and path (:8443/admin) or a whole address (https://192.0.2.9) when the page is on another address, such as an iDRAC.",
+  "management.open_button": "Open",
+  "management.none": "None",
+  "management.custom": "Other address",
+  "management.forget": "Forget this page",
+  "management.tab": "{title} · page",
+  "management.hint": "Opened from the right-click menu. Hosts take over the page of their folder.",
+  "management.other_login": "On another address only the device passwords are used, never the SSH password.",
+  "error.management_address": "This cannot be used as the address of a web page.",
+  "help.management.title": "Management pages",
+  "help.management.text": "Right-click an SSH host and choose Management page to open its Proxmox, iDRAC, iLO, ESXi, Nutanix, FortiGate or Palo Alto page in a tab. The choice is remembered; set it on a folder for all its hosts. The login comes from the web entry in the device passwords, else from the SSH login of the host. For Proxmox, write the user as root@pam or name@pve and the realm is chosen too.",
 };
 
 export default dict;

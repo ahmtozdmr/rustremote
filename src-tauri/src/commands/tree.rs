@@ -369,7 +369,7 @@ pub struct PingResult {
 #[tauri::command]
 pub async fn node_ping(id: String, state: State<'_, AppState>) -> AppResult<PingResult> {
     let ep = with_vault(state.vault_slot(), move |vault| {
-        resolve(vault, TargetDto::Node { id })
+        resolve(vault, TargetDto::node(id))
     })
     .await?;
     let (host, port) = probe_address(ep.protocol, &ep.host, ep.port)?;

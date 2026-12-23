@@ -36,6 +36,8 @@ import { installEscape, useEscape } from "./escape";
 import { ESC } from "./escapeStack";
 import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { hostCounts, searchNodes } from "./search";
+import { guessPage, isKnownPage, PAGES, pageText } from "./management";
+import ManagementDialog from "./components/ManagementDialog";
 import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, pick, single, type Selection } from "./selection";
@@ -248,6 +250,8 @@ export default function App() {
   const closeSmartMenu = useCallback(() => setSmartMenu(null), []);
   /** Smart folder being changed; `folder: null` = a new one. */
   const [smartEdit, setSmartEdit] = useState<{ folder: SmartFolder | null } | null>(null);
+  /** SSH host whose management page gets an address of its own. */
+  const [pageOf, setPageOf] = useState<TreeNode | null>(null);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
@@ -483,7 +487,7 @@ export default function App() {
   // Remember open connection tabs for "restore last sessions".
   useEffect(() => {
     if (!status?.unlocked || !restoredRef.current) return;
-    const ids = tabs.flatMap((t) => (t.target.kind === "node" ? [t.target.id] : []));
+    const ids = tabs.flatMap((t) => (t.target.kind === "node" && !t.target.management ? [t.target.id] : []));
     api.lastSessionSet(ids).catch(() => undefined);
   }, [tabs, status?.unlocked]);
 
@@ -973,7 +977,7 @@ export default function App() {
       title,
       protocol,
       status: tabStatus,
-      host: (active.target.kind === "adhoc" ? active.target.host : node?.host) ?? "",
+      host: (active.target.kind === "adhoc" ? active.target.host : active.target.management ? node?.managementUrl : node?.host) ?? "",
       port: protocol === "web" ? null : active.target.kind === "adhoc" ? active.target.port : (node?.port ?? null),
       connectedAt,
       resolution,
@@ -1081,6 +1085,25 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [openTarget, focusTab],
   );
+
+  /** Open the management page `page` of an SSH host and remember it there. */
+  async function openPage(node: TreeNode, page: string) {
+    if (page !== node.management) setTree(await api.setManagement(node.id, { value: page }));
+    const key = `${node.id}/page`;
+    if (opening.current.has(key)) return;
+    const own = tabsRef.current.find((tb) => tb.target.kind === "node" && tb.target.management && tb.target.id === node.id);
+    if (own) {
+      focusTab(own.key);
+      if (page !== node.management || own.stale || own.status === "closed" || own.status === "error") restartTab(own.key);
+      return;
+    }
+    opening.current.add(key);
+    try {
+      await openTarget({ kind: "node", id: node.id, management: true }, t("management.tab", { title: node.name }), "web");
+    } finally {
+      opening.current.delete(key);
+    }
+  }
 
   /** The built-in client cannot talk to this server and the Windows RDP control can: the host opens with it from now on. */
   async function rememberNativeRdp(tab: Tab) {
@@ -1413,6 +1436,28 @@ export default function App() {
     ];
   }
 
+  /** Management page of an SSH host: the remembered or likely one directly, all others in a submenu. */
+  function pageItems(node: TreeNode): MenuItem[] {
+    if (!TERMINAL_PROTOCOLS.includes(node.protocol) || !node.host) return [];
+    const open = (page: string) => () => void openPage(node, page).catch((err) => setError(errorText(err)));
+    const likely = node.management ?? guessPage(node);
+    const items: MenuItem[] = [];
+    if (likely) {
+      const known = pageText(likely);
+      items.push({ label: t("management.open", { name: known?.label ?? likely }), hint: known?.at, run: open(likely) });
+    }
+    const rest: (MenuItem | "separator")[] = [
+      ...PAGES.map((page): MenuItem => ({ label: page.label, hint: page.at, checked: node.management === page.id, run: open(page.id) })),
+      { label: t("management.other"), checked: !!node.management && !isKnownPage(node.management), run: () => setPageOf(node) },
+    ];
+    if (node.ownManagement) {
+      const forget = () => void api.setManagement(node.id, "inherit").then(setTree).catch((err) => setError(errorText(err)));
+      rest.push("separator", { label: t("management.forget"), run: forget });
+    }
+    items.push({ label: t("management.menu"), run: () => undefined, submenu: rest });
+    return items;
+  }
+
   /** Connections in a folder and its subfolders, in tree order. */
   function connectionsIn(folder: TreeNode): TreeNode[] {
     return folder.children.flatMap((id) => {
@@ -1494,12 +1539,15 @@ export default function App() {
   function tabMenuItems(tab: Tab): (MenuItem | "separator")[] {
     const keys = tabGroups.flatMap((g) => g.tabs.map((tb) => tb.key));
     const at = keys.indexOf(tab.key);
-    const host = tab.target.kind === "node" ? nodesById.get(tab.target.id)?.host : tab.target.host;
+    const node = tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined;
+    const page = tab.target.kind === "node" && tab.target.management;
+    const place = tab.target.kind === "node" ? node : tab.target;
+    const host = page ? node?.managementUrl : place?.host;
     const items: (MenuItem | "separator")[] = [{ label: t("tabmenu.reconnect"), run: () => void reconnectTab(tab) }];
     if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
-    const port = tab.target.kind === "node" ? nodesById.get(tab.target.id)?.port : tab.target.port;
+    const port = page ? null : place?.port;
     items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
-    items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
+    if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
     if (tab.protocol === "ssh" || tab.protocol === "sftp") {
       items.push({
         label: t(sftpShown(tab) ? "tabmenu.sftp_close" : "tabmenu.sftp_open"),
@@ -1521,7 +1569,7 @@ export default function App() {
       if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
       else items.push(...split);
     }
-    const node = tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined;
+    if (node && !page) items.push(...pageItems(node));
     if (node) items.push(colorItem(node));
     items.push(
       "separator",
@@ -1567,6 +1615,7 @@ export default function App() {
           run: () => void openNode(node, { sftp: true }),
         });
       }
+      items.push(...pageItems(node));
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
         if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
@@ -1617,6 +1666,7 @@ export default function App() {
     setSmartMenu(null);
     setSmartEdit(null);
     setTagsOf(null);
+    setPageOf(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
 
@@ -1624,7 +1674,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || smartEdit || tagsOf || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || smartEdit || tagsOf || pageOf || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -2266,6 +2316,17 @@ export default function App() {
         />
       )}
       {tagsOf && <TagDialog node={tagsOf} tags={tagNames} onSaved={setTree} onClose={() => setTagsOf(null)} />}
+      {pageOf && (
+        <ManagementDialog
+          name={pageOf.name}
+          value={pageOf.management && !isKnownPage(pageOf.management) ? pageOf.management : ""}
+          onSave={async (address) => {
+            await openPage(pageOf, address);
+            setPageOf(null);
+          }}
+          onClose={() => setPageOf(null)}
+        />
+      )}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}

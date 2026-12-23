@@ -1013,6 +1013,21 @@ const dict: Dict = {
   "smart.delete_confirm": "\"{name}\" akıllı klasörü silinsin mi? Hostlar yerinde kalır.",
   "help.tags.title": "Etiketler ve akıllı klasörler",
   "help.tags.text": "Hosta veya klasöre sağ tıklayıp Etiketler'i seçin; klasörün etiketi içindeki bütün hostlar için geçerlidir. + menüsündeki Yeni akıllı klasör, ssh + #proxmox + 10.20.* gibi bir kuralı kaydeder ve uyan hostları hep güncel gösterir. Sağ tıklayarak hepsini açabilir veya seçebilirsiniz. Arama kutusunda da #etiket yazılabilir.",
+  "management.menu": "Yönetim sayfası",
+  "management.open": "{name} sayfasını aç",
+  "management.other": "Başka adres…",
+  "management.address": "Sayfanın adresi",
+  "management.address_hint": "Port (8443), port ve yol (:8443/admin) ya da sayfa başka bir adresteyse, örneğin iDRAC'ta, adresin tamamı (https://192.0.2.9).",
+  "management.open_button": "Aç",
+  "management.none": "Yok",
+  "management.custom": "Başka adres",
+  "management.forget": "Bu sayfayı unut",
+  "management.tab": "{title} · sayfa",
+  "management.hint": "Sağ tık menüsünden açılır. Hostlar klasörlerinin sayfasını kullanır.",
+  "management.other_login": "Başka bir adreste yalnızca cihaz şifreleri kullanılır, SSH şifresi asla gönderilmez.",
+  "error.management_address": "Bu, bir web sayfasının adresi olarak kullanılamaz.",
+  "help.management.title": "Yönetim sayfaları",
+  "help.management.text": "Bir SSH hostuna sağ tıklayıp Yönetim sayfası'nı seçin; Proxmox, iDRAC, iLO, ESXi, Nutanix, FortiGate veya Palo Alto sayfası sekmede açılır. Seçim hatırlanır; klasöre verilirse bütün hostları için geçerli olur. Giriş, cihaz şifrelerindeki web satırından, yoksa hostun SSH girişinden alınır. Proxmox için kullanıcıyı root@pam veya ad@pve diye yazarsanız alan (realm) da seçilir.",
 };
 
 export default dict;

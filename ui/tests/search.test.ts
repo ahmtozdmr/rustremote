@@ -7,7 +7,7 @@ import { fold, fuzzyScore, hostCounts, searchNodes } from "../src/search.ts";
 function node(id: string, name: string, extra: Partial<TreeNode> = {}): TreeNode {
   return {
     id, name, parent: null, isFolder: false, children: [], host: null, port: null, protocol: "ssh", username: null,
-    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false, tags: [], ownTags: [], ...extra,
+    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false, management: null, managementUrl: null, ownManagement: false, tags: [], ownTags: [], ...extra,
   };
 }
 

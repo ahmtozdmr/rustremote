@@ -76,6 +76,9 @@ pub enum AppError {
     /// A command of the command vault cannot be stored as typed.
     #[error(transparent)]
     Command(#[from] CommandError),
+    /// The address of a management page cannot be used.
+    #[error("not the address of a web page")]
+    ManagementAddress,
     /// The file changed between the preview and the import.
     #[error("the file was changed in the meantime")]
     FileChanged,
@@ -169,6 +172,7 @@ impl AppError {
             Self::Command(CommandError::Empty) => "command_empty",
             Self::Command(CommandError::TooLong) => "command_too_long",
             Self::Command(CommandError::ControlCharacters) => "command_control",
+            Self::ManagementAddress => "management_address",
             Self::FileChanged => "file_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",

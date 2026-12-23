@@ -8,6 +8,7 @@ use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::State;
 
+use crate::commands::node::check_management;
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
@@ -88,6 +89,7 @@ fn clean(mut change: BulkChange) -> AppResult<BulkChange> {
         }
     }
     clean_color(&mut settings.color);
+    check_management(settings)?;
     if change.port.is_some_and(|port| port.port == Some(0)) {
         return Err(AppError::Invalid("port 0 is not a port".into()));
     }
