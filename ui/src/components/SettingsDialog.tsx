@@ -11,6 +11,7 @@ import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
 import FontPicker from "./FontPicker";
 import BackupSection from "./BackupSection";
+import DefaultLoginUpdate from "./DefaultLoginUpdate";
 import DevicePasswords from "./DevicePasswords";
 import DomainCredentials from "./DomainCredentials";
 import { Check, input, Row } from "./settingsForm";
@@ -20,6 +21,7 @@ import {
   type AppInfo,
   type AppSettings,
   type AutoBackupStatus,
+  type LoginCarrier,
   type OverwritePolicy,
   type RdpMode,
   type RdpResolution,
@@ -31,6 +33,9 @@ import {
 
 interface Props {
   settings: AppSettings;
+  tree: Tree;
+  /** Message for the main window once the dialog is closed. */
+  onNotice: (text: string) => void;
   onSaved: (settings: AppSettings) => void;
   onTree: (tree: Tree) => void;
   /** Master password was set or removed. */
@@ -93,7 +98,7 @@ function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
   return field === "inherit" ? fallback : field.value;
 }
 
-export default function SettingsDialog({ settings, onSaved, onTree, onVault, onUpdate, onClose }: Props) {
+export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, onClose }: Props) {
   useLang();
   const [section, setSection] = useState<Section>("general");
   const [draft, setDraft] = useState<AppSettings>(settings);
@@ -106,10 +111,13 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
   const [defDomain, setDefDomain] = useState("");
   const [defPwStored, setDefPwStored] = useState(false);
   const [defPwTyped, setDefPwTyped] = useState(false);
-  const defPwInput = useRef<HTMLInputElement>(null);
+  // The field is gone while another section is open; what was typed is not.
+  const defPw = useRef("");
   const [resolution, setResolution] = useState<RdpResolution>("fit_to_window");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Hosts that store the old default login; asked about before anything is saved. */
+  const [carriers, setCarriers] = useState<LoginCarrier[] | null>(null);
   const [pw, setPw] = useState({ old: "", next: "", again: "" });
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [hasRecovery, setHasRecovery] = useState(false);
@@ -181,7 +189,8 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
     setDraft((d) => ({ ...d, [key]: { ...d[key], ...value } }));
   }
 
-  async function save() {
+  /** `update`: hosts and folders that get the new default login too; undefined = not asked yet. */
+  async function save(update?: string[]) {
     if (draft.backup.enabled && backup && !backup.hasPassword) {
       setSection("backup");
       setError(t("backup.need_password"));
@@ -190,18 +199,27 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
     setSaving(true);
     setError(null);
     try {
+      const typed = defPw.current;
+      const login = { username: defUser.trim() || null, domain: defDomain.trim() || null, password: typed || null };
+      const loginChanged =
+        !!defaults && (!!typed || (inhValue(defaults.username, null) ?? "") !== defUser.trim() || (inhValue(defaults.domain, null) ?? "") !== defDomain.trim());
+      if (loginChanged && !update) {
+        const found = await api.defaultsLoginCarriers(login);
+        if (found.length > 0) {
+          setCarriers(found);
+          return;
+        }
+      }
       const stored = await api.updateSettings(draft);
+      if (loginChanged) {
+        const saved = await api.defaultsLoginSave(login, update ?? []);
+        onTree(saved.tree);
+        if (saved.updated > 0) onNotice(t("deflogin.done", { n: saved.updated }));
+      }
       if (defaults) {
         const oldMode = inhValue(defaults.rdp_mode, "embedded");
         const oldRes = inhValue(defaults.rdp_resolution, "fit_to_window");
-        const oldUser = inhValue(defaults.username, null) ?? "";
-        const oldDomain = inhValue(defaults.domain, null) ?? "";
-        if (
-          oldMode !== rdpMode ||
-          JSON.stringify(oldRes) !== JSON.stringify(resolution) ||
-          oldUser !== defUser.trim() ||
-          oldDomain !== defDomain.trim()
-        ) {
+        if (oldMode !== rdpMode || JSON.stringify(oldRes) !== JSON.stringify(resolution)) {
           onTree(
             await api.defaultsSet({
               ...defaults,
@@ -213,14 +231,11 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
           );
         }
       }
-      const typed = defPwInput.current?.value ?? "";
-      if (typed) {
-        onTree(await api.defaultsSetPassword(typed));
-        if (defPwInput.current) defPwInput.current.value = "";
-      }
+      defPw.current = "";
       onSaved(stored);
       onClose();
     } catch (err) {
+      setCarriers(null);
       setError(errorText(err));
     } finally {
       setSaving(false);
@@ -378,13 +393,16 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                 </Row>
                 <Row label={t("settings.cred.password")} hint={defPwStored ? t("settings.cred.password.stored") : t("settings.cred.password.none")}>
                   <input
-                    ref={defPwInput}
+                    defaultValue={defPw.current}
                     type="password"
                     autoComplete="off"
                     className={input}
                     disabled={!defaults}
                     placeholder={defPwStored ? "••••••••" : ""}
-                    onChange={(e) => setDefPwTyped(e.target.value.length > 0)}
+                    onChange={(e) => {
+                      defPw.current = e.target.value;
+                      setDefPwTyped(e.target.value.length > 0);
+                    }}
                   />
                   {defPwStored && !defPwTyped && (
                     <button
@@ -698,6 +716,9 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
           </button>
         </div>
       </div>
+      {carriers && (
+        <DefaultLoginUpdate tree={tree} carriers={carriers} busy={saving} onSave={(ids) => void save(ids)} onCancel={() => setCarriers(null)} />
+      )}
     </div>
   );
 }

@@ -255,6 +255,27 @@ export type PasswordSource =
   | { kind: "domain"; name: string }
   | { kind: "defaults" };
 
+/** The default login as typed; `password` null keeps the stored one. */
+export interface DefaultLogin {
+  username: string | null;
+  domain: string | null;
+  password: string | null;
+}
+
+/** A host or folder that stores the present default password as its own. */
+export interface LoginCarrier {
+  id: string;
+  /** Folders above it, from the outside in. */
+  path: string[];
+  username: string | null;
+  /** Hosts that log in with this password. */
+  hosts: number;
+  /** Those of them with another user name or domain than the default one. */
+  otherUsers: number;
+  /** Everything that uses it has the default login. */
+  sameLogin: boolean;
+}
+
 /** What a login of the device password list is for. */
 export type LoginProtocol = "ssh" | "web" | "rdp" | "vnc";
 
@@ -591,6 +612,10 @@ export const api = {
   deviceImportApply: (request: DeviceImportRequest, removeMissing: boolean) => invoke<DeviceImported>("device_import_apply", { request, removeMissing }),
   /** Default password for hosts without one (`null` removes it). */
   defaultsSetPassword: (password: string | null) => invoke<Tree>("defaults_set_password", { password }),
+  /** Hosts and folders that store the present default login and would keep it. Saves nothing. */
+  defaultsLoginCarriers: (login: DefaultLogin) => invoke<LoginCarrier[]>("defaults_login_carriers", { login }),
+  /** Save the default login, for the hosts and folders in `update` too. */
+  defaultsLoginSave: (login: DefaultLogin, update: string[]) => invoke<{ tree: Tree; updated: number }>("defaults_login_save", { login, update }),
   rename: (id: string, name: string) => invoke<Tree>("tree_rename", { id, name }),
   move: (id: string, parent: string | null, index: number | null) =>
     invoke<Tree>("tree_move", { id, parent, index }),

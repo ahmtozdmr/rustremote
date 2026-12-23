@@ -115,6 +115,8 @@ pub fn run() {
             commands::bulk::bulk_undo,
             commands::node::node_set_login,
             commands::node::defaults_set_password,
+            commands::default_login::defaults_login_carriers,
+            commands::default_login::defaults_login_save,
             commands::node::reveal_node_password,
             commands::node::copy_node_password,
             commands::node::defaults_get,

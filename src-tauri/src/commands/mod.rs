@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod bulk;
 pub mod command;
+pub mod default_login;
 pub mod device;
 pub mod display;
 pub mod domain;

@@ -152,14 +152,17 @@ pub(crate) fn blank(value: &Option<String>) -> bool {
     value.as_deref().is_none_or(|s| s.trim().is_empty())
 }
 
-fn secret(vault: &impl LoginStore, cref: &CredentialRef) -> AppResult<Option<Zeroizing<String>>> {
+pub(crate) fn secret(
+    vault: &impl LoginStore,
+    cref: &CredentialRef,
+) -> AppResult<Option<Zeroizing<String>>> {
     Ok(vault
         .credential(cref)?
         .filter(|s| !s.expose().is_empty())
         .map(|s| Zeroizing::new(s.expose().to_owned())))
 }
 
-fn uses_key(resolved: &ResolvedSettings) -> bool {
+pub(crate) fn uses_key(resolved: &ResolvedSettings) -> bool {
     matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. })
         && matches!(resolved.protocol, Protocol::Ssh | Protocol::Sftp)
 }

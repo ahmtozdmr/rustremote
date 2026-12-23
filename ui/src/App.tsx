@@ -1949,7 +1949,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} onClose={() => setOverlay(null)} />
+        <SettingsDialog settings={settings} tree={tree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} onClose={() => setOverlay(null)} />
       )}
       {update && updateOpen && (
         <UpdateDialog

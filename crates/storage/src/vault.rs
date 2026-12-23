@@ -518,8 +518,22 @@ impl Vault {
     ///
     /// Does not require the vault to be unlocked (only credentials are encrypted).
     pub fn save_tree(&mut self, tree: &ConnectionTree) -> Result<()> {
+        self.save_tree_with_credentials(tree, &[])
+    }
+
+    /// Persist the tree together with new or changed credentials, all or nothing.
+    /// Credentials require an unlocked vault.
+    pub fn save_tree_with_credentials(
+        &mut self,
+        tree: &ConnectionTree,
+        credentials: &[(CredentialRef, SecretString)],
+    ) -> Result<()> {
         let defaults_json = serde_json::to_string(tree.defaults())?;
-        let tx = self.conn.transaction()?;
+        // Undone when dropped before the commit.
+        let tx = self.conn.unchecked_transaction()?;
+        for (cref, secret) in credentials {
+            self.put_credential(cref, secret)?;
+        }
         tx.execute("DELETE FROM nodes", [])?;
         tx.execute(
             "INSERT INTO tree_defaults (id, data) VALUES (1, ?1) \

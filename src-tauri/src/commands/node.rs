@@ -159,7 +159,7 @@ fn parent_resolved(tree: &ConnectionTree, parent: Option<NodeId>) -> AppResult<R
     })
 }
 
-fn own_ref(settings: &Settings) -> Option<CredentialRef> {
+pub(crate) fn own_ref(settings: &Settings) -> Option<CredentialRef> {
     match &settings.credential {
         Inheritable::Value(Some(cref)) if cref.0.starts_with(OWN_CREDENTIAL_PREFIX) => {
             Some(cref.clone())
