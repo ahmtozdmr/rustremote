@@ -5,6 +5,7 @@
 //! error message, so the `Debug` output of [`RemoteText`] leaves it out.
 
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,27 @@ pub struct RemoteText {
     pub line_ending: LineEnding,
     /// The file uses more than one kind of line ending; saving makes them equal.
     pub mixed: bool,
+    /// Identifies this content; see [`version`].
+    pub version: String,
+}
+
+/// What the server has after a save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedText {
+    /// Size of the file in bytes.
+    pub size: u64,
+    /// Identifies the written content; see [`version`].
+    pub version: String,
+}
+
+/// Fingerprint of a file's bytes, to notice that someone else changed it. The
+/// time stamp would miss a change within the same second. Only comparable
+/// within one run of the app, and no protection against forged content.
+pub fn version(bytes: &[u8]) -> String {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 impl fmt::Debug for RemoteText {
@@ -59,6 +81,7 @@ pub fn check_size(bytes: u64) -> Result<()> {
 /// UTF-8 are refused: saving them as text would damage them.
 pub fn decode(bytes: Vec<u8>) -> Result<RemoteText> {
     let size = bytes.len() as u64;
+    let version = version(&bytes);
     if bytes.contains(&0) {
         return Err(ProtoSshError::BinaryFile);
     }
@@ -76,6 +99,7 @@ pub fn decode(bytes: Vec<u8>) -> Result<RemoteText> {
         },
         mixed: cr > 0 || (crlf > 0 && lf > 0),
         content: to_lf(&raw),
+        version,
     })
 }
 

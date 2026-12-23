@@ -379,6 +379,14 @@ export interface RemoteText {
   lineEnding: LineEnding;
   /** The file has more than one kind of line ending; saving makes them equal. */
   mixed: boolean;
+  /** Identifies the content on the server. */
+  version: string;
+}
+
+/** What the server has after a save. */
+export interface SavedText {
+  size: number;
+  version: string;
 }
 
 export type SftpAccess = "auto" | "on" | "off";
@@ -682,9 +690,9 @@ export const api = {
   /** Empty file; fails with `sftp_exists` instead of touching an existing entry. */
   sftpCreateFile: (sessionId: string, path: string) => invoke<void>("sftp_create_file", { sessionId, path }),
   sftpReadText: (sessionId: string, path: string) => invoke<RemoteText>("sftp_read_text_file", { sessionId, path }),
-  /** Resolves to the new size in bytes. */
-  sftpWriteText: (sessionId: string, path: string, content: string, lineEnding: LineEnding) =>
-    invoke<number>("sftp_write_text_file", { sessionId, path, content, lineEnding }),
+  /** Fails with `file_modified` when the server no longer has version `expected`; null overwrites. */
+  sftpWriteText: (sessionId: string, path: string, content: string, lineEnding: LineEnding, expected: string | null) =>
+    invoke<SavedText>("sftp_write_text_file", { sessionId, path, content, lineEnding, expected }),
   sftpRename: (sessionId: string, from: string, to: string) =>
     invoke<void>("sftp_rename", { sessionId, from, to }),
   sftpRemove: (sessionId: string, path: string, isDir: boolean) =>
@@ -753,6 +761,7 @@ const ERROR_TEXT: Record<string, string> = {
   file_missing: "error.file_missing",
   file_read_denied: "error.file_read_denied",
   file_write_denied: "error.file_write_denied",
+  file_modified: "error.file_modified",
   file_incomplete: "error.file_incomplete",
   smb_bad_host: "error.smb_bad_host",
   smb_bad_share: "error.smb_bad_share",

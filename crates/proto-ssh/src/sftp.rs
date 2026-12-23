@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt
 use tokio::sync::watch;
 
 use crate::error::{ProtoSshError, Result};
-use crate::text_file::{self, LineEnding, RemoteText};
+use crate::text_file::{self, LineEnding, RemoteText, SavedText};
 
 const TRANSFER_CHUNK_SIZE: usize = 32 * 1024;
 /// Longest wait for the answer to one request. A transfer keeps up to 16 blocks
@@ -286,6 +286,11 @@ impl SftpClient {
 
     /// Read a small text file for editing.
     pub async fn read_text_file(&self, path: &str) -> Result<RemoteText> {
+        text_file::decode(self.read_small_file(path).await?)
+    }
+
+    /// The bytes of a regular file within the limit of the editor.
+    async fn read_small_file(&self, path: &str) -> Result<Vec<u8>> {
         let denied = ProtoSshError::FileReadDenied;
         let meta = match self.session.metadata(path).await {
             Ok(meta) => meta,
@@ -305,18 +310,21 @@ impl SftpClient {
             .await?;
         let _ = remote.shutdown().await;
         text_file::check_size(bytes.len() as u64)?;
-        text_file::decode(bytes)
+        Ok(bytes)
     }
 
     /// Replace the content of an existing text file; returns its new size.
     ///
     /// The file is written in place, so owner, mode and links stay as they are.
+    /// With `expected`, the version it was opened with, nothing is written when
+    /// the file has another content by now.
     pub async fn write_text_file(
         &self,
         path: &str,
         content: &str,
         ending: LineEnding,
-    ) -> Result<u64> {
+        expected: Option<&str>,
+    ) -> Result<SavedText> {
         let data = text_file::encode(content, ending)?;
         let denied = || ProtoSshError::FileWriteDenied;
         let before = match self.session.metadata(path).await {
@@ -324,6 +332,17 @@ impl SftpClient {
             Err(err) => return Err(open_error(err, denied())),
         };
         check_regular(&before)?;
+        if let Some(expected) = expected {
+            let now = match self.read_small_file(path).await {
+                Ok(bytes) => Some(text_file::version(&bytes)),
+                // It could be opened before, so something has changed.
+                Err(ProtoSshError::FileTooLarge | ProtoSshError::FileReadDenied) => None,
+                Err(err) => return Err(err),
+            };
+            if now.as_deref() != Some(expected) {
+                return Err(ProtoSshError::FileModified);
+            }
+        }
         let flags = OpenFlags::WRITE | OpenFlags::TRUNCATE;
         let mut remote = match self.session.open_with_flags(path, flags).await {
             Ok(file) => file,
@@ -339,7 +358,10 @@ impl SftpClient {
             .await
             .map_err(|err| ProtoSshError::FileIncomplete(err.to_string()))?;
         self.restore_mode(path, before.permissions).await;
-        Ok(data.len() as u64)
+        Ok(SavedText {
+            size: data.len() as u64,
+            version: text_file::version(&data),
+        })
     }
 
     /// Put the mode back on servers that replace a file when it is written.
@@ -887,12 +909,12 @@ mod tests {
         assert_eq!(text.line_ending, LineEnding::Crlf);
         // Shorter than before: nothing of the old content may stay behind.
         let size = client
-            .write_text_file("/app.ini", "[b]\n", LineEnding::Crlf)
+            .write_text_file("/app.ini", "[b]\n", LineEnding::Crlf, None)
             .await;
-        assert_eq!(size.unwrap(), 5);
+        assert_eq!(size.unwrap().size, 5);
         assert_eq!(files.lock().unwrap()["/app.ini"], b"[b]\r\n");
         client
-            .write_text_file("/app.ini", "", LineEnding::Lf)
+            .write_text_file("/app.ini", "", LineEnding::Lf, None)
             .await
             .unwrap();
         assert_eq!(files.lock().unwrap()["/app.ini"], b"");
@@ -915,7 +937,9 @@ mod tests {
         // Refused before the old content is touched.
         files.lock().unwrap().insert("/a".into(), b"old".to_vec());
         let text = String::from_utf8(big).unwrap();
-        let sent = client.write_text_file("/a", &text, LineEnding::Lf).await;
+        let sent = client
+            .write_text_file("/a", &text, LineEnding::Lf, None)
+            .await;
         assert!(matches!(sent, Err(ProtoSshError::FileTooLarge)));
         assert_eq!(files.lock().unwrap()["/a"], b"old");
     }
@@ -938,7 +962,7 @@ mod tests {
             read("/locked/key").await,
             Err(ProtoSshError::FileReadDenied)
         ));
-        let write = |name: &'static str| client.write_text_file(name, "new", LineEnding::Lf);
+        let write = |name: &'static str| client.write_text_file(name, "new", LineEnding::Lf, None);
         assert!(matches!(
             write("/etc/hosts").await,
             Err(ProtoSshError::FileWriteDenied)
@@ -959,9 +983,53 @@ mod tests {
         let (client, files) = memory_client().await;
         files.lock().unwrap().insert("/a".into(), b"old".to_vec());
         client.close().await.unwrap();
-        let sent = client.write_text_file("/a", "new", LineEnding::Lf).await;
+        let sent = client
+            .write_text_file("/a", "new", LineEnding::Lf, None)
+            .await;
         assert!(matches!(sent, Err(ProtoSshError::Disconnected)), "{sent:?}");
         assert_eq!(files.lock().unwrap()["/a"], b"old");
+    }
+
+    #[tokio::test]
+    async fn a_file_changed_by_someone_else_is_not_overwritten() {
+        let (client, files) = memory_client().await;
+        let put = |data: &[u8]| files.lock().unwrap().insert("/a".into(), data.into());
+        put(b"one\n");
+        let opened = client.read_text_file("/a").await.unwrap();
+        // Same size, so only the content tells them apart.
+        put(b"two\n");
+        let sent = client
+            .write_text_file("/a", "mine\n", LineEnding::Lf, Some(&opened.version))
+            .await;
+        assert!(matches!(sent, Err(ProtoSshError::FileModified)), "{sent:?}");
+        assert_eq!(files.lock().unwrap()["/a"], b"two\n");
+        // Without a version the person has decided to overwrite.
+        client
+            .write_text_file("/a", "mine\n", LineEnding::Lf, None)
+            .await
+            .unwrap();
+        assert_eq!(files.lock().unwrap()["/a"], b"mine\n");
+        // Grown over the limit: changed as well.
+        put(&vec![b'a'; MAX_TEXT_FILE_BYTES as usize + 1]);
+        let sent = client
+            .write_text_file("/a", "x", LineEnding::Lf, Some(&opened.version))
+            .await;
+        assert!(matches!(sent, Err(ProtoSshError::FileModified)), "{sent:?}");
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_file_can_be_saved_again_and_again() {
+        let (client, files) = memory_client().await;
+        files.lock().unwrap().insert("/a".into(), b"1\r\n".to_vec());
+        let mut version = client.read_text_file("/a").await.unwrap().version;
+        for text in ["2\n", "3\n", "3\n"] {
+            let saved = client
+                .write_text_file("/a", text, LineEnding::Crlf, Some(&version))
+                .await;
+            version = saved.unwrap().version;
+        }
+        assert_eq!(files.lock().unwrap()["/a"], b"3\r\n");
+        assert_eq!(client.read_text_file("/a").await.unwrap().version, version);
     }
 
     #[tokio::test]
@@ -970,7 +1038,7 @@ mod tests {
         files.lock().unwrap().insert("/run.sh".into(), b"a".into());
         modes.lock().unwrap().insert("/run.sh".into(), 0o100_750);
         client
-            .write_text_file("/run.sh", "b", LineEnding::Lf)
+            .write_text_file("/run.sh", "b", LineEnding::Lf, None)
             .await
             .unwrap();
         assert_eq!(modes.lock().unwrap()["/run.sh"] & 0o7777, 0o750);

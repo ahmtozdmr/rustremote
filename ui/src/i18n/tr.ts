@@ -922,11 +922,16 @@ const dict: Dict = {
   "fileedit.go_to_line": "Satıra git",
   "fileedit.go": "git",
   "help.file_editor.title": "SFTP'de dosya düzenleme",
-  "help.file_editor.text": "SFTP panelinde dosyaya sağ tıklayıp Düzenle'yi seçin. Ctrl+S doğrudan sunucuya kaydeder, Ctrl+F dosyada arar. Üstteki LF / CRLF satır sonunu belirler. 2 MB'a kadar UTF-8 metin dosyaları açılır; dosyanın izinleri korunur.",
+  "help.file_editor.text": "SFTP panelinde dosyaya sağ tıklayıp Düzenle'yi seçin. Ctrl+S doğrudan sunucuya kaydeder, Ctrl+F dosyada arar. Üstteki LF / CRLF satır sonunu belirler. 2 MB'a kadar UTF-8 metin dosyaları açılır; dosyanın izinleri korunur. Dosyayı bu sırada başkası değiştirdiyse üzerine yazmadan önce sorulur.",
   "error.disconnected": "Sunucuyla bağlantı koptu.",
   "fileedit.lost_hint": "Düzenlemeleriniz burada duruyor. Metni Ctrl+A ve Ctrl+C ile kopyalayın, sekmede yeniden bağlanın, dosyayı yeniden açıp yapıştırın.",
   "shortcut.key.drag_tab": "Sekmeyi sürükle",
   "shortcut.tab_order": "Sekmeyi grubu içinde sağa veya sola taşı; Esc iptal eder",
+  "error.file_modified": "Siz açtıktan sonra bu dosya sunucuda başka biri tarafından değiştirildi. Henüz hiçbir şey kaydedilmedi.",
+  "fileedit.reload": "Sunucudakini yükle",
+  "fileedit.reloading": "Yükleniyor...",
+  "fileedit.reload_hint": "Düzenleyicideki metnin yerine geçer. Ctrl+Z ile kendi metninize dönersiniz.",
+  "fileedit.overwrite": "Benimkiyle üzerine yaz",
 };
 
 export default dict;

@@ -226,13 +226,12 @@ export default function App() {
   const editedDraft = useRef<(() => Draft | null) | null>(null);
   const [savedFile, setSavedFile] = useState<{ tabKey: string; path: string } | null>(null);
   const saveEdited = useCallback(
-    async (content: string, lineEnding: LineEnding) => {
-      if (!edited) return 0;
-      const size = await api.sftpWriteText(edited.sessionId, edited.path, content, lineEnding);
-      setSavedFile({ tabKey: edited.tabKey, path: edited.path });
-      return size;
+    async (file: EditedFile, content: string, lineEnding: LineEnding, expected: string | null) => {
+      const result = await api.sftpWriteText(file.sessionId, file.path, content, lineEnding, expected);
+      setSavedFile({ tabKey: file.tabKey, path: file.path });
+      return result;
     },
-    [edited],
+    [],
   );
   const closeTabMenu = useCallback(() => setTabMenu(null), []);
   // Shown password (cleared when the dialog closes or the vault locks).
@@ -1999,7 +1998,8 @@ export default function App() {
           draft={edited.draft}
           fontFamily={settings.terminal.font_family}
           fontSize={settings.terminal.font_size}
-          onSave={saveEdited}
+          onSave={(content, lineEnding, expected) => saveEdited(edited, content, lineEnding, expected)}
+          onReload={() => api.sftpReadText(edited.sessionId, edited.path)}
           draftRef={editedDraft}
           onClose={() => setEdited(null)}
         />

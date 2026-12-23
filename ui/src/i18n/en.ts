@@ -922,11 +922,16 @@ const dict: Dict = {
   "fileedit.go_to_line": "Go to line",
   "fileedit.go": "go",
   "help.file_editor.title": "Editing files over SFTP",
-  "help.file_editor.text": "Right-click a file in the SFTP panel and choose Edit. Ctrl+S saves straight to the server, Ctrl+F searches. LF / CRLF at the top sets the line endings. Text files in UTF-8 up to 2 MB can be opened; the file keeps its permissions.",
+  "help.file_editor.text": "Right-click a file in the SFTP panel and choose Edit. Ctrl+S saves straight to the server, Ctrl+F searches. LF / CRLF at the top sets the line endings. Text files in UTF-8 up to 2 MB can be opened; the file keeps its permissions. If someone else changed the file meanwhile, you are asked before anything is overwritten.",
   "error.disconnected": "The connection to the server was lost.",
   "fileedit.lost_hint": "Your edits are still here. Copy the text with Ctrl+A and Ctrl+C, reconnect the tab, then open the file again and paste it.",
   "shortcut.key.drag_tab": "Drag a tab",
   "shortcut.tab_order": "Move the tab left or right within its group; Esc cancels",
+  "error.file_modified": "Someone else changed this file on the server after you opened it. Nothing was saved yet.",
+  "fileedit.reload": "Load the server's version",
+  "fileedit.reloading": "Loading...",
+  "fileedit.reload_hint": "Replaces the text in the editor. Ctrl+Z brings yours back.",
+  "fileedit.overwrite": "Overwrite with mine",
 };
 
 export default dict;

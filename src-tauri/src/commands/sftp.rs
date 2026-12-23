@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustremote_proto_ssh::sftp::join_remote_path;
-use rustremote_proto_ssh::{LineEnding, RemoteEntry, RemoteText, SftpClient, TransferProgress};
+use rustremote_proto_ssh::{
+    LineEnding, RemoteEntry, RemoteText, SavedText, SftpClient, TransferProgress,
+};
 use tauri::ipc::Channel;
 use tauri::State;
 
@@ -125,7 +127,10 @@ pub async fn sftp_read_text_file(
         .await?)
 }
 
-/// Save the editor's text with the chosen line ending; returns the size in bytes.
+/// Save the editor's text with the chosen line ending.
+///
+/// `expected` is the version the editor knows; when the server has another one,
+/// nothing is written (`file_modified`). Without it the file is overwritten.
 ///
 /// The content may hold passwords: it goes to the server only, never into the log.
 #[tauri::command]
@@ -134,11 +139,12 @@ pub async fn sftp_write_text_file(
     path: String,
     content: String,
     line_ending: LineEnding,
+    expected: Option<String>,
     state: State<'_, AppState>,
-) -> AppResult<u64> {
+) -> AppResult<SavedText> {
     Ok(client(&state, &session_id)
         .await?
-        .write_text_file(&path, &content, line_ending)
+        .write_text_file(&path, &content, line_ending, expected.as_deref())
         .await?)
 }
 

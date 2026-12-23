@@ -4,7 +4,7 @@ import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from
 import { EditorState, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { errorText, formatBytes, isAppError, type LineEnding, type RemoteText } from "../api";
+import { errorText, formatBytes, isAppError, type LineEnding, type RemoteText, type SavedText } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
@@ -25,8 +25,10 @@ interface Props {
   draft: Draft | null;
   fontFamily: string;
   fontSize: number;
-  /** Resolves to the new size in bytes. */
-  onSave: (content: string, lineEnding: LineEnding) => Promise<number>;
+  /** Fails with `file_modified` when the server no longer has version `expected`; null overwrites. */
+  onSave: (content: string, lineEnding: LineEnding, expected: string | null) => Promise<SavedText>;
+  /** Reads the file again. */
+  onReload: () => Promise<RemoteText>;
   /** Lets the app ask for unsaved edits before it closes or locks. */
   draftRef: React.RefObject<(() => Draft | null) | null>;
   onClose: () => void;
@@ -88,17 +90,22 @@ function phrases(): Record<string, string> {
 }
 
 /** Editor window for a small remote text file. Edits stay until they are saved or thrown away on purpose. */
-export default function FileEditor({ title, path, file, draft, fontFamily, fontSize, onSave, draftRef, onClose }: Props) {
+export default function FileEditor({ title, path, file, draft, fontFamily, fontSize, onSave, onReload, draftRef, onClose }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   /** What the server has; null when that is unknown because writing broke off. */
   const saved = useRef<{ doc: Text; lineEnding: LineEnding } | null>(null);
+  /** Version on the server as far as known; null when our own writing broke off there. */
+  const version = useRef<string | null>(file.version);
+  /** Someone else changed the file: the person decides which text stays. */
+  const [conflict, setConflict] = useState(false);
   const [lineEnding, setLineEnding] = useState<LineEnding>(draft?.lineEnding ?? file.lineEnding);
   const [mixed, setMixed] = useState(file.mixed);
   const [size, setSize] = useState(file.size);
   const [changed, setChanged] = useState(draft !== null);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [reloading, setReloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const dirty = changed || lineEnding !== (saved.current?.lineEnding ?? file.lineEnding);
@@ -109,7 +116,7 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
     if (view.current) setChanged(!saved.current || !view.current.state.doc.eq(saved.current.doc));
   }, []);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (overwrite = false) => {
     const editor = view.current;
     if (!editor || now.current.saving || !(now.current.dirty || now.current.mixed)) return;
     const { doc } = editor.state;
@@ -117,23 +124,57 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
     now.current.saving = true;
     setState("saving");
     setError(null);
+    setConflict(false);
     try {
-      const bytes = await onSave(doc.toString(), ending);
+      const result = await onSave(doc.toString(), ending, overwrite ? null : version.current);
       // Typed meanwhile: the comparison keeps those edits marked as unsaved.
       saved.current = { doc, lineEnding: ending };
-      setSize(bytes);
+      version.current = result.version;
+      setSize(result.size);
       setMixed(false);
       setState("saved");
     } catch (err) {
-      if (isAppError(err) && err.code === "file_incomplete") saved.current = null;
-      const lost = isAppError(err) && ["disconnected", "session_not_found"].includes(err.code);
-      setError(lost ? `${errorText(err)}\n${t("fileedit.lost_hint")}` : errorText(err));
+      const code = isAppError(err) ? err.code : "";
+      if (code === "file_incomplete") {
+        saved.current = null;
+        version.current = null;
+      }
+      const lost = ["disconnected", "session_not_found"].includes(code);
+      if (code === "file_modified") setConflict(true);
+      else setError(lost ? `${errorText(err)}\n${t("fileedit.lost_hint")}` : errorText(err));
       setState("idle");
     } finally {
       now.current.saving = false;
       compare();
     }
   }, [onSave, compare]);
+  /** Take over what the server has now; undo brings the own text back. */
+  const reload = async () => {
+    const editor = view.current;
+    if (!editor || now.current.saving) return;
+    now.current.saving = true;
+    setError(null);
+    setReloading(true);
+    try {
+      const fresh = await onReload();
+      if (view.current !== editor) return;
+      const doc = editor.state.toText(fresh.content);
+      saved.current = { doc, lineEnding: fresh.lineEnding };
+      version.current = fresh.version;
+      setSize(fresh.size);
+      setMixed(fresh.mixed);
+      setLineEnding(fresh.lineEnding);
+      setConflict(false);
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: doc }, selection: { anchor: 0 }, scrollIntoView: true });
+      editor.focus();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      now.current.saving = false;
+      setReloading(false);
+      compare();
+    }
+  };
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -317,6 +358,35 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
             <span className="mr-auto max-h-32 select-text overflow-auto whitespace-pre-wrap break-words">{error}</span>
             <CopyButton text={error} />
             <button type="button" title={t("common.close")} aria-label={t("common.close")} onClick={() => setError(null)}>×</button>
+          </div>
+        )}
+        {conflict && (
+          <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 bg-amber-500/15 px-3 py-1.5 text-sm text-amber-400">
+            <span className="mr-auto min-w-64 flex-1">{t("error.file_modified")}</span>
+            <button type="button" className={button} title={t("fileedit.reload_hint")} disabled={reloading} onClick={() => void reload()}>
+              {t(reloading ? "fileedit.reloading" : "fileedit.reload")}
+            </button>
+            <button
+              type="button"
+              className={button}
+              disabled={reloading}
+              onClick={() => {
+                void save(true);
+                view.current?.focus();
+              }}
+            >
+              {t("fileedit.overwrite")}
+            </button>
+            <button
+              type="button"
+              className={button}
+              onClick={() => {
+                setConflict(false);
+                view.current?.focus();
+              }}
+            >
+              {t("common.cancel")}
+            </button>
           </div>
         )}
         {mixed && <p className="shrink-0 bg-amber-500/10 px-3 py-1 text-xs text-amber-400">{t("fileedit.mixed", { ending: lineEnding.toUpperCase() })}</p>}

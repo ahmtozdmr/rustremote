@@ -151,6 +151,7 @@ impl AppError {
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileMissing) => "file_missing",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileReadDenied) => "file_read_denied",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileWriteDenied) => "file_write_denied",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileModified) => "file_modified",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileIncomplete(_)) => "file_incomplete",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Disconnected) => "disconnected",
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",

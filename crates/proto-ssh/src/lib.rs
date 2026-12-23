@@ -20,4 +20,4 @@ pub use sftp::{CancelFlag, RemoteEntry, SftpClient, TransferProgress};
 pub use ssh::{
     HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, SshTerminal, TerminalEvent,
 };
-pub use text_file::{LineEnding, RemoteText};
+pub use text_file::{LineEnding, RemoteText, SavedText};

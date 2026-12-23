@@ -51,6 +51,10 @@ pub enum ProtoSshError {
     #[error("permission denied while writing the file")]
     FileWriteDenied,
 
+    /// The file on the server is not the one that was opened any more.
+    #[error("the file was changed on the server in the meantime")]
+    FileModified,
+
     /// Writing stopped after the old content was cut off.
     #[error("the file was not written completely: {0}")]
     FileIncomplete(String),
