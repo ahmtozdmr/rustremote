@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { api, errorText } from "../api";
 import { logError } from "../errorLog";
 import { t } from "../i18n";
+import { endSplash } from "../splash";
 
 interface State {
   error: unknown;
@@ -19,6 +20,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
     logError("render", error, info.componentStack ?? undefined);
+    endSplash();
   }
 
   copyLog = async () => {

@@ -1,0 +1,160 @@
+/* Start-up neon sign (markup in index.html). Only opacity is animated, so the glow is
+   painted once and the sequence stays smooth while the app loads behind it. */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: #050b16;
+  transition: opacity 320ms ease-out;
+}
+#splash.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#splash .sign {
+  position: relative;
+  width: min(300px, 46vh);
+  aspect-ratio: 512 / 640;
+}
+/* Light the sign throws on the wall. */
+#splash .sign::before {
+  content: "";
+  position: absolute;
+  inset: -70%;
+  background: radial-gradient(closest-side, rgb(56 189 248 / 0.17), rgb(45 212 191 / 0.06) 52%, transparent);
+  animation: splash-warm 1100ms 250ms ease-out both;
+}
+
+#splash svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#splash .glass {
+  stroke: #16273c;
+  stroke-width: 14;
+}
+
+#splash .tube {
+  --gas: url(#splash-accent);
+  --core: #ecfffb;
+  --width: 20;
+  will-change: opacity;
+  animation: splash-strike 420ms both;
+}
+#splash .halo {
+  stroke: var(--gas);
+  stroke-width: calc(var(--width) * 1.8);
+  opacity: 0.6;
+  filter: url(#splash-halo);
+}
+#splash .glow {
+  stroke: var(--gas);
+  stroke-width: calc(var(--width) * 1.3);
+  opacity: 0.85;
+  filter: url(#splash-glow);
+}
+#splash .gas {
+  stroke: var(--gas);
+  stroke-width: var(--width);
+}
+#splash .core {
+  stroke: var(--core);
+  stroke-width: calc(var(--width) * 0.42);
+}
+
+/* The prompt strikes first, the signal then travels outwards, the name comes last. */
+#splash .tube-prompt {
+  animation-delay: 150ms;
+}
+/* Keeps blinking like a terminal cursor while the app is still loading. */
+#splash .tube-cursor {
+  --gas: #a5c8ff;
+  --core: #fff;
+  animation:
+    splash-on 120ms 520ms both,
+    splash-blink 1100ms 1500ms infinite;
+}
+#splash .tube-near {
+  --gas: #a5c8ff;
+  --core: #fff;
+  animation: splash-on 160ms 700ms both;
+}
+#splash .tube-far {
+  animation: splash-on 160ms 860ms both;
+}
+#splash .tube-tile {
+  --gas: #2f7fd0;
+  --core: #a9d8ff;
+  --width: 9;
+  animation: splash-on 500ms 900ms both;
+}
+#splash .tube-name {
+  --width: 10;
+  animation-delay: 1120ms;
+}
+#splash .glass use[href="#tube-tile"],
+#splash .glass use[href="#tube-name"] {
+  stroke-width: 7;
+}
+
+@keyframes splash-on {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes splash-warm {
+  from {
+    opacity: 0;
+  }
+}
+/* A tube catching: one weak strike, a dip, then steady. */
+@keyframes splash-strike {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.75;
+  }
+  26%,
+  48% {
+    opacity: 0.12;
+  }
+  62% {
+    opacity: 1;
+  }
+  74% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes splash-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  56%,
+  94% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Animations turned off in Windows: straight to the app. */
+@media (prefers-reduced-motion: reduce) {
+  #splash {
+    display: none;
+  }
+}

@@ -4,10 +4,60 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/src/assets/logo.svg" />
+    <link rel="stylesheet" href="/src/splash.css" />
     <title>RustRemote</title>
   </head>
   <body class="bg-slate-950 text-slate-200">
     <div id="root"></div>
+    <!-- Start-up neon sign: drawn before any script runs, removed by src/splash.ts. -->
+    <div id="splash" aria-hidden="true">
+      <div class="sign">
+        <svg class="glass" viewBox="0 0 512 640">
+          <defs>
+            <linearGradient id="splash-accent" gradientUnits="userSpaceOnUse" x1="112" y1="136" x2="432" y2="336">
+              <stop offset="0" stop-color="#5eead4" />
+              <stop offset="1" stop-color="#38bdf8" />
+            </linearGradient>
+            <filter id="splash-halo" filterUnits="userSpaceOnUse" x="-120" y="-120" width="752" height="880">
+              <feGaussianBlur stdDeviation="26" />
+            </filter>
+            <filter id="splash-glow" filterUnits="userSpaceOnUse" x="-120" y="-120" width="752" height="880">
+              <feGaussianBlur stdDeviation="7" />
+            </filter>
+            <!-- Same geometry as assets/logo.svg, bent from thinner tubes. -->
+            <rect id="tube-tile" x="24" y="24" width="464" height="464" rx="112" />
+            <polyline id="tube-prompt" points="112,176 204,256 112,336" />
+            <path id="tube-cursor" d="M244 340H330" />
+            <path id="tube-near" d="M300 210A86 86 0 0 1 386 296" />
+            <path id="tube-far" d="M300 136A160 160 0 0 1 432 236" />
+            <g id="tube-name" transform="translate(32.4 556) scale(0.8)">
+            <path transform="translate(0)" d="M0 80V0H26a22 22 0 0 1 0 44H0M24 44L48 80" />
+            <path transform="translate(63)" d="M0 26V61a19 19 0 0 0 38 0V26" />
+            <path transform="translate(116)" d="M33 35C30 29 25 26 17 26C7 26 1 31 1 39C1 48 8 51 17 53C27 55 34 58 34 67C34 76 26 80 17 80C9 80 3 77 0 71" />
+            <path transform="translate(165)" d="M9 6V66a14 14 0 0 0 14 14h3M0 26h25" />
+            <path transform="translate(206)" d="M0 80V0H26a22 22 0 0 1 0 44H0M24 44L48 80" />
+            <path transform="translate(269)" d="M0 54H46A23 27 0 1 0 39 73" />
+            <path transform="translate(330)" d="M0 80V26M0 45a16.5 19 0 0 1 33 0V80M33 45a16.5 19 0 0 1 33 0V80" />
+            <path transform="translate(411)" d="M23 26a23 27 0 1 0 0 54a23 27 0 1 0 0 -54" />
+            <path transform="translate(472)" d="M9 6V66a14 14 0 0 0 14 14h3M0 26h25" />
+            <path transform="translate(513)" d="M0 54H46A23 27 0 1 0 39 73" />
+            </g>
+          </defs>
+          <use href="#tube-tile" />
+          <use href="#tube-prompt" />
+          <use href="#tube-cursor" />
+          <use href="#tube-near" />
+          <use href="#tube-far" />
+          <use href="#tube-name" />
+        </svg>
+        <svg class="tube tube-tile" viewBox="0 0 512 640"><use href="#tube-tile" class="halo" /><use href="#tube-tile" class="glow" /><use href="#tube-tile" class="gas" /><use href="#tube-tile" class="core" /></svg>
+        <svg class="tube tube-prompt" viewBox="0 0 512 640"><use href="#tube-prompt" class="halo" /><use href="#tube-prompt" class="glow" /><use href="#tube-prompt" class="gas" /><use href="#tube-prompt" class="core" /></svg>
+        <svg class="tube tube-cursor" viewBox="0 0 512 640"><use href="#tube-cursor" class="halo" /><use href="#tube-cursor" class="glow" /><use href="#tube-cursor" class="gas" /><use href="#tube-cursor" class="core" /></svg>
+        <svg class="tube tube-near" viewBox="0 0 512 640"><use href="#tube-near" class="halo" /><use href="#tube-near" class="glow" /><use href="#tube-near" class="gas" /><use href="#tube-near" class="core" /></svg>
+        <svg class="tube tube-far" viewBox="0 0 512 640"><use href="#tube-far" class="halo" /><use href="#tube-far" class="glow" /><use href="#tube-far" class="gas" /><use href="#tube-far" class="core" /></svg>
+        <svg class="tube tube-name" viewBox="0 0 512 640"><use href="#tube-name" class="halo" /><use href="#tube-name" class="glow" /><use href="#tube-name" class="gas" /><use href="#tube-name" class="core" /></svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
