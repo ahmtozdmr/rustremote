@@ -1278,9 +1278,10 @@ export default function App() {
     }
   }
 
-  /** "Open in File Explorer" with its submenu; nothing where it is not available. */
+  /** "Open in File Explorer" with its submenu; nothing for SSH hosts and where it is not available. */
   function shareItems(target: Target, title: string, address: string | null | undefined, protocol: Protocol): MenuItem[] {
-    if (!smbShares) return [];
+    // SSH servers rarely offer Windows shares; there the entry was only in the way.
+    if (!smbShares || TERMINAL_PROTOCOLS.includes(protocol)) return [];
     const at: ShareHost = { target, title, host: address ? servicePort(address, null, protocol).host : "" };
     const open = (label: string, share: string): MenuItem => ({ label, hint: sharePath(at.host, share), run: () => void openShare(at, share) });
     return [

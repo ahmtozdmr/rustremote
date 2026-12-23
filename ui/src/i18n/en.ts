@@ -678,7 +678,7 @@ const dict: Dict = {
   "error.smb_smb1": "This server only supports SMB 1, which is switched off in this Windows.",
   "error.smb_other": "Windows could not open the share.",
   "help.smb.title": "Shares in File Explorer",
-  "help.smb.text": "On Windows, right-click a host or its tab and choose \"Open in File Explorer (SMB)\" to open C$, D$, ADMIN$ or any other share with the login stored for the host. If another user is already connected to the server, choose \"Close SMB session\" first.",
+  "help.smb.text": "On Windows, right-click a host (except SSH hosts) or its tab and choose \"Open in File Explorer (SMB)\" to open C$, D$, ADMIN$ or any other share with the login stored for the host. If another user is already connected to the server, choose \"Close SMB session\" first.",
   "settings.section.devices": "Device passwords",
   "devices.info": "Logins of single devices, for example from your Excel list. A host without a password of its own uses the entry with exactly the same IP address or host name. Order: the host's own password, this list, its folder, the domain login, the default. Addresses, users and passwords are all encrypted in the vault, and passwords are never shown here. Changes are saved at once.",
   "devices.need_master": "Your vault opens without a master password, so anyone who gets the file could read this list. Set a master password first.",

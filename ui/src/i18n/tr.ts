@@ -678,7 +678,7 @@ const dict: Dict = {
   "error.smb_smb1": "Bu sunucu yalnızca SMB 1 destekliyor; bu Windows'ta SMB 1 kapalı.",
   "error.smb_other": "Windows paylaşımı açamadı.",
   "help.smb.title": "Dosya Gezgini'nde paylaşımlar",
-  "help.smb.text": "Windows'ta bir hosta veya sekmesine sağ tıklayıp \"Dosya Gezgini'nde Aç (SMB)\" ile C$, D$, ADMIN$ veya başka bir paylaşımı hostun kayıtlı bilgileriyle açın. Sunucuya başka bir kullanıcı bağlıysa önce \"SMB Oturumunu Kapat\" seçin.",
+  "help.smb.text": "Windows'ta bir hosta (SSH hostları dışında) veya sekmesine sağ tıklayıp \"Dosya Gezgini'nde Aç (SMB)\" ile C$, D$, ADMIN$ veya başka bir paylaşımı hostun kayıtlı bilgileriyle açın. Sunucuya başka bir kullanıcı bağlıysa önce \"SMB Oturumunu Kapat\" seçin.",
   "settings.section.devices": "Cihaz şifreleri",
   "devices.info": "Excel listenizdeki gibi tek tek cihazların giriş bilgileri. Kendi şifresi olmayan host, IP adresi veya host adı birebir aynı olan kaydı kullanır. Sıra: hostun kendi şifresi, bu liste, klasörü, domain kaydı, varsayılan. Adres, kullanıcı ve şifrelerin tamamı kasada şifreli durur; şifreler burada hiç gösterilmez. Değişiklikler hemen kaydedilir.",
   "devices.need_master": "Kasanız ana şifre olmadan açılıyor; dosyayı ele geçiren herkes bu listeyi okuyabilir. Önce ana şifre belirleyin.",
