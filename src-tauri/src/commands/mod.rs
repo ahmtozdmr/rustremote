@@ -1,6 +1,7 @@
 //! Tauri IPC command handlers.
 
 pub mod backup;
+pub mod device;
 pub mod display;
 pub mod domain;
 pub mod import;

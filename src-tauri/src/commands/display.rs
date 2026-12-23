@@ -457,9 +457,7 @@ pub async fn display_open(
     state: State<'_, AppState>,
 ) -> AppResult<DisplayOpened> {
     let mut plan = with_vault(state.vault_slot(), move |vault| {
-        let mut endpoint = crate::target::resolve(vault, target)?;
-        endpoint.complete(login);
-        plan_for(endpoint)
+        plan_for(crate::target::resolve_with(vault, target, login)?)
     })
     .await?;
     if let Plan::Rdp(cfg) = &mut plan {
@@ -543,9 +541,7 @@ pub(crate) async fn rdp_config(
     state: &State<'_, AppState>,
 ) -> AppResult<RdpConnectConfig> {
     let plan = with_vault(state.vault_slot(), move |vault| {
-        let mut endpoint = crate::target::resolve(vault, target)?;
-        endpoint.complete(login);
-        plan_for(endpoint)
+        plan_for(crate::target::resolve_with(vault, target, login)?)
     })
     .await?;
     match plan {

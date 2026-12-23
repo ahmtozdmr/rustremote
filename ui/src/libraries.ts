@@ -53,6 +53,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "aes-gcm", version: "0.10.3", license: DUAL },
       { name: "zeroize", version: "1.9.2", license: DUAL },
       { name: "keyring", version: "3.6.3", license: DUAL },
+      { name: "calamine", version: "0.40.0", license: "MIT" },
       { name: "roxmltree", version: "0.20.0", license: DUAL },
       { name: "base64", version: "0.22.1", license: DUAL },
       { name: "aes", version: "0.8.4", license: DUAL },

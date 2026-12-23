@@ -1657,6 +1657,7 @@ export default function App() {
                     visible={activeTab === tab.key && !covered}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
+                    onTree={setTree}
                     onExternal={(program) => {
                       closeTab(tab.key);
                       setNotice(t("app.opened_external", { title: tab.title, program }));

@@ -338,6 +338,28 @@ fn parse_flag(raw: &str, column: &str, line: usize, warnings: &mut Vec<String>) 
     }
 }
 
+/// Text of a CSV file. Excel on Turkish Windows often saves CSV as
+/// Windows-1254, which is assumed when the bytes are not UTF-8.
+pub fn decode_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => bytes.iter().map(|&b| cp1254(b)).collect(),
+    }
+}
+
+/// Windows-1254 (Turkish) byte to char for the bytes that differ from Latin-1.
+fn cp1254(b: u8) -> char {
+    match b {
+        0xD0 => 'Ğ',
+        0xDD => 'İ',
+        0xDE => 'Ş',
+        0xF0 => 'ğ',
+        0xFD => 'ı',
+        0xFE => 'ş',
+        _ => char::from(b),
+    }
+}
+
 fn detect_delimiter(text: &str) -> char {
     let header = text.lines().next().unwrap_or("");
     if header.matches(';').count() > header.matches(',').count() {
@@ -349,7 +371,10 @@ fn detect_delimiter(text: &str) -> char {
 
 /// Minimal RFC 4180 reader: quoted fields, `""` escapes, CRLF/LF, newlines in quotes.
 /// Returns `(1-based starting line, fields)` per record.
-fn parse_records(text: &str, delimiter: char) -> Result<Vec<(usize, Vec<String>)>, ImportError> {
+pub(crate) fn parse_records(
+    text: &str,
+    delimiter: char,
+) -> Result<Vec<(usize, Vec<String>)>, ImportError> {
     let mut records = Vec::new();
     let mut fields = Vec::new();
     let mut field = String::new();

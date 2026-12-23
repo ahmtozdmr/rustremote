@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
-use crate::target::{Endpoint, TargetDto};
+use crate::target::{Endpoint, TargetDto, TypedLogin};
 
 /// Default WebView2 switches used by Tauri; kept when adding our own.
 #[cfg(windows)]
@@ -176,6 +176,10 @@ async fn resolve_web(target: TargetDto, state: &State<'_, AppState>) -> AppResul
         crate::target::resolve(vault, target)
     })
     .await?;
+    check_web(ep)
+}
+
+fn check_web(ep: Endpoint) -> AppResult<Endpoint> {
     if ep.protocol != Protocol::Web {
         return Err(AppError::Invalid("not a web connection".into()));
     }
@@ -284,11 +288,13 @@ pub struct Bounds {
 /// Each origin and certificate mode gets its own profile directory. A webview
 /// that still shows the same saved connection is closed first. Stored credentials never reach
 /// the UI: the auto-login script is built here and evaluated only on pages of
-/// the connection's own origin.
+/// the connection's own origin. With auto-login on, the device password list may
+/// need a choice (`device_choice`), which comes back in `login`.
 #[tauri::command]
 pub async fn web_embed_open(
     target: TargetDto,
     bounds: Bounds,
+    login: Option<TypedLogin>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
@@ -296,7 +302,16 @@ pub async fn web_embed_open(
         TargetDto::Node { id } => Some(id.clone()),
         TargetDto::Adhoc { .. } => None,
     };
-    let ep = resolve_web(target, &state).await?;
+    let ep = with_vault(state.vault_slot(), move |vault| {
+        // Without auto-login the page asks, not the app.
+        if crate::target::resolve(vault, target.clone())?.web_auto_login {
+            crate::target::resolve_with(vault, target, login)
+        } else {
+            crate::target::resolve(vault, target)
+        }
+    })
+    .await
+    .and_then(check_web)?;
     let mut tabs = state.web_tabs().lock().await;
     for old in tabs.take_owner(owner.as_deref()) {
         close_and_wait(&app, &old).await;

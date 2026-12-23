@@ -46,7 +46,8 @@ pub struct NodeDetail {
     pub has_own_password: bool,
     /// Where the effective password comes from.
     pub credential_state: CredentialState,
-    /// Login used when connecting (saved RDP connections only).
+    /// Login used when connecting: for saved RDP connections, and for others
+    /// when the device password list has something for them.
     pub login: Option<LoginInfo>,
     /// Explicit icon name (`None` = protocol default).
     pub icon: Option<String>,
@@ -64,20 +65,25 @@ pub struct LoginInfo {
     pub source: Option<PasswordSource>,
     /// Why no domain login applies although the host names a domain.
     pub miss: Option<DomainMiss>,
+    /// Users the device list has for this host when it cannot decide.
+    pub choices: Vec<String>,
 }
 
 fn login_info(vault: &Vault, tree: &ConnectionTree, id: NodeId) -> AppResult<Option<LoginInfo>> {
-    if tree.get(id).is_none_or(|node| node.is_folder())
-        || tree.resolve_settings(id)?.protocol != Protocol::Rdp
-    {
+    if tree.get(id).is_none_or(|node| node.is_folder()) {
         return Ok(None);
     }
     let login = node_login(vault, tree, id)?;
+    let from_list = matches!(login.source, Some(PasswordSource::Device(_)));
+    if login.resolved.protocol != Protocol::Rdp && !from_list && login.choices.is_empty() {
+        return Ok(None);
+    }
     Ok(Some(LoginInfo {
         username: login.resolved.username,
         domain: login.resolved.domain,
         source: login.source,
         miss: login.miss,
+        choices: login.choices.into_iter().map(|e| e.username).collect(),
     }))
 }
 
@@ -509,9 +515,6 @@ pub async fn reveal_node_password(
     .await
 }
 
-/// How long a copied password stays on the clipboard.
-const PASSWORD_CLIPBOARD_SECS: u64 = 30;
-
 /// Copy a connection's password to the OS clipboard from Rust (it never
 /// reaches the UI) and clear it after 30 s if it is still there. Returns
 /// whether the password is inherited; `None` when there is no password.
@@ -522,35 +525,7 @@ pub async fn copy_node_password(id: String, state: State<'_, AppState>) -> AppRe
     let Some((password, source)) = found else {
         return Ok(None);
     };
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    // A dedicated thread owns the clipboard for the whole window (X11/Wayland
-    // drop the selection with its owner) and clears it afterwards.
-    std::thread::Builder::new()
-        .name("rustremote-pw-clip".into())
-        .spawn(move || {
-            let mut clipboard = match arboard::Clipboard::new() {
-                Ok(c) => c,
-                Err(err) => {
-                    let _ = tx.send(Err(AppError::Io(err.to_string())));
-                    return;
-                }
-            };
-            if let Err(err) = clipboard.set_text(password.as_str()) {
-                let _ = tx.send(Err(AppError::Io(err.to_string())));
-                return;
-            }
-            let _ = tx.send(Ok(()));
-            std::thread::sleep(std::time::Duration::from_secs(PASSWORD_CLIPBOARD_SECS));
-            let still_ours = clipboard
-                .get_text()
-                .map(|current| zeroize::Zeroizing::new(current).as_str() == password.as_str())
-                .unwrap_or(false);
-            if still_ours {
-                let _ = clipboard.clear();
-            }
-        })
-        .map_err(|err| AppError::Io(err.to_string()))?;
-    rx.await.map_err(|_| AppError::Join)??;
+    crate::secret_clipboard::copy_password(password).await?;
     Ok(Some(source != PasswordSource::Own))
 }
 
@@ -615,6 +590,7 @@ mod tests {
         let typed = |username: Option<&str>, password: Option<&str>| TypedLogin {
             username: username.map(Into::into),
             password: password.map(Into::into),
+            device: None,
         };
         set_login(&mut vault, host, typed(Some(" alice "), None)).unwrap();
         assert_eq!(state(&vault), CredentialState::Inherited);

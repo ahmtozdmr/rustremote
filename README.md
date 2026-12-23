@@ -88,6 +88,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
 - Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts. The Properties panel shows which login will be used.
+- Device passwords: import `IP, host name, user, password` rows from Excel or CSV. A host without a password of its own uses the row with exactly its address; if there are several users you choose, passwords are never tried one after another. The whole list is encrypted, including addresses and users, and needs a master password.
 - Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.
 - Status bar: connection time, TCP latency, RDP resolution, SFTP support.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.

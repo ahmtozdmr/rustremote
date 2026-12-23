@@ -155,8 +155,7 @@ pub async fn terminal_open(
     state: State<'_, AppState>,
 ) -> AppResult<String> {
     let (plan, logging) = with_vault(state.vault_slot(), move |vault| {
-        let mut endpoint = crate::target::resolve(vault, target)?;
-        endpoint.complete(login);
+        let endpoint = crate::target::resolve_with(vault, target, login)?;
         let plan = plan_for(endpoint, vault)?;
         Ok((plan, vault.load_app_settings()?.logging))
     })

@@ -33,6 +33,10 @@ pub enum StorageError {
     #[error("vault is locked")]
     Locked,
 
+    /// Device passwords are not kept in a vault without a master password.
+    #[error("a master password is required for device passwords")]
+    MasterPasswordRequired,
+
     /// Supplied master password or master key failed verification.
     #[error("wrong master password or key")]
     WrongPassword,

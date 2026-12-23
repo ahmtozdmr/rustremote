@@ -35,6 +35,8 @@ export default function PasswordReveal({ nodeId, nodeName, password, source, onC
       ? t("reveal.from_folder", { name: source.name })
       : source.kind === "domain"
         ? t("reveal.from_domain", { name: source.name })
+        : source.kind === "device"
+          ? t("reveal.from_device", { name: source.name })
         : t(own ? "reveal.own" : "reveal.from_defaults");
 
   return (

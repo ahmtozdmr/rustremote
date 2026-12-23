@@ -210,18 +210,111 @@ export interface Tree {
 }
 
 /** Where the password of a login comes from. */
-export type PasswordSource = { kind: "own" } | { kind: "folder"; name: string } | { kind: "domain"; name: string } | { kind: "defaults" };
+export type PasswordSource =
+  | { kind: "own" }
+  | { kind: "device"; name: string }
+  | { kind: "folder"; name: string }
+  | { kind: "domain"; name: string }
+  | { kind: "defaults" };
+
+/** What a login of the device password list is for. */
+export type LoginProtocol = "ssh" | "web" | "rdp" | "vnc";
+
+/** Login of one device; the password stays in the vault. */
+export interface DeviceLogin {
+  id: string;
+  ip: string | null;
+  host: string | null;
+  /** null = for every connection to this address. */
+  protocol: LoginProtocol | null;
+  /** Empty when the device only has a password. */
+  username: string;
+}
+
+export interface DeviceList {
+  /** `hosts`: connections of the tree the entry is for. */
+  entries: (DeviceLogin & { hosts: number })[];
+  /** The vault has a master password; without one nothing can be added. */
+  protected: boolean;
+}
+
+/** Column of a file for each part of a login; `all`: protocol of rows without one. */
+export interface DeviceColumns {
+  ip: number | null;
+  host: number | null;
+  protocol: number | null;
+  username: number | null;
+  password: number | null;
+  all: LoginProtocol | null;
+}
+
+/** An Excel or CSV file before its columns are mapped; never any cell text. */
+export interface DeviceFile {
+  sheets: string[];
+  sheet: string | null;
+  columns: { index: number; letter: string; title: string | null; filled: number }[];
+  suggested: DeviceColumns;
+  rows: number;
+  stamp: string;
+}
+
+export interface DeviceImportRequest {
+  path: string;
+  sheet: string | null;
+  map: DeviceColumns;
+  /** Protocols picked for single rows, by row number. */
+  protocols: Record<number, LoginProtocol>;
+  stamp: string;
+}
+
+export interface DeviceImportItem {
+  line: number;
+  ip: string | null;
+  host: string | null;
+  protocol: LoginProtocol | null;
+  username: string;
+  status: "new" | "changed" | "same" | "conflict";
+  hosts: number;
+  /** The address has several users without a protocol. */
+  repeated: boolean;
+  /** Stored as a number in Excel: leading zeros are lost. */
+  number: boolean;
+  /** White space at the start or the end of the password. */
+  spaces: boolean;
+}
+
+export type DeviceSkipReason = "no_address" | "bad_address" | "no_password" | "unknown_protocol" | "unusable";
+
+export interface DeviceImportPreview {
+  items: DeviceImportItem[];
+  skipped: { line: number; reason: DeviceSkipReason }[];
+  /** Entries of the list that are not in the file. */
+  missing: DeviceLogin[];
+  connections: number;
+  covered: number;
+}
+
+export interface DeviceImported {
+  added: number;
+  changed: number;
+  removed: number;
+  list: DeviceList;
+}
 
 /** Parts of a login that are not stored. */
 export interface MissingLogin {
   username: boolean;
   password: boolean;
+  /** Logins the device list has for this address; the person picks one. */
+  choices?: DeviceLogin[];
 }
 
 /** Login typed at the connect prompt; only the parts that were asked for. */
 export interface TypedLogin {
   username: string | null;
   password: string | null;
+  /** Entry of the device list chosen instead of typing. */
+  device?: string;
 }
 
 export interface RevealedPassword {
@@ -297,13 +390,15 @@ export interface NodeDetail {
   hasOwnPassword: boolean;
   /** Where the effective password comes from. */
   credentialState: "own" | "inherited" | "none";
-  /** Login used when connecting; only for saved RDP connections. */
+  /** Login used when connecting; for saved RDP connections and hosts in the device list. */
   login: {
     username: string | null;
     domain: string | null;
     source: PasswordSource | null;
     /** The host names a domain, but no domain login applies. */
     miss: { kind: "noEntry" | "otherUser"; domain: string } | null;
+    /** Users the device list has for this host when it cannot decide. */
+    choices: string[];
   } | null;
   icon: string | null;
 }
@@ -351,6 +446,9 @@ export interface AppError {
   host?: string;
   port?: number;
   fingerprint?: string;
+  /** With `device_choice`. */
+  choices?: DeviceLogin[];
+  noUsername?: boolean;
 }
 
 export function isAppError(err: unknown): err is AppError {
@@ -408,6 +506,16 @@ export const api = {
   domainCredentialSave: (input: { id: string | null; names: string[]; username: string; password: string | null }) =>
     invoke<DomainCredential[]>("domain_credential_save", { input }),
   domainCredentialDelete: (id: string) => invoke<DomainCredential[]>("domain_credential_delete", { id }),
+  deviceLogins: () => invoke<DeviceList>("device_logins_list"),
+  /** `id` null adds an entry; `password` null keeps the stored one. */
+  deviceLoginSave: (input: Omit<DeviceLogin, "id" | "ip" | "host"> & { id: string | null; ip: string; host: string; password: string | null }) =>
+    invoke<DeviceList>("device_login_save", { input }),
+  deviceLoginsDelete: (ids: string[]) => invoke<DeviceList>("device_logins_delete", { ids }),
+  /** To the clipboard for 30 s; the password does not come here. */
+  deviceLoginCopyPassword: (id: string) => invoke<void>("device_login_copy_password", { id }),
+  deviceImportRead: (path: string, sheet: string | null) => invoke<DeviceFile>("device_import_read", { path, sheet }),
+  deviceImportPreview: (request: DeviceImportRequest) => invoke<DeviceImportPreview>("device_import_preview", { request }),
+  deviceImportApply: (request: DeviceImportRequest, removeMissing: boolean) => invoke<DeviceImported>("device_import_apply", { request, removeMissing }),
   /** Default password for hosts without one (`null` removes it). */
   defaultsSetPassword: (password: string | null) => invoke<Tree>("defaults_set_password", { password }),
   rename: (id: string, name: string) => invoke<Tree>("tree_rename", { id, name }),
@@ -469,7 +577,7 @@ export const api = {
     invoke<{ mode: "external"; program: string } | { mode: "embedded" }>("web_open", { target }),
   /** Open a web connection in Chrome/Edge, whatever its engine setting says. */
   webOpenExternal: (target: Target) => invoke<string>("web_open_external", { target }),
-  webEmbedOpen: (target: Target, bounds: WebBounds) => invoke<string>("web_embed_open", { target, bounds }),
+  webEmbedOpen: (target: Target, bounds: WebBounds, login: TypedLogin | null) => invoke<string>("web_embed_open", { target, bounds, login }),
   webEmbedBounds: (label: string, bounds: WebBounds) => invoke<void>("web_embed_bounds", { label, bounds }),
   webEmbedVisible: (label: string, visible: boolean) => invoke<void>("web_embed_visible", { label, visible }),
   webEmbedReload: (label: string) => invoke<void>("web_embed_reload", { label }),
@@ -552,6 +660,13 @@ const ERROR_TEXT: Record<string, string> = {
   domain_bad_name: "error.domain_bad_name",
   domain_no_user: "error.domain_no_user",
   domain_taken: "error.domain_taken",
+  master_password_required: "error.master_password_required",
+  protected_file: "error.protected_file",
+  bad_spreadsheet: "error.bad_spreadsheet",
+  device_no_address: "error.device_no_address",
+  device_bad_address: "error.device_bad_address",
+  device_taken: "error.device_taken",
+  file_changed: "error.file_changed",
   invalid_ports: "error.invalid_ports",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
@@ -574,6 +689,7 @@ const DETAILED = /^smb_(?!bad_)/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {
+  if (isAppError(err) && err.code === "device_choice") return { username: err.noUsername ?? false, password: true, choices: err.choices };
   switch (isAppError(err) ? err.code : "") {
     case "login_required":
       return { username: true, password: true };

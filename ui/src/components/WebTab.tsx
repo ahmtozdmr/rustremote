@@ -1,7 +1,8 @@
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, type Target } from "../api";
+import { api, errorText, missingLogin, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
+import PasswordPrompt from "./PasswordPrompt";
 import type { TabStatus } from "./TerminalView";
 
 interface Props {
@@ -12,17 +13,23 @@ interface Props {
   onReconnect: () => void;
   /** Opened in the external browser instead. */
   onExternal: (program: string) => void;
+  /** Tree after the chosen user was saved for the host. */
+  onTree?: (tree: Tree) => void;
 }
 
 /**
  * Embedded web tab: a native child webview positioned over this element.
  * Credentials and auto-login stay in Rust; this component only syncs geometry.
  */
-export default function WebTab({ target, visible, onStatus, onReconnect, onExternal }: Props) {
+export default function WebTab({ target, visible, onStatus, onReconnect, onExternal, onTree }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<string | null>(null);
   const visibleRef = useRef(visible);
   const [error, setError] = useState<string | null>(null);
+  /** The device list has several logins for this page. */
+  const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
+  const login = useRef<TypedLogin | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const bounds = () => {
     const r = hostRef.current?.getBoundingClientRect();
@@ -41,7 +48,7 @@ export default function WebTab({ target, visible, onStatus, onReconnect, onExter
     };
     onStatus("connecting");
     api
-      .webEmbedOpen(target, bounds())
+      .webEmbedOpen(target, bounds(), login.current)
       .then(async (label) => {
         if (disposed) {
           await api.webEmbedClose(label);
@@ -54,7 +61,9 @@ export default function WebTab({ target, visible, onStatus, onReconnect, onExter
       })
       .catch((err) => {
         if (disposed) return;
-        setError(errorText(err));
+        const missing = missingLogin(err);
+        if (missing) setAskLogin(missing);
+        else setError(errorText(err));
         onStatus("error");
       });
 
@@ -72,7 +81,7 @@ export default function WebTab({ target, visible, onStatus, onReconnect, onExter
     };
     // The webview lives as long as the tab; target never changes for a tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     visibleRef.current = visible;
@@ -96,6 +105,18 @@ export default function WebTab({ target, visible, onStatus, onReconnect, onExter
         </button>
       </div>
       <div ref={hostRef} className="flex min-h-0 flex-1 items-center justify-center">
+        {askLogin && (
+          <PasswordPrompt
+            target={target}
+            missing={askLogin}
+            onTree={onTree}
+            onDone={(chosen) => {
+              login.current = chosen;
+              setAskLogin(null);
+              setAttempt((a) => a + 1);
+            }}
+          />
+        )}
         {error && (
           <div className="m-4 max-w-lg space-y-3 rounded-xl border border-red-800 bg-red-950 p-5 text-sm text-red-200">
             <p className="font-semibold">{t("web.failed")}</p>

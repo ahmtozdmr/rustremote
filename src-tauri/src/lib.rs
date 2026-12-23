@@ -12,10 +12,12 @@ mod app_log;
 mod auto_backup;
 mod clipboard_files;
 mod commands;
+mod device_import;
 mod dto;
 mod error;
 mod login;
 mod portable;
+mod secret_clipboard;
 mod session_log;
 mod shell;
 #[cfg(windows)]
@@ -105,6 +107,13 @@ pub fn run() {
             commands::domain::domain_credentials_list,
             commands::domain::domain_credential_save,
             commands::domain::domain_credential_delete,
+            commands::device::device_logins_list,
+            commands::device::device_login_save,
+            commands::device::device_logins_delete,
+            commands::device::device_login_copy_password,
+            commands::device::device_import_read,
+            commands::device::device_import_preview,
+            commands::device::device_import_apply,
             commands::node::defaults_set,
             commands::tree::tree_rename,
             commands::tree::tree_move,

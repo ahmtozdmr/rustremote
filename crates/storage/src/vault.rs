@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::snippet::{Snippet, SnippetLibrary};
-use rustremote_core::{AppSettings, DomainCredential};
+use rustremote_core::{AppSettings, DeviceLogin, DomainCredential};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
 use rustremote_crypto::{
@@ -40,6 +40,21 @@ pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
     CredentialRef(format!("domain:{id}"))
 }
 
+/// Credential prefix of the encrypted entries of the device password list.
+/// The whole entry is encrypted, not only its password: which users exist on
+/// which device is nobody's business either.
+const DEVICE_ENTRY_PREFIX: &str = "device-entry:";
+
+/// Credential holding an entry (address, purpose, user) of the device list.
+fn device_entry_ref(id: Uuid) -> CredentialRef {
+    CredentialRef(format!("{DEVICE_ENTRY_PREFIX}{id}"))
+}
+
+/// Credential holding the password of an entry of the device list.
+fn device_password_ref(id: Uuid) -> CredentialRef {
+    CredentialRef(format!("device:{id}"))
+}
+
 /// Fixed secret used as the master password in passwordless mode. Existing
 /// passwordless vaults were keyed with it, so the text must never change.
 fn passwordless_secret() -> SecretString {
@@ -48,8 +63,9 @@ fn passwordless_secret() -> SecretString {
 
 /// Persistent SQLite repository with an optional unlocked [`MasterKey`].
 ///
-/// Only credential secret blobs are encrypted at rest; node metadata (names,
-/// hosts, settings) is stored as structured JSON/text in SQLite.
+/// Credential secret blobs and the whole device password list are encrypted at
+/// rest; node metadata (names, hosts, settings) is stored as structured
+/// JSON/text in SQLite.
 pub struct Vault {
     conn: Connection,
     key: Option<MasterKey>,
@@ -69,6 +85,8 @@ impl Vault {
         let mut conn = Connection::open(path)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let _mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        // Deleted and replaced secrets are overwritten, not only marked free.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         migrate(&mut conn)?;
         Ok(Self { conn, key: None })
     }
@@ -215,6 +233,12 @@ impl Vault {
         }
         tx.commit()?;
         self.key = Some(new_key);
+        // Copies encrypted with the old key may be left in free pages and in the
+        // write-ahead log; that key is well known when it was the passwordless
+        // one. The new key is in place already, so a failure here is no error.
+        let _ = self
+            .conn
+            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         Ok(())
     }
 
@@ -289,7 +313,8 @@ impl Vault {
 
     /// Switch to passwordless mode: verify `current` and re-key the vault
     /// with the built-in secret. Data stays encrypted at rest, but anyone
-    /// with access to the database file can open it.
+    /// with access to the database file can open it. Refused while the device
+    /// password list has entries.
     pub fn remove_password(&mut self, current: &SecretString) -> Result<()> {
         self.remove_password_with_params(current, KdfParams::generate())
     }
@@ -300,6 +325,9 @@ impl Vault {
         current: &SecretString,
         params: KdfParams,
     ) -> Result<()> {
+        if self.has_device_logins()? {
+            return Err(StorageError::MasterPasswordRequired);
+        }
         self.change_password_with_params(current, &passwordless_secret(), params)?;
         self.set_value(PASSWORDLESS_FLAG, "1")
     }
@@ -380,10 +408,20 @@ impl Vault {
                 });
             }
         }
+        let mut device_logins = Vec::new();
+        for entry in self.device_logins()? {
+            if let Some(secret) = self.device_password(entry.id)? {
+                device_logins.push(crate::backup::BackupDeviceLogin {
+                    entry,
+                    secret: secret.expose().to_owned(),
+                });
+            }
+        }
         Ok(crate::backup::BackupPayload {
             tree,
             credentials,
             domain_credentials,
+            device_logins,
         })
     }
 
@@ -706,6 +744,68 @@ impl Vault {
         Ok(())
     }
 
+    /// Whether the device password list has entries (works while locked).
+    pub fn has_device_logins(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM credentials WHERE id GLOB ?1)",
+            params![format!("{DEVICE_ENTRY_PREFIX}*")],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Entries of the device password list by address, without their passwords
+    /// (requires unlocked vault, unless the list is empty).
+    pub fn device_logins(&self) -> Result<Vec<DeviceLogin>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, secret FROM credentials WHERE id GLOB ?1")?;
+        let rows = stmt.query_map(params![format!("{DEVICE_ENTRY_PREFIX}*")], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        let mut entries: Vec<DeviceLogin> = Vec::new();
+        for row in rows {
+            let (id, blob) = row?;
+            let json = decrypt_secret(self.key()?, &blob, &credential_aad(&id))?;
+            entries.push(serde_json::from_str(json.expose())?);
+        }
+        entries.sort_by_cached_key(|e| (e.address(), e.protocol, e.username.clone()));
+        Ok(entries)
+    }
+
+    /// Password of an entry of the device list (requires unlocked vault).
+    pub fn device_password(&self, id: Uuid) -> Result<Option<SecretString>> {
+        self.get_credential(&device_password_ref(id))
+    }
+
+    /// Store and delete entries of the device password list, all or nothing.
+    /// Without a password an entry keeps the stored one. Refused while the
+    /// vault has no master password: anyone with the file could read the list.
+    pub fn update_device_logins(
+        &mut self,
+        save: &[(DeviceLogin, Option<SecretString>)],
+        delete: &[Uuid],
+    ) -> Result<()> {
+        if !save.is_empty() && self.is_passwordless()? {
+            return Err(StorageError::MasterPasswordRequired);
+        }
+        self.key()?;
+        // Undone when dropped before the commit.
+        let tx = self.conn.unchecked_transaction()?;
+        for id in delete {
+            self.delete_credential(&device_entry_ref(*id))?;
+            self.delete_credential(&device_password_ref(*id))?;
+        }
+        for (entry, password) in save {
+            let json = SecretString::new(serde_json::to_string(entry)?);
+            self.put_credential(&device_entry_ref(entry.id), &json)?;
+            if let Some(password) = password {
+                self.put_credential(&device_password_ref(entry.id), password)?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Replace all stored snippets with `lib`, preserving iteration order.
     pub fn save_snippets(&mut self, lib: &SnippetLibrary) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -925,7 +1025,9 @@ mod tests {
     use rustremote_core::protocol::Protocol;
     use rustremote_core::settings::CredentialRef;
     use rustremote_core::snippet::{Snippet, SnippetLibrary};
-    use rustremote_core::{Connection as ConnData, ConnectionTree, DomainCredential, NodeKind};
+    use rustremote_core::{
+        Connection as ConnData, ConnectionTree, DeviceLogin, DomainCredential, NodeKind,
+    };
     use rustremote_crypto::{CryptoError, KdfParams, MasterKey, SecretString};
     use uuid::Uuid;
 
@@ -994,6 +1096,106 @@ mod tests {
         ));
         vault.unlock_with_key(saved_key).expect("unlock with key");
         assert!(vault.is_unlocked());
+    }
+
+    fn device(ip: &str, user: &str) -> DeviceLogin {
+        DeviceLogin::checked(Uuid::new_v4(), ip, "", None, user).expect("valid entry")
+    }
+
+    #[test]
+    fn device_logins_are_encrypted_and_follow_the_master_password() {
+        let dir = std::env::temp_dir().join(format!("rr-device-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("vault.db");
+        let mut vault = Vault::open(&path).expect("open");
+        let pw = SecretString::new("master-pw");
+        vault
+            .initialize_with_params(&pw, test_kdf_params())
+            .expect("init");
+        let (a, b) = (
+            device("192.0.2.77", "oper-user"),
+            device("192.0.2.9", "root"),
+        );
+        let secret = |s: &str| Some(SecretString::new(s));
+        vault
+            .update_device_logins(
+                &[
+                    (a.clone(), secret("gizli-1")),
+                    (b.clone(), secret("gizli-2")),
+                ],
+                &[],
+            )
+            .expect("save");
+        assert_eq!(vault.device_logins().expect("list"), [b.clone(), a.clone()]);
+
+        // Neither the passwords nor who can log in where is readable on disk.
+        let on_disk = || {
+            let mut bytes = Vec::new();
+            for entry in std::fs::read_dir(&dir).expect("dir") {
+                bytes.extend(std::fs::read(entry.expect("entry").path()).expect("file"));
+            }
+            bytes
+        };
+        let contains = |text: &str| on_disk().windows(text.len()).any(|w| w == text.as_bytes());
+        assert!(contains("device-entry:"));
+        for text in ["gizli-1", "oper-user", "192.0.2.77"] {
+            assert!(!contains(text), "{text} is in the file");
+        }
+
+        // A new master password re-encrypts the list.
+        let new = SecretString::new("new-master");
+        vault
+            .change_password_with_params(&pw, &new, test_kdf_params())
+            .expect("change");
+        vault.lock();
+        assert!(matches!(vault.device_logins(), Err(StorageError::Locked)));
+        vault.unlock(&new).expect("unlock");
+        let read = |vault: &Vault, id| {
+            let secret = vault.device_password(id).expect("read");
+            secret.map(|s| s.expose().to_owned())
+        };
+        assert_eq!(read(&vault, a.id).as_deref(), Some("gizli-1"));
+
+        // Saving without a password keeps it; deleting removes both parts.
+        let mut renamed = a.clone();
+        renamed.username = "ops".into();
+        vault
+            .update_device_logins(&[(renamed.clone(), None)], &[b.id])
+            .expect("update");
+        assert_eq!(vault.device_logins().expect("list"), [renamed]);
+        assert_eq!(read(&vault, a.id).as_deref(), Some("gizli-1"));
+        assert_eq!(read(&vault, b.id), None);
+        assert_eq!(vault.list_credential_refs().expect("refs").len(), 2);
+        drop(vault);
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn device_logins_need_a_master_password() {
+        let mut vault = Vault::open_in_memory().expect("open");
+        assert!(vault.device_logins().expect("empty").is_empty());
+        vault
+            .initialize_passwordless_with_params(test_kdf_params())
+            .expect("init");
+        let entry = (device("192.0.2.5", "root"), Some(SecretString::new("x")));
+        let refused = vault.update_device_logins(std::slice::from_ref(&entry), &[]);
+        assert!(matches!(refused, Err(StorageError::MasterPasswordRequired)));
+        assert!(!vault.has_device_logins().expect("none"));
+
+        let pw = SecretString::new("master-pw");
+        vault
+            .set_password_from_passwordless_with_params(&pw, test_kdf_params())
+            .expect("set");
+        vault.update_device_logins(&[entry], &[]).expect("save");
+        // Going back is only possible without the list.
+        let refused = vault.remove_password_with_params(&pw, test_kdf_params());
+        assert!(matches!(refused, Err(StorageError::MasterPasswordRequired)));
+        assert!(!vault.is_passwordless().expect("flag"));
+        let id = vault.device_logins().expect("list")[0].id;
+        vault.update_device_logins(&[], &[id]).expect("delete");
+        vault
+            .remove_password_with_params(&pw, test_kdf_params())
+            .expect("remove");
     }
 
     #[test]

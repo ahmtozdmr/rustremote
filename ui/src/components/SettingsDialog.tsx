@@ -8,6 +8,7 @@ import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
 import FontPicker from "./FontPicker";
 import BackupSection from "./BackupSection";
+import DevicePasswords from "./DevicePasswords";
 import DomainCredentials from "./DomainCredentials";
 import { Check, input, Row } from "./settingsForm";
 import {
@@ -36,11 +37,12 @@ interface Props {
   onClose: () => void;
 }
 
-type Section = "general" | "credentials" | "terminal" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
+type Section = "general" | "credentials" | "devices" | "terminal" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
 
 const SECTIONS: [Section, string][] = [
   ["general", "settings.section.general"],
   ["credentials", "settings.section.credentials"],
+  ["devices", "settings.section.devices"],
   ["terminal", "settings.section.terminal"],
   ["logging", "settings.section.logging"],
   ["sftp", "settings.section.sftp"],
@@ -236,6 +238,14 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
     }
   }
 
+  /** Hosts may log in with another entry now. */
+  function reloadTree() {
+    void api
+      .treeLoad()
+      .then(onTree)
+      .catch((err) => setError(errorText(err)));
+  }
+
   const fixed = typeof resolution === "object" ? resolution.fixed : null;
 
   return (
@@ -362,9 +372,10 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                     </button>
                   )}
                 </Row>
-                <DomainCredentials onChanged={() => void api.treeLoad().then(onTree).catch((err) => setError(errorText(err)))} />
+                <DomainCredentials onChanged={reloadTree} />
               </>
             )}
+            {section === "devices" && <DevicePasswords onChanged={reloadTree} onSecurity={() => setSection("security")} />}
             {section === "terminal" && (
               <>
                 <Row label={t("settings.font")} hint={t("settings.font.hint")}>

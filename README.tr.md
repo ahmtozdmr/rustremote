@@ -88,6 +88,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
 - Domain kimlikleri: istediğiniz kadar Windows domaini için birer kullanıcı ve parola. Kendi parolası olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir. Hangi bilgiyle girileceği Özellikler panelinde görünür.
+- Cihaz şifreleri: `IP, host adı, kullanıcı, şifre` satırlarını Excel veya CSV'den içe aktarın. Kendi parolası olmayan host, adresi birebir aynı olan satırı kullanır; birden çok kullanıcı varsa siz seçersiniz, şifreler sırayla denenmez. Adres ve kullanıcılar dahil listenin tamamı şifrelidir ve ana şifre gerektirir.
 - Eksik kullanıcı adı veya parola: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
 - Durum çubuğu: bağlantı süresi, TCP gecikmesi, RDP çözünürlüğü, SFTP desteği.
 - Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.

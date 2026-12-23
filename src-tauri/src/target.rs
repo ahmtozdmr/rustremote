@@ -2,9 +2,10 @@
 //! resolved into everything a protocol needs (secrets included).
 
 use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
-use rustremote_core::{NodeKind, Protocol, ResolvedSettings};
+use rustremote_core::{DeviceLogin, NodeKind, Protocol, ResolvedSettings};
 use rustremote_storage::Vault;
 use serde::Deserialize;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::commands::tree::parse_id;
@@ -43,6 +44,9 @@ pub struct TypedLogin {
     pub username: Option<String>,
     /// Password, if it was asked for.
     pub password: Option<String>,
+    /// Entry of the device password list chosen instead of typing.
+    #[serde(default)]
+    pub device: Option<Uuid>,
 }
 
 /// Fully resolved endpoint.
@@ -77,6 +81,8 @@ pub struct Endpoint {
     pub web_ignore_cert_errors: bool,
     /// Fill the login form of embedded web tabs.
     pub web_auto_login: bool,
+    /// Entries of the device list to choose from; see [`Login::choices`].
+    pub choices: Vec<DeviceLogin>,
 }
 
 impl Endpoint {
@@ -92,7 +98,10 @@ impl Endpoint {
 
     /// Fill what is missing from the login typed at the prompt.
     pub fn complete(&mut self, typed: Option<TypedLogin>) {
-        let Some(TypedLogin { username, password }) = typed else {
+        let Some(TypedLogin {
+            username, password, ..
+        }) = typed
+        else {
             return;
         };
         let password = password.map(Zeroizing::new);
@@ -107,7 +116,10 @@ impl Endpoint {
 
 fn from_login(login: Login, host: String, port: u16) -> Endpoint {
     let Login {
-        resolved, password, ..
+        resolved,
+        password,
+        choices,
+        ..
     } = login;
     Endpoint {
         protocol: resolved.protocol,
@@ -125,11 +137,43 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         web_engine: resolved.web_engine,
         web_ignore_cert_errors: resolved.web_ignore_cert_errors,
         web_auto_login: resolved.web_auto_login,
+        choices,
     }
+}
+
+/// Resolve a target and complete it with what the person typed or chose. Fails
+/// with [`AppError::DeviceChoice`] while the device list needs a choice.
+pub fn resolve_with(
+    vault: &Vault,
+    target: TargetDto,
+    typed: Option<TypedLogin>,
+) -> AppResult<Endpoint> {
+    let chosen = typed.as_ref().and_then(|typed| typed.device);
+    let mut endpoint = resolve_chosen(vault, target, chosen)?;
+    endpoint.complete(typed);
+    if endpoint.no_password() && !endpoint.choices.is_empty() {
+        return Err(AppError::DeviceChoice {
+            no_username: endpoint.no_username(),
+            choices: std::mem::take(&mut endpoint.choices),
+        });
+    }
+    Ok(endpoint)
 }
 
 /// Resolve a target against the vault (must be unlocked for stored passwords).
 pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
+    resolve_chosen(vault, target, None)
+}
+
+fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> AppResult<Endpoint> {
+    // Only an entry offered for this very address can be chosen.
+    let choose = |mut login: Login| -> AppResult<Login> {
+        let entry = login.choices.iter().find(|e| Some(e.id) == chosen).cloned();
+        if let Some(entry) = entry {
+            login.take_device(vault, &entry)?;
+        }
+        Ok(login)
+    };
     let tree = vault.load_tree()?;
     match target {
         TargetDto::Node { id } => {
@@ -140,7 +184,7 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
             let NodeKind::Connection(conn) = &node.kind else {
                 return Err(AppError::Invalid("node is a folder".into()));
             };
-            let login = node_login(vault, &tree, id)?;
+            let login = choose(node_login(vault, &tree, id)?)?;
             let port = conn.effective_port(login.resolved.protocol);
             Ok(from_login(login, conn.host.clone(), port))
         }
@@ -165,6 +209,7 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
             let username = username.as_deref().map(str::trim).filter(|u| !u.is_empty());
             let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
             let login = adhoc_login(vault, &tree, resolved, &host, username, password)?;
+            let login = choose(login)?;
             Ok(from_login(login, host, port))
         }
     }
@@ -191,6 +236,7 @@ mod tests {
             Some(TypedLogin {
                 username: Some(" alice ".into()),
                 password: Some("pw".into()),
+                device: None,
             })
         };
         let mut ep = adhoc(None);
@@ -206,6 +252,62 @@ mod tests {
     use rustremote_core::settings::{CredentialRef, Settings};
     use rustremote_core::{Connection, ConnectionTree, Inheritable};
     use rustremote_crypto::SecretString;
+
+    #[test]
+    fn a_device_login_is_chosen_only_for_its_own_address() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let mut add = |ip: &str, user: &str| {
+            let entry = DeviceLogin::checked(Uuid::new_v4(), ip, "", None, user).unwrap();
+            let id = entry.id;
+            let password = SecretString::new(format!("{user}-pw"));
+            vault
+                .update_device_logins(&[(entry, Some(password))], &[])
+                .unwrap();
+            id
+        };
+        let (a, _) = (add("192.0.2.5", "a"), add("192.0.2.5", "b"));
+        let foreign = add("192.0.2.6", "c");
+        let open = |typed: Option<TypedLogin>| {
+            let target = TargetDto::Adhoc {
+                protocol: Protocol::Ssh,
+                host: "192.0.2.5".into(),
+                port: None,
+                username: None,
+                password: None,
+            };
+            resolve_with(&vault, target, typed).map(|ep| {
+                let password = ep.password.map(|p| p.to_string());
+                (
+                    ep.username.unwrap_or_default(),
+                    password.unwrap_or_default(),
+                )
+            })
+        };
+        let device = |id| {
+            Some(TypedLogin {
+                device: Some(id),
+                ..TypedLogin::default()
+            })
+        };
+        let users = |result: AppResult<_>| match result {
+            Err(AppError::DeviceChoice {
+                choices,
+                no_username: true,
+            }) => choices.into_iter().map(|e| e.username).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        assert_eq!(users(open(None)), ["a", "b"]);
+        assert_eq!(open(device(a)).unwrap(), ("a".into(), "a-pw".into()));
+        assert_eq!(users(open(device(foreign))), ["a", "b"]);
+        // Something else can still be typed.
+        let typed = TypedLogin {
+            username: Some("d".into()),
+            password: Some("typed".into()),
+            device: None,
+        };
+        assert_eq!(open(Some(typed)).unwrap(), ("d".into(), "typed".into()));
+    }
 
     #[test]
     fn empty_imported_credentials_fall_back_to_defaults() {

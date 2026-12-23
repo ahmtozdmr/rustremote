@@ -1,13 +1,16 @@
 //! Which user, domain and password a saved connection logs in with.
 //!
-//! Order: the connection's own password, the nearest folder's, for RDP the
-//! domain list (Settings > Default credentials), then the tree defaults.
+//! Order: the connection's own password, the device password list, the nearest
+//! folder's, for RDP the domain list (Settings > Default credentials), then the
+//! tree defaults.
 
+use rustremote_core::device_passwords::{find_device_login, DeviceMatch};
 use rustremote_core::domain_credentials::{find_domain_credential, DomainMatch};
 use rustremote_core::protocol::SshAuthMethod;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
-    ConnectionTree, Inheritable, NodeId, NodeKind, Protocol, ResolvedSettings, Settings,
+    ConnectionTree, DeviceLogin, Inheritable, NodeId, NodeKind, Protocol, ResolvedSettings,
+    Settings,
 };
 use rustremote_storage::Vault;
 use serde::Serialize;
@@ -21,6 +24,8 @@ use crate::error::{AppError, AppResult};
 pub enum PasswordSource {
     /// Set on the connection itself.
     Own,
+    /// Entry of the device password list for this address.
+    Device(String),
     /// Inherited from the named folder.
     Folder(String),
     /// Entry of the domain list with this name.
@@ -49,6 +54,39 @@ pub struct Login {
     pub source: Option<PasswordSource>,
     /// Set when no own or folder password applies and the list has none either.
     pub miss: Option<DomainMiss>,
+    /// Entries of the device list for this address when it cannot decide: there
+    /// are several users, or only others than the one set on the connection.
+    pub choices: Vec<DeviceLogin>,
+}
+
+impl Login {
+    fn new(resolved: ResolvedSettings) -> Self {
+        Self {
+            resolved,
+            password: None,
+            source: None,
+            miss: None,
+            choices: Vec::new(),
+        }
+    }
+
+    /// Log in with `entry` of the device list: its user and its password.
+    pub fn take_device(&mut self, vault: &Vault, entry: &DeviceLogin) -> AppResult<()> {
+        let Some(password) = vault.device_password(entry.id)? else {
+            return Ok(());
+        };
+        self.password = Some(Zeroizing::new(password.expose().to_owned()));
+        self.source = Some(PasswordSource::Device(entry.address().to_string()));
+        self.choices.clear();
+        if !entry.username.is_empty() {
+            if entry.username.contains(['\\', '@']) {
+                // The user name says where the account is.
+                self.resolved.domain = None;
+            }
+            self.resolved.username = Some(entry.username.clone());
+        }
+        Ok(())
+    }
 }
 
 fn blank(value: &Option<String>) -> bool {
@@ -60,6 +98,54 @@ fn secret(vault: &Vault, cref: &CredentialRef) -> AppResult<Option<Zeroizing<Str
         .get_credential(cref)?
         .filter(|s| !s.expose().is_empty())
         .map(|s| Zeroizing::new(s.expose().to_owned())))
+}
+
+fn uses_key(resolved: &ResolvedSettings) -> bool {
+    matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. })
+        && matches!(resolved.protocol, Protocol::Ssh | Protocol::Sftp)
+}
+
+/// Fill a login without a password from the device password list. `username` and
+/// `domain` are those of the connection and its folders. Returns whether the
+/// search is over: the login is complete, or the person has to choose.
+fn apply_device(
+    vault: &Vault,
+    tree: &ConnectionTree,
+    login: &mut Login,
+    domain: Option<&str>,
+    username: Option<&str>,
+    host: &str,
+) -> AppResult<bool> {
+    // The password of a device is no passphrase of a key file.
+    if login.password.is_some() || uses_key(&login.resolved) {
+        return Ok(false);
+    }
+    let entries = vault.device_logins()?;
+    match find_device_login(&entries, host, login.resolved.protocol, username) {
+        DeviceMatch::None => Ok(false),
+        DeviceMatch::Found(entry) => {
+            // A default domain does not belong to the account of a device.
+            login.resolved.domain = domain.map(str::to_owned);
+            login.take_device(vault, entry)?;
+            if blank(&login.resolved.username) {
+                // The device only has a password.
+                let mut defaults = ResolvedSettings::default();
+                defaults.apply(tree.defaults());
+                login.resolved.username = defaults.username;
+            }
+            Ok(login.password.is_some())
+        }
+        DeviceMatch::Choose(found) => {
+            login.choices = found.into_iter().cloned().collect();
+            login.resolved.username = None;
+            login.resolved.domain = domain.map(str::to_owned);
+            Ok(true)
+        }
+        DeviceMatch::OtherUser(found) => {
+            login.choices = found.into_iter().cloned().collect();
+            Ok(false)
+        }
+    }
 }
 
 /// Fill an RDP login without a password from the domain list.
@@ -99,9 +185,10 @@ fn apply_domain(
 /// (Settings > Default credentials), like mRemoteNG's default credentials.
 /// Covers hosts that store an explicit empty value (e.g. imported ones), which
 /// normal inheritance does not replace. Key-file passphrases are left alone,
-/// and so is a login from the domain list.
+/// and so is a login from the domain or the device list.
 fn apply_defaults(vault: &Vault, tree: &ConnectionTree, login: &mut Login) -> AppResult<()> {
     if matches!(login.source, Some(PasswordSource::Domain(_))) {
+        login.choices.clear();
         return Ok(());
     }
     let mut defaults = ResolvedSettings::default();
@@ -113,13 +200,14 @@ fn apply_defaults(vault: &Vault, tree: &ConnectionTree, login: &mut Login) -> Ap
     if blank(&resolved.domain) && !blank(&defaults.domain) {
         resolved.domain = defaults.domain.clone();
     }
-    let uses_key = matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. })
-        && matches!(resolved.protocol, Protocol::Ssh | Protocol::Sftp);
-    if login.password.is_none() && !uses_key {
+    if login.password.is_none() && !uses_key(resolved) {
         if let Some(cref) = &defaults.credential {
             login.password = secret(vault, cref)?;
             login.source = login.password.as_ref().map(|_| PasswordSource::Defaults);
         }
+    }
+    if login.password.is_some() {
+        login.choices.clear();
     }
     Ok(())
 }
@@ -140,23 +228,11 @@ pub fn node_login(vault: &Vault, tree: &ConnectionTree, id: NodeId) -> AppResult
             layers.push((Some(&folder.name), folder.settings()));
         }
     }
-    let mut login = Login {
-        resolved: tree.resolve_settings(id)?,
-        password: None,
-        source: None,
-        miss: None,
-    };
+    let mut login = Login::new(tree.resolve_settings(id)?);
     let stored = layers.iter().find_map(|(folder, s)| match &s.credential {
         Inheritable::Value(cref) => Some((*folder, cref.as_ref())),
         Inheritable::Inherit => None,
     });
-    if let Some((folder, Some(cref))) = stored {
-        login.password = secret(vault, cref)?;
-        login.source = login.password.as_ref().map(|_| match folder {
-            Some(name) => PasswordSource::Folder(name.to_owned()),
-            None => PasswordSource::Own,
-        });
-    }
     // Imported hosts store empty fields; those do not hide the folder's value.
     let nearest = |field: fn(&Settings) -> &Inheritable<Option<String>>| {
         layers.iter().find_map(|(_, s)| match field(s) {
@@ -165,6 +241,18 @@ pub fn node_login(vault: &Vault, tree: &ConnectionTree, id: NodeId) -> AppResult
         })
     };
     let (domain, username) = (nearest(|s| &s.domain), nearest(|s| &s.username));
+    if let Some((None, Some(cref))) = stored {
+        login.password = secret(vault, cref)?;
+        login.source = login.password.as_ref().map(|_| PasswordSource::Own);
+    }
+    if apply_device(vault, tree, &mut login, domain, username, &conn.host)? {
+        return Ok(login);
+    }
+    if let Some((Some(folder), Some(cref))) = stored {
+        login.password = secret(vault, cref)?;
+        let source = PasswordSource::Folder(folder.to_owned());
+        login.source = login.password.as_ref().map(|_| source);
+    }
     apply_domain(vault, &mut login, domain, username, &conn.host)?;
     apply_defaults(vault, tree, &mut login)?;
     Ok(login)
@@ -182,12 +270,12 @@ pub fn adhoc_login(
     if let Some(user) = username {
         resolved.username = Some(user.to_owned());
     }
-    let mut login = Login {
-        resolved,
-        source: password.as_ref().map(|_| PasswordSource::Own),
-        password,
-        miss: None,
-    };
+    let mut login = Login::new(resolved);
+    login.source = password.as_ref().map(|_| PasswordSource::Own);
+    login.password = password;
+    if apply_device(vault, tree, &mut login, None, username, host)? {
+        return Ok(login);
+    }
     apply_domain(vault, &mut login, None, username, host)?;
     apply_defaults(vault, tree, &mut login)?;
     Ok(login)
@@ -196,6 +284,7 @@ pub fn adhoc_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustremote_core::device_passwords::LoginProtocol;
     use rustremote_core::{Connection, DomainCredential};
     use rustremote_crypto::SecretString;
     use uuid::Uuid;
@@ -304,6 +393,86 @@ mod tests {
         // Not RDP: a domain password is never sent, the defaults are.
         f.set(host).protocol = Inheritable::Value(Protocol::Vnc);
         assert_eq!(f.login(), "GENEL\\root:defaults-pw Some(Defaults) None");
+    }
+
+    impl Fixture {
+        /// Add `user` with password `<user>-pw` to the device list.
+        fn device(&mut self, ip: &str, protocol: Option<LoginProtocol>, user: &str) -> Uuid {
+            let entry = DeviceLogin::checked(Uuid::new_v4(), ip, "", protocol, user).unwrap();
+            let id = entry.id;
+            let password = SecretString::new(format!("{user}-pw"));
+            self.vault
+                .update_device_logins(&[(entry, Some(password))], &[])
+                .unwrap();
+            id
+        }
+    }
+
+    #[test]
+    fn the_device_list_goes_between_own_and_folder_password() {
+        let mut f = Fixture::new("192.0.2.7");
+        let (folder, host) = (f.folder, f.host);
+        f.set(folder).credential = f.password("folder");
+        f.tree.defaults_mut().username = text("root");
+        f.tree.defaults_mut().domain = text("GENEL");
+        f.device("192.0.2.70", None, "other");
+        assert_eq!(
+            f.login(),
+            "GENEL\\root:folder-pw Some(Folder(\"Bank\")) None"
+        );
+        // The user comes with the password, the default domain does not.
+        f.device("192.0.2.7", None, "Administrator");
+        assert_eq!(
+            f.login(),
+            "\\Administrator:Administrator-pw Some(Device(\"192.0.2.7\")) None"
+        );
+        f.set(host).credential = f.password("own");
+        assert_eq!(f.login(), "GENEL\\root:own-pw Some(Own) None");
+
+        // A key file never gets the password of the device as its passphrase.
+        f.set(host).credential = Inheritable::Inherit;
+        f.set(host).protocol = Inheritable::Value(Protocol::Ssh);
+        f.set(host).ssh_auth = Inheritable::Value(SshAuthMethod::PrivateKey {
+            path: "id_ed25519".into(),
+        });
+        assert_eq!(
+            f.login(),
+            "GENEL\\root:folder-pw Some(Folder(\"Bank\")) None"
+        );
+    }
+
+    #[test]
+    fn with_several_users_no_password_is_picked() {
+        let mut f = Fixture::new("192.0.2.7");
+        let (folder, host) = (f.folder, f.host);
+        f.set(folder).credential = f.password("folder");
+        f.tree.defaults_mut().username = text("root");
+        f.device("192.0.2.7", Some(LoginProtocol::Rdp), "a");
+        let b = f.device("192.0.2.7", Some(LoginProtocol::Rdp), "b");
+        f.device("192.0.2.7", Some(LoginProtocol::Web), "web");
+        let users = |f: &Fixture| {
+            let login = node_login(&f.vault, &f.tree, f.host).unwrap();
+            let users: Vec<_> = login.choices.into_iter().map(|e| e.username).collect();
+            users.join(",")
+        };
+        assert_eq!(f.login(), "\\: None None");
+        assert_eq!(users(&f), "a,b");
+        // The choice is kept as the user of the connection.
+        f.set(host).username = text("b");
+        assert_eq!(f.login(), "\\b:b-pw Some(Device(\"192.0.2.7\")) None");
+        assert_eq!(users(&f), "");
+        // Another user: the search goes on, and the list is offered at the end.
+        f.set(host).username = text("c");
+        assert_eq!(f.login(), "\\c:folder-pw Some(Folder(\"Bank\")) None");
+        assert_eq!(users(&f), "");
+        f.set(folder).credential = Inheritable::Inherit;
+        assert_eq!(users(&f), "a,b");
+        // An entry whose password is gone is not used.
+        f.set(host).username = text("b");
+        f.vault
+            .delete_credential(&CredentialRef(format!("device:{b}")))
+            .unwrap();
+        assert_eq!(f.login(), "\\b: None None");
     }
 
     #[test]

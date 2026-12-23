@@ -4,7 +4,7 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
-use rustremote_core::{ConnectionTree, DomainCredential};
+use rustremote_core::{ConnectionTree, DeviceLogin, DomainCredential};
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -39,6 +39,30 @@ impl std::fmt::Debug for BackupCredential {
     }
 }
 
+/// One entry of the device password list inside a backup.
+#[derive(Serialize, Deserialize)]
+pub struct BackupDeviceLogin {
+    /// Address, purpose and user.
+    pub entry: DeviceLogin,
+    /// Plaintext password (zeroized on drop).
+    pub secret: String,
+}
+
+impl Drop for BackupDeviceLogin {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
+impl std::fmt::Debug for BackupDeviceLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackupDeviceLogin")
+            .field("entry", &self.entry)
+            .field("secret", &"***")
+            .finish()
+    }
+}
+
 /// Everything a backup restores: tree (folders, connections, inherited
 /// settings, icons, defaults) and the credentials it references.
 #[derive(Debug, Serialize, Deserialize)]
@@ -50,6 +74,9 @@ pub struct BackupPayload {
     /// Domain logins; their passwords are in `credentials`. Missing in old files.
     #[serde(default)]
     pub domain_credentials: Vec<DomainCredential>,
+    /// Device password list. Missing in old files.
+    #[serde(default)]
+    pub device_logins: Vec<BackupDeviceLogin>,
 }
 
 impl BackupPayload {
@@ -148,6 +175,7 @@ mod tests {
                 secret: "p@ss".into(),
             }],
             domain_credentials: Vec::new(),
+            device_logins: Vec::new(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

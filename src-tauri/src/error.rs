@@ -1,7 +1,9 @@
 //! IPC-facing error type. Messages never include secret material.
 
+use rustremote_core::device_passwords::DeviceLoginError;
 use rustremote_core::domain_credentials::DomainEntryError;
 use rustremote_core::smb::{SmbError, SmbFailure};
+use rustremote_core::DeviceLogin;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -58,6 +60,21 @@ pub enum AppError {
     /// Neither a user name nor a password is stored (the UI asks for both).
     #[error("no user name and password are stored for this host")]
     LoginRequired,
+    /// The device password list has several logins for this address, or only
+    /// logins of other users (the UI lets the person choose).
+    #[error("the device list has several logins for this host")]
+    DeviceChoice {
+        /// What there is to choose from; carries no passwords.
+        choices: Vec<DeviceLogin>,
+        /// The connection has no user name of its own either.
+        no_username: bool,
+    },
+    /// An entry of the device password list cannot be stored as typed.
+    #[error(transparent)]
+    DeviceEntry(#[from] DeviceLoginError),
+    /// The file changed between the preview and the import.
+    #[error("the file was changed in the meantime")]
+    FileChanged,
     /// No session with the requested identifier exists.
     #[error("session not found")]
     SessionNotFound,
@@ -101,11 +118,16 @@ impl AppError {
     fn code(&self) -> &'static str {
         match self {
             Self::Storage(rustremote_storage::StorageError::WrongPassword) => "wrong_password",
+            Self::Storage(rustremote_storage::StorageError::MasterPasswordRequired) => {
+                "master_password_required"
+            }
             Self::Storage(_) => "storage",
             Self::Core(_) => "core",
             Self::Import(rustremote_importer::ImportError::WrongPassword) => {
                 "import_wrong_password"
             }
+            Self::Import(rustremote_importer::ImportError::ProtectedFile) => "protected_file",
+            Self::Import(rustremote_importer::ImportError::Spreadsheet) => "bad_spreadsheet",
             Self::Import(_) => "import",
             Self::Rdp(rustremote_proto_rdp::ProtoRdpError::TlsHandshakeRefused(_)) => {
                 "rdp_legacy_tls"
@@ -125,6 +147,11 @@ impl AppError {
             Self::PasswordRequired => "password_required",
             Self::UsernameRequired => "username_required",
             Self::LoginRequired => "login_required",
+            Self::DeviceChoice { .. } => "device_choice",
+            Self::DeviceEntry(DeviceLoginError::NoAddress) => "device_no_address",
+            Self::DeviceEntry(DeviceLoginError::BadAddress(_)) => "device_bad_address",
+            Self::DeviceEntry(DeviceLoginError::Taken(_)) => "device_taken",
+            Self::FileChanged => "file_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",
             Self::Join => "internal",
@@ -152,7 +179,7 @@ impl AppError {
     }
 }
 
-/// Serialized as `{ code, message, host?, port?, fingerprint? }`.
+/// Serialized as `{ code, message, host?, port?, fingerprint?, choices?, noUsername? }`.
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         // Every error the UI gets passes here once, so the app log has it too.
@@ -160,9 +187,22 @@ impl Serialize for AppError {
         if self.code() != "cancelled" {
             tracing::warn!("command failed [{}]: {self}", self.code());
         }
-        let mut st = serializer.serialize_struct("AppError", 5)?;
+        let mut st = serializer.serialize_struct("AppError", 7)?;
         st.serialize_field("code", self.code())?;
         st.serialize_field("message", &self.to_string())?;
+        match self {
+            Self::DeviceChoice {
+                choices,
+                no_username,
+            } => {
+                st.serialize_field("choices", choices)?;
+                st.serialize_field("noUsername", no_username)?;
+            }
+            _ => {
+                st.skip_field("choices")?;
+                st.skip_field("noUsername")?;
+            }
+        }
         match self {
             Self::HostKeyUnknown {
                 host,

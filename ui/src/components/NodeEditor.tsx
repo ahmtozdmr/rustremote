@@ -156,18 +156,21 @@ function Toggle({ value, onChange, text }: { value: boolean; onChange: (v: boole
 
 /** What the saved connection logs in with, and why a domain login does not apply. */
 function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
-  const { source, miss } = login;
+  const { source, miss, choices } = login;
   const from =
-    source?.kind === "folder" || source?.kind === "domain"
-      ? t(source.kind === "folder" ? "login.folder" : "login.domain", { name: source.name })
+    source?.kind === "folder" || source?.kind === "domain" || source?.kind === "device"
+      ? t(source.kind === "folder" ? "login.folder" : source.kind === "domain" ? "login.domain" : "login.device", { name: source.name })
       : t(source ? (source.kind === "own" ? "login.own" : "login.defaults") : "login.none");
   const name = loginName(login);
   return (
     <div className="space-y-0.5 pl-2.5 text-[11px] text-slate-500">
       <p>
         {t("login.uses")} {name && <span className="font-mono text-slate-300">{name}</span>} {name && "· "}
-        <span className={source?.kind === "domain" ? "text-emerald-400" : "text-slate-300"}>{from}</span>
+        <span className={source?.kind === "domain" || source?.kind === "device" ? "text-emerald-400" : "text-slate-300"}>{from}</span>
       </p>
+      {choices.length > 0 && (
+        <p className="text-amber-400">{t(name ? "login.device_other" : "login.device_choose", { users: choices.map((user) => user || t("devices.no_user")).join(", ") })}</p>
+      )}
       {miss && <p className="text-amber-400">{t(miss.kind === "noEntry" ? "login.no_entry" : "login.other_user", { domain: miss.domain })}</p>}
     </div>
   );
@@ -470,6 +473,8 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                   pwInherit
                     ? detail.login?.source?.kind === "domain"
                       ? "editor.pw_domain"
+                      : detail.login?.source?.kind === "device"
+                      ? "editor.pw_device"
                       : inh.credential
                       ? "editor.pw_inherited"
                       : "editor.pw_none"
@@ -506,7 +511,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 />
               </Row>
             )}
-            {detail.login && protocol === "rdp" && <LoginNote login={detail.login} />}
+            {detail.login && (protocol === "rdp" || detail.login.source?.kind === "device" || detail.login.choices.length > 0) && <LoginNote login={detail.login} />}
 
             {show("rdp") && (
               <Field<string | null> label={t("editor.domain")} value={s.domain} inherited={inh.domain} fallback={""} onChange={set("domain")}>

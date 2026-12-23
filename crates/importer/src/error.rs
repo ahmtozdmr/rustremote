@@ -32,6 +32,14 @@ pub enum ImportError {
     #[error("csv error: {0}")]
     Csv(String),
 
+    /// The Excel file is encrypted with a password.
+    #[error("the Excel file is protected with a password")]
+    ProtectedFile,
+
+    /// The Excel file cannot be read, or has no table.
+    #[error("the Excel file could not be read")]
+    Spreadsheet,
+
     /// Tree construction failed while applying imported nodes.
     #[error("core tree error: {0}")]
     Core(#[from] CoreError),

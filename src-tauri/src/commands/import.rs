@@ -3,9 +3,13 @@
 use std::collections::HashMap;
 
 use rustremote_core::settings::CredentialRef;
-use rustremote_core::{ConnectionTree, DomainCredential, Inheritable, NodeId, NodeKind, Settings};
+use rustremote_core::{
+    ConnectionTree, DeviceLogin, DomainCredential, Inheritable, NodeId, NodeKind, Settings,
+};
 use rustremote_crypto::SecretString;
-use rustremote_importer::{export_csv, import_confcons, import_csv, ImportResult, CSV_TEMPLATE};
+use rustremote_importer::{
+    decode_text, export_csv, import_confcons, import_csv, ImportResult, CSV_TEMPLATE,
+};
 use rustremote_storage::backup::{open_backup, seal_backup, BackupPayload};
 use serde::Serialize;
 use tauri::State;
@@ -195,24 +199,7 @@ fn read_text(path: &str) -> AppResult<String> {
         return Err(AppError::Invalid("file is too large".into()));
     }
     let bytes = std::fs::read(path).map_err(|err| AppError::Io(err.to_string()))?;
-    // Excel on Turkish Windows often saves CSV as Windows-1254; fall back to Latin-ish decoding.
-    Ok(match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(err) => err.into_bytes().iter().map(|&b| cp1254(b)).collect(),
-    })
-}
-
-/// Windows-1254 (Turkish) byte to char for the bytes that differ from Latin-1.
-fn cp1254(b: u8) -> char {
-    match b {
-        0xD0 => 'Ğ',
-        0xDD => 'İ',
-        0xDE => 'Ş',
-        0xF0 => 'ğ',
-        0xFD => 'ı',
-        0xFE => 'ş',
-        _ => char::from(b),
-    }
+    Ok(decode_text(&Zeroizing::new(bytes)))
 }
 
 /// Dry-run summary of a CSV file (nothing is written).
@@ -399,6 +386,7 @@ fn restore_backup(
             report.credentials += 1;
         }
     }
+    restore_device_logins(vault, payload, &mut report)?;
     let mut refs: HashMap<String, CredentialRef> = HashMap::new();
     for cred in &payload.credentials {
         if payload.is_domain_password(cred) {
@@ -424,6 +412,40 @@ fn restore_backup(
     )?;
     vault.save_tree(&tree)?;
     Ok(report)
+}
+
+/// Add the device passwords of a backup. Entries that exist here are kept.
+fn restore_device_logins(
+    vault: &mut rustremote_storage::Vault,
+    payload: &BackupPayload,
+    report: &mut ImportReport,
+) -> AppResult<()> {
+    if payload.device_logins.is_empty() {
+        return Ok(());
+    }
+    if vault.is_passwordless()? {
+        report.warnings.push(format!(
+            "{} cihaz şifresi geri yüklenmedi: önce Ayarlar > Güvenlik altında ana şifre belirleyin",
+            payload.device_logins.len()
+        ));
+        return Ok(());
+    }
+    let known: Vec<_> = vault.device_logins()?.iter().map(|e| e.key()).collect();
+    let new: Vec<_> = payload
+        .device_logins
+        .iter()
+        .filter(|saved| !known.contains(&saved.entry.key()))
+        .map(|saved| {
+            let entry = DeviceLogin {
+                id: Uuid::new_v4(),
+                ..saved.entry.clone()
+            };
+            (entry, Some(SecretString::new(saved.secret.as_str())))
+        })
+        .collect();
+    vault.update_device_logins(&new, &[])?;
+    report.credentials += new.len();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -554,6 +576,13 @@ mod tests {
                 .unwrap();
         }
 
+        let device = |ip: &str, secret: &str| {
+            let entry = DeviceLogin::checked(Uuid::new_v4(), ip, "", None, "root").unwrap();
+            (entry, Some(SecretString::new(secret)))
+        };
+        src.update_device_logins(&[device("192.0.2.5", "d5"), device("192.0.2.6", "d6")], &[])
+            .unwrap();
+
         let pw = SecretString::new("backup-pass");
         let bytes = seal_backup_with_params(&src.backup_payload().unwrap(), &pw, params()).unwrap();
         let payload = open_backup(&bytes, &pw).unwrap();
@@ -564,10 +593,26 @@ mod tests {
         let own = DomainCredential::checked(Uuid::new_v4(), &["sube".into()], "me", &[]).unwrap();
         dst.save_domain_credential(own, Some(&SecretString::new("kept")))
             .unwrap();
+        dst.update_device_logins(&[device("192.0.2.6", "kept")], &[])
+            .unwrap();
         let report = restore_backup(&mut dst, &payload, "Yedek - test".into()).unwrap();
         assert_eq!(
             (report.folders, report.connections, report.credentials),
-            (1, 1, 2)
+            (1, 1, 3)
+        );
+        let devices: Vec<_> = dst
+            .device_logins()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                let secret = dst.device_password(e.id).unwrap().unwrap();
+                (e.address().to_string(), secret.expose().to_owned())
+            })
+            .collect();
+        let pair = |ip: &str, secret: &str| (ip.to_owned(), secret.to_owned());
+        assert_eq!(
+            devices,
+            [pair("192.0.2.5", "d5"), pair("192.0.2.6", "kept")]
         );
         let domains = dst.domain_credentials().unwrap();
         let secrets: Vec<_> = domains
@@ -585,7 +630,16 @@ mod tests {
             ]
         );
         // The domain passwords are not copied a second time.
-        assert_eq!(dst.list_credential_refs().unwrap().len(), 3);
+        let refs = dst.list_credential_refs().unwrap();
+        let others = refs.iter().filter(|r| !r.0.starts_with("device"));
+        assert_eq!(others.count(), 3);
+
+        // Without a master password the device passwords stay in the backup.
+        let mut open = Vault::open_in_memory().unwrap();
+        open.initialize_passwordless_with_params(params()).unwrap();
+        let report = restore_backup(&mut open, &payload, "Yedek".into()).unwrap();
+        assert_eq!((report.credentials, report.warnings.len()), (3, 1));
+        assert!(!open.has_device_logins().unwrap());
 
         let restored = dst.load_tree().unwrap();
         let node = restored.nodes().find(|n| n.name == "fw").unwrap();

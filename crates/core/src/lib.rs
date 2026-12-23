@@ -4,6 +4,7 @@
 //! This crate intentionally has zero I/O, database, GUI, or protocol dependencies.
 
 pub mod app_settings;
+pub mod device_passwords;
 pub mod domain_credentials;
 pub mod error;
 pub mod health;
@@ -19,6 +20,7 @@ pub mod tree;
 pub mod update;
 
 pub use app_settings::AppSettings;
+pub use device_passwords::DeviceLogin;
 pub use domain_credentials::DomainCredential;
 pub use error::CoreError;
 pub use id::NodeId;
