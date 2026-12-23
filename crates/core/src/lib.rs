@@ -17,7 +17,9 @@ pub mod inherit;
 pub mod ports;
 pub mod protocol;
 pub mod settings;
+pub mod smart_folder;
 pub mod smb;
+pub mod tags;
 pub mod tree;
 pub mod update;
 
@@ -30,4 +32,5 @@ pub use id::NodeId;
 pub use inherit::Inheritable;
 pub use protocol::Protocol;
 pub use settings::{ResolvedSettings, Settings};
+pub use smart_folder::SmartFolder;
 pub use tree::{Connection, ConnectionTree, Folder, Node, NodeKind};

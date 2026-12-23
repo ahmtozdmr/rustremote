@@ -21,6 +21,8 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
+import { draftTags, type TagDraft } from "../tags";
+import TagInput from "./TagInput";
 import { ColorPicker, IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
@@ -44,6 +46,8 @@ interface Props {
   parent?: string | null;
   /** Known panel names, offered as suggestions. */
   panels?: string[];
+  /** Tags in use, offered as suggestions. */
+  knownTags?: string[];
   /** Panel only: whether Ctrl+S may save (no dialog on top). */
   shortcutsEnabled?: boolean;
   /** Changes when the tree changes elsewhere: a form without edits is read again. */
@@ -115,7 +119,7 @@ function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
   );
 }
 
-export default function NodeEditor({ target, onClose, onSaved, variant = "modal", folders, parent = null, panels = [], shortcutsEnabled = true, revision }: Props) {
+export default function NodeEditor({ target, onClose, onSaved, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
   useLang();
   const nativeRdp = useNativeRdp();
   const panel = variant === "panel";
@@ -136,6 +140,9 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
   const [description, setDescription] = useState("");
   const [icon, setIcon] = useState<string | null>(null);
   const [iconsOpen, setIconsOpen] = useState(false);
+  const [tags, setTags] = useState<TagDraft>({ tags: [], text: "" });
+  /** Only then are they saved: the tree's menu may have changed them meanwhile. */
+  const [tagsChanged, setTagsChanged] = useState(false);
   const [password, setPassword] = useState<PasswordChange>({ action: "keep" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,6 +178,8 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
         setPort(d.port ? String(d.port) : "");
         setDescription(d.description);
         setIcon(d.icon);
+        setTags({ tags: d.tags, text: "" });
+        setTagsChanged(false);
       })
       .catch((err) => !dropped && setError(errorText(err)));
     return () => {
@@ -209,7 +218,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
       if (!pwInherit && detail?.settings.credential === "inherit" && password.action === "keep") {
         throw new Error(t("editor.pw_missing"));
       }
-      const form = { name: name.trim() || host.trim(), host, port: parsedPort, description, settings: s, password, icon };
+      const form = { name: name.trim() || host.trim(), host, port: parsedPort, description, settings: s, password, icon, tags: tagsChanged ? draftTags(tags) : undefined };
       if (target.mode === "edit") {
         let tree = await api.nodeUpdate(target.id, form);
         if (folders && folder !== parent) tree = await api.move(target.id, folder, null);
@@ -294,6 +303,19 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 }}
               />
             )}
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-slate-400">{t("tags.label")}</span>
+            <TagInput
+              value={tags}
+              known={knownTags}
+              inherited={detail.inheritedTags}
+              onChange={(next) => {
+                setTagsChanged(true);
+                markDirty(setTags)(next);
+              }}
+            />
           </div>
 
           {folders && (

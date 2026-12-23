@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PingResult, RecentEntry, Tree, TreeNode } from "../api";
 import { markText, tone } from "../colors";
 import { reachLevel, type FolderHealth, type HostState } from "../hostCheck";
+import { ChromeIcon } from "../chromeIcons";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
+import { nodeRows, rowKey, rowOffsets, rowsBetween, ROW_HEIGHT, type QuickSection, type TreeRow } from "../treeRows";
+import type { SmartView } from "../useSmartFolders";
 
 /** Where a dragged node lands relative to the row it is over. */
 type DropPos = "before" | "after" | "inside";
@@ -35,11 +38,19 @@ interface Props {
   onToggleFavorite: (node: TreeNode) => void;
   /** Show a host's place in the tree (expand parents, select, scroll). */
   onReveal: (id: string) => void;
+  smart: SmartView[];
+  onSmartToggle: (id: string, open: boolean) => void;
+  onSmartContextMenu: (view: SmartView, x: number, y: number) => void;
   /** Row to scroll to and flash; `n` changes on every request. */
   flash: { id: string; n: number } | null;
 }
 
-type QuickSection = "favorites" | "recent";
+/** Pixels drawn above and below the visible part, so that scrolling shows no gaps. */
+const OVERSCAN = 336;
+/** Space above and below the rows. */
+const PADDING = 4;
+/** The list is drawn again after scrolling this far. */
+const SCROLL_STEP = 112;
 const QUICK_COLLAPSED_KEY = "rustremote.tree.quickCollapsed";
 
 function loadCollapsed(): Set<QuickSection> {
@@ -58,6 +69,10 @@ const PROTOCOL_COLORS: Record<string, string> = {
   vnc: "text-violet-400",
   web: "text-pink-400",
 };
+
+const SECTION_LABELS: Record<QuickSection, string> = { favorites: "tree.favorites", recent: "tree.recent", smart: "smart.title" };
+
+const tagLine = (tags: string[]) => tags.map((tag) => `#${tag}`).join(" ");
 
 const DRAG_TYPE = "text/rustremote-node";
 
@@ -108,15 +123,19 @@ export default function TreeView(props: Props) {
   const byId = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
   const dragging = useRef<string[] | null>(null);
+  /** The row the drag started on. */
+  const dragSource = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const flash = props.flash;
   useEffect(() => {
     if (!flash) return;
-    // Wait a frame so freshly expanded parents are rendered.
+    // Wait a frame so freshly expanded parents are part of the list.
     const raf = requestAnimationFrame(() => {
-      const row = listRef.current?.querySelector(`[data-tree-id="${flash.id}"]`);
-      row?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const list = listRef.current;
+      const { rows, offsets } = layout.current;
+      const at = rows.findIndex((row) => row.kind === "node" && row.node.id === flash.id);
+      if (list && at >= 0) list.scrollTo({ top: offsets[at]! + PADDING + ROW_HEIGHT.node / 2 - list.clientHeight / 2, behavior: "smooth" });
     });
     setHighlight(flash.id);
     const timer = window.setTimeout(() => setHighlight(null), 1800);
@@ -132,6 +151,46 @@ export default function TreeView(props: Props) {
     [props.recent, byId],
   );
 
+  const treeRows = useMemo(() => nodeRows(tree, picked), [tree, picked]);
+  const rows = useMemo(() => {
+    const out: TreeRow[] = [];
+    const section = (name: QuickSection, count: number, content: () => TreeRow[]) => {
+      if (count === 0) return;
+      const collapsed = quickCollapsed.has(name);
+      out.push({ kind: "section", section: name, count, collapsed });
+      if (!collapsed) out.push(...content());
+      out.push({ kind: "gap" });
+    };
+    const quick = (owner: string, nodes: TreeNode[], depth = 0) => nodes.map((node): TreeRow => ({ kind: "quick", owner, node, depth }));
+    section("favorites", favorites.length, () => quick("favorites", favorites));
+    section("recent", recentNodes.length, () => quick("recent", recentNodes));
+    section("smart", props.smart.length, () =>
+      props.smart.flatMap(({ folder, hosts, open }): TreeRow[] => [{ kind: "smart", id: folder.id }, ...(open ? quick(folder.id, hosts, 1) : [])]),
+    );
+    if (out.length > 0 && treeRows.length > 0) out.push({ kind: "divider" });
+    return out.concat(treeRows);
+  }, [favorites, recentNodes, props.smart, quickCollapsed, treeRows]);
+  const offsets = useMemo(() => rowOffsets(rows), [rows]);
+  const layout = useRef({ rows, offsets });
+  layout.current = { rows, offsets };
+
+  const [top, setTop] = useState(0);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const observer = new ResizeObserver(() => setHeight(list.clientHeight));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+  const shown = rowsBetween(offsets, top - OVERSCAN, top + SCROLL_STEP + height + OVERSCAN);
+  const drawn = Array.from({ length: shown.end - shown.first }, (_, i) => shown.first + i);
+  // A dragged row must stay in the page, or the drag never ends; a name being typed must not get lost.
+  for (const id of [dragSource.current, renaming]) {
+    const at = id ? rows.findIndex((row) => row.kind === "node" && row.node.id === id) : -1;
+    if (at >= 0 && (at < shown.first || at >= shown.end)) drawn.push(at);
+  }
+
   function toggleQuick(section: QuickSection) {
     setQuickCollapsed((prev) => {
       const next = new Set(prev);
@@ -142,21 +201,26 @@ export default function TreeView(props: Props) {
     });
   }
 
-  /** Compact row in the Favorites / Recent sections (same click flow as the tree). */
-  function quickRow(node: TreeNode, section: QuickSection) {
-    const active = selected === node.id;
+  const hostTitle = (node: TreeNode) =>
+    [`${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`, tagLine(node.tags)].filter(Boolean).join("\n");
+
+  /** Compact row of a host in a section above the tree (same click flow as the tree). */
+  function quickRow(node: TreeNode, depth: number) {
+    const chosen = picked.has(node.id);
+    const active = picked.size > 0 ? chosen : selected === node.id;
     return (
       <div
-        key={`${section}-${node.id}`}
-        onClick={() => onSelect(node.id)}
-        onDoubleClick={() => onOpen(node)}
+        onClick={(e) => (e.ctrlKey || e.metaKey ? props.onPick(node.id, { add: true, range: false }) : onSelect(node.id))}
+        onDoubleClick={(e) => !e.ctrlKey && !e.metaKey && onOpen(node)}
         onContextMenu={(e) => {
           e.preventDefault();
-          onSelect(node.id);
+          if (!chosen) onSelect(node.id);
           onContextMenu(node, e.clientX, e.clientY);
         }}
-        className={`group/q relative flex cursor-pointer items-center gap-1.5 rounded py-0.5 pl-5 pr-2 text-sm ${active ? "bg-sky-900/60" : "hover:bg-slate-800"}`}
-        title={`${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`}
+        data-quick-id={node.id}
+        className={`group/q relative flex h-full cursor-pointer items-center gap-1.5 rounded pr-2 text-sm ${active ? "bg-sky-900/60" : "hover:bg-slate-800"}`}
+        style={{ paddingLeft: 20 + depth * 14 }}
+        title={hostTitle(node)}
       >
         {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
         <span className="relative inline-flex shrink-0">
@@ -180,20 +244,39 @@ export default function TreeView(props: Props) {
     );
   }
 
-  function quickSection(section: QuickSection, label: string, nodes: TreeNode[]) {
-    if (nodes.length === 0) return null;
-    const collapsed = quickCollapsed.has(section);
+  function sectionRow({ section, count, collapsed }: Extract<TreeRow, { kind: "section" }>) {
     return (
-      <div className="mb-1">
-        <button
-          className="flex w-full items-center gap-1 px-2 py-0.5 text-left text-[11px] uppercase tracking-wide text-slate-500 hover:text-slate-300"
-          onClick={() => toggleQuick(section)}
-        >
-          <span className="w-3">{collapsed ? "▸" : "▾"}</span>
-          {label}
-          <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-400">{nodes.length}</span>
-        </button>
-        {!collapsed && nodes.map((n) => quickRow(n, section))}
+      <button
+        className="flex h-full w-full items-center gap-1 px-2 text-left text-[11px] uppercase tracking-wide text-slate-500 hover:text-slate-300"
+        onClick={() => toggleQuick(section)}
+      >
+        <span className="w-3">{collapsed ? "▸" : "▾"}</span>
+        {t(SECTION_LABELS[section])}
+        <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-400">{count}</span>
+      </button>
+    );
+  }
+
+  function smartRow(id: string) {
+    const view = props.smart.find((v) => v.folder.id === id);
+    if (!view) return null;
+    const { folder, hosts, open } = view;
+    return (
+      <div
+        onClick={() => props.onSmartToggle(id, !open)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          props.onSmartContextMenu(view, e.clientX, e.clientY);
+        }}
+        data-smart-id={id}
+        aria-expanded={open}
+        className="flex h-full cursor-pointer items-center gap-1.5 rounded px-2 text-sm hover:bg-slate-800"
+        title={`${folder.name}\n${folder.query}`}
+      >
+        <span className="w-3 text-slate-500">{open ? "▾" : "▸"}</span>
+        <ChromeIcon name="filter" size={14} />
+        <span className="truncate">{folder.name}</span>
+        <FolderCount count={hosts.length} health={open ? undefined : view.health} />
       </div>
     );
   }
@@ -223,22 +306,20 @@ export default function TreeView(props: Props) {
     onMove(ids, parent, pos === "before" ? idx : idx + 1);
   }
 
-  /** `inside`: a folder above is selected, so this row is changed with it. */
-  function renderNode(id: string, depth: number, inside = false) {
-    const node = byId.get(id);
-    if (!node) return null;
+  function nodeRow({ node, depth, inside }: Extract<TreeRow, { kind: "node" }>) {
+    const { id } = node;
     const isOpen = node.isFolder && node.expanded;
     const chosen = picked.has(id);
     const active = picked.size > 0 ? chosen : selected === id;
     const hint = drop?.id === id ? drop.pos : null;
     const ping = pings[id];
     return (
-      <div key={id}>
         <div
           draggable={renaming !== id}
           onDragStart={(e) => {
             const ids = dragged(id);
             dragging.current = ids;
+            dragSource.current = id;
             // text/plain too: WebView2 may drop custom MIME types between events.
             e.dataTransfer.setData("text/plain", ids.join());
             e.dataTransfer.setData(DRAG_TYPE, ids.join());
@@ -246,6 +327,7 @@ export default function TreeView(props: Props) {
           }}
           onDragEnd={() => {
             dragging.current = null;
+            dragSource.current = null;
             setDrop(null);
           }}
           onDragOver={(e) => {
@@ -284,11 +366,11 @@ export default function TreeView(props: Props) {
           }}
           data-tree-id={id}
           aria-selected={active}
-          className={`group/row relative flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-sm transition-colors duration-500 ${
+          className={`group/row relative flex h-full cursor-pointer items-center gap-1.5 rounded px-2 text-sm transition-colors duration-500 ${
             active ? "bg-sky-900/60" : inside ? "bg-sky-900/25 hover:bg-slate-800" : "hover:bg-slate-800"
           } ${hint === "inside" ? "bg-sky-900/40 ring-1 ring-sky-500" : ""} ${highlight === id ? "bg-amber-500/25 ring-1 ring-amber-400" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
-          title={node.isFolder ? node.name : `${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`}
+          title={node.isFolder ? [node.name, tagLine(node.tags)].filter(Boolean).join("\n") : hostTitle(node)}
         >
           {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
           {hint === "before" && <div className="pointer-events-none absolute inset-x-1 top-0 h-0.5 rounded bg-sky-400" />}
@@ -343,16 +425,35 @@ export default function TreeView(props: Props) {
             </span>
           )}
         </div>
-        {isOpen && node.children.map((child) => renderNode(child, depth + 1, inside || chosen))}
-      </div>
     );
   }
+
+  function content(row: TreeRow): ReactNode {
+    switch (row.kind) {
+      case "section":
+        return sectionRow(row);
+      case "quick":
+        return quickRow(row.node, row.depth);
+      case "smart":
+        return smartRow(row.id);
+      case "node":
+        return nodeRow(row);
+      case "divider":
+        return <div className="mx-2 border-t border-slate-800" />;
+      case "gap":
+        return null;
+    }
+  }
+  /** Dropping on a row above the tree must not count as the free space below it. */
+  const ignore = (e: React.DragEvent) => e.stopPropagation();
 
   return (
     <div
       ref={listRef}
       data-tree
-      className="flex-1 overflow-y-auto py-1"
+      className="flex-1 overflow-y-auto"
+      style={{ paddingBlock: PADDING }}
+      onScroll={(e) => setTop(Math.floor(e.currentTarget.scrollTop / SCROLL_STEP) * SCROLL_STEP)}
       onDragOver={(e) => {
         if (dragging.current) e.preventDefault();
       }}
@@ -362,11 +463,19 @@ export default function TreeView(props: Props) {
         if (ids.length > 0) onMove(ids, null, null);
       }}
     >
-      {quickSection("favorites", t("tree.favorites"), favorites)}
-      {quickSection("recent", t("tree.recent"), recentNodes)}
-      {(favorites.length > 0 || recentNodes.length > 0) && tree.roots.length > 0 && <div className="mx-2 mb-1 border-t border-slate-800" />}
+      {/* Only the rows on the screen are in the page; the box is as high as all of them. */}
+      <div className="relative" style={{ height: offsets[rows.length] }}>
+        {drawn.map((at) => {
+          const row = rows[at]!;
+          const free = row.kind === "node" ? undefined : ignore;
+          return (
+            <div key={rowKey(row, at)} className="absolute inset-x-0" style={{ top: offsets[at], height: ROW_HEIGHT[row.kind] }} onDragOver={free} onDrop={free}>
+              {content(row)}
+            </div>
+          );
+        })}
+      </div>
       {tree.roots.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">{t("tree.empty")}</p>}
-      {tree.roots.map((id) => renderNode(id, 0))}
     </div>
   );
 }

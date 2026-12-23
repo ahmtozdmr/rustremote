@@ -236,6 +236,23 @@ pub async fn node_set_color(
     .await
 }
 
+/// Replace the tags set on a folder or host itself.
+#[tauri::command]
+pub async fn node_set_tags(
+    id: String,
+    tags: Vec<String>,
+    state: State<'_, AppState>,
+) -> AppResult<TreeDto> {
+    let id = parse_id(&id)?;
+    with_vault(state.vault_slot(), move |vault| {
+        let mut tree = vault.load_tree()?;
+        tree.set_tags(id, tags)?;
+        vault.save_tree(&tree)?;
+        Ok(TreeDto::from_tree(&tree))
+    })
+    .await
+}
+
 /// Make `mode` the host's own RDP mode; its folder and other hosts keep theirs.
 /// Returns `None` when the host already opens that way.
 #[tauri::command]

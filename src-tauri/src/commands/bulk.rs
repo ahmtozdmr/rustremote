@@ -29,6 +29,8 @@ pub struct BulkSummary {
     pub icons: usize,
     /// How many hosts get a new port.
     pub ports: usize,
+    /// How many hosts get or lose a tag.
+    pub tags: usize,
     /// Hosts that get a new user name but keep a password of their own.
     pub own_passwords: usize,
 }
@@ -42,6 +44,7 @@ impl From<&BulkOutcome> for BulkSummary {
             fields: out.fields.clone(),
             icons: out.icons,
             ports: out.ports,
+            tags: out.tags,
             own_passwords: out.own_passwords,
         }
     }

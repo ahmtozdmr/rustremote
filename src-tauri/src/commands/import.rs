@@ -154,6 +154,7 @@ fn graft(
                         let id = dst.add_folder(dst_parent, node.name.clone())?;
                         if let Some(new_node) = dst.get_mut(id) {
                             new_node.icon = node.icon.clone();
+                            new_node.tags = node.tags.clone();
                             if let NodeKind::Folder(new) = &mut new_node.kind {
                                 new.settings = remap(&folder.settings, refs);
                                 new.expanded = folder.expanded;
@@ -171,6 +172,7 @@ fn graft(
                 let id = dst.add_connection(dst_parent, node.name.clone(), conn)?;
                 if let Some(new_node) = dst.get_mut(id) {
                     new_node.icon = node.icon.clone();
+                    new_node.tags = node.tags.clone();
                 }
                 report.connections += 1;
             }
@@ -448,6 +450,7 @@ pub(crate) fn restore_backup(
     }
     restore_device_logins(vault, payload, &mut report)?;
     super::command::restore(vault, &payload.commands)?;
+    super::smart_folder::restore(vault, &payload.smart_folders)?;
     let mut restored = payload.tree.clone();
     let mut own_logins = Vec::new();
     let to_hosts = plan == BackupDefaults::Folder && !defaults_fit_a_folder(payload)?;
@@ -825,5 +828,47 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(secret.expose(), "s3cret");
+    }
+
+    #[test]
+    fn a_backup_brings_tags_and_smart_folders_back() {
+        let open = || {
+            let mut vault = rustremote_storage::Vault::open_in_memory().unwrap();
+            vault.initialize(&SecretString::new("master")).unwrap();
+            vault
+        };
+        let mut from = open();
+        let mut tree = ConnectionTree::new();
+        let site = tree.add_folder(None, "site").unwrap();
+        let host = tree
+            .add_connection(Some(site), "pve1", Connection::default())
+            .unwrap();
+        tree.set_tags(site, ["Ankara"]).unwrap();
+        tree.set_tags(host, ["proxmox"]).unwrap();
+        from.save_tree(&tree).unwrap();
+        let folder = rustremote_core::SmartFolder {
+            id: Uuid::new_v4(),
+            name: "PVE".into(),
+            query: "#proxmox".into(),
+        };
+        from.set_smart_folders(vec![folder.clone()]).unwrap();
+
+        let mut to = open();
+        let payload = from.backup_payload().unwrap();
+        for name in ["first", "second"] {
+            restore_backup(&mut to, &payload, name.into()).unwrap();
+        }
+        assert_eq!(to.smart_folders().unwrap(), [folder], "once");
+        let tree = to.load_tree().unwrap();
+        let tags: Vec<_> = tree
+            .nodes()
+            .filter(|n| !n.is_folder())
+            .map(|n| tree.effective_tags(n.id).unwrap())
+            .collect();
+        assert_eq!(tags, [["Ankara", "proxmox"], ["Ankara", "proxmox"]]);
+
+        let part = folder_payload(&from, site).unwrap();
+        assert_eq!(part.tree.effective_tags(host).unwrap().len(), 2);
+        assert!(part.smart_folders.is_empty());
     }
 }

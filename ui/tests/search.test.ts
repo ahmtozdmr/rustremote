@@ -7,7 +7,7 @@ import { fold, fuzzyScore, hostCounts, searchNodes } from "../src/search.ts";
 function node(id: string, name: string, extra: Partial<TreeNode> = {}): TreeNode {
   return {
     id, name, parent: null, isFolder: false, children: [], host: null, port: null, protocol: "ssh", username: null,
-    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, ...extra,
+    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false, tags: [], ownTags: [], ...extra,
   };
 }
 
@@ -32,6 +32,16 @@ test("quick search finds hosts by name or address and folders by name", () => {
   assert.deepEqual(ids("linux"), ["b", "f", "a"]);
   assert.deepEqual(ids("192.0.2"), ["b", "c"]);
   assert.deepEqual(ids("  "), []);
+
+  const tagged = [
+    node("f", "Site", { isFolder: true, tags: ["Ceph"], ownTags: ["Ceph"] }),
+    node("sub", "Sub", { isFolder: true, tags: ["Ceph"] }),
+    node("a", "pve1", { tags: ["Ceph"] }),
+    node("b", "ceph-test"),
+  ];
+  assert.deepEqual(searchNodes(tagged, "ceph").map((n) => n.id), ["b", "f", "a"]);
+  assert.deepEqual(searchNodes(tagged, "#ceph").map((n) => n.id), ["f", "a"]);
+  assert.deepEqual(searchNodes(tagged, "#"), []);
 });
 
 test("folder counts include subfolders", () => {

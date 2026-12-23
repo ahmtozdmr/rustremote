@@ -31,6 +31,10 @@ pub enum CoreError {
     /// Tree invariants failed validation when rebuilding from persisted data.
     #[error("corrupt tree: {0}")]
     CorruptTree(String),
+
+    /// A smart folder needs a name and a rule of limited length.
+    #[error("a smart folder needs a name and a rule")]
+    InvalidSmartFolder,
 }
 
 /// Convenience result alias for `rustremote-core`.

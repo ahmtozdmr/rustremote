@@ -29,16 +29,21 @@ export function fuzzyScore(query: string, text: string): number | null {
   return 100 + gaps;
 }
 
-/** Hosts and folders whose name or address contains `query`; names starting with it come first. */
+/** Hosts and folders whose name, address or tags contain `query`; names starting with it come first. "#" looks in the tags only. */
 export function searchNodes(nodes: TreeNode[], query: string): TreeNode[] {
   const q = fold(query.trim());
   if (!q) return [];
+  const tag = q.replace(/^#\s*/, "");
+  // Every host of a tagged folder has the tag; the folder itself only its own.
+  const tagged = (n: TreeNode) => !!tag && (n.isFolder ? n.ownTags : n.tags).some((have) => fold(have).includes(tag));
   const rank = (n: TreeNode): number => {
+    if (q.startsWith("#")) return tagged(n) ? 5 : -1;
     const name = fold(n.name);
     const folder = n.isFolder ? 1 : 0;
     if (name.startsWith(q)) return folder;
     if (name.includes(q)) return 2 + folder;
-    return !n.isFolder && fold(n.host ?? "").includes(q) ? 4 : -1;
+    if (!n.isFolder && fold(n.host ?? "").includes(q)) return 4;
+    return tagged(n) ? 5 : -1;
   };
   return nodes
     .map((n) => ({ n, r: rank(n) }))

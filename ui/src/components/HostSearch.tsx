@@ -78,6 +78,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
           {rows.length === 0 && <p className="px-3 py-2 text-[13px] text-slate-500">{t("filter.none")}</p>}
           {rows.map((node, i) => {
             const folder = node.parent ? nodesById.get(node.parent)?.name : undefined;
+            const details = [folder, ...(node.isFolder ? node.ownTags : node.tags).map((tag) => `#${tag}`)].filter(Boolean).join("  ");
             return (
               <div
                 key={node.id}
@@ -94,7 +95,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
                   <span className="truncate">{node.name}</span>
                   {node.host && <span className="ml-auto max-w-[55%] shrink-0 truncate pl-2 text-[11px] text-slate-500">{node.host}</span>}
                 </div>
-                {folder && <p className="truncate pl-[22px] text-[11px] leading-4 text-slate-500">{folder}</p>}
+                {details && <p className="truncate pl-[22px] text-[11px] leading-4 text-slate-500">{details}</p>}
               </div>
             );
           })}

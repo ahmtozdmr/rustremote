@@ -4,7 +4,7 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
-use rustremote_core::{CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential};
+use rustremote_core::{CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, SmartFolder};
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -80,6 +80,9 @@ pub struct BackupPayload {
     /// Command vault. Missing in old files.
     #[serde(default)]
     pub commands: CommandLibrary,
+    /// Smart folders. Missing in old files.
+    #[serde(default)]
+    pub smart_folders: Vec<SmartFolder>,
 }
 
 impl BackupPayload {
@@ -171,6 +174,7 @@ mod tests {
         tree.defaults_mut().username = Inheritable::Value(Some("root".into()));
         let f = tree.add_folder(None, "Production").unwrap();
         tree.get_mut(f).unwrap().icon = Some("firewall".into());
+        tree.set_tags(f, ["ceph"]).unwrap();
         let payload = BackupPayload {
             tree,
             credentials: vec![BackupCredential {
@@ -180,6 +184,11 @@ mod tests {
             domain_credentials: Vec::new(),
             device_logins: Vec::new(),
             commands: CommandLibrary::default(),
+            smart_folders: vec![SmartFolder {
+                id: uuid::Uuid::nil(),
+                name: "Ceph".into(),
+                query: "#ceph".into(),
+            }],
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();
@@ -188,6 +197,7 @@ mod tests {
 
         let back = open_backup(&bytes, &pw).unwrap();
         assert_eq!(back.tree, payload.tree);
+        assert_eq!(back.smart_folders, payload.smart_folders);
         assert_eq!(back.credentials[0].secret, "p@ss");
 
         assert!(matches!(

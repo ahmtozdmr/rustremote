@@ -42,6 +42,10 @@ pub struct TreeNodeDto {
     pub own_color: bool,
     /// Shown in the Favorites section.
     pub is_favorite: bool,
+    /// Tags, those of the folders above included.
+    pub tags: Vec<String>,
+    /// Tags set on this node itself.
+    pub own_tags: Vec<String>,
 }
 
 /// Whole tree snapshot.
@@ -98,6 +102,8 @@ impl TreeDto {
                     color: resolved.color.as_deref().and_then(normalize_color),
                     own_color: !node.settings().color.is_inherit(),
                     is_favorite: node.is_favorite,
+                    tags: tree.effective_tags(node.id).unwrap_or_default(),
+                    own_tags: node.tags.clone(),
                 }
             })
             .collect();

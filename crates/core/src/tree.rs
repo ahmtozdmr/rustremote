@@ -8,6 +8,7 @@ use crate::error::{CoreError, Result};
 use crate::id::NodeId;
 use crate::protocol::{Protocol, SftpAccess};
 use crate::settings::{ResolvedSettings, Settings};
+use crate::tags::{clean_tags, tag_key};
 
 /// Data specific to a folder node.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -67,6 +68,9 @@ pub struct Node {
     /// Pinned to the Favorites section of the tree view.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_favorite: bool,
+    /// Tags set on this node; those of a folder count for everything in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 impl Node {
@@ -455,6 +459,7 @@ impl ConnectionTree {
         let copy = self.insert(parent, name, kind)?;
         if let Some(copied) = self.nodes.get_mut(&copy) {
             copied.icon = node.icon;
+            copied.tags = node.tags;
         }
         pairs.push((id, copy));
         for child in children {
@@ -512,6 +517,53 @@ impl ConnectionTree {
         Ok(resolved)
     }
 
+    /// Tags `id` has from the folders above it.
+    pub fn inherited_tags(&self, id: NodeId) -> Result<Vec<String>> {
+        let above = self.ancestors(id)?;
+        Ok(clean_tags(
+            above
+                .iter()
+                .filter_map(|id| self.nodes.get(id))
+                .flat_map(|node| &node.tags),
+        ))
+    }
+
+    /// Tags of `id`: its own and those of the folders above it.
+    pub fn effective_tags(&self, id: NodeId) -> Result<Vec<String>> {
+        let own = &self.nodes.get(&id).ok_or(CoreError::NodeNotFound(id))?.tags;
+        Ok(clean_tags(self.inherited_tags(id)?.iter().chain(own)))
+    }
+
+    /// `tags` cleaned, each in the spelling the tree uses already.
+    pub fn known_tags<S: AsRef<str>>(&self, tags: impl IntoIterator<Item = S>) -> Vec<String> {
+        let known: BTreeMap<String, &String> = self
+            .nodes
+            .values()
+            .flat_map(|node| &node.tags)
+            .map(|tag| (tag_key(tag), tag))
+            .collect();
+        clean_tags(tags)
+            .into_iter()
+            .map(|tag| known.get(&tag_key(&tag)).map_or(tag, |t| (*t).clone()))
+            .collect()
+    }
+
+    /// Replace the tags set on `id` itself.
+    pub fn set_tags<S: AsRef<str>>(
+        &mut self,
+        id: NodeId,
+        tags: impl IntoIterator<Item = S>,
+    ) -> Result<()> {
+        let node = self.nodes.get_mut(&id).ok_or(CoreError::NodeNotFound(id))?;
+        // Its old tags are no model, so that a spelling can be corrected.
+        node.tags.clear();
+        let tags = self.known_tags(tags);
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.tags = tags;
+        }
+        Ok(())
+    }
+
     /// Returns `true` if a connection should display the SFTP badge icon in the tree.
     pub fn shows_sftp_badge(&self, id: NodeId) -> Result<bool> {
         let node = self.nodes.get(&id).ok_or(CoreError::NodeNotFound(id))?;
@@ -540,6 +592,7 @@ impl ConnectionTree {
             kind,
             icon: None,
             is_favorite: false,
+            tags: Vec::new(),
         };
         self.nodes.insert(id, node);
 
@@ -991,5 +1044,42 @@ mod tests {
             tree.set_expanded(c, true),
             Err(CoreError::NotAFolder(_))
         ));
+    }
+
+    #[test]
+    fn tags_of_folders_count_for_what_is_in_them() {
+        let mut tree = ConnectionTree::new();
+        let site = tree.add_folder(None, "site").unwrap();
+        let rack = tree.add_folder(Some(site), "rack").unwrap();
+        let host = tree
+            .add_connection(Some(rack), "pve1", Connection::default())
+            .unwrap();
+        let other = tree
+            .add_connection(None, "pve2", Connection::default())
+            .unwrap();
+        tree.set_tags(site, ["Ankara"]).unwrap();
+        tree.set_tags(host, ["proxmox", " #Ceph ", "ankara"])
+            .unwrap();
+        assert_eq!(
+            tree.get(host).unwrap().tags,
+            ["Ankara", "Ceph", "proxmox"],
+            "in the spelling that is used already"
+        );
+        assert_eq!(
+            tree.effective_tags(host).unwrap(),
+            ["Ankara", "Ceph", "proxmox"]
+        );
+        assert_eq!(tree.inherited_tags(host).unwrap(), ["Ankara"]);
+        assert_eq!(tree.effective_tags(rack).unwrap(), ["Ankara"]);
+        assert!(tree.effective_tags(other).unwrap().is_empty());
+
+        // The only one with this tag can change its spelling.
+        tree.set_tags(host, ["CEPH"]).unwrap();
+        assert_eq!(tree.get(host).unwrap().tags, ["CEPH"]);
+
+        let (copy, _) = tree.duplicate_node(site).unwrap();
+        assert_eq!(tree.get(copy).unwrap().tags, ["Ankara"]);
+        let branch = tree.branch(rack).unwrap();
+        assert_eq!(branch.effective_tags(host).unwrap(), ["Ankara", "CEPH"]);
     }
 }

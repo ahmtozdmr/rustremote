@@ -82,6 +82,18 @@ export function reachLevel(state: HostStatus["state"]): "online" | "service" | "
   return state === "port_closed" || state === "port_silent" ? "service" : "down";
 }
 
+/** Check results of these hosts. */
+export function hostSum(hosts: TreeNode[], status: Record<string, HostState>): FolderHealth {
+  const sum: FolderHealth = { total: 0, online: 0, service: 0, down: 0 };
+  for (const host of hosts) {
+    if (!host.host) continue;
+    const state = status[host.id];
+    sum.total += 1;
+    if (state && state !== "checking") sum[reachLevel(state.state)] += 1;
+  }
+  return sum;
+}
+
 /** Check results of the hosts below every folder, subfolders included. */
 export function folderHealth(nodes: TreeNode[], status: Record<string, HostState>): Map<string, FolderHealth> {
   const byId = new Map(nodes.map((n) => [n.id, n]));
