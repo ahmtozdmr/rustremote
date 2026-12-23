@@ -399,7 +399,7 @@ const dict: Dict = {
   "import.template_button": "Örnek CSV Şablonu İndir",
   "import.preview": "Önizleme: {folders} klasör, {connections} bağlantı, {credentials} şifre.",
   "import.backup_password": "Yedek parolası",
-  "import.restore_help": "Yedek, mevcut bağlantılara dokunmadan \"Yedek - <dosya adı>\" adlı yeni bir kök klasöre geri yüklenir; yedeğin varsayılan ayarları bu klasöre taşınır, şifreler kasanıza yeniden şifrelenir.",
+  "import.restore_help": "Yedek, mevcut bağlantılara dokunmadan \"Yedek - <dosya adı>\" adlı yeni bir kök klasöre geri yüklenir; yedeğin varsayılan ayarları boş bir kasada varsayılan ayar olur, dolu bir kasada bu klasöre yazılır; şifreler kasanıza yeniden şifrelenir.",
   "export.csv_title": "CSV olarak dışa aktar",
   "export.csv_help": "Tüm klasör hiyerarşisi ve bağlantılar, CSV içe aktarma ile birebir uyumlu biçimde (UTF-8 BOM, Excel uyumlu) yazılır.",
   "export.plain_warning": "Uyarı: şifreler dosyaya düz metin olarak yazılır. Dosyayı paylaşmayın, işiniz bitince silin. Güvenli taşıma için şifreli yedeği kullanın.",

@@ -399,7 +399,7 @@ const dict: Dict = {
   "import.template_button": "Save an example CSV",
   "import.preview": "Preview: {folders} folders, {connections} connections, {credentials} passwords.",
   "import.backup_password": "Backup password",
-  "import.restore_help": "The backup is restored into a new root folder named \"Yedek - <file name>\" without touching existing connections. Its default settings move to that folder and passwords are re-encrypted into your vault.",
+  "import.restore_help": "The backup is restored into a new root folder named \"Yedek - <file name>\" without touching existing connections. Its default settings become the defaults of an empty vault, otherwise those of that folder. Passwords are re-encrypted into your vault.",
   "export.csv_title": "Export as CSV",
   "export.csv_help": "All folders and connections are written in the same format the CSV import reads (UTF-8 BOM, opens in Excel).",
   "export.plain_warning": "Warning: passwords are written to the file as plain text. Do not share the file and delete it when you are done. Use the encrypted backup to move them safely.",

@@ -329,8 +329,8 @@ pub async fn backup_export(
 }
 
 /// Restore a `.rustbackup` into a new root folder (nothing existing is
-/// overwritten). The backup's tree defaults become that folder's settings,
-/// so inheritance behaves as it did in the source vault.
+/// overwritten). The backup's tree defaults become those of an empty vault, else
+/// that folder's settings.
 #[tauri::command]
 pub async fn backup_import(
     path: String,
@@ -365,6 +365,50 @@ pub async fn backup_import(
     .await
 }
 
+/// What happens to the tree defaults of a backup. As defaults they come after
+/// the domain list, as settings of a folder before it, so a folder is only the
+/// way out when the defaults here are different.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BackupDefaults {
+    /// Nothing is set up here: take them over.
+    TakeOver,
+    /// They are the same here already.
+    Same,
+    /// Hosts that are here must not get another login: keep them in the folder.
+    Folder,
+}
+
+fn plan_defaults(
+    vault: &rustremote_storage::Vault,
+    tree: &ConnectionTree,
+    payload: &BackupPayload,
+) -> AppResult<BackupDefaults> {
+    let (here, saved) = (tree.defaults(), payload.tree.defaults());
+    if *here == Settings::default() && tree.nodes().all(|n| n.is_folder()) {
+        return Ok(BackupDefaults::TakeOver);
+    }
+    let password_here = match &here.credential {
+        Inheritable::Value(Some(cref)) => vault.get_credential(cref)?,
+        _ => None,
+    };
+    let password_saved = match &saved.credential {
+        Inheritable::Value(Some(cref)) => payload.credentials.iter().find(|c| c.id == cref.0),
+        _ => None,
+    };
+    // The references differ in every vault; the passwords behind them count.
+    let without_reference = |settings: &Settings| Settings {
+        credential: Inheritable::Inherit,
+        ..settings.clone()
+    };
+    let same = without_reference(here) == without_reference(saved)
+        && password_here.as_ref().map(|s| s.expose()) == password_saved.map(|c| c.secret.as_str());
+    Ok(if same {
+        BackupDefaults::Same
+    } else {
+        BackupDefaults::Folder
+    })
+}
+
 /// Graft a decrypted backup into `vault` under a new root folder.
 fn restore_backup(
     vault: &mut rustremote_storage::Vault,
@@ -372,6 +416,7 @@ fn restore_backup(
     folder_name: String,
 ) -> AppResult<ImportReport> {
     let mut tree = vault.load_tree()?;
+    let plan = plan_defaults(vault, &tree, payload)?;
     let mut report = ImportReport {
         folder: folder_name.clone(),
         ..ImportReport::default()
@@ -390,7 +435,11 @@ fn restore_backup(
     super::command::restore(vault, &payload.commands)?;
     let mut refs: HashMap<String, CredentialRef> = HashMap::new();
     for cred in &payload.credentials {
-        if payload.is_domain_password(cred) {
+        let is_default = matches!(
+            &payload.tree.defaults().credential,
+            Inheritable::Value(Some(cref)) if cref.0 == cred.id
+        );
+        if payload.is_domain_password(cred) || (is_default && plan == BackupDefaults::Same) {
             continue;
         }
         let own = CredentialRef(format!("{OWN_CREDENTIAL_PREFIX}{}", Uuid::new_v4()));
@@ -398,9 +447,24 @@ fn restore_backup(
         refs.insert(cred.id.clone(), own);
         report.credentials += 1;
     }
-    let root = tree.add_folder(None, folder_name)?;
-    if let Some(NodeKind::Folder(folder)) = tree.get_mut(root).map(|n| &mut n.kind) {
-        folder.settings = remap(payload.tree.defaults(), &refs);
+    let root = tree.add_folder(None, folder_name.clone())?;
+    let defaults = remap(payload.tree.defaults(), &refs);
+    match plan {
+        BackupDefaults::TakeOver => *tree.defaults_mut() = defaults,
+        BackupDefaults::Same => {}
+        BackupDefaults::Folder => {
+            let has_login = matches!(defaults.credential, Inheritable::Value(Some(_)))
+                || matches!(defaults.username, Inheritable::Value(Some(_)))
+                || matches!(defaults.domain, Inheritable::Value(Some(_)));
+            if has_login && !payload.domain_credentials.is_empty() {
+                report.warnings.push(format!(
+                    "Yedeğin varsayılan girişi \"{folder_name}\" klasörüne yazıldı ve orada etki alanı girişlerinden önce gelir. RDP girişi reddedilirse klasörün kullanıcı adını, etki alanını ve şifresini temizleyin."
+                ));
+            }
+            if let Some(NodeKind::Folder(folder)) = tree.get_mut(root).map(|n| &mut n.kind) {
+                folder.settings = defaults;
+            }
+        }
     }
     graft(
         &payload.tree,
@@ -536,6 +600,89 @@ mod tests {
         let sw = dst.nodes().find(|n| n.name == "sw").unwrap();
         assert_eq!(sw.parent, Some(production));
         assert_eq!(sw.icon.as_deref(), Some("ssh"));
+    }
+
+    /// A default login that became a folder's would go before the domain list,
+    /// and RDP hosts would be refused after moving to another vault.
+    #[test]
+    fn a_restored_host_logs_in_as_before() {
+        use rustremote_crypto::KdfParams;
+        use rustremote_storage::Vault;
+
+        fn vault() -> Vault {
+            let mut vault = Vault::open_in_memory().unwrap();
+            let params = KdfParams::with_costs(1024, 1, 1, [5; 16]);
+            vault
+                .initialize_with_params(&SecretString::new("pw"), params)
+                .unwrap();
+            vault
+        }
+        fn login(vault: &Vault) -> (Option<String>, String) {
+            let tree = vault.load_tree().unwrap();
+            let host = tree.nodes().filter(|n| n.name == "srv").last().unwrap();
+            let login = crate::login::node_login(vault, &tree, host.id).unwrap();
+            let password = login.password.map(|p| p.to_string());
+            (login.resolved.username, password.unwrap_or_default())
+        }
+        fn host(tree: &mut ConnectionTree) {
+            let connection = Connection {
+                host: "srv.firma.local".into(),
+                settings: Settings {
+                    protocol: Inheritable::Value(rustremote_core::Protocol::Rdp),
+                    ..Settings::default()
+                },
+                ..Connection::default()
+            };
+            tree.add_connection(None, "srv", connection).unwrap();
+        }
+
+        let mut src = vault();
+        let cref = CredentialRef("own:defaults".into());
+        src.put_credential(&cref, &SecretString::new("default-pw"))
+            .unwrap();
+        let entry = DomainCredential::checked(
+            Uuid::new_v4(),
+            &["FIRMA".into(), "firma.local".into()],
+            "svc",
+            &[],
+        )
+        .unwrap();
+        src.save_domain_credential(entry, Some(&SecretString::new("firma-pw")))
+            .unwrap();
+        let mut tree = ConnectionTree::new();
+        tree.defaults_mut().username = Inheritable::Value(Some("root".into()));
+        tree.defaults_mut().credential = Inheritable::Value(Some(cref));
+        host(&mut tree);
+        src.save_tree(&tree).unwrap();
+        let expected = (Some("svc".to_owned()), "firma-pw".to_owned());
+        assert_eq!(login(&src), expected);
+        let payload = src.backup_payload().unwrap();
+
+        // An empty vault takes over the defaults, also for a second restore.
+        let mut dst = vault();
+        for _ in 0..2 {
+            let report = restore_backup(&mut dst, &payload, "Yedek".into()).unwrap();
+            assert_eq!(login(&dst), expected);
+            assert!(report.warnings.is_empty());
+        }
+        let secret = |vault: &Vault| {
+            let tree = vault.load_tree().unwrap();
+            let Inheritable::Value(Some(cref)) = &tree.defaults().credential else {
+                return None;
+            };
+            let secret = vault.get_credential(cref).unwrap();
+            secret.map(|s| s.expose().to_owned())
+        };
+        assert_eq!(secret(&dst).as_deref(), Some("default-pw"));
+
+        // Hosts that are here already never get a default login they did not have.
+        let mut used = vault();
+        let mut tree = ConnectionTree::new();
+        host(&mut tree);
+        used.save_tree(&tree).unwrap();
+        let report = restore_backup(&mut used, &payload, "Yedek".into()).unwrap();
+        assert_eq!(secret(&used), None);
+        assert_eq!(report.warnings.len(), 1);
     }
 
     #[test]
