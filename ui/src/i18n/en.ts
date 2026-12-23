@@ -108,6 +108,8 @@ const dict: Dict = {
   "settings.attempts": "Attempts",
   "settings.auto_lock": "Auto lock",
   "settings.auto_lock.hint": "Locks the vault after this many idle minutes (0 = off)",
+  "settings.startup_sound": "Start-up sound",
+  "settings.startup_sound.hint": "Quiet fluorescent lamp sound while the neon logo lights up",
   "settings.confirm_close": "Confirm on close",
   "settings.confirm_close.hint": "Asks when the window is closed with open sessions",
   "settings.data_dir": "Data folder:",
