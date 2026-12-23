@@ -86,6 +86,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - Panele veya klasöre göre gruplanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
+- Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
 - Domain kimlikleri: istediğiniz kadar Windows domaini için birer kullanıcı ve parola. Kendi parolası olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir. Hangi bilgiyle girileceği Özellikler panelinde görünür.
 - Cihaz şifreleri: `IP, host adı, kullanıcı, şifre` satırlarını Excel veya CSV'den içe aktarın. Kendi parolası olmayan host, adresi birebir aynı olan satırı kullanır; birden çok kullanıcı varsa siz seçersiniz, şifreler sırayla denenmez. Adres ve kullanıcılar dahil listenin tamamı şifrelidir ve ana şifre gerektirir.

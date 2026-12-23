@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
+import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import DisplayView from "./components/DisplayView";
@@ -30,6 +31,7 @@ import { ChromeIcon, IconButton } from "./chromeIcons";
 import { installEscape, useEscape } from "./escape";
 import { ESC } from "./escapeStack";
 import { hostCounts, searchNodes } from "./search";
+import { folderChoices, pick, single, type Selection } from "./selection";
 import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
 import { useNativeRdp, useSmbShares } from "./platform";
@@ -170,7 +172,10 @@ export default function App() {
   useLang();
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [tree, setTree] = useState<Tree>({ roots: [], nodes: [] });
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(() => single(null));
+  const selected = selection.id;
+  /** Select one row; this ends a selection of several. */
+  const setSelected = useCallback((id: string | null) => setSelection(single(id)), []);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
@@ -180,6 +185,9 @@ export default function App() {
   const terminals = useRef(new Map<string, TerminalHandle>());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The last change to several hosts, while it can be taken back. */
+  const [bulkDone, setBulkDone] = useState<string | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -741,6 +749,14 @@ export default function App() {
     [tree, probeOne],
   );
 
+  // Rows deleted meanwhile do not count.
+  const picked = useMemo<ReadonlySet<string>>(() => {
+    const there = [...selection.picked].filter((id) => nodesById.has(id));
+    return new Set(there.length > 1 ? there : []);
+  }, [selection.picked, nodesById]);
+  const pickedIds = useMemo(() => [...picked], [picked]);
+  const clearPicked = useCallback(() => setSelection((now) => single(now.id)), []);
+
   const [searchText, setSearchText] = useState("");
   const searchMatches = useMemo(() => searchNodes(tree.nodes, searchText), [tree, searchText]);
   const folderCounts = useMemo(() => hostCounts(tree.nodes), [tree]);
@@ -839,24 +855,18 @@ export default function App() {
       return;
     }
     const inTree = !focused || focused === document.body || !!focused.closest("[data-tree]");
+    if (inTree && sidebarView === "servers" && picked.size > 0) {
+      clearPicked();
+      return;
+    }
     if (!inTree || sidebarView !== "servers" || !selectedNode?.isFolder || !selectedNode.expanded) return false;
     toggleFolder(selectedNode.id, false);
   });
   // Folder choices for the panel's "Klasör" field (excluding the node itself and its subtree).
-  const folderOptions = useMemo(() => {
-    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
-    const out: { id: string | null; label: string }[] = [{ id: null, label: t("app.root_option") }];
-    const walk = (ids: string[], depth: number) => {
-      for (const id of ids) {
-        const n = byId.get(id);
-        if (!n?.isFolder || id === selected) continue;
-        out.push({ id, label: `${"\u00a0\u00a0".repeat(depth)}📁 ${n.name}` });
-        walk(n.children, depth + 1);
-      }
-    };
-    walk(tree.roots, 0);
-    return out;
-  }, [tree, selected]);
+  const folderOptions = useMemo(
+    () => [{ id: null, label: t("app.root_option") }, ...folderChoices(tree, new Set(selected ? [selected] : []))],
+    [tree, selected],
+  );
   const targetFolder = selectedNode ? (selectedNode.isFolder ? selectedNode.id : selectedNode.parent) : null;
   const active = tabs.find((t) => t.key === activeTab) ?? null;
   const activeTerminal =
@@ -1123,6 +1133,39 @@ export default function App() {
     setTabs((prev) => prev.map((tb) => (affected(tb) ? { ...tb, stale: true } : tb)));
   }
 
+  /** Several hosts were changed: show how many, with a way back. */
+  function bulkSaved(next: Tree, summary: BulkSummary, ids: string[]) {
+    setTree(next);
+    for (const id of summary.moved > 0 ? ids : summary.changed) markStale(id);
+    const did = [
+      summary.changed.length > 0 && t("bulk.did_change", { n: summary.changed.length }),
+      summary.moved > 0 && t("bulk.did_move", { n: summary.moved }),
+    ].filter(Boolean);
+    if (did.length === 0) return;
+    setNotice(null);
+    setBulkDone(did.join(", "));
+  }
+
+  function moveNodes(ids: string[], parent: string | null, index: number | null) {
+    if (ids.length === 1) void run(() => api.move(ids[0]!, parent, index));
+    else
+      api
+        .bulkEdit(ids, { fields: [], settings: {}, icon: null, port: null, move_to: { parent, index } })
+        .then((saved) => bulkSaved(saved.tree, saved.summary, ids))
+        .catch((err) => setError(errorText(err)));
+  }
+
+  async function undoBulk() {
+    setBulkDone(null);
+    try {
+      const undone = await api.bulkUndo();
+      setTree(undone.tree);
+      setNotice(t("bulk.undone", { n: undone.restored }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   /** The tab closes: its automatic reconnect would throw the mstsc session out again. */
   async function openInMstsc(tab: Tab) {
     if (!(await mayStop([tab.key], "tab"))) return;
@@ -1272,6 +1315,12 @@ export default function App() {
   }
 
   function menuItems(node: TreeNode): (MenuItem | "separator")[] {
+    if (picked.has(node.id)) {
+      return [
+        { label: t("bulk.edit"), hint: "F2", run: () => setBulkOpen(true) },
+        { label: t("bulk.clear"), hint: "Esc", run: clearPicked },
+      ];
+    }
     // The domain list may have one for an RDP host.
     const mayHavePassword = node.hasCredential || node.protocol === "rdp";
     const items: (MenuItem | "separator")[] = [];
@@ -1320,6 +1369,8 @@ export default function App() {
     setTabs([]);
     setOverlay(null);
     setReveal(null);
+    setBulkOpen(false);
+    setBulkDone(null);
     setPortTest(null);
     setShareName(null);
     setShareLogin(null);
@@ -1343,15 +1394,16 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen) {
         e.preventDefault();
-        setEditor({ mode: "edit", id: selected });
+        if (picked.size > 0) setBulkOpen(true);
+        else setEditor({ mode: "edit", id: selected });
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "w" && activeTab) {
         e.preventDefault();
         closeTab(activeTab);
@@ -1359,7 +1411,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal]);
+  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal]);
 
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
@@ -1426,7 +1478,7 @@ export default function App() {
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  const covered = !!(overlay || updateOpen || editor || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
+  const covered = !!(overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -1494,13 +1546,15 @@ export default function App() {
         <TreeView
           tree={tree}
           selected={selected}
+          picked={picked}
           renaming={renaming}
           pings={pings}
           hostStatus={hostStatus}
           counts={folderCounts}
           onSelect={selectNode}
+          onPick={(id, how) => setSelection((now) => pick(tree, now, id, how))}
           onOpen={(node) => void openNode(node)}
-          onMove={(id, parent, index) => void run(() => api.move(id, parent, index))}
+          onMove={moveNodes}
           onToggle={toggleFolder}
           onContextMenu={(node, x, y) => setMenu({ node, x, y })}
           onRename={(id, name) => {
@@ -1535,7 +1589,9 @@ export default function App() {
         </div>
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
-            {panelTarget && selectedNode ? (
+            {picked.size > 0 ? (
+              <SelectionPanel tree={tree} ids={pickedIds} onEdit={() => setBulkOpen(true)} onClear={clearPicked} />
+            ) : panelTarget && selectedNode ? (
               <NodeEditor
                 key={`${selectedNode.id}:${selectedNode.name}:${selectedNode.host}:${selectedNode.port}:${selectedNode.protocol}:${selectedNode.parent}`}
                 variant="panel"
@@ -1544,7 +1600,7 @@ export default function App() {
                 panels={panelNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -1705,6 +1761,13 @@ export default function App() {
             <button onClick={() => setNotice(null)}>×</button>
           </div>
         )}
+        {bulkDone && (
+          <div className="flex items-center gap-3 bg-sky-950 px-3 py-1.5 text-sm text-sky-200">
+            <span>{bulkDone}</span>
+            <button className="mr-auto rounded border border-sky-700 px-2 py-0.5 text-xs hover:bg-sky-900" onClick={() => void undoBulk()}>{t("bulk.undo")}</button>
+            <button title={t("common.close")} aria-label={t("common.close")} onClick={() => setBulkDone(null)}>×</button>
+          </div>
+        )}
         <div className="relative min-h-0 flex-1 overflow-hidden bg-slate-950">
           {tabs.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-600">
@@ -1809,6 +1872,15 @@ export default function App() {
             if (editor.mode === "edit") markStale(editor.id);
             if (id) setSelected(id);
           }}
+        />
+      )}
+      {bulkOpen && (
+        <BulkEdit
+          tree={tree}
+          ids={pickedIds}
+          panels={panelNames}
+          onSaved={(next, summary) => bulkSaved(next, summary, pickedIds)}
+          onClose={() => setBulkOpen(false)}
         />
       )}
       {overlay === "quick" && (

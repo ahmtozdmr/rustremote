@@ -87,6 +87,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
+- Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.
 - Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts. The Properties panel shows which login will be used.
 - Device passwords: import `IP, host name, user, password` rows from Excel or CSV. A host without a password of its own uses the row with exactly its address; if there are several users you choose, passwords are never tried one after another. The whole list is encrypted, including addresses and users, and needs a master password.
 - Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.

@@ -1,0 +1,161 @@
+// Controls shared by the editor of one node and the one for several hosts.
+import { open } from "@tauri-apps/plugin-dialog";
+import type { Protocol, RdpMode, RdpResolution, SshAuth } from "../api";
+import { Icon, ICON_GROUPS } from "../icons";
+import { t } from "../i18n";
+
+export const input =
+  "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500 disabled:opacity-50";
+
+/** The Windows RDP control is offered where it exists, and shown where it is already chosen. */
+export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
+  return nativeRdp || current === "embedded_native" ? ["embedded", "embedded_native", "external_mstsc"] : ["embedded", "external_mstsc"];
+}
+
+export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
+
+const LABELS: Record<string, string> = {
+  ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web",
+  password: "opt.password", agent: "SSH agent", private_key: "opt.private_key",
+  embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",
+  auto: "opt.auto", on: "opt.on", off: "opt.off",
+  fit_to_window: "res.fit", fullscreen: "res.fullscreen", fixed: "opt.fixed",
+  embedded_web_view: "opt.embedded_web_view", external_chrome: "opt.external_chrome",
+};
+
+/** "Inherit | Own" switch at the right edge of every inheritable row. */
+export function InheritSwitch({ label, inheriting, onChange }: { label: string; inheriting: boolean; onChange: (inherit: boolean) => void }) {
+  const button = (inherit: boolean, text: string) => (
+    <button
+      type="button"
+      aria-pressed={inheriting === inherit}
+      onClick={() => inheriting !== inherit && onChange(inherit)}
+      className={`px-2 py-0.5 ${
+        inheriting !== inherit ? "text-slate-500 hover:text-slate-200" : inherit ? "bg-slate-700 text-slate-100" : "bg-sky-700 text-white"
+      }`}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <div role="group" aria-label={label} className="flex shrink-0 overflow-hidden rounded border border-slate-700 text-[11px] leading-4">
+      {button(true, t("editor.inherit"))}
+      {button(false, t("editor.own"))}
+    </div>
+  );
+}
+
+export function Select<T extends string>({ value, options, onChange }: { value: T; options: T[]; onChange: (v: T) => void }) {
+  return (
+    <select className={input} value={value} onChange={(e) => onChange(e.target.value as T)}>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {t(LABELS[o] ?? o)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function Toggle({ value, onChange, text }: { value: boolean; onChange: (v: boolean) => void; text: string }) {
+  return (
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      {text}
+    </label>
+  );
+}
+
+function authKind(a: SshAuth): "password" | "agent" | "private_key" {
+  return typeof a === "string" ? a : "private_key";
+}
+
+function resKind(r: RdpResolution): "fit_to_window" | "fullscreen" | "fixed" {
+  return typeof r === "string" ? r : "fixed";
+}
+
+export function SshAuthInput({ value, onChange }: { value: SshAuth; onChange: (v: SshAuth) => void }) {
+  return (
+    <div className="space-y-2">
+      <Select
+        value={authKind(value)}
+        options={["password", "private_key"]}
+        onChange={(k) => onChange(k === "private_key" ? { private_key: { path: "" } } : k)}
+      />
+      {typeof value === "object" && (
+        <div className="flex gap-2">
+          <input
+            className={input}
+            placeholder="C:\\Users\\...\\.ssh\\id_ed25519"
+            value={value.private_key.path}
+            onChange={(e) => onChange({ private_key: { path: e.target.value } })}
+          />
+          <button
+            type="button"
+            className="shrink-0 rounded-md px-2 hover:bg-slate-800"
+            onClick={async () => {
+              const picked = await open({ multiple: false, directory: false });
+              if (typeof picked === "string") onChange({ private_key: { path: picked } });
+            }}
+          >
+            {t("editor.pick")}
+          </button>
+        </div>
+      )}
+      {typeof value === "object" && (
+        <p className="text-xs text-slate-500">{t("editor.key_passphrase")}</p>
+      )}
+    </div>
+  );
+}
+
+export function ResolutionInput({ value, onChange }: { value: RdpResolution; onChange: (v: RdpResolution) => void }) {
+  return (
+    <div className="flex gap-2">
+      <Select
+        value={resKind(value)}
+        options={["fit_to_window", "fullscreen", "fixed"]}
+        onChange={(k) => onChange(k === "fixed" ? { fixed: { width: 1920, height: 1080 } } : k)}
+      />
+      {typeof value === "object" && (
+        <>
+          <input className={`${input} w-24`} value={value.fixed.width} onChange={(e) => onChange({ fixed: { ...value.fixed, width: Number(e.target.value) || 0 } })} />
+          <input className={`${input} w-24`} value={value.fixed.height} onChange={(e) => onChange({ fixed: { ...value.fixed, height: Number(e.target.value) || 0 } })} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Icons to choose from; `null` = the protocol's icon. */
+export function IconPicker({ value, onChange }: { value: string | null; onChange: (name: string | null) => void }) {
+  return (
+    <div className="space-y-1.5 rounded border border-slate-800 bg-slate-900 p-2">
+      <button
+        type="button"
+        className={`rounded px-2 py-0.5 text-[11px] ${value === null ? "bg-sky-800 text-white" : "text-slate-400 hover:bg-slate-800"}`}
+        onClick={() => onChange(null)}
+      >
+        {t("editor.default_icon")}
+      </button>
+      {ICON_GROUPS.map((g) => (
+        <div key={g.labelKey}>
+          <p className="text-[10px] text-slate-500">{t(g.labelKey)}</p>
+          <div className="flex flex-wrap gap-1">
+            {g.names.map((n) => (
+              <button
+                key={n}
+                type="button"
+                title={n}
+                onClick={() => onChange(n)}
+                className={`rounded p-1 ${value === n ? "bg-sky-800 text-white" : "text-slate-300 hover:bg-slate-800"}`}
+              >
+                <Icon name={n} size={18} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

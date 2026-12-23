@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { ask } from "@tauri-apps/plugin-dialog";
 import {
   api,
   errorText,
@@ -16,11 +16,12 @@ import {
   type WebEngine,
 } from "../api";
 import { loginName } from "../domains";
-import { ICON_GROUPS, Icon, NodeIcon } from "../icons";
+import { NodeIcon } from "../icons";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
+import { IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
 export type EditorTarget =
@@ -47,47 +48,6 @@ interface Props {
   shortcutsEnabled?: boolean;
   /** Changes when the tree changes elsewhere: a form without edits is read again. */
   revision?: unknown;
-}
-
-const input =
-  "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500 disabled:opacity-50";
-
-/** The Windows RDP control is offered where it exists, and shown where it is already chosen. */
-export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
-  return nativeRdp || current === "embedded_native" ? ["embedded", "embedded_native", "external_mstsc"] : ["embedded", "external_mstsc"];
-}
-
-const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
-
-const LABELS: Record<string, string> = {
-  ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web",
-  password: "opt.password", agent: "SSH agent", private_key: "opt.private_key",
-  embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",
-  auto: "opt.auto", on: "opt.on", off: "opt.off",
-  fit_to_window: "res.fit", fullscreen: "res.fullscreen", fixed: "opt.fixed",
-  embedded_web_view: "opt.embedded_web_view", external_chrome: "opt.external_chrome",
-};
-
-/** "Inherit | Own" switch at the right edge of every inheritable row. */
-function InheritSwitch({ label, inheriting, onChange }: { label: string; inheriting: boolean; onChange: (inherit: boolean) => void }) {
-  const button = (inherit: boolean, text: string) => (
-    <button
-      type="button"
-      aria-pressed={inheriting === inherit}
-      onClick={() => inheriting !== inherit && onChange(inherit)}
-      className={`px-2 py-0.5 ${
-        inheriting !== inherit ? "text-slate-500 hover:text-slate-200" : inherit ? "bg-slate-700 text-slate-100" : "bg-sky-700 text-white"
-      }`}
-    >
-      {text}
-    </button>
-  );
-  return (
-    <div role="group" aria-label={label} className="flex shrink-0 overflow-hidden rounded border border-slate-700 text-[11px] leading-4">
-      {button(true, t("editor.inherit"))}
-      {button(false, t("editor.own"))}
-    </div>
-  );
 }
 
 /** Row frame: label (and status) on the left, switch on the right, control below. Own values get an accent bar. */
@@ -133,27 +93,6 @@ function Field<T>({
   );
 }
 
-function Select<T extends string>({ value, options, onChange }: { value: T; options: T[]; onChange: (v: T) => void }) {
-  return (
-    <select className={input} value={value} onChange={(e) => onChange(e.target.value as T)}>
-      {options.map((o) => (
-        <option key={o} value={o}>
-          {t(LABELS[o] ?? o)}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-function Toggle({ value, onChange, text }: { value: boolean; onChange: (v: boolean) => void; text: string }) {
-  return (
-    <label className="flex items-center gap-2">
-      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
-      {text}
-    </label>
-  );
-}
-
 /** What the saved connection logs in with, and why a domain login does not apply. */
 function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
   const { source, miss, choices } = login;
@@ -174,14 +113,6 @@ function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
       {miss && <p className="text-amber-400">{t(miss.kind === "noEntry" ? "login.no_entry" : "login.other_user", { domain: miss.domain })}</p>}
     </div>
   );
-}
-
-function authKind(a: SshAuth): "password" | "agent" | "private_key" {
-  return typeof a === "string" ? a : "private_key";
-}
-
-function resKind(r: RdpResolution): "fit_to_window" | "fullscreen" | "fixed" {
-  return typeof r === "string" ? r : "fixed";
 }
 
 export default function NodeEditor({ target, onClose, onSaved, variant = "modal", folders, parent = null, panels = [], shortcutsEnabled = true, revision }: Props) {
@@ -355,39 +286,13 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
               </button>
             </div>
             {iconsOpen && (
-              <div className="space-y-1.5 rounded border border-slate-800 bg-slate-900 p-2">
-                <button
-                  type="button"
-                  className={`rounded px-2 py-0.5 text-[11px] ${icon === null ? "bg-sky-800 text-white" : "text-slate-400 hover:bg-slate-800"}`}
-                  onClick={() => {
-                    markDirty(setIcon)(null);
-                    setIconsOpen(false);
-                  }}
-                >
-                  {t("editor.default_icon")}
-                </button>
-                {ICON_GROUPS.map((g) => (
-                  <div key={g.labelKey}>
-                    <p className="text-[10px] text-slate-500">{t(g.labelKey)}</p>
-                    <div className="flex flex-wrap gap-1">
-                      {g.names.map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          title={n}
-                          onClick={() => {
-                            markDirty(setIcon)(n);
-                            setIconsOpen(false);
-                          }}
-                          className={`rounded p-1 ${icon === n ? "bg-sky-800 text-white" : "text-slate-300 hover:bg-slate-800"}`}
-                        >
-                          <Icon name={n} size={18} />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <IconPicker
+                value={icon}
+                onChange={(name) => {
+                  markDirty(setIcon)(name);
+                  setIconsOpen(false);
+                }}
+              />
             )}
           </div>
 
@@ -522,38 +427,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             {show("ssh", "sftp") && (
               <>
                 <Field<SshAuth> label={t("editor.ssh_auth")} value={s.ssh_auth} inherited={inh.ssh_auth} fallback="password" onChange={set("ssh_auth")}>
-                  {(v, setV) => (
-                    <div className="space-y-2">
-                      <Select
-                        value={authKind(v)}
-                        options={["password", "private_key"]}
-                        onChange={(k) => setV(k === "private_key" ? { private_key: { path: "" } } : k)}
-                      />
-                      {typeof v === "object" && (
-                        <div className="flex gap-2">
-                          <input
-                            className={input}
-                            placeholder="C:\\Users\\...\\.ssh\\id_ed25519"
-                            value={v.private_key.path}
-                            onChange={(e) => setV({ private_key: { path: e.target.value } })}
-                          />
-                          <button
-                            type="button"
-                            className="shrink-0 rounded-md px-2 hover:bg-slate-800"
-                            onClick={async () => {
-                              const picked = await open({ multiple: false, directory: false });
-                              if (typeof picked === "string") setV({ private_key: { path: picked } });
-                            }}
-                          >
-                            {t("editor.pick")}
-                          </button>
-                        </div>
-                      )}
-                      {typeof v === "object" && (
-                        <p className="text-xs text-slate-500">{t("editor.key_passphrase")}</p>
-                      )}
-                    </div>
-                  )}
+                  {(v, setV) => <SshAuthInput value={v} onChange={setV} />}
                 </Field>
                 {show("ssh") && (
                   <Field<SftpAccess> label="SFTP" value={s.sftp_access} inherited={inh.sftp_access} fallback="auto" onChange={set("sftp_access")}>
@@ -577,21 +451,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                   {(v, setV) => <Select<RdpMode> value={v} options={rdpModes(nativeRdp, v)} onChange={setV} />}
                 </Field>
                 <Field<RdpResolution> label={t("editor.resolution")} value={s.rdp_resolution} inherited={inh.rdp_resolution} fallback="fit_to_window" onChange={set("rdp_resolution")}>
-                  {(v, setV) => (
-                    <div className="flex gap-2">
-                      <Select
-                        value={resKind(v)}
-                        options={["fit_to_window", "fullscreen", "fixed"]}
-                        onChange={(k) => setV(k === "fixed" ? { fixed: { width: 1920, height: 1080 } } : k)}
-                      />
-                      {typeof v === "object" && (
-                        <>
-                          <input className={`${input} w-24`} value={v.fixed.width} onChange={(e) => setV({ fixed: { ...v.fixed, width: Number(e.target.value) || 0 } })} />
-                          <input className={`${input} w-24`} value={v.fixed.height} onChange={(e) => setV({ fixed: { ...v.fixed, height: Number(e.target.value) || 0 } })} />
-                        </>
-                      )}
-                    </div>
-                  )}
+                  {(v, setV) => <ResolutionInput value={v} onChange={setV} />}
                 </Field>
                 <Field label={t("editor.rdp_security")} value={s.rdp_no_nla ?? "inherit"} inherited={inh.rdp_no_nla ?? false} fallback={false} onChange={set("rdp_no_nla")}>
                   {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.nla")} />}

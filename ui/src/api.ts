@@ -63,6 +63,32 @@ export interface TreeNode {
   panel: string | null;
 }
 
+/** Settings that can be changed on several hosts; a password is not one of them. */
+export type BulkField = Exclude<keyof Settings, "credential" | "reconnect" | "health_check" | "sftp_layout">;
+
+/** What to change on every selected host; `null` leaves it as it is. */
+export interface BulkChange {
+  fields: BulkField[];
+  settings: Partial<Settings>;
+  icon: { name: string | null } | null;
+  port: { port: number | null } | null;
+  /** Moves the selected rows themselves; `index` is a gap in the folder's list, `null` appends. */
+  move_to: { parent: string | null; index: number | null } | null;
+}
+
+export interface BulkSummary {
+  /** Hosts in the selection. */
+  hosts: number;
+  /** Ids of the hosts that get a new value. */
+  changed: string[];
+  moved: number;
+  fields: [BulkField, number][];
+  icons: number;
+  ports: number;
+  /** Hosts with a new user name and a password of their own. */
+  ownPasswords: number;
+}
+
 export interface RecentEntry {
   nodeId: string;
   /** Unix time in milliseconds. */
@@ -516,6 +542,11 @@ export const api = {
   nodeCreate: (parent: string | null, isFolder: boolean, input: NodeInput) =>
     invoke<{ id: string; tree: Tree }>("node_create", { parent, isFolder, input }),
   nodeUpdate: (id: string, input: NodeInput) => invoke<Tree>("node_update", { id, input }),
+  /** Count what a change to several hosts would do; nothing is saved. */
+  bulkPreview: (ids: string[], change: BulkChange) => invoke<BulkSummary>("bulk_preview", { ids, change }),
+  bulkEdit: (ids: string[], change: BulkChange) => invoke<{ tree: Tree; summary: BulkSummary }>("bulk_edit", { ids, change }),
+  /** Take the last change to several hosts back; what was edited since then stays. */
+  bulkUndo: () => invoke<{ tree: Tree; restored: number }>("bulk_undo"),
   /** Own or inherited password of a connection (`null` = none). Show briefly, never store. */
   revealNodePassword: (id: string) => invoke<RevealedPassword | null>("reveal_node_password", { id }),
   /** Copy the password to the clipboard in Rust (cleared after 30 s); returns "inherited" or `null` = none. */

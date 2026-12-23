@@ -12,15 +12,19 @@ type DropPos = "before" | "after" | "inside";
 interface Props {
   tree: Tree;
   selected: string | null;
+  /** All selected rows when there are several, else empty. */
+  picked: ReadonlySet<string>;
   renaming: string | null;
   pings: Record<string, PingResult>;
   hostStatus: Record<string, HostState>;
   /** Hosts below each folder. */
   counts: Map<string, number>;
   onSelect: (id: string) => void;
+  /** Click with Ctrl (`add`) or Shift (`range`). */
+  onPick: (id: string, how: { add: boolean; range: boolean }) => void;
   onOpen: (node: TreeNode) => void;
   /** `index` is the gap in the parent's current child list; `null` appends. */
-  onMove: (id: string, parent: string | null, index: number | null) => void;
+  onMove: (ids: string[], parent: string | null, index: number | null) => void;
   onToggle: (id: string, expanded: boolean) => void;
   onContextMenu: (node: TreeNode, x: number, y: number) => void;
   onRename: (id: string, name: string) => void;
@@ -99,10 +103,10 @@ function RenameInput({ initial, onDone, onCancel }: { initial: string; onDone: (
 
 export default function TreeView(props: Props) {
   useLang();
-  const { tree, selected, renaming, pings, hostStatus, onSelect, onOpen, onMove, onToggle, onContextMenu } = props;
+  const { tree, selected, picked, renaming, pings, hostStatus, onSelect, onOpen, onMove, onToggle, onContextMenu } = props;
   const byId = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
-  const dragging = useRef<string | null>(null);
+  const dragging = useRef<string[] | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const flash = props.flash;
@@ -200,24 +204,30 @@ export default function TreeView(props: Props) {
     return false;
   }
 
-  function applyDrop(dragged: string, target: TreeNode, pos: DropPos) {
-    if (within(target.id, dragged)) return;
+  /** A selected row takes the whole selection along. */
+  const dragged = (id: string) => (picked.has(id) ? [...picked] : [id]);
+  const dropped = (e: React.DragEvent) => dragging.current ?? e.dataTransfer.getData(DRAG_TYPE).split(",").filter(Boolean);
+
+  function applyDrop(ids: string[], target: TreeNode, pos: DropPos) {
+    if (ids.length === 0 || ids.some((id) => within(target.id, id))) return;
     if (pos === "inside") {
-      onMove(dragged, target.id, null);
+      onMove(ids, target.id, null);
       if (!target.expanded) onToggle(target.id, true);
       return;
     }
     const parent = target.parent;
     const siblings = parent ? (byId.get(parent)?.children ?? []) : tree.roots;
     const idx = siblings.indexOf(target.id);
-    onMove(dragged, parent, pos === "before" ? idx : idx + 1);
+    onMove(ids, parent, pos === "before" ? idx : idx + 1);
   }
 
-  function renderNode(id: string, depth: number) {
+  /** `inside`: a folder above is selected, so this row is changed with it. */
+  function renderNode(id: string, depth: number, inside = false) {
     const node = byId.get(id);
     if (!node) return null;
     const isOpen = node.isFolder && node.expanded;
-    const active = selected === id;
+    const chosen = picked.has(id);
+    const active = picked.size > 0 ? chosen : selected === id;
     const hint = drop?.id === id ? drop.pos : null;
     const ping = pings[id];
     return (
@@ -225,10 +235,11 @@ export default function TreeView(props: Props) {
         <div
           draggable={renaming !== id}
           onDragStart={(e) => {
-            dragging.current = id;
+            const ids = dragged(id);
+            dragging.current = ids;
             // text/plain too: WebView2 may drop custom MIME types between events.
-            e.dataTransfer.setData("text/plain", id);
-            e.dataTransfer.setData(DRAG_TYPE, id);
+            e.dataTransfer.setData("text/plain", ids.join());
+            e.dataTransfer.setData(DRAG_TYPE, ids.join());
             e.dataTransfer.effectAllowed = "move";
           }}
           onDragEnd={() => {
@@ -236,8 +247,7 @@ export default function TreeView(props: Props) {
             setDrop(null);
           }}
           onDragOver={(e) => {
-            const dragged = dragging.current;
-            if (!dragged || within(id, dragged)) return;
+            if (!dragging.current || dragging.current.some((moved) => within(id, moved))) return;
             e.preventDefault();
             e.stopPropagation();
             const pos = dropPosition(e, node.isFolder);
@@ -249,24 +259,31 @@ export default function TreeView(props: Props) {
           onDrop={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            const dragged = dragging.current ?? (e.dataTransfer.getData(DRAG_TYPE) || null);
             const pos = dropPosition(e, node.isFolder);
             setDrop(null);
-            if (dragged) applyDrop(dragged, node, pos);
+            applyDrop(dropped(e), node, pos);
           }}
-          onClick={() => {
+          // Shift+click would mark the text between the two rows.
+          onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+          onClick={(e) => {
+            const add = e.ctrlKey || e.metaKey;
+            if (add || e.shiftKey) {
+              props.onPick(id, { add, range: e.shiftKey });
+              return;
+            }
             onSelect(id);
             if (node.isFolder) onToggle(id, !node.expanded);
           }}
-          onDoubleClick={() => !node.isFolder && onOpen(node)}
+          onDoubleClick={(e) => !node.isFolder && !e.ctrlKey && !e.metaKey && !e.shiftKey && onOpen(node)}
           onContextMenu={(e) => {
             e.preventDefault();
-            onSelect(id);
+            if (!chosen) onSelect(id);
             onContextMenu(node, e.clientX, e.clientY);
           }}
           data-tree-id={id}
+          aria-selected={active}
           className={`group/row relative flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-sm transition-colors duration-500 ${
-            active ? "bg-sky-900/60" : "hover:bg-slate-800"
+            active ? "bg-sky-900/60" : inside ? "bg-sky-900/25 hover:bg-slate-800" : "hover:bg-slate-800"
           } ${hint === "inside" ? "bg-sky-900/40 ring-1 ring-sky-500" : ""} ${highlight === id ? "bg-amber-500/25 ring-1 ring-amber-400" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           title={node.isFolder ? node.name : `${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`}
@@ -325,7 +342,7 @@ export default function TreeView(props: Props) {
             </span>
           )}
         </div>
-        {isOpen && node.children.map((child) => renderNode(child, depth + 1))}
+        {isOpen && node.children.map((child) => renderNode(child, depth + 1, inside || chosen))}
       </div>
     );
   }
@@ -339,9 +356,9 @@ export default function TreeView(props: Props) {
         if (dragging.current) e.preventDefault();
       }}
       onDrop={(e) => {
-        const dragged = dragging.current ?? (e.dataTransfer.getData(DRAG_TYPE) || null);
+        const ids = dropped(e);
         setDrop(null);
-        if (dragged) onMove(dragged, null, null);
+        if (ids.length > 0) onMove(ids, null, null);
       }}
     >
       {quickSection("favorites", t("tree.favorites"), favorites)}

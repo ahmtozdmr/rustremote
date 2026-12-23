@@ -4,6 +4,7 @@
 //! This crate intentionally has zero I/O, database, GUI, or protocol dependencies.
 
 pub mod app_settings;
+pub mod bulk;
 pub mod command;
 pub mod device_passwords;
 pub mod domain_credentials;

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use rustremote_core::bulk::BulkUndo;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_vnc::VncSession;
@@ -73,6 +74,7 @@ pub struct AppState {
     native_tabs: AsyncMutex<NativeTabs>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
+    bulk_undo: Mutex<Option<BulkUndo>>,
 }
 
 /// Where the answers to the questions of an SSH login go.
@@ -102,6 +104,22 @@ impl AppState {
     /// Shared handle to the vault slot (used from `spawn_blocking`).
     pub fn vault_slot(&self) -> Arc<Mutex<Option<Vault>>> {
         Arc::clone(&self.vault)
+    }
+
+    /// Remember how to take the last change to several hosts back.
+    pub fn set_bulk_undo(&self, undo: Option<BulkUndo>) {
+        *self
+            .bulk_undo
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = undo;
+    }
+
+    /// The last change to several hosts, if it can still be taken back.
+    pub fn bulk_undo(&self) -> Option<BulkUndo> {
+        self.bulk_undo
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// Held while an automatic or "back up now" run writes its file.
