@@ -370,6 +370,17 @@ export interface DomainCredential {
 
 export type Inh<T> = "inherit" | { value: T };
 export type SshAuth = "password" | "agent" | { private_key: { path: string } };
+export type LineEnding = "lf" | "crlf";
+
+/** A remote text file opened for editing; `content` always has `\n` line endings. */
+export interface RemoteText {
+  content: string;
+  size: number;
+  lineEnding: LineEnding;
+  /** The file has more than one kind of line ending; saving makes them equal. */
+  mixed: boolean;
+}
+
 export type SftpAccess = "auto" | "on" | "off";
 /** `embedded_native` (the Windows RDP control) exists only on Windows. */
 export type RdpMode = "embedded" | "external_mstsc" | "embedded_native";
@@ -670,6 +681,10 @@ export const api = {
   sftpMkdir: (sessionId: string, path: string) => invoke<void>("sftp_mkdir", { sessionId, path }),
   /** Empty file; fails with `sftp_exists` instead of touching an existing entry. */
   sftpCreateFile: (sessionId: string, path: string) => invoke<void>("sftp_create_file", { sessionId, path }),
+  sftpReadText: (sessionId: string, path: string) => invoke<RemoteText>("sftp_read_text_file", { sessionId, path }),
+  /** Resolves to the new size in bytes. */
+  sftpWriteText: (sessionId: string, path: string, content: string, lineEnding: LineEnding) =>
+    invoke<number>("sftp_write_text_file", { sessionId, path, content, lineEnding }),
   sftpRename: (sessionId: string, from: string, to: string) =>
     invoke<void>("sftp_rename", { sessionId, from, to }),
   sftpRemove: (sessionId: string, path: string, isDir: boolean) =>
@@ -731,6 +746,14 @@ const ERROR_TEXT: Record<string, string> = {
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
   invalid_file_name: "error.invalid_file_name",
+  disconnected: "error.disconnected",
+  file_too_large: "error.file_too_large",
+  file_binary: "error.file_binary",
+  file_not_regular: "error.file_not_regular",
+  file_missing: "error.file_missing",
+  file_read_denied: "error.file_read_denied",
+  file_write_denied: "error.file_write_denied",
+  file_incomplete: "error.file_incomplete",
   smb_bad_host: "error.smb_bad_host",
   smb_bad_share: "error.smb_bad_share",
   smb_port_closed: "error.smb_port_closed",
@@ -749,8 +772,8 @@ const ERROR_TEXT: Record<string, string> = {
   login_expired: "error.login_expired",
 };
 
-/** Errors whose message has details worth showing: path, Windows error code. */
-const DETAILED = /^smb_(?!bad_)/;
+/** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
+const DETAILED = /^smb_(?!bad_)|^file_incomplete$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

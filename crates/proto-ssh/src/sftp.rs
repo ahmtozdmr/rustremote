@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use russh_sftp::client::fs::File;
 use russh_sftp::client::{error::Error as SftpError, Config, SftpSession};
-use russh_sftp::protocol::{OpenFlags, StatusCode};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
 
 use crate::error::{ProtoSshError, Result};
+use crate::text_file::{self, LineEnding, RemoteText};
 
 const TRANSFER_CHUNK_SIZE: usize = 32 * 1024;
 /// Longest wait for the answer to one request. A transfer keeps up to 16 blocks
@@ -145,6 +146,35 @@ async fn create_part(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
     }
 }
 
+/// Permission bits of a file mode, without the file type.
+const MODE_BITS: u32 = 0o7777;
+
+/// Refuse folders, pipes and devices; opening a pipe would wait forever.
+fn check_regular(meta: &FileAttributes) -> Result<()> {
+    const TYPE_BITS: u32 = 0o170_000;
+    const REGULAR: u32 = 0o100_000;
+    match meta.permissions.map(|mode| mode & TYPE_BITS) {
+        // Not every server reports the type.
+        None | Some(0 | REGULAR) => Ok(()),
+        Some(_) => Err(ProtoSshError::NotAFile),
+    }
+}
+
+/// Error of a failed open; `denied` is what a missing permission means here.
+fn open_error(err: SftpError, denied: ProtoSshError) -> ProtoSshError {
+    match &err {
+        SftpError::Status(status) => match status.status_code {
+            StatusCode::PermissionDenied => denied,
+            StatusCode::NoSuchFile => ProtoSshError::FileMissing,
+            _ => ProtoSshError::Sftp(err.to_string()),
+        },
+        SftpError::Timeout => ProtoSshError::Timeout,
+        // Nothing can be sent any more: the channel or the connection is closed.
+        SftpError::UnexpectedBehavior(_) | SftpError::IO(_) => ProtoSshError::Disconnected,
+        _ => ProtoSshError::Sftp(err.to_string()),
+    }
+}
+
 /// High-level SFTP operations running over a multiplexed SSH subsystem channel.
 pub struct SftpClient {
     session: SftpSession,
@@ -252,6 +282,82 @@ impl SftpClient {
     /// Whether something has this name; a dangling symlink counts too.
     async fn entry_exists(&self, path: &str) -> bool {
         self.session.symlink_metadata(path).await.is_ok()
+    }
+
+    /// Read a small text file for editing.
+    pub async fn read_text_file(&self, path: &str) -> Result<RemoteText> {
+        let denied = ProtoSshError::FileReadDenied;
+        let meta = match self.session.metadata(path).await {
+            Ok(meta) => meta,
+            Err(err) => return Err(open_error(err, denied)),
+        };
+        check_regular(&meta)?;
+        text_file::check_size(meta.size.unwrap_or(0))?;
+        let mut remote = match self.session.open(path).await {
+            Ok(file) => file,
+            Err(err) => return Err(open_error(err, denied)),
+        };
+        // The reported size can be wrong (`/proc`) or outdated (a growing log).
+        let mut bytes = Vec::new();
+        (&mut remote)
+            .take(text_file::MAX_TEXT_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        let _ = remote.shutdown().await;
+        text_file::check_size(bytes.len() as u64)?;
+        text_file::decode(bytes)
+    }
+
+    /// Replace the content of an existing text file; returns its new size.
+    ///
+    /// The file is written in place, so owner, mode and links stay as they are.
+    pub async fn write_text_file(
+        &self,
+        path: &str,
+        content: &str,
+        ending: LineEnding,
+    ) -> Result<u64> {
+        let data = text_file::encode(content, ending)?;
+        let denied = || ProtoSshError::FileWriteDenied;
+        let before = match self.session.metadata(path).await {
+            Ok(meta) => meta,
+            Err(err) => return Err(open_error(err, denied())),
+        };
+        check_regular(&before)?;
+        let flags = OpenFlags::WRITE | OpenFlags::TRUNCATE;
+        let mut remote = match self.session.open_with_flags(path, flags).await {
+            Ok(file) => file,
+            Err(err) => return Err(open_error(err, denied())),
+        };
+        // From here on the old content is gone: say so when anything fails.
+        let written = async {
+            remote.write_all(&data).await?;
+            // Waits for the server to confirm every block and the close.
+            remote.shutdown().await
+        };
+        written
+            .await
+            .map_err(|err| ProtoSshError::FileIncomplete(err.to_string()))?;
+        self.restore_mode(path, before.permissions).await;
+        Ok(data.len() as u64)
+    }
+
+    /// Put the mode back on servers that replace a file when it is written.
+    async fn restore_mode(&self, path: &str, mode: Option<u32>) {
+        let Some(mode) = mode.map(|mode| mode & MODE_BITS) else {
+            return;
+        };
+        let now = self.session.metadata(path).await.ok();
+        let changed = now
+            .and_then(|meta| meta.permissions)
+            .is_some_and(|now| now & MODE_BITS != mode);
+        if changed {
+            let mut attrs = FileAttributes::empty();
+            attrs.permissions = Some(mode);
+            // The content is saved. Someone who may write the file without
+            // owning it cannot change the mode, which is no failed save.
+            let _ = self.session.set_metadata(path, attrs).await;
+        }
     }
 
     /// Rename or move a remote file or directory.
@@ -508,6 +614,7 @@ mod tests {
         join_remote_path, sort_entries, validate_file_name, CancelFlag, RemoteEntry, SftpClient,
     };
     use crate::error::ProtoSshError;
+    use crate::text_file::{LineEnding, MAX_TEXT_FILE_BYTES};
     use russh_sftp::protocol::{
         Attrs, Data, FileAttributes, Handle, OpenFlags, SftpHandle, Status, StatusCode,
     };
@@ -518,9 +625,11 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+    type Modes = Arc<Mutex<HashMap<String, u32>>>;
 
-    /// In-memory SFTP server; a file handle is its path.
-    struct MemoryServer(Files);
+    /// In-memory SFTP server; a file handle is its path. Files without an entry
+    /// in the modes report none, as some servers do.
+    struct MemoryServer(Files, Modes);
 
     fn path(handle: &SftpHandle) -> String {
         String::from_utf8_lossy(handle.as_bytes()).into_owned()
@@ -540,7 +649,13 @@ mod tests {
             let files = self.0.lock().unwrap();
             let data = files.get(name).ok_or(StatusCode::NoSuchFile)?;
             let mut attrs = FileAttributes::empty();
-            attrs.size = Some(data.len() as u64);
+            // As /proc does: the real size shows only while reading.
+            attrs.size = Some(if name.starts_with("/proc/") {
+                0
+            } else {
+                data.len() as u64
+            });
+            attrs.permissions = self.1.lock().unwrap().get(name).copied();
             Ok(Attrs { id, attrs })
         }
     }
@@ -560,7 +675,8 @@ mod tests {
             _: FileAttributes,
         ) -> Result<Handle, StatusCode> {
             let mut files = self.0.lock().unwrap();
-            if filename.starts_with("/locked/") {
+            let writes = flags.contains(OpenFlags::WRITE);
+            if filename.starts_with("/locked/") || (writes && filename.starts_with("/etc/")) {
                 return Err(StatusCode::PermissionDenied);
             }
             // As OpenSSH does: a plain failure. "/late" appears between the
@@ -580,6 +696,12 @@ mod tests {
                 }
             } else if !files.contains_key(&filename) {
                 return Err(StatusCode::NoSuchFile);
+            } else if flags.contains(OpenFlags::TRUNCATE) {
+                files.insert(filename.clone(), Vec::new());
+                // A server that replaces the file instead of keeping it.
+                if let Some(mode) = self.1.lock().unwrap().get_mut(&filename) {
+                    *mode = 0o100_644;
+                }
             }
             Ok(Handle {
                 id,
@@ -601,6 +723,9 @@ mod tests {
             // Slow enough that a transfer is still running when it is cancelled.
             tokio::time::sleep(Duration::from_millis(2)).await;
             let mut files = self.0.lock().unwrap();
+            if path(&handle).starts_with("/full/") {
+                return Err(StatusCode::Failure);
+            }
             let file = files.get_mut(&path(&handle)).ok_or(StatusCode::Failure)?;
             let start = usize::try_from(offset).unwrap();
             file.resize(file.len().max(start + data.len()), 0);
@@ -641,6 +766,18 @@ mod tests {
             self.attrs(id, &name)
         }
 
+        async fn setstat(
+            &mut self,
+            id: u32,
+            name: String,
+            attrs: FileAttributes,
+        ) -> Result<Status, StatusCode> {
+            if let Some(mode) = attrs.permissions {
+                self.1.lock().unwrap().insert(name, mode);
+            }
+            Ok(ok(id))
+        }
+
         async fn remove(&mut self, id: u32, name: String) -> Result<Status, StatusCode> {
             let removed = self.0.lock().unwrap().remove(&name);
             removed.map(|_| ok(id)).ok_or(StatusCode::NoSuchFile)
@@ -648,10 +785,16 @@ mod tests {
     }
 
     async fn memory_client() -> (SftpClient, Files) {
-        let files = Files::default();
+        let (client, files, _) = memory_client_with_modes().await;
+        (client, files)
+    }
+
+    async fn memory_client_with_modes() -> (SftpClient, Files, Modes) {
+        let (files, modes) = (Files::default(), Modes::default());
         let (ours, theirs) = tokio::io::duplex(256 * 1024);
-        russh_sftp::server::run(theirs, MemoryServer(files.clone())).await;
-        (SftpClient::from_stream(ours).await.unwrap(), files)
+        russh_sftp::server::run(theirs, MemoryServer(files.clone(), modes.clone())).await;
+        let client = SftpClient::from_stream(ours).await.unwrap();
+        (client, files, modes)
     }
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -732,6 +875,105 @@ mod tests {
             );
         }
         assert!(files.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn text_file_is_read_and_written_with_its_line_ending() {
+        let (client, files) = memory_client().await;
+        let put = |name: &str, data: &[u8]| files.lock().unwrap().insert(name.into(), data.into());
+        put("/app.ini", b"[a]\r\nlong=value\r\n");
+        let text = client.read_text_file("/app.ini").await.unwrap();
+        assert_eq!(text.content, "[a]\nlong=value\n");
+        assert_eq!(text.line_ending, LineEnding::Crlf);
+        // Shorter than before: nothing of the old content may stay behind.
+        let size = client
+            .write_text_file("/app.ini", "[b]\n", LineEnding::Crlf)
+            .await;
+        assert_eq!(size.unwrap(), 5);
+        assert_eq!(files.lock().unwrap()["/app.ini"], b"[b]\r\n");
+        client
+            .write_text_file("/app.ini", "", LineEnding::Lf)
+            .await
+            .unwrap();
+        assert_eq!(files.lock().unwrap()["/app.ini"], b"");
+    }
+
+    #[tokio::test]
+    async fn text_file_over_the_limit_is_not_opened() {
+        let (client, files) = memory_client().await;
+        let big = vec![b'a'; MAX_TEXT_FILE_BYTES as usize + 1];
+        for name in ["/big.log", "/proc/big"] {
+            files.lock().unwrap().insert(name.into(), big.clone());
+            let seen = client.read_text_file(name).await;
+            assert!(matches!(seen, Err(ProtoSshError::FileTooLarge)), "{name}");
+        }
+        files
+            .lock()
+            .unwrap()
+            .insert("/proc/ok".into(), b"1\n".to_vec());
+        assert_eq!(client.read_text_file("/proc/ok").await.unwrap().size, 2);
+        // Refused before the old content is touched.
+        files.lock().unwrap().insert("/a".into(), b"old".to_vec());
+        let text = String::from_utf8(big).unwrap();
+        let sent = client.write_text_file("/a", &text, LineEnding::Lf).await;
+        assert!(matches!(sent, Err(ProtoSshError::FileTooLarge)));
+        assert_eq!(files.lock().unwrap()["/a"], b"old");
+    }
+
+    #[tokio::test]
+    async fn text_file_reports_why_it_cannot_be_opened_or_saved() {
+        let (client, files, modes) = memory_client_with_modes().await;
+        for name in ["/etc/hosts", "/locked/key", "/bin", "/pipe", "/full/a"] {
+            files.lock().unwrap().insert(name.into(), b"a\0".to_vec());
+        }
+        modes.lock().unwrap().insert("/pipe".into(), 0o010_644);
+        let read = |name: &'static str| client.read_text_file(name);
+        assert!(matches!(read("/bin").await, Err(ProtoSshError::BinaryFile)));
+        assert!(matches!(read("/pipe").await, Err(ProtoSshError::NotAFile)));
+        assert!(matches!(
+            read("/none").await,
+            Err(ProtoSshError::FileMissing)
+        ));
+        assert!(matches!(
+            read("/locked/key").await,
+            Err(ProtoSshError::FileReadDenied)
+        ));
+        let write = |name: &'static str| client.write_text_file(name, "new", LineEnding::Lf);
+        assert!(matches!(
+            write("/etc/hosts").await,
+            Err(ProtoSshError::FileWriteDenied)
+        ));
+        assert_eq!(files.lock().unwrap()["/etc/hosts"], b"a\0");
+        assert!(matches!(
+            write("/none").await,
+            Err(ProtoSshError::FileMissing)
+        ));
+        assert!(matches!(
+            write("/full/a").await,
+            Err(ProtoSshError::FileIncomplete(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn text_file_reports_a_lost_connection() {
+        let (client, files) = memory_client().await;
+        files.lock().unwrap().insert("/a".into(), b"old".to_vec());
+        client.close().await.unwrap();
+        let sent = client.write_text_file("/a", "new", LineEnding::Lf).await;
+        assert!(matches!(sent, Err(ProtoSshError::Disconnected)), "{sent:?}");
+        assert_eq!(files.lock().unwrap()["/a"], b"old");
+    }
+
+    #[tokio::test]
+    async fn saving_keeps_the_mode_of_the_file() {
+        let (client, files, modes) = memory_client_with_modes().await;
+        files.lock().unwrap().insert("/run.sh".into(), b"a".into());
+        modes.lock().unwrap().insert("/run.sh".into(), 0o100_750);
+        client
+            .write_text_file("/run.sh", "b", LineEnding::Lf)
+            .await
+            .unwrap();
+        assert_eq!(modes.lock().unwrap()["/run.sh"] & 0o7777, 0o750);
     }
 
     #[tokio::test]
@@ -834,7 +1076,7 @@ mod tests {
         let files = Files::default();
         let (ours, near) = tokio::io::duplex(1024 * 1024);
         let (far, theirs) = tokio::io::duplex(4096);
-        russh_sftp::server::run(theirs, MemoryServer(files.clone())).await;
+        russh_sftp::server::run(theirs, MemoryServer(files.clone(), Modes::default())).await;
         let (near_read, near_write) = tokio::io::split(near);
         let (far_read, far_write) = tokio::io::split(far);
         tokio::spawn(slow_line(near_read, far_write, RATE));

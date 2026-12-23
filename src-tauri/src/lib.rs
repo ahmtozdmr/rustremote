@@ -195,6 +195,8 @@ pub fn run() {
             commands::sftp::sftp_realpath,
             commands::sftp::sftp_mkdir,
             commands::sftp::sftp_create_file,
+            commands::sftp::sftp_read_text_file,
+            commands::sftp::sftp_write_text_file,
             commands::sftp::sftp_rename,
             commands::sftp::sftp_remove,
             commands::sftp::sftp_download,

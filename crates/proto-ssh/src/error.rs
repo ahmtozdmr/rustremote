@@ -27,6 +27,34 @@ pub enum ProtoSshError {
     #[error("permission denied by the server")]
     PermissionDenied,
 
+    /// The file is over the limit of the text editor.
+    #[error("the file is too large to edit (at most 2 MB)")]
+    FileTooLarge,
+
+    /// The file holds NUL bytes or is not UTF-8.
+    #[error("not a UTF-8 text file")]
+    BinaryFile,
+
+    /// The path is a folder, a pipe or a device.
+    #[error("not a regular file")]
+    NotAFile,
+
+    /// The remote file is gone.
+    #[error("the file does not exist on the server")]
+    FileMissing,
+
+    /// The server does not let this user read the file.
+    #[error("permission denied while reading the file")]
+    FileReadDenied,
+
+    /// The server does not let this user write the file.
+    #[error("permission denied while writing the file")]
+    FileWriteDenied,
+
+    /// Writing stopped after the old content was cut off.
+    #[error("the file was not written completely: {0}")]
+    FileIncomplete(String),
+
     /// Not usable as the name of a single remote file.
     #[error("invalid file name")]
     InvalidFileName,

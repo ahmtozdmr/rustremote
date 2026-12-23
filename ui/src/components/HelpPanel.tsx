@@ -26,7 +26,7 @@ const SHORTCUTS: [string, string][] = [
   ["shortcut.key.right_click", "shortcut.right_click"],
 ];
 
-const TIPS = ["search", "bulk", "single_tab", "sftp", "port_test", "smb", "devices", "commands", "old_windows", "web_cert", "backup"];
+const TIPS = ["search", "bulk", "single_tab", "sftp", "file_editor", "port_test", "smb", "devices", "commands", "old_windows", "web_cert", "backup"];
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (

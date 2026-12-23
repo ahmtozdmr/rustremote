@@ -9,6 +9,7 @@ pub mod login;
 pub mod reconnect;
 pub mod sftp;
 pub mod ssh;
+pub mod text_file;
 
 pub use error::{ProtoSshError, Result};
 pub use health::{probe_node, probe_tcp_port};
@@ -19,3 +20,4 @@ pub use sftp::{CancelFlag, RemoteEntry, SftpClient, TransferProgress};
 pub use ssh::{
     HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, SshTerminal, TerminalEvent,
 };
+pub use text_file::{LineEnding, RemoteText};

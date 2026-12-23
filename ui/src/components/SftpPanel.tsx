@@ -9,6 +9,7 @@ import {
   parentRemote,
   type OverwritePolicy,
   type RemoteEntry,
+  type RemoteText,
   type TransferProgress,
 } from "../api";
 
@@ -19,7 +20,7 @@ import { t } from "../i18n";
 import { transfers as registry } from "../transfers";
 import { formatSize, idleRate, percent, startRate, updateRate, type Rate } from "../transferRate";
 import { transferText } from "../transferText";
-import ContextMenu from "./ContextMenu";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
 import CopyButton from "./CopyButton";
 
 export interface SftpPrefs {
@@ -33,6 +34,10 @@ interface Props {
   tabKey: string;
   sessionId: string;
   prefs: SftpPrefs;
+  /** The file saved last in the editor; its row shows the new size. */
+  savedFile: { path: string } | null;
+  /** A file was read and is ready for the editor. */
+  onEdit: (path: string, file: RemoteText) => void;
   onClose: () => void;
 }
 
@@ -61,7 +66,7 @@ function baseName(path: string) {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) {
+export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit, onClose }: Props) {
   const [cwd, setCwd] = useState<string | null>(null);
   const [pathInput, setPathInput] = useState("");
   const [entries, setEntries] = useState<RemoteEntry[]>([]);
@@ -72,7 +77,16 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
   const [dropHover, setDropHover] = useState(false);
   /** Name being typed for a new file; null while none is asked for. */
   const [newFile, setNewFile] = useState<{ name: string; error: string | null; busy: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; entry: RemoteEntry | null } | null>(null);
+  /** File being read for the editor. */
+  const [opening, setOpening] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const selectedRow = useRef<HTMLDivElement>(null);
   const cwdRef = useRef<string | null>(null);
   cwdRef.current = cwd;
@@ -256,6 +270,47 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
     void track(`↓ ${entry.name}`, (p, signal) => api.sftpDownload(sessionId, entry.path, local, p, signal), false);
   }
 
+  async function edit(entry: RemoteEntry) {
+    if (opening) return;
+    setOpening(entry.name);
+    setError(null);
+    try {
+      const file = await api.sftpReadText(sessionId, entry.path);
+      if (mounted.current) onEdit(entry.path, file);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setOpening(null);
+    }
+  }
+  useEffect(() => {
+    if (savedFile && cwdRef.current && parentRemote(savedFile.path) === cwdRef.current) void load(cwdRef.current, savedFile.path);
+  }, [savedFile, load]);
+
+  function rename(entry: RemoteEntry) {
+    if (!cwd) return;
+    const name = window.prompt(t("sftp.new_name"), entry.name);
+    if (name && name !== entry.name) void act(() => api.sftpRename(sessionId, entry.path, joinRemote(cwd, name)));
+  }
+
+  async function remove(entry: RemoteEntry) {
+    if (await confirmDelete(t("sftp.delete_confirm", { name: entry.name }))) void act(() => api.sftpRemove(sessionId, entry.path, entry.is_dir));
+  }
+
+  function rowMenu(entry: RemoteEntry): (MenuItem | "separator")[] {
+    return [
+      ...(entry.is_dir
+        ? [{ label: t("sftp.open_folder"), run: () => void load(entry.path) }]
+        : [
+            { label: t("sftp.edit"), disabled: opening !== null, run: () => void edit(entry) },
+            { label: t("sftp.download"), run: () => void download(entry) },
+          ]),
+      "separator",
+      { label: t("sftp.rename"), run: () => rename(entry) },
+      { label: t("common.delete"), danger: true, run: () => void remove(entry) },
+    ];
+  }
+
   async function pickUpload() {
     const picked = await open({ multiple: true, directory: false, defaultPath: prefsRef.current.defaultLocalDir ?? undefined });
     if (!picked) return;
@@ -290,16 +345,8 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
         <button className={btn} title={t("sftp.new_file")} aria-label={t("sftp.new_file")} disabled={!cwd} onClick={askNewFile}>+📄</button>
         <button className={btn} title={t("sftp.upload")} disabled={!cwd} onClick={() => void pickUpload()}>⇪</button>
         <button className={btn} title={t("sftp.download")} disabled={!sel || sel.is_dir} onClick={() => sel && void download(sel)}>⇩</button>
-        <button className={btn} title={t("sftp.rename")} disabled={!sel} onClick={() => {
-          if (!sel || !cwd) return;
-          const name = window.prompt(t("sftp.new_name"), sel.name);
-          if (name && name !== sel.name) void act(() => api.sftpRename(sessionId, sel.path, joinRemote(cwd, name)));
-        }}>✎</button>
-        <button className={btn} title={t("common.delete")} disabled={!sel} onClick={() => {
-          if (sel) void confirmDelete(t("sftp.delete_confirm", { name: sel.name })).then((ok) => {
-              if (ok) void act(() => api.sftpRemove(sessionId, sel.path, sel.is_dir));
-            });
-        }}>🗑</button>
+        <button className={btn} title={t("sftp.rename")} disabled={!sel} onClick={() => sel && rename(sel)}>✎</button>
+        <button className={btn} title={t("common.delete")} disabled={!sel} onClick={() => sel && void remove(sel)}>🗑</button>
         <button className={`${btn} ml-auto`} title={t("sftp.close_panel")} onClick={onClose}>×</button>
       </div>
       <form
@@ -322,6 +369,7 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
           <button onClick={() => setError(null)}>×</button>
         </div>
       )}
+      {opening && <p role="status" className="border-b border-slate-800 px-2 py-1 text-xs text-slate-400">{t("sftp.opening", { name: opening })}</p>}
       {newFile && (
         <form className="border-b border-slate-800 p-1.5" onSubmit={(e) => void createFile(e)}>
           <div className="flex items-center gap-1">
@@ -349,8 +397,8 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
         className={`flex-1 overflow-y-auto ${loading ? "opacity-60" : ""}`}
         onContextMenu={(e) => {
           e.preventDefault();
-          // Empty area only: rows are not what these entries act on.
-          if (cwd && !(e.target as HTMLElement).closest("[data-entry]")) setMenu({ x: e.clientX, y: e.clientY });
+          // Rows open their own menu.
+          if (cwd && !(e.target as HTMLElement).closest("[data-entry]")) setMenu({ x: e.clientX, y: e.clientY, entry: null });
         }}
       >
         {shown.map((entry) => (
@@ -359,6 +407,11 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
             data-entry
             ref={selected === entry.path ? selectedRow : undefined}
             onClick={() => setSelected(entry.path)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setSelected(entry.path);
+              setMenu({ x: e.clientX, y: e.clientY, entry });
+            }}
             onDoubleClick={() => (entry.is_dir ? void load(entry.path) : void download(entry))}
             className={`flex cursor-pointer items-center gap-2 px-2 py-0.5 ${
               selected === entry.path ? "bg-sky-900/60" : "hover:bg-slate-800"
@@ -414,7 +467,7 @@ export default function SftpPanel({ tabKey, sessionId, prefs, onClose }: Props) 
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={[
+          items={menu.entry ? rowMenu(menu.entry) : [
             { label: t("sftp.menu_new_file"), run: askNewFile },
             { label: t("sftp.new_folder"), run: newFolder },
             "separator",

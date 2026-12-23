@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type PingResult, type RecentEntry, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { type HostState } from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
+import FileEditor, { type Draft } from "./components/FileEditor";
 import DisplayView from "./components/DisplayView";
 import QuickConnect from "./components/QuickConnect";
 import CommandPalette, { type PaletteItem } from "./components/CommandPalette";
@@ -76,6 +77,17 @@ interface ShareHost {
   title: string;
   /** Address without scheme, path and port. */
   host: string;
+}
+
+/** A remote file open in the editor. */
+interface EditedFile {
+  sessionId: string;
+  tabKey: string;
+  title: string;
+  path: string;
+  file: RemoteText;
+  /** Unsaved edits, kept while the vault is locked. */
+  draft: Draft | null;
 }
 
 /** Menus of the top bar; `anchor` is the button they hang from. */
@@ -207,6 +219,19 @@ export default function App() {
   const [shareName, setShareName] = useState<ShareHost | null>(null);
   /** Window asking for the login of a share. */
   const [shareLogin, setShareLogin] = useState<(ShareHost & { share: string; username: string; domain: string }) | null>(null);
+  const [edited, setEdited] = useState<EditedFile | null>(null);
+  /** Asks the open editor for edits that are not saved. */
+  const editedDraft = useRef<(() => Draft | null) | null>(null);
+  const [savedFile, setSavedFile] = useState<{ tabKey: string; path: string } | null>(null);
+  const saveEdited = useCallback(
+    async (content: string, lineEnding: LineEnding) => {
+      if (!edited) return 0;
+      const size = await api.sftpWriteText(edited.sessionId, edited.path, content, lineEnding);
+      setSavedFile({ tabKey: edited.tabKey, path: edited.path });
+      return size;
+    },
+    [edited],
+  );
   const closeTabMenu = useCallback(() => setTabMenu(null), []);
   // Shown password (cleared when the dialog closes or the vault locks).
   const [reveal, setReveal] = useState<({ nodeId: string; nodeName: string } & RevealedPassword) | null>(null);
@@ -358,6 +383,18 @@ export default function App() {
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
         const keys = tabsRef.current.map((tb) => tb.key);
+        if (editedDraft.current?.()) {
+          const discard = await ask(t("fileedit.quit_confirm"), {
+            title: "RustRemote",
+            kind: "warning",
+            okLabel: t("app.quit"),
+            cancelLabel: t("common.cancel"),
+          });
+          if (!discard) {
+            event.preventDefault();
+            return;
+          }
+        }
         // Asked even without "confirm on close": files would be cut off.
         if (hasTransfers(keys, "quit")) {
           if (!(await mayStop(keys, "quit"))) event.preventDefault();
@@ -1381,6 +1418,9 @@ export default function App() {
 
   function lock() {
     restoredRef.current = false;
+    // Unsaved edits come back after unlocking; their session is closed by then.
+    const draft = editedDraft.current?.() ?? null;
+    setEdited((now) => (now && draft ? { ...now, draft } : null));
     setTabs([]);
     setOverlay(null);
     setReveal(null);
@@ -1396,12 +1436,14 @@ export default function App() {
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  const covered = !!(overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
+  const covered = !!(edited || overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
 
   // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab, Ctrl+Shift+S SFTP panel.
   useEffect(() => {
     if (!status?.unlocked) return;
     const onKey = (e: KeyboardEvent) => {
+      // The file editor has unsaved text and its own keys.
+      if (edited) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -1435,7 +1477,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered]);
+  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited]);
 
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
@@ -1621,7 +1663,7 @@ export default function App() {
                 panels={panelNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -1846,7 +1888,14 @@ export default function App() {
                 )}
               </div>
               {tab.sessionId && sftpShown(tab) && (
-                <SftpPanel tabKey={tab.key} sessionId={tab.sessionId} prefs={sftpPrefs} onClose={() => void toggleSftp(tab)} />
+                <SftpPanel
+                  tabKey={tab.key}
+                  sessionId={tab.sessionId}
+                  prefs={sftpPrefs}
+                  savedFile={savedFile?.tabKey === tab.key ? savedFile : null}
+                  onEdit={(path, file) => tab.sessionId && setEdited((now) => now ?? { sessionId: tab.sessionId!, tabKey: tab.key, title: tab.title, path, file, draft: null })}
+                  onClose={() => void toggleSftp(tab)}
+                />
               )}
             </div>
           ))}
@@ -1928,6 +1977,19 @@ export default function App() {
           domain={shareLogin.domain}
           onLogin={(creds) => loginToShare(shareLogin, shareLogin.share, creds)}
           onClose={() => setShareLogin(null)}
+        />
+      )}
+      {edited && (
+        <FileEditor
+          title={edited.title}
+          path={edited.path}
+          file={edited.file}
+          draft={edited.draft}
+          fontFamily={settings.terminal.font_family}
+          fontSize={settings.terminal.font_size}
+          onSave={saveEdited}
+          draftRef={editedDraft}
+          onClose={() => setEdited(null)}
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
