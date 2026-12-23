@@ -8,12 +8,13 @@
 SSH, SFTP, RDP, VNC and web pages in tabs, Windows shares one click away, with an encrypted vault behind them.
 
 [![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+[![Total downloads](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
 [![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#license)
 
 English | [Türkçe](README.tr.md)
 
-<a href="#download-and-installation">Download</a> · <a href="#what-it-does">Features</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
+<a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
 
 </div>
 
@@ -123,10 +124,9 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 </details>
 
 <details>
-<summary><b>Security and backup</b></summary>
+<summary><b>Vault and backup</b></summary>
 
-- The vault key is derived from the master password with Argon2id; passwords are encrypted with AES-256-GCM.
-- One-time recovery code, automatic locking and an optional passwordless mode. In passwordless mode, anyone with access to the computer or the database file can open the saved passwords.
+- One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
 - Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault and the device passwords. The backup password is separate from the vault password.
 
 </details>
@@ -141,6 +141,54 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
 
 </details>
+
+## Security
+
+RustRemote holds the keys to your servers, so this section says what it protects, how, and where the protection ends. The code is open: every statement here can be checked in this repository. There has been no independent security audit so far.
+
+### Where your passwords are
+
+- **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)).
+- **Encrypted with AES-256-GCM.** Every password has its own random nonce and is bound to its entry, so changed or swapped data is refused. The key is derived from your master password with Argon2id (64 MiB memory, 3 passes, 4 lanes, random salt). The master password itself is never stored.
+- **Encrypted as a whole:** the device password list with its addresses and users, and the command vault.
+- **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.
+- **Forgotten master password:** nobody can recover it, us included. The optional recovery code has 120 random bits, is shown once and is not stored.
+- **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. Deleted passwords are overwritten in the file.
+- **Copied passwords** are kept out of the Windows clipboard history and cloud clipboard and are cleared after 30 seconds.
+
+### How connections are protected
+
+| Connection | Protection | Keep in mind |
+|---|---|---|
+| **SSH, SFTP** | The server's key is checked before any password is sent. If a known key changes, the connection stops with a warning. | The first key of a new host is accepted without asking. Settings > Security can ask you instead. Outdated algorithms are used only when the server offers nothing newer, and the tab says so. |
+| **RDP** | TLS, with NLA (CredSSP) on by default. | The two embedded modes do not verify the server's certificate, and the IronRDP viewer tries once more without NLA if NLA fails. On a network you do not trust, use a VPN or the `mstsc.exe` mode, where Windows checks the certificate. |
+| **VNC** | The login of the server. | The session itself is usually not encrypted. Use it on trusted networks or through a VPN. |
+| **Web** | Certificates are verified. Each site has its own browser profile, and pages cannot call the app. | Accepting self-signed certificates is a choice per connection. Automatic login fills in only pages of the connection's own address. SmartScreen is off in embedded tabs. |
+| **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings. |
+
+For the `mstsc.exe` mode the login is placed in Windows Credential Manager with the Windows tool `cmdkey` while the session runs and removed afterwards. For a moment the password is on the command line of that tool.
+
+### What the app does on the network by itself
+
+- Asks GitHub for the newest release, at most once a day, without personal data. It never downloads or installs anything. Can be turned off under Settings > General.
+- Opens a TCP connection to the hosts visible in the tree for the online/offline dots. Can be turned off under Settings > General.
+- The interface is drawn by Microsoft's WebView2 Runtime, which has its own privacy terms.
+
+### Files that leave the vault
+
+- `.rustbackup` files are encrypted with a password of their own, also with Argon2id and AES-256-GCM.
+- CSV exports with passwords and SSH session logs are plain text. Session logs hold the output of the server and are off by default.
+- Web tabs keep cookies in browser profiles in the data folder. Files copied out of an embedded RDP session pass through the `%TEMP%` folder and are deleted when the session ends.
+- The app log leaves out passwords and clipboard contents. It can contain host names and addresses, so look through it before you share it.
+
+### What it cannot protect against
+
+- Malware or another person using your Windows account while the vault is unlocked, or an administrator of the computer. Secrets are wiped from memory where possible, but the browser engine and Windows can keep copies.
+- A weak master password when someone has a copy of the vault file.
+- **Passwordless mode:** the vault is then opened with a key that is part of the app, so anyone with the file can read the passwords. Device passwords are refused in this mode.
+- A changed installer: the packages are not signed yet. Download them only from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository.
+
+Found a weakness? Please open an [issue](https://github.com/ahmtozdmr/rustremote/issues) that only asks for a private contact, without the details, and never post real passwords or addresses.
 
 ## Download and installation
 

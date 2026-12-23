@@ -8,12 +8,13 @@
 SSH, SFTP, RDP, VNC ve web sayfaları sekmelerde, Windows paylaşımları bir tık uzağınızda, arkalarında şifreli bir kasa.
 
 [![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+[![Toplam indirme](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
 [![MIT veya Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#lisans)
 
 [English](README.md) | Türkçe
 
-<a href="#indirme">İndirme</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
+<a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
 </div>
 
@@ -123,10 +124,9 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 </details>
 
 <details>
-<summary><b>Güvenlik ve yedekleme</b></summary>
+<summary><b>Kasa ve yedekleme</b></summary>
 
-- Kasa anahtarı ana şifreden Argon2id ile türetilir, şifreler AES-256-GCM ile şifrelenir.
-- Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Şifresiz modda bilgisayara veya veritabanı dosyasına erişen herkes kayıtlı şifreleri açabilir.
+- Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
 - Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası ve cihaz şifreleri de yedeğe girer. Yedek parolası kasa şifresinden ayrıdır.
 
 </details>
@@ -142,7 +142,53 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 
 </details>
 
-<a name="indirme"></a>
+## Güvenlik
+
+RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl koruduğunu ve korumanın nerede bittiğini anlatır. Kod açıktır: buradaki her ifade bu depoda denetlenebilir. Şimdiye kadar bağımsız bir güvenlik denetimi yapılmadı.
+
+### Şifreleriniz nerede
+
+- **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)).
+- **AES-256-GCM ile şifreli.** Her şifrenin kendi rastgele nonce değeri vardır ve şifre kendi kaydına bağlıdır; değiştirilen veya yeri değiştirilen veri reddedilir. Anahtar, ana şifrenizden Argon2id ile türetilir (64 MiB bellek, 3 geçiş, 4 hat, rastgele salt). Ana şifrenin kendisi hiçbir yere yazılmaz.
+- **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi ve komut kasası.
+- **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar ve SSH anahtar parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.
+- **Unutulan ana şifreyi** biz dahil kimse geri getiremez. İsteğe bağlı kurtarma kodu 120 rastgele bitten oluşur, bir kez gösterilir ve saklanmaz.
+- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Silinen şifrelerin dosyadaki yeri ezilir.
+- **Kopyalanan şifreler** Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.
+
+### Bağlantılar nasıl korunur
+
+| Bağlantı | Koruma | Bilmeniz gereken |
+|---|---|---|
+| **SSH, SFTP** | Şifre gönderilmeden önce sunucunun anahtarı denetlenir. Bilinen bir anahtar değişirse bağlantı uyarıyla durur. | Yeni hostun ilk anahtarı sorulmadan kabul edilir; Ayarlar > Güvenlik'ten sorması sağlanabilir. Eski algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. |
+| **RDP** | TLS; NLA (CredSSP) varsayılan olarak açık. | Gömülü iki mod sunucunun sertifikasını doğrulamaz, IronRDP görüntüleyicisi de NLA başarısız olursa bir kez NLA olmadan dener. Güvenmediğiniz bir ağda VPN veya sertifikayı Windows'un denetlediği `mstsc.exe` modunu kullanın. |
+| **VNC** | Sunucunun kendi girişi. | Oturumun kendisi çoğunlukla şifreli değildir. Güvendiğiniz ağda veya VPN üzerinden kullanın. |
+| **Web** | Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır, sayfalar uygulamaya komut veremez. | Self-signed sertifika kabulü bağlantı başına sizin seçiminizdir. Otomatik giriş yalnızca bağlantının kendi adresindeki sayfaları doldurur. Gömülü sekmelerde SmartScreen kapalıdır. |
+| **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır. |
+
+`mstsc.exe` modunda giriş bilgisi Windows'un `cmdkey` aracıyla, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra silinir. Şifre bir an için bu aracın komut satırında yer alır.
+
+### Uygulamanın kendiliğinden yaptığı ağ bağlantıları
+
+- Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez. Hiçbir şey indirmez veya kurmaz. Ayarlar > Genel'den kapatılabilir.
+- Çevrimiçi/çevrimdışı noktaları için ağaçta görünen hostlara TCP bağlantısı açar. Ayarlar > Genel'den kapatılabilir.
+- Arayüzü Microsoft'un WebView2 Runtime bileşeni çizer; onun kendi gizlilik koşulları vardır.
+
+### Kasanın dışına çıkan dosyalar
+
+- `.rustbackup` dosyaları kendi parolasıyla, yine Argon2id ve AES-256-GCM kullanılarak şifrelenir.
+- Şifreli değil, düz metin olanlar: şifreleri içeren CSV dışa aktarımları ve SSH oturum kayıtları. Oturum kaydı sunucunun çıktısını içerir ve varsayılan olarak kapalıdır.
+- Web sekmeleri çerezleri veri klasöründeki tarayıcı profillerinde tutar. Gömülü RDP oturumundan kopyalanan dosyalar `%TEMP%` klasöründen geçer ve oturum bitince silinir.
+- Uygulama günlüğüne şifre ve pano içeriği yazılmaz. Host adları ve adresler bulunabilir, paylaşmadan önce göz atın.
+
+### Neye karşı koruyamaz
+
+- Kasa açıkken Windows hesabınızı kullanan bir zararlı yazılıma veya kişiye ve bilgisayarın yöneticisine. Gizli veriler bellekten mümkün olduğunca silinir, ama tarayıcı motoru ve Windows kopya tutabilir.
+- Kasa dosyasının kopyasını ele geçiren birine karşı zayıf bir ana şifreye.
+- **Şifresiz mod:** kasa uygulamanın içindeki bir anahtarla açılır, yani dosyayı alan herkes şifreleri okuyabilir. Cihaz şifreleri bu modda kabul edilmez.
+- Değiştirilmiş bir kurulum dosyasına: paketler henüz imzalı değil. Yalnızca bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirin.
+
+Bir açık mı buldunuz? Ayrıntı yazmadan, yalnızca özel iletişim isteyen bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın; gerçek şifre veya adres paylaşmayın.
 
 ## İndirme ve kurulum
 
