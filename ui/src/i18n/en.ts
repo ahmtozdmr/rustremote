@@ -1177,7 +1177,7 @@ const dict: Dict = {
   "management.other_login": "On another address only the device passwords are used, never the SSH password.",
   "error.management_address": "This cannot be used as the address of a web page.",
   "help.management.title": "Management pages",
-  "help.management.text": "Right-click an SSH host and choose Management page to open its Proxmox, iDRAC, iLO, ESXi, Nutanix, FortiGate or Palo Alto page in a tab. The choice is remembered; set it on a folder for all its hosts. The login comes from the web entry in the device passwords, else from the SSH login of the host. For Proxmox, write the user as root@pam or name@pve and the realm is chosen too.",
+  "help.management.text": "Right-click an SSH host and choose Management page to open its Proxmox, iDRAC, iLO, ESXi, Nutanix, FortiGate or Palo Alto page in a tab. The choice is remembered; set it on a folder for all its hosts. The login comes from the web entry in the device passwords, else, on https pages, from the SSH login of the host. For Proxmox, write the user as root@pam or name@pve and the realm is chosen too.",
   "proxmox.menu": "Import from Proxmox…",
   "proxmox.title": "Import from Proxmox",
   "proxmox.info": "Reads the nodes, virtual machines and containers of a cluster and shows what is new or different. Nothing is changed before you confirm, and nothing is ever deleted.",

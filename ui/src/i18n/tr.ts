@@ -1177,7 +1177,7 @@ const dict: Dict = {
   "management.other_login": "Başka bir adreste yalnızca cihaz şifreleri kullanılır, SSH şifresi asla gönderilmez.",
   "error.management_address": "Bu, bir web sayfasının adresi olarak kullanılamaz.",
   "help.management.title": "Yönetim sayfaları",
-  "help.management.text": "Bir SSH hostuna sağ tıklayıp Yönetim sayfası'nı seçin; Proxmox, iDRAC, iLO, ESXi, Nutanix, FortiGate veya Palo Alto sayfası sekmede açılır. Seçim hatırlanır; klasöre verilirse bütün hostları için geçerli olur. Giriş, cihaz şifrelerindeki web satırından, yoksa hostun SSH girişinden alınır. Proxmox için kullanıcıyı root@pam veya ad@pve diye yazarsanız alan (realm) da seçilir.",
+  "help.management.text": "Bir SSH hostuna sağ tıklayıp Yönetim sayfası'nı seçin; Proxmox, iDRAC, iLO, ESXi, Nutanix, FortiGate veya Palo Alto sayfası sekmede açılır. Seçim hatırlanır; klasöre verilirse bütün hostları için geçerli olur. Giriş, cihaz şifrelerindeki web satırından, yoksa https ile açılan sayfalarda hostun SSH girişinden alınır. Proxmox için kullanıcıyı root@pam veya ad@pve diye yazarsanız alan (realm) da seçilir.",
   "proxmox.menu": "Proxmox'tan içe aktar…",
   "proxmox.title": "Proxmox'tan içe aktar",
   "proxmox.info": "Cluster'daki sunucuları, sanal makineleri ve konteynerleri okur, yeni ve farklı olanları gösterir. Siz onaylamadan hiçbir şey değişmez, hiçbir zaman da bir şey silinmez.",
