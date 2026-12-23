@@ -6,8 +6,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
-use russh::keys::{decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey};
-use russh::{cipher, kex, AlgorithmKind, ChannelId, ChannelMsg, Disconnect, MethodKind, Preferred};
+use russh::keys::{
+    decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
+};
+use russh::{
+    cipher, kex, mac, AlgorithmKind, ChannelId, ChannelMsg, Disconnect, MethodKind, Preferred,
+};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
@@ -170,9 +174,13 @@ impl client::Handler for ClientHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &PublicKey,
+        server_key: &PublicKeyOrCertificate,
     ) -> std::result::Result<bool, Self::Error> {
-        let fingerprint = server_public_key.fingerprint(HashAlg::Sha256).to_string();
+        // Host certificates are not asked for, so none may come.
+        let PublicKeyOrCertificate::PublicKey { key, .. } = server_key else {
+            return Ok(false);
+        };
+        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
         if self.policy.accepts(&fingerprint) {
             Ok(true)
         } else {
@@ -208,8 +216,13 @@ fn printable(id: &[u8]) -> String {
 }
 
 /// Key exchanges tried only with a server that offers none of russh's defaults,
-/// strongest first. The NIST curves are fine, russh merely leaves them out.
+/// strongest first. The NIST curves and the SHA-512 groups are fine, russh merely
+/// leaves them out.
 const FALLBACK_KEX: &[kex::Name] = &[
+    kex::DH_G18_SHA512,
+    kex::DH_G17_SHA512,
+    kex::DH_G16_SHA512,
+    kex::DH_G15_SHA512,
     kex::ECDH_SHA2_NISTP256,
     kex::ECDH_SHA2_NISTP384,
     kex::ECDH_SHA2_NISTP521,
@@ -228,11 +241,16 @@ const FALLBACK_CIPHERS: &[cipher::Name] = &[
     cipher::AES_128_CBC,
 ];
 
+/// Integrity checks tried only with a server that offers no SHA-2 one. Not
+/// counted as weak: the known attacks on SHA-1 do not reach its HMAC.
+const FALLBACK_MACS: &[mac::Name] = &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1];
+
 /// Algorithms outside russh's defaults that one server turned out to need.
 #[derive(Default)]
 struct Fallback {
     kex: bool,
     cipher: bool,
+    mac: bool,
     /// Weak algorithms in use, by their SSH names.
     weak: Vec<String>,
 }
@@ -263,17 +281,19 @@ impl Fallback {
                 self.weak.push(name.as_ref().to_owned());
                 true
             }
+            AlgorithmKind::Mac if !self.mac => {
+                self.mac = FALLBACK_MACS.iter().any(|n| offered(n.as_ref()));
+                self.mac
+            }
             _ => false,
         }
     }
 
     /// Client settings; the fallback algorithms come after all the defaults.
     fn client_config(&self, keepalive: Option<Duration>) -> Result<client::Config> {
-        let mut config = client::Config {
-            keepalive_interval: keepalive,
-            preferred: Preferred::DEFAULT,
-            ..client::Config::default()
-        };
+        let mut config = client::Config::default();
+        config.keepalive_interval = keepalive;
+        config.preferred = Preferred::DEFAULT;
         // russh also lists the markers only servers send. A server with nothing but
         // old key exchanges would then "agree" on such a marker: "Unknown algorithm".
         config.preferred.kex.to_mut().retain(|name| {
@@ -288,6 +308,9 @@ impl Fallback {
         }
         if self.cipher {
             config.preferred.cipher.to_mut().extend(FALLBACK_CIPHERS);
+        }
+        if self.mac {
+            config.preferred.mac.to_mut().extend(FALLBACK_MACS);
         }
         Ok(config)
     }
@@ -620,10 +643,9 @@ async fn sftp_handshake(channel: &mut russh::Channel<client::Msg>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, TerminalEvent};
-    use russh::keys::ssh_key::rand_core::OsRng;
     use russh::keys::{Algorithm, PrivateKey};
     use russh::server::{self, Auth, Msg, Server as _, Session};
-    use russh::{cipher, kex, mac, Channel, ChannelId, Preferred};
+    use russh::{cipher, kex, mac, Channel, ChannelId, ChannelOpenFailure, Preferred};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -700,13 +722,18 @@ mod tests {
         async fn channel_open_session(
             &mut self,
             channel: Channel<Msg>,
+            reply: server::ChannelOpenHandle,
             _: &mut Session,
-        ) -> Result<bool, Self::Error> {
+        ) -> Result<(), Self::Error> {
             if self.shell.is_none() {
                 self.shell = Some(channel.id());
-                return Ok(true);
+                reply.accept().await;
+            } else if self.sftp == Sftp::RefusesSecondChannel {
+                reply.reject(ChannelOpenFailure::ResourceShortage).await;
+            } else {
+                reply.accept().await;
             }
-            Ok(self.sftp != Sftp::RefusesSecondChannel)
+            Ok(())
         }
 
         async fn subsystem_request(
@@ -737,7 +764,7 @@ mod tests {
                 assert_eq!(data, [0, 0, 0, 5, 1, 0, 0, 0, 3]);
                 vec![0, 0, 0, 5, 2, 0, 0, 0, 3]
             };
-            session.data(id, reply.into())
+            session.data(id, reply)
         }
     }
 
@@ -746,13 +773,12 @@ mod tests {
     }
 
     async fn connect_to(sftp: Sftp, preferred: Preferred) -> crate::error::Result<SshSession> {
-        let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("host key");
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            preferred,
-            ..server::Config::default()
-        });
+        let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).expect("host key");
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        config.preferred = preferred;
+        let config = Arc::new(config);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind");
@@ -812,6 +838,38 @@ mod tests {
         both.cipher.to_mut().insert(0, cipher::AES_128_CBC);
         let session = connect_to(Sftp::Works, both).await.expect("modern server");
         assert!(session.weak_algorithms().is_empty());
+    }
+
+    /// russh's defaults left these out between 0.54 and 0.67; servers that offer
+    /// nothing else have to stay reachable.
+    #[tokio::test]
+    async fn algorithms_russh_dropped_from_its_defaults_still_connect() {
+        for kex in [
+            kex::DH_G16_SHA512,
+            kex::DH_G18_SHA512,
+            kex::ECDH_SHA2_NISTP256,
+        ] {
+            let only = Preferred {
+                kex: vec![kex].into(),
+                ..Preferred::DEFAULT
+            };
+            let session = connect_to(Sftp::Works, only)
+                .await
+                .unwrap_or_else(|err| panic!("{}: {err}", kex.as_ref()));
+            assert!(session.weak_algorithms().is_empty(), "{}", kex.as_ref());
+        }
+        for mac in [mac::HMAC_SHA1, mac::HMAC_SHA1_ETM] {
+            let only = Preferred {
+                // ChaCha20 and GCM need no separate MAC.
+                cipher: vec![cipher::AES_128_CTR].into(),
+                mac: vec![mac].into(),
+                ..Preferred::DEFAULT
+            };
+            let session = connect_to(Sftp::Works, only)
+                .await
+                .unwrap_or_else(|err| panic!("{}: {err}", mac.as_ref()));
+            assert!(session.weak_algorithms().is_empty(), "{}", mac.as_ref());
+        }
     }
 
     #[tokio::test]

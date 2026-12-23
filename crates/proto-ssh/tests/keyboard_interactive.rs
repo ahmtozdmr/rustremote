@@ -4,7 +4,6 @@ use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use russh::keys::ssh_key::rand_core::OsRng;
 use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, Response, Server as _};
 use russh::{MethodKind, MethodSet};
@@ -105,11 +104,10 @@ impl server::Handler for AskingServer {
 /// Start a server; the result connects to it with the stored password `stored`.
 async fn serve(password: Password, rounds: Rounds) -> (SshConnectConfig, Arc<Mutex<Vec<String>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let config = Arc::new(server::Config {
-        keys: vec![PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap()],
-        auth_rejection_time: Duration::ZERO,
-        ..server::Config::default()
-    });
+    let mut config = server::Config::default();
+    config.keys = vec![PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()];
+    config.auth_rejection_time = Duration::ZERO;
+    let config = Arc::new(config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let mut server = AskingServer {

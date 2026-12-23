@@ -52,7 +52,7 @@ zeroize = { version = "1", features = ["derive"] }
 keyring = { version = "3", features = ["windows-native"] }
 
 # Storage dependencies (Phase 3)
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Importer dependencies (Phase 3) — pinned to the RustCrypto generation used by aes-gcm 0.10 (cipher 0.4 / digest 0.10)
 roxmltree = "0.20"
@@ -69,8 +69,16 @@ calamine = { version = "0.40", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "process"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "tracing-log"] }
-russh = { version = "0.54", default-features = false, features = ["flate2", "ring", "rsa"] }
+# cipher-aes-cbc, kex-dh and hash-sha1 are only used with old devices (see proto-ssh).
+russh = { version = "0.67", default-features = false, features = [
+    "flate2", "ring",
+    "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
+    "kex-dh", "kex-ecdh", "kex-mlkem",
+    "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
 russh-sftp = "4.0"
+# Host keys of the SSH test servers.
+rand = "0.10"
 
 # RDP & VNC dependencies (Phase 5)
 ironrdp = { version = "0.19", features = ["connector", "session", "graphics", "input", "svc", "cliprdr"] }

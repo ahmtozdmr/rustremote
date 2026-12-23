@@ -35,7 +35,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
     titleKey: "about.lib_protocols",
     lock: "cargo",
     items: [
-      { name: "russh", version: "0.54.5", license: "Apache-2.0" },
+      { name: "russh", version: "0.67.1", license: "Apache-2.0" },
       { name: "russh-sftp", version: "4.0.0", license: "Apache-2.0" },
       { name: "ironrdp", version: "0.19.0", license: DUAL },
       { name: "ironrdp-tokio", version: "0.14.0", license: DUAL },
@@ -48,7 +48,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
     titleKey: "about.lib_vault",
     lock: "cargo",
     items: [
-      { name: "rusqlite", version: "0.32.1", license: "MIT" },
+      { name: "rusqlite", version: "0.44.0", license: "MIT" },
       { name: "argon2", version: "0.5.3", license: DUAL },
       { name: "aes-gcm", version: "0.10.3", license: DUAL },
       { name: "zeroize", version: "1.9.2", license: DUAL },
