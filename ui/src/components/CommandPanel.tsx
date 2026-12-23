@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { open as openFile, save as saveFile } from "@tauri-apps/plugin-dialog";
 import { api, confirmDelete, errorText, type CommandLibrary, type SavedCommand } from "../api";
 import {
   commandParams,
@@ -9,6 +10,7 @@ import {
   groupFits,
   hasShellCharacters,
   missingParams,
+  newFromFile,
   parseCommandList,
   riskyPart,
   startValue,
@@ -18,6 +20,7 @@ import {
 import { packCommands, PACKS } from "../commandPacks";
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
+import { exportName } from "../fileName";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import type { SendResult } from "./TerminalView";
@@ -80,6 +83,8 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
   const [draft, setDraft] = useState<Draft | null>(null);
   const [packs, setPacks] = useState(false);
   const [groupDraft, setGroupDraft] = useState<GroupDraft | null>(null);
+  /** Read from a file, not stored yet. */
+  const [incoming, setIncoming] = useState<CommandLibrary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -96,6 +101,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     setQuery("");
     setDraft(null);
     setGroupDraft(null);
+    setIncoming(null);
     setPacks(false);
     setFolded((f) => ({ ...f, [command.group]: true }));
     setOpenId(command.id);
@@ -109,12 +115,13 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     () => {
       if (draft) setDraft(null);
       else if (groupDraft) setGroupDraft(null);
+      else if (incoming) setIncoming(null);
       else if (packs) setPacks(false);
       else if (query) setQuery("");
       else if (openId) setOpenId(null);
       else return false;
     },
-    !!(draft || groupDraft || packs || query || openId),
+    !!(draft || groupDraft || incoming || packs || query || openId),
   );
 
   async function change(call: () => Promise<CommandLibrary>): Promise<boolean> {
@@ -178,6 +185,47 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
     if (removed) setGroupDraft(null);
   }
 
+  async function exportGroup(group: string) {
+    setError(null);
+    setNote(null);
+    try {
+      const path = await saveFile({ defaultPath: exportName(t("command.file_name"), group), filters: [{ name: t("command.file_type"), extensions: ["json"] }] });
+      if (path) setNote(t("command.file_saved", { n: await api.commandFileSave(path, group), path }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function readFile() {
+    setError(null);
+    setNote(null);
+    try {
+      const path = await openFile({ multiple: false, directory: false, filters: [{ name: t("command.file_type"), extensions: ["json"] }] });
+      if (typeof path !== "string") return;
+      const file = await api.commandFileRead(path);
+      setDraft(null);
+      setGroupDraft(null);
+      setPacks(false);
+      setIncoming(file);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function addIncoming(added: CommandLibrary) {
+    const saved = await change(async () => {
+      let result = await api.commandSave(added.commands);
+      for (const group of added.groups) result = await api.commandGroupSave(group);
+      return result;
+    });
+    if (!saved) return;
+    const groups = [...new Set(added.commands.map((c) => c.group))];
+    setIncoming(null);
+    setQuery("");
+    setNote(t("command.file_added", { n: added.commands.length, group: groups.join(", ") }));
+    setFolded((f) => ({ ...f, ...Object.fromEntries(groups.map((g) => [g, true])) }));
+  }
+
   async function addPack(kind: string) {
     const commands = packCommands(kind, library.commands);
     const title = DEVICE_KINDS.find((k) => k.id === kind)?.title ?? kind;
@@ -194,11 +242,13 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
   const newCommand = (group = sections.find((s) => s.fits)?.group ?? "") => {
     setNote(null);
     setGroupDraft(null);
+    setIncoming(null);
     setDraft({ id: crypto.randomUUID(), name: "", command: "", description: "", group, risky: false });
   };
   const editGroup = (old: string | null) => {
     setNote(null);
     setDraft(null);
+    setIncoming(null);
     const words = old === null ? [] : (library.groups.find((g) => g.name === old)?.words ?? defaultWords(old));
     setGroupDraft({ old, name: old ?? "", words: words.join(", "), list: "" });
   };
@@ -222,11 +272,12 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
         </button>
         <button
           type="button"
-          aria-pressed={packs && !draft && !groupDraft}
-          className={`${plain} ${packs && !draft && !groupDraft ? "bg-slate-700" : ""}`}
+          aria-pressed={packs && !draft && !groupDraft && !incoming}
+          className={`${plain} ${packs && !draft && !groupDraft && !incoming ? "bg-slate-700" : ""}`}
           title={t("command.packs_hint")}
           onClick={() => {
-            setPacks((p) => !p || !!draft || !!groupDraft);
+            setPacks((p) => !p || !!draft || !!groupDraft || !!incoming);
+            setIncoming(null);
             setDraft(null);
             setGroupDraft(null);
             setNote(null);
@@ -234,9 +285,12 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
         >
           {t("command.packs")}
         </button>
+        <button type="button" className={plain} title={t("command.file_open_hint")} onClick={() => void readFile()}>
+          {t("command.file_open")}
+        </button>
       </div>
       {error && <p className="mt-2 shrink-0 select-text bg-red-950 px-2 py-1 text-xs text-red-300">{error}</p>}
-      {note && <p className="mt-2 shrink-0 bg-emerald-950 px-2 py-1 text-xs text-emerald-300">{note}</p>}
+      {note && <p className="mt-2 shrink-0 select-text break-words bg-emerald-950 px-2 py-1 text-xs text-emerald-300">{note}</p>}
 
       {draft ? (
         <Editor draft={draft} groups={groupNames} onChange={setDraft} onSave={() => void save(draft)} onCancel={() => setDraft(null)} />
@@ -247,8 +301,11 @@ export default function CommandPanel({ library, onLibrary, target, onSend, pick,
           onChange={setGroupDraft}
           onSave={() => void saveGroup(groupDraft)}
           onDelete={() => groupDraft.old !== null && void removeGroup(groupDraft.old)}
+          onExport={() => groupDraft.old !== null && void exportGroup(groupDraft.old)}
           onCancel={() => setGroupDraft(null)}
         />
+      ) : incoming ? (
+        <Incoming file={incoming} library={library} onAdd={(added) => void addIncoming(added)} onCancel={() => setIncoming(null)} />
       ) : packs ? (
         <Packs library={library} hostText={hostText} onAdd={(kind) => void addPack(kind)} />
       ) : (
@@ -571,13 +628,15 @@ interface GroupEditorProps {
   onChange: (draft: GroupDraft) => void;
   onSave: () => void;
   onDelete: () => void;
+  onExport: () => void;
   onCancel: () => void;
 }
 
 /** A group of the user's own: name, the hosts it is for, and many commands in one go. */
-function GroupEditor({ draft, library, onChange, onSave, onDelete, onCancel }: GroupEditorProps) {
+function GroupEditor({ draft, library, onChange, onSave, onDelete, onExport, onCancel }: GroupEditorProps) {
   const added = newCommands(draft, library);
   const name = draft.name.trim();
+  const stored = library.commands.some((c) => c.group === draft.old);
   const joins = name !== draft.old && library.commands.some((c) => c.group === name && name !== "");
   return (
     <form
@@ -642,6 +701,14 @@ function GroupEditor({ draft, library, onChange, onSave, onDelete, onCancel }: G
           </ul>
         </div>
       )}
+      {draft.old !== null && stored && (
+        <div className="space-y-1 border-t border-slate-800 pt-2">
+          <button type="button" className={plain} onClick={onExport}>
+            {t("command.file_export")}
+          </button>
+          <p className="text-[11px] leading-relaxed text-slate-500">{t("command.file_export_text")}</p>
+        </div>
+      )}
       <div className="flex gap-1">
         {draft.old !== null && (
           <button type="button" className={action} onClick={onDelete}>
@@ -656,6 +723,57 @@ function GroupEditor({ draft, library, onChange, onSave, onDelete, onCancel }: G
         </button>
       </div>
     </form>
+  );
+}
+
+interface IncomingProps {
+  file: CommandLibrary;
+  library: CommandLibrary;
+  onAdd: (added: CommandLibrary) => void;
+  onCancel: () => void;
+}
+
+/** The commands of a file, to be read before they are stored. */
+function Incoming({ file, library, onAdd, onCancel }: IncomingProps) {
+  const added = newFromFile(file, library);
+  const known = file.commands.length - added.commands.length;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 text-xs">
+      <p className="text-slate-400">{t("command.file_text")}</p>
+      {known > 0 && <p className="text-slate-500">{t("command.file_known", { n: known })}</p>}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {commandSections(added.commands, added.groups, "", "").map(({ group, commands }) => (
+          <section key={group} className="mb-2 rounded-md border border-slate-800">
+            <p className="flex gap-1.5 px-2 py-1.5">
+              <span className="truncate font-medium">{group}</span>
+              <span className="tabular-nums text-slate-500">{commands.length}</span>
+            </p>
+            <ul className="space-y-1 border-t border-slate-800 px-2 py-1.5">
+              {commands.map((c) => (
+                <li key={c.id}>
+                  {c.name}
+                  {(c.risky || riskyPart(c.command)) && (
+                    <span className="text-amber-400" title={t("command.risky")}>
+                      {" "}
+                      ⚠
+                    </span>
+                  )}
+                  <code className="block select-text whitespace-pre-wrap break-all text-[11px] text-slate-500">{c.command}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <div className="flex shrink-0 justify-end gap-1">
+        <button type="button" className={plain} onClick={onCancel}>
+          {t("common.cancel")}
+        </button>
+        <button type="button" className={primary} disabled={added.commands.length === 0} onClick={() => onAdd(added)}>
+          {t("command.pack_add", { n: added.commands.length })}
+        </button>
+      </div>
+    </div>
   );
 }
 

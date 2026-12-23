@@ -66,6 +66,12 @@ pub enum CommandError {
     /// Escape sequences and the like could do more in a terminal than they show.
     #[error("the command contains control characters")]
     ControlCharacters,
+    /// A chosen file is not one with commands, or has none.
+    #[error("not a file with commands")]
+    NotACommandFile,
+    /// The file was written by a newer version in a format unknown here.
+    #[error("the file needs a newer version")]
+    NewerFile,
 }
 
 /// One trimmed line without control characters.

@@ -233,6 +233,8 @@ export default function App() {
   splitsRef.current = splits;
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  /** Folder the import / export dialog opens for. */
+  const [exportFolder, setExportFolder] = useState<string | null>(null);
   const [library, setLibrary] = useState<CommandLibrary>(NO_COMMANDS);
   /** Connected terminals by tab. */
   const terminals = useRef(new Map<string, TerminalHandle>());
@@ -1544,6 +1546,12 @@ export default function App() {
     if (id) setCommandPick({ id });
   }
 
+  /** The import / export dialog; with a folder, on its export. */
+  function openImport(folder: string | null) {
+    setExportFolder(folder);
+    setOverlay("import");
+  }
+
   function menuItems(node: TreeNode): (MenuItem | "separator")[] {
     if (picked.has(node.id)) {
       return [
@@ -1595,6 +1603,8 @@ export default function App() {
         { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
         ...shareItems({ kind: "node", id: node.id }, node.name, node.host, node.protocol),
       );
+    } else {
+      items.push("separator", { label: t("menu.export"), disabled: connectionsIn(node).length === 0, run: () => openImport(node.id) });
     }
     items.push("separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
     return items;
@@ -1718,7 +1728,7 @@ export default function App() {
       ["new-folder", t("palette.new_folder"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: true })],
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ["commands", t("palette.commands"), () => showCommands()],
-      ["import", t("palette.import"), () => setOverlay("import")],
+      ["import", t("palette.import"), () => openImport(null)],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
       ["lock", t("palette.lock"), lock],
     ];
@@ -1741,7 +1751,7 @@ export default function App() {
         return [
           ...create,
           "separator",
-          { label: t("menu.import_export"), run: () => setOverlay("import") },
+          { label: t("menu.import_export"), run: () => openImport(null) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
@@ -2297,7 +2307,7 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog tree={tree} onClose={() => setOverlay(null)} onImported={(next) => {
+      {overlay === "import" && <ImportDialog tree={tree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next) => {
         setTree(next);
         // A backup brings its smart folders.
         void smart.reload();

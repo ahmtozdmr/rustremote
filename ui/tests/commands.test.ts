@@ -11,6 +11,7 @@ import {
   hasShellCharacters,
   matchesWord,
   missingParams,
+  newFromFile,
   parseCommandList,
   riskyPart,
   startValue,
@@ -197,4 +198,21 @@ test("a pager that waits for a key is seen, a prompt is not", () => {
   // `less` shows only a colon, on a screen of its own.
   assert.equal(waitsForKey(":", true), true);
   assert.equal(waitsForKey("~", true), false);
+});
+
+test("a command file only adds what is not here yet", () => {
+  const command = (id: string, group: string, text: string) => ({ id, name: text, command: text, description: null, group, risky: false });
+  const library = { commands: [command("1", "Cisco", "show version")], groups: [] };
+  const file = {
+    commands: [command("a", "Cisco", "show version"), command("b", "Cisco", "show clock"), command("c", "Saha", "show version"), command("d", "Saha", "show version")],
+    groups: [
+      { name: "Cisco", words: ["theirs"] },
+      { name: "Saha", words: ["lc"] },
+    ],
+  };
+  const added = newFromFile(file, library);
+  assert.deepEqual(added.commands.map((c) => c.id), ["b", "c"]);
+  assert.deepEqual(added.groups.map((g) => g.name), ["Saha"], "the words of an existing group stay");
+  const all = { commands: [...library.commands, ...added.commands], groups: added.groups };
+  assert.deepEqual(newFromFile(file, all), { commands: [], groups: [] });
 });

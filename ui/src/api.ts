@@ -757,6 +757,10 @@ export const api = {
   commandList: () => invoke<CommandLibrary>("command_list"),
   commandSave: (commands: SavedCommand[]) => invoke<CommandLibrary>("command_save", { commands }),
   commandDelete: (ids: string[]) => invoke<CommandLibrary>("command_delete", { ids }),
+  /** Plain text file with the stored commands of a group. */
+  commandFileSave: (path: string, group: string) => invoke<number>("command_file_save", { path, group }),
+  /** The checked commands of a file under new ids; stores nothing. */
+  commandFileRead: (path: string) => invoke<CommandLibrary>("command_file_read", { path }),
   /** No words = back to the built-in ones. */
   commandGroupSave: (group: { name: string; words: string[] }) => invoke<CommandLibrary>("command_group_save", { group }),
   trustHost: (host: string, port: number, fingerprint: string) =>
@@ -880,6 +884,8 @@ const ERROR_TEXT: Record<string, string> = {
   command_empty: "error.command_empty",
   command_too_long: "error.command_too_long",
   command_control: "error.command_control",
+  command_file: "error.command_file",
+  command_file_newer: "error.command_file_newer",
   login_cancelled: "error.login_cancelled",
   login_expired: "error.login_expired",
 };
