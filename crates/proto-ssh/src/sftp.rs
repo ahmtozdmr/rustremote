@@ -81,6 +81,15 @@ pub struct RemoteEntry {
     pub permissions: Option<u32>,
 }
 
+/// What a path is, with links followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteStat {
+    /// Whether it is a directory.
+    pub is_dir: bool,
+    /// Size in bytes (`0` if omitted by the server).
+    pub size: u64,
+}
+
 /// Progress snapshot reported during streaming SFTP uploads and downloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransferProgress {
@@ -356,27 +365,11 @@ impl SftpClient {
         expected: Option<&str>,
     ) -> Result<SavedText> {
         let data = text_file::encode(content, ending)?;
-        let denied = || ProtoSshError::FileWriteDenied;
-        let before = match self.session.metadata(path).await {
-            Ok(meta) => meta,
-            Err(err) => return Err(open_error(err, denied())),
-        };
-        check_regular(&before)?;
-        if let Some(expected) = expected {
-            let now = match self.read_small_file(path).await {
-                Ok(bytes) => Some(text_file::version(&bytes)),
-                // It could be opened before, so something has changed.
-                Err(ProtoSshError::FileTooLarge | ProtoSshError::FileReadDenied) => None,
-                Err(err) => return Err(err),
-            };
-            if now.as_deref() != Some(expected) {
-                return Err(ProtoSshError::FileModified);
-            }
-        }
+        let before = self.check_writable_target(path, expected).await?;
         let flags = OpenFlags::WRITE | OpenFlags::TRUNCATE;
         let mut remote = match self.session.open_with_flags(path, flags).await {
             Ok(file) => file,
-            Err(err) => return Err(open_error(err, denied())),
+            Err(err) => return Err(open_error(err, ProtoSshError::FileWriteDenied)),
         };
         // From here on the old content is gone: say so when anything fails.
         let written = async {
@@ -392,6 +385,32 @@ impl SftpClient {
             size: data.len() as u64,
             version: text_file::version(&data),
         })
+    }
+
+    /// Check that a file may be replaced: a regular file that still has the
+    /// version it was opened with, when `expected` names one.
+    pub(crate) async fn check_writable_target(
+        &self,
+        path: &str,
+        expected: Option<&str>,
+    ) -> Result<FileAttributes> {
+        let meta = match self.session.metadata(path).await {
+            Ok(meta) => meta,
+            Err(err) => return Err(open_error(err, ProtoSshError::FileWriteDenied)),
+        };
+        check_regular(&meta)?;
+        if let Some(expected) = expected {
+            let now = match self.read_small_file(path).await {
+                Ok(bytes) => Some(text_file::version(&bytes)),
+                // It could be opened before, so something has changed.
+                Err(ProtoSshError::FileTooLarge | ProtoSshError::FileReadDenied) => None,
+                Err(err) => return Err(err),
+            };
+            if now.as_deref() != Some(expected) {
+                return Err(ProtoSshError::FileModified);
+            }
+        }
+        Ok(meta)
     }
 
     /// Put the mode back on servers that replace a file when it is written.
@@ -428,12 +447,28 @@ impl SftpClient {
             .map_err(|err| ProtoSshError::Sftp(err.to_string()))
     }
 
-    /// Delete an empty remote directory.
+    /// Delete an empty remote directory; one with content fails with `FolderNotEmpty`.
     pub async fn remove_dir(&self, path: &str) -> Result<()> {
+        // Asked first: the protocol has no own code for it, and nothing says that
+        // every server refuses to delete a directory with content.
+        if self.list_dir(path).await.is_ok_and(|list| !list.is_empty()) {
+            return Err(ProtoSshError::FolderNotEmpty);
+        }
         self.session
             .remove_dir(path)
             .await
             .map_err(|err| ProtoSshError::Sftp(err.to_string()))
+    }
+
+    /// What a path is; links are followed.
+    pub async fn stat(&self, path: &str) -> Result<RemoteStat> {
+        match self.session.metadata(path).await {
+            Ok(meta) => Ok(RemoteStat {
+                is_dir: meta.is_dir(),
+                size: meta.size.unwrap_or(0),
+            }),
+            Err(err) => Err(open_error(err, ProtoSshError::PermissionDenied)),
+        }
     }
 
     /// Write one chunk of a file being uploaded piecewise (e.g. from a browser
@@ -668,9 +703,9 @@ mod tests {
     use crate::error::ProtoSshError;
     use crate::text_file::{LineEnding, MAX_TEXT_FILE_BYTES};
     use russh_sftp::protocol::{
-        Attrs, Data, FileAttributes, Handle, OpenFlags, SftpHandle, Status, StatusCode,
+        Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, Status, StatusCode,
     };
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -681,7 +716,7 @@ mod tests {
 
     /// In-memory SFTP server; a file handle is its path. Files without an entry
     /// in the modes report none, as some servers do.
-    struct MemoryServer(Files, Modes);
+    struct MemoryServer(Files, Modes, HashSet<String>);
 
     fn path(handle: &SftpHandle) -> String {
         String::from_utf8_lossy(handle.as_bytes()).into_owned()
@@ -848,6 +883,40 @@ mod tests {
             Ok(ok(id))
         }
 
+        async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, StatusCode> {
+            Ok(Handle {
+                id,
+                handle: format!("dir:{path}").into(),
+            })
+        }
+
+        /// Everything below the folder at once, then the end.
+        async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Result<Name, StatusCode> {
+            let dir = path(&handle).replacen("dir:", "", 1);
+            if !self.2.insert(dir.clone()) {
+                self.2.remove(&dir);
+                return Err(StatusCode::Eof);
+            }
+            let files = self.0.lock().unwrap();
+            let names = files.keys().filter_map(|name| {
+                let rest = name.strip_prefix(&dir)?.strip_prefix('/')?;
+                Some(File::new(rest, FileAttributes::empty()))
+            });
+            Ok(Name {
+                id,
+                files: names.collect(),
+            })
+        }
+
+        /// Unlike OpenSSH it deletes folders with content too.
+        async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {
+            self.0
+                .lock()
+                .unwrap()
+                .retain(|name, _| !name.starts_with(&path));
+            Ok(ok(id))
+        }
+
         async fn remove(&mut self, id: u32, name: String) -> Result<Status, StatusCode> {
             let removed = self.0.lock().unwrap().remove(&name);
             removed.map(|_| ok(id)).ok_or(StatusCode::NoSuchFile)
@@ -862,7 +931,11 @@ mod tests {
     async fn memory_client_with_modes() -> (SftpClient, Files, Modes) {
         let (files, modes) = (Files::default(), Modes::default());
         let (ours, theirs) = tokio::io::duplex(256 * 1024);
-        russh_sftp::server::run(theirs, MemoryServer(files.clone(), modes.clone())).await;
+        russh_sftp::server::run(
+            theirs,
+            MemoryServer(files.clone(), modes.clone(), HashSet::new()),
+        )
+        .await;
         let client = SftpClient::from_stream(ours).await.unwrap();
         (client, files, modes)
     }
@@ -923,6 +996,22 @@ mod tests {
         assert_eq!(files.lock().unwrap()["/a"], b"old");
         let denied = client.ensure_dir("/locked/x").await;
         assert!(matches!(denied, Err(ProtoSshError::PermissionDenied)));
+    }
+
+    #[tokio::test]
+    async fn a_folder_with_content_is_never_deleted() {
+        let (client, files) = memory_client().await;
+        client.mkdir("/site").await.unwrap();
+        files
+            .lock()
+            .unwrap()
+            .insert("/site/a".into(), b"x".to_vec());
+        let full = client.remove_dir("/site").await;
+        assert!(matches!(full, Err(ProtoSshError::FolderNotEmpty)));
+        assert_eq!(files.lock().unwrap().len(), 2);
+        client.remove_file("/site/a").await.unwrap();
+        client.remove_dir("/site").await.unwrap();
+        assert!(files.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1205,7 +1294,11 @@ mod tests {
         let files = Files::default();
         let (ours, near) = tokio::io::duplex(1024 * 1024);
         let (far, theirs) = tokio::io::duplex(4096);
-        russh_sftp::server::run(theirs, MemoryServer(files.clone(), Modes::default())).await;
+        russh_sftp::server::run(
+            theirs,
+            MemoryServer(files.clone(), Modes::default(), HashSet::new()),
+        )
+        .await;
         let (near_read, near_write) = tokio::io::split(near);
         let (far_read, far_write) = tokio::io::split(far);
         tokio::spawn(slow_line(near_read, far_write, RATE));

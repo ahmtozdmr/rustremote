@@ -557,6 +557,14 @@ impl SshSession {
         Ok((SshTerminal { tx: cmd_tx }, evt_rx))
     }
 
+    /// Open one more channel over this session.
+    pub(crate) async fn open_channel(&self) -> Result<russh::Channel<client::Msg>> {
+        self.handle
+            .channel_open_session()
+            .await
+            .map_err(|err| ProtoSshError::Ssh(err.to_string()))
+    }
+
     /// Open a multiplexed SFTP subsystem channel over the existing SSH session
     /// with zero extra TCP connection or authentication overhead.
     pub async fn open_sftp(&self) -> Result<SftpClient> {

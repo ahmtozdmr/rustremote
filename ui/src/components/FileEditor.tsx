@@ -16,6 +16,11 @@ export interface Draft {
   lineEnding: LineEnding;
 }
 
+/** Password null: tried without one, as some servers ask for none. */
+export interface Sudo {
+  password: string | null;
+}
+
 interface Props {
   /** Name of the tab the file belongs to. */
   title: string;
@@ -25,8 +30,11 @@ interface Props {
   draft: Draft | null;
   fontFamily: string;
   fontSize: number;
-  /** Fails with `file_modified` when the server no longer has version `expected`; null overwrites. */
-  onSave: (content: string, lineEnding: LineEnding, expected: string | null) => Promise<SavedText>;
+  /**
+   * Fails with `file_modified` when the server no longer has version `expected`; null overwrites.
+   * With `sudo` it is written as root.
+   */
+  onSave: (content: string, lineEnding: LineEnding, expected: string | null, sudo: Sudo | null) => Promise<SavedText>;
   /** Reads the file again. */
   onReload: () => Promise<RemoteText>;
   /** Lets the app ask for unsaved edits before it closes or locks. */
@@ -107,6 +115,12 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [reloading, setReloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** This file is saved with sudo from now on; gone when the editor closes. */
+  const sudo = useRef<Sudo | null>(null);
+  const [sudoOn, setSudoOn] = useState(false);
+  /** `offer`: the login user may not write the file. `ask`: sudo wants a password. */
+  const [sudoStep, setSudoStep] = useState<"offer" | "ask" | null>(null);
+  const [password, setPassword] = useState("");
 
   const dirty = changed || lineEnding !== (saved.current?.lineEnding ?? file.lineEnding);
   const now = useRef({ dirty, mixed, lineEnding, saving: false });
@@ -116,7 +130,10 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
     if (view.current) setChanged(!saved.current || !view.current.state.doc.eq(saved.current.doc));
   }, []);
 
+  /** What the last save was asked to do, for the retry with sudo. */
+  const overwriting = useRef(false);
   const save = useCallback(async (overwrite = false) => {
+    overwriting.current = overwrite;
     const editor = view.current;
     if (!editor || now.current.saving || !(now.current.dirty || now.current.mixed)) return;
     const { doc } = editor.state;
@@ -126,12 +143,14 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
     setError(null);
     setConflict(false);
     try {
-      const result = await onSave(doc.toString(), ending, overwrite ? null : version.current);
+      const result = await onSave(doc.toString(), ending, overwrite ? null : version.current, sudo.current);
       // Typed meanwhile: the comparison keeps those edits marked as unsaved.
       saved.current = { doc, lineEnding: ending };
       version.current = result.version;
       setSize(result.size);
       setMixed(false);
+      setSudoStep(null);
+      setSudoOn(sudo.current !== null);
       setState("saved");
     } catch (err) {
       const code = isAppError(err) ? err.code : "";
@@ -140,7 +159,18 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
         version.current = null;
       }
       const lost = ["disconnected", "session_not_found"].includes(code);
+      if (code === "file_write_denied") setSudoStep("offer");
+      if (code === "sudo_password_needed" || code === "sudo_wrong_password") {
+        sudo.current = null;
+        setSudoStep("ask");
+      } else if (code === "sudo_failed") {
+        // Not remembered: the normal way may work again, or another password.
+        sudo.current = null;
+        setSudoOn(false);
+        setSudoStep("offer");
+      }
       if (code === "file_modified") setConflict(true);
+      else if (code === "sudo_password_needed") setError(null);
       else setError(lost ? `${errorText(err)}\n${t("fileedit.lost_hint")}` : errorText(err));
       setState("idle");
     } finally {
@@ -360,6 +390,48 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
             <button type="button" title={t("common.close")} aria-label={t("common.close")} onClick={() => setError(null)}>×</button>
           </div>
         )}
+        {sudoStep && (
+          <form
+            className="flex shrink-0 flex-wrap items-center gap-2 bg-slate-800/60 px-3 py-1.5 text-sm text-slate-300"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sudo.current = { password: sudoStep === "ask" ? password : null };
+              setPassword("");
+              void save(overwriting.current);
+            }}
+          >
+            {sudoStep === "ask" && (
+              <>
+                <label className="flex items-center gap-2">
+                  {t("fileedit.sudo_password")}
+                  <input
+                    autoFocus
+                    type="password"
+                    autoComplete="off"
+                    className="w-56 rounded bg-slate-950 px-2 py-1 text-xs outline-none ring-1 ring-slate-700 focus:ring-sky-500"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+                <span className="mr-auto text-xs text-slate-500">{t("fileedit.sudo_hint")}</span>
+              </>
+            )}
+            <button type="submit" className={button} disabled={state === "saving" || (sudoStep === "ask" && !password)}>
+              {t("fileedit.sudo_save")}
+            </button>
+            <button
+              type="button"
+              className={button}
+              onClick={() => {
+                setSudoStep(null);
+                setPassword("");
+                view.current?.focus();
+              }}
+            >
+              {t("common.cancel")}
+            </button>
+          </form>
+        )}
         {conflict && (
           <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 bg-amber-500/15 px-3 py-1.5 text-sm text-amber-400">
             <span className="mr-auto min-w-64 flex-1">{t("error.file_modified")}</span>
@@ -395,6 +467,7 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
           <span>{t("fileedit.position", cursor)}</span>
           <span>{formatBytes(size)}</span>
           <span>UTF-8</span>
+          {sudoOn && <span className="text-amber-400">{t("fileedit.sudo_on")}</span>}
         </div>
       </div>
     </div>

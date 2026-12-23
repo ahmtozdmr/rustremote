@@ -1,28 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import {
   api,
   confirmDelete,
   errorText,
-  formatBytes,
   joinRemote,
   parentRemote,
+  type LocalFolder,
   type OverwritePolicy,
   type RemoteEntry,
   type RemoteText,
-  type TransferProgress,
 } from "../api";
 
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
+import { keep, NOTHING, only, sortFiles, type FileEntry, type Picked } from "../fileList";
 import { isFileName } from "../fileName";
-import { readFolder, uploadFolder } from "../folderUpload";
+import { readDropped, readTree, sendBatch, type Batch, type Dropped, type Source, type Target } from "../fileTransfer";
 import { t } from "../i18n";
+import { isWindowsPath, localJoin, localName, localNamer, savesOnWindows } from "../localNames";
 import { transfers as registry } from "../transfers";
-import { formatSize, idleRate, percent, startRate, updateRate, type Rate } from "../transferRate";
-import { transferText } from "../transferText";
+import { idleRate, startRate, updateRate } from "../transferRate";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import CopyButton from "./CopyButton";
+import FileList, { dragType, type ListKey, type Sort } from "./FileList";
+import LocalPane from "./LocalPane";
+import TransferList, { type Progress, type Transfer } from "./TransferList";
 
 export interface SftpPrefs {
   defaultLocalDir: string | null;
@@ -42,38 +45,17 @@ interface Props {
   onClose: () => void;
 }
 
-function localJoin(dir: string, name: string): string {
-  const sep = dir.includes("\\") ? "\\" : "/";
-  return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
-}
-
-/** `files` is known for folders only. */
-type Progress = TransferProgress & { files?: { done: number; total: number } };
-
-interface Transfer {
-  id: number;
-  label: string;
-  progress: Progress;
-  rate: Rate;
-  done: boolean;
-  /** Stops the transfer. */
-  stop: AbortController;
-  stopping?: boolean;
-  cancelled?: boolean;
-  /** Files of a folder that were there already and stay as they are. */
-  skipped?: number;
-  error?: string;
-}
-
 let transferSeq = 0;
+const TWO_PANES = "rustremote.sftp.two_panes";
+/** Names shown in a question before the rest is only counted. */
+const NAMES_SHOWN = 8;
 
-/** Until the size is known and nothing has arrived there is nothing to count. */
-function progressText({ progress: { transferred, total, files }, rate }: Transfer): string {
-  if (total === null && transferred === 0) return t("sftp.preparing");
-  const text = transferText(transferred, total, rate);
-  return files ? `${t("sftp.file_count", files)} \u00b7 ${text}` : text;
+/** `site/ +2`: the first name and how many more there are. */
+function labelOf(list: { name: string; is_dir: boolean }[]): string {
+  const [first] = list;
+  const name = first.is_dir ? `${first.name}/` : first.name;
+  return list.length > 1 ? `${name} +${list.length - 1}` : name;
 }
-
 
 function baseName(path: string) {
   return path.split(/[\\/]/).pop() ?? path;
@@ -83,16 +65,24 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
   const [cwd, setCwd] = useState<string | null>(null);
   const [pathInput, setPathInput] = useState("");
   const [entries, setEntries] = useState<RemoteEntry[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked>(NOTHING);
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  const [sort, setSort] = useState<Sort>({ key: "name", down: false });
+  /** This computer beside the server, over the terminal. */
+  const [twoPanes, setTwoPanes] = useState(() => localStorage.getItem(TWO_PANES) === "1");
+  const [localFolder, setLocalFolder] = useState<LocalFolder | null>(null);
+  const [localPicked, setLocalPicked] = useState<Picked>(NOTHING);
+  const [localChanged, setLocalChanged] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [dropHover, setDropHover] = useState(false);
   /** Name being typed for a new file; null while none is asked for. */
   const [newFile, setNewFile] = useState<{ name: string; error: string | null; busy: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; entry: RemoteEntry | null } | null>(null);
-  /** File being read for the editor. */
-  const [opening, setOpening] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: (MenuItem | "separator")[] } | null>(null);
+  /** What the panel is busy with, such as reading a file for the editor. */
+  const [busy, setBusy] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -100,14 +90,16 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
       mounted.current = false;
     };
   }, []);
-  const selectedRow = useRef<HTMLDivElement>(null);
   const cwdRef = useRef<string | null>(null);
   cwdRef.current = cwd;
   const entriesRef = useRef<RemoteEntry[]>([]);
   entriesRef.current = entries;
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const shown = prefs.showHidden ? entries : entries.filter((e) => !e.name.startsWith("."));
+  const shown = useMemo(
+    () => sortFiles(entries.filter((e) => prefs.showHidden || !e.name.startsWith(".")), sort.key, sort.down),
+    [entries, prefs.showHidden, sort],
+  );
 
   /** Apply the overwrite policy when `name` already exists in the current folder. */
   const mayWrite = useCallback(async (name: string): Promise<boolean> => {
@@ -131,11 +123,12 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
         const real = await api.sftpRealpath(sessionId, path);
         const list = await api.sftpList(sessionId, real);
         // The name was meant for the folder that was open.
-        if (real !== cwdRef.current) setNewFile(null);
+        const same = real === cwdRef.current;
+        if (!same) setNewFile(null);
         setCwd(real);
         setPathInput(real);
         setEntries(list);
-        setSelected(select);
+        setPicked(select ? only(select) : same ? keep(list.map((e) => e.path), pickedRef.current) : NOTHING);
         setError(null);
       } catch (err) {
         setError(errorText(err));
@@ -154,7 +147,7 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
   }, [sessionId, load]);
 
   const track = useCallback(
-    async (label: string, run: (onProgress: (p: Progress) => void, signal: AbortSignal, note: (patch: Pick<Transfer, "skipped">) => void) => Promise<number>, refresh: boolean) => {
+    async (label: string, run: (onProgress: (p: Progress) => void, signal: AbortSignal, note: (patch: Pick<Transfer, "skipped" | "links">) => void) => Promise<number>, refresh: boolean) => {
       const id = ++transferSeq;
       const stop = new AbortController();
       setTransfers((prev) => [...prev, { id, label, stop, progress: { transferred: 0, total: null }, rate: startRate(Date.now()), done: false }]);
@@ -190,86 +183,126 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
     return () => window.clearInterval(timer);
   }, [running]);
 
-  const uploadPaths = useCallback(
-    (paths: string[]) => {
-      const dir = cwdRef.current;
-      if (!dir) return;
-      void (async () => {
-        for (const local of paths) {
-          const name = baseName(local);
-          if (!(await mayWrite(name))) continue;
-          void track(`↑ ${name}`, (p, signal) => api.sftpUpload(sessionId, local, dir, p, signal), true);
-        }
-      })();
-    },
-    [sessionId, track, mayWrite],
-  );
+  /** One question for all files that are there already. */
+  const mayOverwrite = useCallback(async (paths: string[]) => {
+    const policy = prefsRef.current.overwrite;
+    if (policy !== "ask") return policy === "overwrite";
+    return ask(t("sftp.exists_many", { n: paths.length, name: paths[0] }), {
+      title: "RustRemote",
+      kind: "warning",
+      okLabel: t("sftp.overwrite"),
+      cancelLabel: t("sftp.skip"),
+    });
+  }, []);
 
-  const uploadDroppedFolder = useCallback(
-    async (entry: FileSystemDirectoryEntry, dir: string) => {
-      await track(
-        `\u2191 ${entry.name}/`,
+  /** Files and folders as one transfer. */
+  const transferBatch = useCallback(
+    <S,>(label: string, read: (signal: AbortSignal) => Promise<Batch<S>>, target: Omit<Target<S>, "mayOverwrite">) =>
+      track(
+        label,
         async (onProgress, signal, note) => {
-          const folder = await readFolder(entry, signal);
-          const result = await uploadFolder(
-            folder,
-            dir,
-            {
-              ensureDir: (path) => api.sftpEnsureDir(sessionId, path),
-              fileNames: async (path) => (await api.sftpList(sessionId, path)).filter((e) => !e.is_dir).map((e) => e.name),
-              mayOverwrite: async (paths) => {
-                const policy = prefsRef.current.overwrite;
-                if (policy !== "ask") return policy === "overwrite";
-                return ask(t("sftp.exists_many", { n: paths.length, name: paths[0] }), {
-                  title: "RustRemote",
-                  kind: "warning",
-                  okLabel: t("sftp.overwrite"),
-                  cancelLabel: t("sftp.skip"),
-                });
-              },
-              send: (file, to, sent, stop) => api.sftpUploadFile(sessionId, file, to, (p) => sent(p.transferred), stop),
-            },
-            onProgress,
-            signal,
-          );
+          const result = await sendBatch(await read(signal), { ...target, mayOverwrite }, onProgress, signal);
           if (result.first) {
-            throw new Error(t("sftp.folder_failed", { sent: result.sent, failed: result.failed, name: result.first.path, reason: errorText(result.first.reason) }));
+            throw new Error(t("sftp.batch_failed", { sent: result.sent, failed: result.failed, name: result.first.path, reason: errorText(result.first.reason) }));
           }
-          note({ skipped: result.skipped });
+          note({ skipped: result.skipped, links: result.links });
           return result.bytes;
         },
         false,
-      );
-      // Also after a failure or a stop: part of the folder may have arrived.
+      ),
+    [track, mayOverwrite],
+  );
+
+  const uploadBatch = useCallback(
+    async <S,>(label: string, dir: string, read: (signal: AbortSignal) => Promise<Batch<S>>, send: Target<S>["send"]) => {
+      await transferBatch(label, read, {
+        at: (path) => (path ? joinRemote(dir, path) : dir),
+        ensureDir: (path) => api.sftpEnsureDir(sessionId, path),
+        fileNames: async (path) => (await api.sftpList(sessionId, path)).filter((e) => !e.is_dir).map((e) => e.name),
+        send,
+      });
+      // Also after a failure or a stop: a part may have arrived.
       if (mounted.current && cwdRef.current === dir) await load(dir);
     },
-    [sessionId, track, load],
+    [sessionId, transferBatch, load],
+  );
+
+  /** Upload files and folders of this computer. */
+  const uploadEntries = useCallback(
+    async (chosen: FileEntry[]) => {
+      const dir = cwdRef.current;
+      if (!dir || chosen.length === 0) return;
+      const [first] = chosen;
+      if (chosen.length === 1 && !first.is_dir && !first.is_symlink) {
+        if (await mayWrite(first.name)) void track(`\u2191 ${first.name}`, (p, signal) => api.sftpUpload(sessionId, first.path, dir, p, signal), true);
+        return;
+      }
+      const source: Source = {
+        list: async (path) => (await api.localList(path)).entries,
+        stat: (path) => api.localStat(path),
+        special: new Error(t("sftp.special")),
+      };
+      await uploadBatch(`\u2191 ${labelOf(chosen)}`, dir, (signal) => readTree(chosen, source, signal), (item, to, sent, signal) =>
+        api.sftpUpload(sessionId, item.source, to, (p) => sent(p.transferred), signal),
+      );
+    },
+    [sessionId, track, mayWrite, uploadBatch],
   );
 
   // Files dropped from Explorer arrive as HTML5 `File`s (the window's native
   // file-drop handler is off so in-page drag & drop works on WebView2).
-  const uploadFiles = useCallback(
+  const uploadDropped = useCallback(
     (items: DataTransferItemList) => {
       const dir = cwdRef.current;
       if (!dir) return;
-      for (const item of Array.from(items)) {
-        if (item.kind !== "file") continue;
-        const entry = item.webkitGetAsEntry?.();
-        if (entry?.isDirectory) {
-          void uploadDroppedFolder(entry as FileSystemDirectoryEntry, dir);
-          continue;
-        }
-        const file = item.getAsFile();
-        if (!file) continue;
+      // Read at once: the list is empty after the event.
+      const dropped: Dropped[] = Array.from(items)
+        .filter((item) => item.kind === "file")
+        .map((item) => ({ entry: item.webkitGetAsEntry?.() ?? null, file: item.getAsFile() }))
+        .filter(({ entry, file }) => entry?.isDirectory || file);
+      const [first] = dropped;
+      if (!first) return;
+      if (dropped.length === 1 && first.file && !first.entry?.isDirectory) {
+        const { file } = first;
         void mayWrite(file.name).then((ok) => {
-          if (ok) void track(`↑ ${file.name}`, (p, signal) => api.sftpUploadFile(sessionId, file, dir, p, signal), true);
+          if (ok) void track(`\u2191 ${file.name}`, (p, signal) => api.sftpUploadFile(sessionId, file, dir, p, signal), true);
         });
+        return;
       }
+      const label = labelOf(dropped.map(({ entry, file }) => ({ name: entry?.name ?? file?.name ?? "", is_dir: !!entry?.isDirectory })));
+      void uploadBatch(`\u2191 ${label}`, dir, (signal) => readDropped(dropped, signal), (item, to, sent, signal) =>
+        api.sftpUploadFile(sessionId, item.source, to, (p) => sent(p.transferred), signal),
+      );
     },
-    [sessionId, track, mayWrite, uploadDroppedFolder],
+    [sessionId, track, mayWrite, uploadBatch],
   );
 
-  const sel = entries.find((e) => e.path === selected) ?? null;
+  /** Download files and folders into a folder of this computer. */
+  const downloadInto = useCallback(
+    async (chosen: FileEntry[], dir: string) => {
+      const windows = isWindowsPath(dir);
+      const source: Source = {
+        list: (path) => api.sftpList(sessionId, path),
+        stat: (path) => api.sftpStat(sessionId, path),
+        rename: localNamer(windows),
+        special: new Error(t("sftp.special")),
+      };
+      await transferBatch(`\u2193 ${labelOf(chosen)}`, (signal) => readTree(chosen, source, signal), {
+        at: (path) => path.split("/").reduce((at, name) => (name ? localJoin(at, name) : at), dir),
+        ensureDir: (path) => api.localEnsureDir(path),
+        fileNames: async (path) => (await api.localList(path)).entries.filter((e) => !e.is_dir).map((e) => e.name),
+        ignoresCase: windows,
+        send: (item, to, sent, signal) => api.sftpDownload(sessionId, item.source, localJoin(to, item.name), (p) => sent(p.transferred), signal),
+      });
+      setLocalChanged((n) => n + 1);
+    },
+    [sessionId, transferBatch],
+  );
+
+  /** Selected rows in the order of the list. */
+  const chosen = shown.filter((e) => picked.paths.has(e.path));
+  const sel = chosen.length === 1 ? chosen[0] : null;
+  const localChosen = (localFolder?.entries ?? []).filter((e) => localPicked.paths.has(e.path));
 
   async function act(action: () => Promise<void>) {
     try {
@@ -310,23 +343,40 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
     if (cwdRef.current === cwd) await load(cwd, path);
   }
 
-  // A file that was just created may be anywhere in a long list.
-  // In braces: newer WebView2 versions return a promise from scrollIntoView, and
-  // React would call whatever an effect returns as its cleanup function.
-  useEffect(() => {
-    selectedRow.current?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
-
-  async function download(entry: RemoteEntry) {
-    const dir = prefsRef.current.defaultLocalDir;
-    const local = await save({ defaultPath: dir ? localJoin(dir, entry.name) : entry.name });
-    if (!local) return;
-    void track(`↓ ${entry.name}`, (p, signal) => api.sftpDownload(sessionId, entry.path, local, p, signal), false);
+  /** Files and folders: into the folder beside, or where the person says. */
+  async function download(list: FileEntry[]) {
+    if (list.length === 0) return;
+    if (twoPanes) {
+      if (localFolder) void downloadInto(list, localFolder.path);
+      return;
+    }
+    const start = prefsRef.current.defaultLocalDir;
+    const [first] = list;
+    // A link may lead to a folder.
+    const folder = first.is_dir || (first.is_symlink && (await api.sftpStat(sessionId, first.path)).is_dir);
+    if (list.length === 1 && !folder) {
+      const name = localName(first.name, savesOnWindows(start));
+      const local = await save({ defaultPath: start ? localJoin(start, name) : name });
+      if (local) void track(`\u2193 ${first.name}`, (p, signal) => api.sftpDownload(sessionId, first.path, local, p, signal), false);
+      return;
+    }
+    const dir = await open({ directory: true, multiple: false, title: t("sftp.download_to"), defaultPath: start ?? undefined });
+    if (typeof dir === "string") void downloadInto(list, dir);
   }
 
-  async function edit(entry: RemoteEntry) {
-    if (opening) return;
-    setOpening(entry.name);
+  /** Double click or Enter. */
+  async function openEntry(entry: FileEntry) {
+    try {
+      if (entry.is_dir || (entry.is_symlink && (await api.sftpStat(sessionId, entry.path)).is_dir)) await load(entry.path);
+      else await download([entry]);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function edit(entry: FileEntry) {
+    if (busy) return;
+    setBusy(t("sftp.opening", { name: entry.name }));
     setError(null);
     try {
       const file = await api.sftpReadText(sessionId, entry.path);
@@ -334,49 +384,102 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
     } catch (err) {
       setError(errorText(err));
     } finally {
-      setOpening(null);
+      setBusy(null);
     }
   }
   useEffect(() => {
     if (savedFile && cwdRef.current && parentRemote(savedFile.path) === cwdRef.current) void load(cwdRef.current, savedFile.path);
   }, [savedFile, load]);
 
-  function rename(entry: RemoteEntry) {
+  function rename(entry: FileEntry) {
     if (!cwd) return;
     const name = window.prompt(t("sftp.new_name"), entry.name);
     if (name && name !== entry.name) void act(() => api.sftpRename(sessionId, entry.path, joinRemote(cwd, name)));
   }
 
-  async function remove(entry: RemoteEntry) {
-    if (await confirmDelete(t("sftp.delete_confirm", { name: entry.name }))) void act(() => api.sftpRemove(sessionId, entry.path, entry.is_dir));
+  /** Folders are deleted only when they are empty, so one wrong selection cannot take a whole tree along. */
+  async function remove(list: FileEntry[]) {
+    if (list.length === 0 || busy) return;
+    const names = list.slice(0, NAMES_SHOWN).map((e) => (e.is_dir ? `${e.name}/` : e.name));
+    if (list.length > NAMES_SHOWN) names.push(t("sftp.and_more", { n: list.length - NAMES_SHOWN }));
+    const question = list.length === 1 ? t("sftp.delete_confirm", { name: list[0].name }) : `${t("sftp.delete_many", { n: list.length })}\n\n${names.join("\n")}`;
+    const folders = list.some((e) => e.is_dir) ? `\n\n${t("sftp.delete_folders")}` : "";
+    if (!(await confirmDelete(question + folders))) return;
+    const failures: { name: string; reason: unknown }[] = [];
+    try {
+      for (const [at, entry] of list.entries()) {
+        if (!mounted.current) return;
+        if (list.length > 1) setBusy(t("sftp.deleting", { n: at + 1, total: list.length }));
+        try {
+          await api.sftpRemove(sessionId, entry.path, entry.is_dir);
+        } catch (reason) {
+          failures.push({ name: entry.name, reason });
+        }
+      }
+    } finally {
+      setBusy(null);
+    }
+    if (cwdRef.current) await load(cwdRef.current);
+    const [first] = failures;
+    if (!first) return;
+    const reason = errorText(first.reason);
+    setError(list.length === 1 ? reason : t("sftp.delete_failed", { done: list.length - failures.length, failed: failures.length, name: first.name, reason }));
   }
 
-  function rowMenu(entry: RemoteEntry): (MenuItem | "separator")[] {
+  /** The menu belongs to the selection; `entry` is the row under the mouse. */
+  function rowMenu(entry: FileEntry, list: FileEntry[]): (MenuItem | "separator")[] {
+    const many = list.length > 1;
     return [
-      ...(entry.is_dir
-        ? [{ label: t("sftp.open_folder"), run: () => void load(entry.path) }]
-        : [
-            { label: t("sftp.edit"), disabled: opening !== null, run: () => void edit(entry) },
-            { label: t("sftp.download"), run: () => void download(entry) },
-          ]),
+      ...(many
+        ? []
+        : entry.is_dir || entry.is_symlink
+          ? [{ label: t("sftp.open_folder"), run: () => void openEntry(entry) }]
+          : [{ label: t("sftp.edit"), disabled: busy !== null, run: () => void edit(entry) }]),
+      ...(!many && entry.is_symlink ? [{ label: t("sftp.edit"), disabled: busy !== null, run: () => void edit(entry) }] : []),
+      { label: many ? t("sftp.download_many", { n: list.length }) : t("sftp.download"), run: () => void download(list).catch((err) => setError(errorText(err))) },
+      { label: t("sftp.copy_path"), run: () => void navigator.clipboard.writeText(list.map((e) => e.path).join("\n")).catch((err) => setError(errorText(err))) },
       "separator",
-      { label: t("sftp.rename"), run: () => rename(entry) },
-      { label: t("common.delete"), danger: true, run: () => void remove(entry) },
+      ...(many ? [] : [{ label: t("sftp.rename"), run: () => rename(entry) }]),
+      { label: many ? t("sftp.delete_n", { n: list.length }) : t("common.delete"), danger: true, disabled: busy !== null, run: () => void remove(list) },
     ];
   }
 
-  async function pickUpload() {
-    const picked = await open({ multiple: true, directory: false, defaultPath: prefsRef.current.defaultLocalDir ?? undefined });
-    if (!picked) return;
-    uploadPaths(Array.isArray(picked) ? picked : [picked]);
+  function onKey(key: ListKey) {
+    if (key === "delete") void remove(chosen);
+    else if (key === "rename") {
+      if (sel) rename(sel);
+    } else if (cwd && cwd !== "/") void load(parentRemote(cwd));
   }
 
-  const btn = "rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40";
-  return (
+  async function pickUpload(directory: boolean) {
+    const answer = await open({ multiple: true, directory, title: t(directory ? "sftp.pick_folders" : "sftp.pick_files"), defaultPath: prefsRef.current.defaultLocalDir ?? undefined });
+    const paths = answer === null ? [] : Array.isArray(answer) ? answer : [answer];
+    try {
+      const files = await Promise.all(
+        paths.map(async (path): Promise<FileEntry> => ({ ...(await api.localStat(path)), name: baseName(path), path, is_symlink: false, modified_unix: null, permissions: null })),
+      );
+      await uploadEntries(files);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  function togglePanes() {
+    localStorage.setItem(TWO_PANES, twoPanes ? "0" : "1");
+    setTwoPanes(!twoPanes);
+  }
+
+  const uploadItems: MenuItem[] = [
+    { label: t("sftp.upload_files"), run: () => void pickUpload(false) },
+    { label: t("sftp.upload_folder"), run: () => void pickUpload(true) },
+  ];
+  const accepts = (data: DataTransfer) => data.types.includes("Files") || (twoPanes && data.types.includes(dragType("local")));
+  const btn = "rounded px-1.5 py-1 hover:bg-slate-800 disabled:opacity-40";
+  const remotePane = (
     <div
-      className={`relative flex h-full w-[26rem] flex-col border-l border-slate-800 bg-slate-900 text-sm ${dropHover ? "ring-2 ring-inset ring-sky-500" : ""}`}
+      className={`@container relative flex min-h-0 min-w-0 flex-1 flex-col ${dropHover ? "ring-2 ring-inset ring-sky-500" : ""}`}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!cwd || !accepts(e.dataTransfer)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         setDropHover(true);
@@ -385,167 +488,159 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHover(false);
       }}
       onDrop={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!accepts(e.dataTransfer)) return;
         e.preventDefault();
         setDropHover(false);
-        uploadFiles(e.dataTransfer.items);
+        if (e.dataTransfer.types.includes(dragType("local"))) void uploadEntries(localChosen);
+        else uploadDropped(e.dataTransfer.items);
       }}
     >
-      <div className="flex items-center gap-1 border-b border-slate-800 p-1.5">
+      <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 p-1.5">
         <span className="px-1 font-semibold text-teal-400">SFTP</span>
         <button className={btn} title={t("sftp.up")} disabled={!cwd || cwd === "/"} onClick={() => cwd && void load(parentRemote(cwd))}>⬆</button>
         <button className={btn} title={t("sftp.refresh")} disabled={!cwd} onClick={() => cwd && void load(cwd)}>⟳</button>
         <button className={btn} title={t("sftp.new_folder")} disabled={!cwd} onClick={newFolder}>+📁</button>
         <button className={btn} title={t("sftp.new_file")} aria-label={t("sftp.new_file")} disabled={!cwd} onClick={askNewFile}>+📄</button>
-        <button className={btn} title={t("sftp.upload")} disabled={!cwd} onClick={() => void pickUpload()}>⇪</button>
-        <button className={btn} title={t("sftp.download")} disabled={!sel || sel.is_dir} onClick={() => sel && void download(sel)}>⇩</button>
+        <button
+          className={btn}
+          title={t("sftp.upload")}
+          aria-label={t("sftp.upload")}
+          aria-haspopup="menu"
+          disabled={!cwd}
+          onClick={(e) => {
+            const at = e.currentTarget.getBoundingClientRect();
+            setMenu({ x: at.left, y: at.bottom + 2, items: uploadItems });
+          }}
+        >
+          ⇪
+        </button>
+        <button className={btn} title={t("sftp.download")} disabled={chosen.length === 0 || (twoPanes && !localFolder)} onClick={() => void download(chosen).catch((err) => setError(errorText(err)))}>⇩</button>
         <button className={btn} title={t("sftp.rename")} disabled={!sel} onClick={() => sel && rename(sel)}>✎</button>
-        <button className={btn} title={t("common.delete")} disabled={!sel} onClick={() => sel && void remove(sel)}>🗑</button>
-        <button className={`${btn} ml-auto`} title={t("sftp.close_panel")} onClick={onClose}>×</button>
+        <button className={btn} title={t("common.delete")} disabled={chosen.length === 0 || busy !== null} onClick={() => void remove(chosen)}>🗑</button>
+        <button className={`${btn} ml-auto ${twoPanes ? "bg-slate-800 text-sky-400" : ""}`} title={t("sftp.two_panes")} aria-label={t("sftp.two_panes")} aria-pressed={twoPanes} onClick={togglePanes}>◫</button>
+        <button className={btn} title={t("sftp.close_panel")} onClick={onClose}>×</button>
       </div>
-      <form
-        className="border-b border-slate-800 p-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void load(pathInput);
-        }}
-      >
-        <input
-          className="w-full rounded bg-slate-950 px-2 py-1 font-mono text-xs outline-none focus:ring-1 focus:ring-sky-500"
-          value={pathInput}
-          onChange={(e) => setPathInput(e.target.value)}
-        />
-      </form>
-      {error && (
-        <div className="flex bg-red-950 px-2 py-1 text-xs text-red-300">
-          <span className="mr-auto select-text">{error}</span>
-          <CopyButton text={error} />
-          <button onClick={() => setError(null)}>×</button>
-        </div>
-      )}
-      {opening && <p role="status" className="border-b border-slate-800 px-2 py-1 text-xs text-slate-400">{t("sftp.opening", { name: opening })}</p>}
-      {newFile && (
-        <form className="border-b border-slate-800 p-1.5" onSubmit={(e) => void createFile(e)}>
-          <div className="flex items-center gap-1">
-            <span className="w-4">📄</span>
-            <input
-              autoFocus
-              spellCheck={false}
-              className="min-w-0 flex-1 rounded bg-slate-950 px-2 py-1 text-xs outline-none ring-1 ring-sky-500"
-              placeholder={t("sftp.file_name")}
-              aria-label={t("sftp.file_name")}
-              readOnly={newFile.busy}
-              value={newFile.name}
-              onChange={(e) => setNewFile({ name: e.target.value, error: null, busy: false })}
-            />
-            <button type="submit" className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40" disabled={newFile.busy || !newFile.name.trim()}>
-              {t("sftp.create")}
-            </button>
-            <button type="button" className={btn} title={t("common.close")} aria-label={t("common.close")} onClick={() => setNewFile(null)}>×</button>
-          </div>
-          {newFile.error && <p role="alert" className="mt-1 select-text px-1 text-xs text-red-400">{newFile.error}</p>}
-          {!prefs.showHidden && newFile.name.startsWith(".") && isFileName(newFile.name) && <p className="mt-1 px-1 text-xs text-slate-400">{t("sftp.hidden_note")}</p>}
+        <form
+          className="border-b border-slate-800 p-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void load(pathInput);
+          }}
+        >
+          <input
+            className="w-full rounded bg-slate-950 px-2 py-1 font-mono text-xs outline-none focus:ring-1 focus:ring-sky-500"
+            aria-label={t("sftp.path")}
+            spellCheck={false}
+            value={pathInput}
+            onChange={(e) => setPathInput(e.target.value)}
+          />
         </form>
-      )}
-      <div
-        className={`flex-1 overflow-y-auto ${loading ? "opacity-60" : ""}`}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          // Rows open their own menu.
-          if (cwd && !(e.target as HTMLElement).closest("[data-entry]")) setMenu({ x: e.clientX, y: e.clientY, entry: null });
-        }}
-      >
-        {shown.map((entry) => (
-          <div
-            key={entry.path}
-            data-entry
-            ref={selected === entry.path ? selectedRow : undefined}
-            onClick={() => setSelected(entry.path)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setSelected(entry.path);
-              setMenu({ x: e.clientX, y: e.clientY, entry });
-            }}
-            onDoubleClick={() => (entry.is_dir ? void load(entry.path) : void download(entry))}
-            className={`flex cursor-pointer items-center gap-2 px-2 py-0.5 ${
-              selected === entry.path ? "bg-sky-900/60" : "hover:bg-slate-800"
-            }`}
-          >
-            <span className="w-4">{entry.is_dir ? "📁" : entry.is_symlink ? "🔗" : "📄"}</span>
-            <span className="truncate">{entry.name}</span>
-            <span className="ml-auto shrink-0 text-xs text-slate-500">{entry.is_dir ? "" : formatBytes(entry.size)}</span>
+        {error && (
+          <div className="flex bg-red-950 px-2 py-1 text-xs text-red-300">
+            <span className="mr-auto select-text whitespace-pre-wrap break-words">{error}</span>
+            <CopyButton text={error} />
+            <button onClick={() => setError(null)}>×</button>
           </div>
-        ))}
-        {!loading && cwd && shown.length === 0 && <p className="p-3 text-xs text-slate-500">{t("sftp.empty")}</p>}
-      </div>
-      {transfers.length > 0 && (
-        <div className="max-h-[40%] shrink-0 space-y-1 overflow-y-auto border-t border-slate-800 p-2">
-          {transfers.map((item) => {
-            const pct = percent(item.progress.transferred, item.progress.total);
-            return (
-              <div key={item.id} className="text-xs">
-                <div className="flex">
-                  <span className="mr-auto truncate">{item.label}</span>
-                  {item.done && (
-                    <span className={`ml-2 shrink-0 ${item.error ? "text-red-400" : "text-slate-400"}`}>
-                      {item.error ? t("sftp.failed") : item.cancelled ? t("sftp.cancelled") : `${formatSize(item.progress.transferred)} \u00b7 ${t("sftp.done")}${item.skipped ? ` \u00b7 ${t("sftp.skipped", { n: item.skipped })}` : ""}`}
-                    </span>
-                  )}
-                  {item.error && (
-                    <button
-                      type="button"
-                      className="ml-2 shrink-0 rounded px-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
-                      title={t("common.close")}
-                      aria-label={t("common.close")}
-                      onClick={() => setTransfers((prev) => prev.filter((other) => other.id !== item.id))}
-                    >
-                      ×
-                    </button>
-                  )}
-                  {!item.done && (
-                    <button
-                      type="button"
-                      className="ml-2 shrink-0 rounded px-1 text-slate-500 hover:bg-slate-700 hover:text-red-400 disabled:opacity-40"
-                      title={t("transfer.stop")}
-                      aria-label={t("transfer.stop")}
-                      disabled={item.stopping}
-                      onClick={() => item.stop.abort()}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-                {!item.done && <p className="truncate tabular-nums text-slate-400">{item.stopping ? t("sftp.stopping") : progressText(item)}</p>}
-                <div className="mt-0.5 h-1 rounded bg-slate-800">
-                  <div
-                    className={`h-1 rounded ${item.error ? "bg-red-500" : item.cancelled ? "bg-slate-600" : "bg-teal-500"}`}
-                    style={{ width: `${item.done && !item.cancelled ? 100 : (pct ?? (item.progress.transferred > 0 ? 30 : 0))}%` }}
-                  />
-                </div>
-                {item.error && <p className="select-text text-red-400">{item.error}</p>}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          items={menu.entry ? rowMenu(menu.entry) : [
-            { label: t("sftp.menu_new_file"), run: askNewFile },
-            { label: t("sftp.new_folder"), run: newFolder },
-            "separator",
-            { label: t("sftp.refresh"), run: () => cwd && void load(cwd) },
-          ]}
-          onClose={closeMenu}
-        />
-      )}
+        )}
+        {busy && <p role="status" className="border-b border-slate-800 px-2 py-1 text-xs text-slate-400">{busy}</p>}
+        {newFile && (
+          <form className="border-b border-slate-800 p-1.5" onSubmit={(e) => void createFile(e)}>
+            <div className="flex items-center gap-1">
+              <span className="w-4">📄</span>
+              <input
+                autoFocus
+                spellCheck={false}
+                className="min-w-0 flex-1 rounded bg-slate-950 px-2 py-1 text-xs outline-none ring-1 ring-sky-500"
+                placeholder={t("sftp.file_name")}
+                aria-label={t("sftp.file_name")}
+                readOnly={newFile.busy}
+                value={newFile.name}
+                onChange={(e) => setNewFile({ name: e.target.value, error: null, busy: false })}
+              />
+              <button type="submit" className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40" disabled={newFile.busy || !newFile.name.trim()}>
+                {t("sftp.create")}
+              </button>
+              <button type="button" className={btn} title={t("common.close")} aria-label={t("common.close")} onClick={() => setNewFile(null)}>×</button>
+            </div>
+            {newFile.error && <p role="alert" className="mt-1 select-text px-1 text-xs text-red-400">{newFile.error}</p>}
+            {!prefs.showHidden && newFile.name.startsWith(".") && isFileName(newFile.name) && <p className="mt-1 px-1 text-xs text-slate-400">{t("sftp.hidden_note")}</p>}
+          </form>
+        )}
+      <FileList
+        side="remote"
+        entries={shown}
+        sort={sort}
+        onSort={setSort}
+        picked={picked}
+        onPicked={setPicked}
+        loading={loading || !cwd}
+        wide={twoPanes}
+        onOpen={(entry) => void openEntry(entry)}
+        onMenu={(x, y, entry) => {
+          if (!cwd) return;
+          // The click may just have changed the selection.
+          const list = entry && !picked.paths.has(entry.path) ? [entry] : chosen;
+          setMenu({
+            x,
+            y,
+            items: entry
+              ? rowMenu(entry, list)
+              : [
+                  { label: t("sftp.menu_new_file"), run: askNewFile },
+                  { label: t("sftp.new_folder"), run: newFolder },
+                  ...uploadItems,
+                  "separator",
+                  { label: t("sftp.refresh"), run: () => void load(cwd) },
+                ],
+          });
+        }}
+        onKey={onKey}
+      />
       {dropHover && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-sky-950/60 text-sky-200">
           {t("sftp.drop")}
         </div>
       )}
+    </div>
+  );
+  const arrow = "rounded border border-slate-700 px-1.5 py-2 text-base leading-none hover:bg-slate-800 disabled:opacity-40";
+  return (
+    <div className={`flex flex-col bg-slate-900 text-sm ${twoPanes ? "absolute inset-0 z-10" : "relative h-full w-[26rem] border-l border-slate-800"}`}>
+      <div className="flex min-h-0 flex-1">
+        {twoPanes && (
+          <>
+            <LocalPane
+              startDir={prefs.defaultLocalDir}
+              showHidden={prefs.showHidden}
+              picked={localPicked}
+              onPicked={setLocalPicked}
+              onFolder={setLocalFolder}
+              changed={localChanged}
+              onUpload={(list) => void uploadEntries(list)}
+              onDropRemote={() => void download(chosen)}
+              onMenu={(x, y, entry, addFolder, refresh) => {
+                const list = entry && !localPicked.paths.has(entry.path) ? [entry] : localChosen;
+                setMenu({
+                  x,
+                  y,
+                  items: [
+                    ...(entry ? [{ label: list.length > 1 ? t("sftp.upload_many", { n: list.length }) : t("sftp.upload_one"), disabled: !cwd, run: () => void uploadEntries(list) }, "separator" as const] : []),
+                    { label: t("sftp.new_folder"), run: addFolder },
+                    { label: t("sftp.refresh"), run: refresh },
+                  ],
+                });
+              }}
+            />
+            <div className="flex shrink-0 flex-col items-center justify-center gap-2 border-x border-slate-800 px-1">
+              <button className={arrow} title={t("sftp.send_up")} aria-label={t("sftp.send_up")} disabled={localChosen.length === 0 || !cwd} onClick={() => void uploadEntries(localChosen)}>→</button>
+              <button className={arrow} title={t("sftp.send_down")} aria-label={t("sftp.send_down")} disabled={chosen.length === 0 || !localFolder} onClick={() => void download(chosen)}>←</button>
+            </div>
+          </>
+        )}
+        {remotePane}
+      </div>
+      <TransferList transfers={transfers} onDismiss={(id) => setTransfers((prev) => prev.filter((item) => item.id !== id))} />
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
     </div>
   );
 }
