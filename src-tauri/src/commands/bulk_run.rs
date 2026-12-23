@@ -1,0 +1,402 @@
+//! One command on several SSH hosts, with a result per host.
+//!
+//! The UI sends the hosts and texts the person has confirmed. A host whose
+//! address or user differs from that by now is left out, and nothing is asked
+//! while it runs: what needs a person fails and says so.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rustremote_core::{ConnectionTree, Protocol};
+use rustremote_proto_ssh::{
+    ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig,
+};
+use rustremote_storage::Vault;
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager as _, State};
+use tokio::sync::watch;
+
+use super::terminal::{connect_unattended, unattended};
+use crate::error::{AppError, AppResult};
+use crate::state::{with_vault, AppState};
+use crate::target::{resolve_node, Endpoint};
+
+/// Hosts worked on at the same time, at most.
+const PARALLEL_MAX: usize = 20;
+/// Longest time for the command on one host.
+const TIMEOUT_MAX: u64 = 3600;
+/// Connecting and logging in; a login that hangs must not hold a place.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Text kept per host.
+const OUTPUT_MAX: usize = 256 * 1024;
+
+/// A host as the person sees it before confirming.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedHost {
+    /// Tree node id.
+    pub id: String,
+    /// Address the command will go to.
+    pub host: String,
+    /// TCP port.
+    pub port: u16,
+    /// User it runs as; empty if none is stored.
+    pub username: String,
+    /// Why it cannot run there, as an error code; `None` if it can.
+    pub problem: Option<&'static str>,
+}
+
+fn planned(vault: &Vault, tree: &ConnectionTree, id: String) -> AppResult<PlannedHost> {
+    let endpoint = match resolve_node(vault, tree, id.clone()) {
+        Err(err @ AppError::DeviceChoice { .. }) => {
+            return Ok(PlannedHost {
+                id,
+                host: String::new(),
+                port: 0,
+                username: String::new(),
+                problem: Some(err.code()),
+            })
+        }
+        other => other?,
+    };
+    let (host, port) = (endpoint.host.clone(), endpoint.port);
+    let username = endpoint.username.clone().unwrap_or_default();
+    let problem = unattended(endpoint, vault).err().map(|err| err.code());
+    Ok(PlannedHost {
+        id,
+        host,
+        port,
+        username,
+        problem,
+    })
+}
+
+/// Look up where a command would go and as whom. Connects to nothing.
+#[tauri::command]
+pub async fn bulk_run_plan(
+    ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<PlannedHost>> {
+    with_vault(state.vault_slot(), move |vault| {
+        let tree = vault.load_tree()?;
+        ids.into_iter()
+            .map(|id| planned(vault, &tree, id))
+            .collect()
+    })
+    .await
+}
+
+/// How the command gets to a host.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModeDto {
+    /// Find out from the server.
+    Auto,
+    /// Run it directly.
+    Exec,
+    /// Type it on the command line of a device.
+    Shell,
+}
+
+/// A host the person has confirmed, with the text for it. No `Debug`: the text
+/// may hold a secret.
+#[derive(Clone, Deserialize)]
+pub struct ConfirmedHost {
+    id: String,
+    host: String,
+    port: u16,
+    username: String,
+    command: String,
+    mode: ModeDto,
+}
+
+impl ConfirmedHost {
+    fn is(&self, endpoint: &Endpoint) -> bool {
+        endpoint.protocol == Protocol::Ssh
+            && endpoint.host == self.host
+            && endpoint.port == self.port
+            && endpoint.username.as_deref().unwrap_or_default() == self.username
+    }
+}
+
+/// What came of one host.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostResult {
+    /// `done`, `timeout`, `stopped`, `question`, `closed`, `no_prompt`,
+    /// `skipped` (stopped before it was sent) or `error` (it was not sent).
+    state: &'static str,
+    /// Exit code; network devices give none.
+    code: Option<u32>,
+    text: String,
+    truncated: bool,
+    /// Typed on the command line of a device.
+    shell: bool,
+    /// What the device asked.
+    question: Option<String>,
+    error: Option<AppError>,
+    /// From connecting to the end.
+    ms: u64,
+}
+
+impl HostResult {
+    fn without_output(state: &'static str, error: Option<AppError>) -> Self {
+        Self {
+            state,
+            code: None,
+            text: String::new(),
+            truncated: false,
+            shell: false,
+            question: None,
+            error,
+            ms: 0,
+        }
+    }
+}
+
+impl From<RunOutput> for HostResult {
+    fn from(output: RunOutput) -> Self {
+        let (state, code, question) = match output.end {
+            RunEnd::Done(code) => ("done", code, None),
+            RunEnd::Timeout => ("timeout", None, None),
+            RunEnd::Stopped => ("stopped", None, None),
+            RunEnd::Question(text) => ("question", None, Some(text)),
+            RunEnd::Closed => ("closed", None, None),
+            RunEnd::NoPrompt => ("no_prompt", None, None),
+        };
+        Self {
+            code,
+            text: output.text,
+            truncated: output.truncated,
+            shell: output.shell,
+            question,
+            ..Self::without_output(state, None)
+        }
+    }
+}
+
+/// Progress of a run.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum BulkRunEvent {
+    /// The host's turn has come.
+    Started {
+        /// Tree node id.
+        id: String,
+    },
+    /// The host is finished; every host gets exactly one of these.
+    Finished {
+        /// Tree node id.
+        id: String,
+        /// What came of it.
+        result: Box<HostResult>,
+    },
+}
+
+/// The login is looked up when the host's turn comes: locking the vault stops
+/// the rest, and passwords are not kept for hosts that wait.
+async fn config_for(
+    host: &ConfirmedHost,
+    tree: &Arc<ConnectionTree>,
+    state: &AppState,
+) -> AppResult<SshConnectConfig> {
+    let (host, tree) = (host.clone(), Arc::clone(tree));
+    with_vault(state.vault_slot(), move |vault| {
+        if !vault.is_unlocked() {
+            return Err(AppError::VaultClosed);
+        }
+        let endpoint = resolve_node(vault, &tree, host.id.clone())?;
+        if !host.is(&endpoint) {
+            return Err(AppError::HostChanged);
+        }
+        unattended(endpoint, vault)
+    })
+    .await
+}
+
+async fn run_one(
+    host: &ConfirmedHost,
+    tree: &Arc<ConnectionTree>,
+    limits: RunLimits,
+    mut stop: watch::Receiver<bool>,
+    state: &AppState,
+) -> AppResult<HostResult> {
+    let connect = async {
+        let config = config_for(host, tree, state).await?;
+        tokio::time::timeout(LOGIN_TIMEOUT, connect_unattended(config, state))
+            .await
+            .map_err(|_| ProtoSshError::Timeout)?
+    };
+    let stopping = stop.clone();
+    let session = tokio::select! {
+        _ = stop.wait_for(|stop| *stop) => {
+            return Ok(HostResult::without_output("skipped", None));
+        }
+        session = connect => session?,
+    };
+    let mode = match host.mode {
+        ModeDto::Auto => RunMode::Auto,
+        ModeDto::Exec => RunMode::Exec,
+        ModeDto::Shell => RunMode::Shell,
+    };
+    let output = session.run(&host.command, mode, limits, stopping).await;
+    let _ = tokio::time::timeout(Duration::from_secs(1), session.disconnect()).await;
+    Ok(output?.into())
+}
+
+fn check(hosts: &[ConfirmedHost]) -> AppResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    if hosts.is_empty() || !hosts.iter().all(|h| seen.insert(&h.id)) {
+        return Err(AppError::Invalid("every host once, at least one".into()));
+    }
+    if hosts.iter().any(|h| h.command.trim().is_empty()) {
+        return Err(AppError::Invalid("the command is empty".into()));
+    }
+    Ok(())
+}
+
+/// Run a command on the hosts the person has confirmed, `parallel` at a time.
+/// Returns when every host is finished; each result comes as an event.
+#[tauri::command]
+pub async fn bulk_run_start(
+    hosts: Vec<ConfirmedHost>,
+    parallel: usize,
+    timeout_secs: u64,
+    on_event: Channel<BulkRunEvent>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    check(&hosts)?;
+    let (_running, stop) = state.start_bulk_run().ok_or(AppError::BulkRunBusy)?;
+    let tree = with_vault(state.vault_slot(), |vault| Ok(vault.load_tree()?)).await?;
+    let tree = Arc::new(tree);
+    let limits = RunLimits {
+        timeout: Duration::from_secs(timeout_secs.clamp(1, TIMEOUT_MAX)),
+        max_output: OUTPUT_MAX,
+    };
+    // Never the command: it may hold a secret.
+    tracing::info!("running a command on {} hosts", hosts.len());
+    let places = parallel.clamp(1, PARALLEL_MAX).min(hosts.len());
+    let waiting = Arc::new(Mutex::new(VecDeque::from(hosts)));
+    let mut workers = tokio::task::JoinSet::new();
+    for _ in 0..places {
+        let (app, tree, waiting) = (app.clone(), Arc::clone(&tree), Arc::clone(&waiting));
+        let (stop, on_event) = (stop.clone(), on_event.clone());
+        workers.spawn(async move {
+            let state = app.state::<AppState>();
+            loop {
+                let next = waiting
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .pop_front();
+                let Some(host) = next else { break };
+                let result = if *stop.borrow() {
+                    HostResult::without_output("skipped", None)
+                } else {
+                    let id = host.id.clone();
+                    if on_event.send(BulkRunEvent::Started { id }).is_err() {
+                        // Nobody sees the results any more.
+                        state.stop_bulk_run();
+                    }
+                    let start = Instant::now();
+                    let mut result = run_one(&host, &tree, limits, stop.clone(), &state)
+                        .await
+                        .unwrap_or_else(|err| HostResult::without_output("error", Some(err)));
+                    result.ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    result
+                };
+                let _ = on_event.send(BulkRunEvent::Finished {
+                    id: host.id,
+                    result: Box::new(result),
+                });
+            }
+        });
+    }
+    while workers.join_next().await.is_some() {}
+    Ok(())
+}
+
+/// Stop the run: hosts that wait are left out, running ones are cut off.
+#[tauri::command]
+pub fn bulk_run_stop(state: State<'_, AppState>) {
+    state.stop_bulk_run();
+}
+
+/// Write the results as the UI made them (CSV or text) to a file the person chose.
+#[tauri::command]
+pub async fn bulk_run_save(path: String, content: String) -> AppResult<()> {
+    tokio::fs::write(path, content)
+        .await
+        .map_err(|err| AppError::Io(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use rustremote_core::settings::{CredentialRef, Settings};
+    use rustremote_core::{Connection, Inheritable};
+    use rustremote_crypto::SecretString;
+
+    use super::*;
+
+    #[test]
+    fn the_plan_says_where_it_goes_and_what_is_missing() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let cref = CredentialRef("own:a".into());
+        vault
+            .put_credential(&cref, &SecretString::new("pw"))
+            .unwrap();
+        let mut tree = ConnectionTree::new();
+        let mut add = |name: &str, protocol, credential: Option<CredentialRef>| {
+            let settings = Settings {
+                protocol: Inheritable::Value(protocol),
+                username: Inheritable::Value(Some("root".into())),
+                credential: Inheritable::Value(credential),
+                ..Settings::default()
+            };
+            let connection = Connection {
+                host: format!("{name}.example"),
+                settings,
+                ..Connection::default()
+            };
+            tree.add_connection(None, name, connection)
+                .unwrap()
+                .to_string()
+        };
+        let ready = add("a", Protocol::Ssh, Some(cref.clone()));
+        let locked_out = add("b", Protocol::Ssh, None);
+        let other = add("c", Protocol::Rdp, Some(cref));
+
+        let a = planned(&vault, &tree, ready.clone()).unwrap();
+        assert_eq!(
+            (a.host.as_str(), a.port, a.username.as_str(), a.problem),
+            ("a.example", 22, "root", None)
+        );
+        let b = planned(&vault, &tree, locked_out).unwrap();
+        assert_eq!(b.problem, Some("password_required"));
+        assert_eq!(
+            planned(&vault, &tree, other).unwrap().problem,
+            Some("invalid")
+        );
+
+        // Only exactly what was confirmed is accepted.
+        let confirmed = |host: &str, username: &str| ConfirmedHost {
+            id: ready.clone(),
+            host: host.into(),
+            port: 22,
+            username: username.into(),
+            command: "uptime".into(),
+            mode: ModeDto::Auto,
+        };
+        let endpoint = resolve_node(&vault, &tree, ready.clone()).unwrap();
+        assert!(confirmed("a.example", "root").is(&endpoint));
+        assert!(!confirmed("b.example", "root").is(&endpoint));
+        assert!(!confirmed("a.example", "admin").is(&endpoint));
+
+        assert!(check(&[confirmed("a", "root")]).is_ok());
+        assert!(check(&[]).is_err());
+        assert!(check(&[confirmed("a", "root"), confirmed("a", "root")]).is_err());
+    }
+}

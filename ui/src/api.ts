@@ -109,6 +109,44 @@ export interface BulkSummary {
   ownPasswords: number;
 }
 
+/** How a command gets to a host: found out, run directly, or typed on a device's command line. */
+export type RunMode = "auto" | "exec" | "shell";
+
+/** Where a command would go; `problem` is the error code of why it cannot. */
+export interface PlannedHost {
+  id: string;
+  host: string;
+  port: number;
+  username: string;
+  problem: string | null;
+}
+
+/** A host as confirmed; Rust leaves it out if it has changed since. */
+export interface ConfirmedHost {
+  id: string;
+  host: string;
+  port: number;
+  username: string;
+  command: string;
+  mode: RunMode;
+}
+
+export interface HostResult {
+  state: "done" | "timeout" | "stopped" | "question" | "closed" | "no_prompt" | "skipped" | "error";
+  /** Null when there is none, as on network devices. */
+  code: number | null;
+  text: string;
+  truncated: boolean;
+  /** Typed on the command line of a device. */
+  shell: boolean;
+  /** What the device asked; it is never answered. */
+  question: string | null;
+  error: AppError | null;
+  ms: number;
+}
+
+export type BulkRunEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: HostResult };
+
 export interface RecentEntry {
   nodeId: string;
   /** Unix time in milliseconds. */
@@ -622,6 +660,15 @@ export const api = {
   /** Count what a change to several hosts would do; nothing is saved. */
   bulkPreview: (ids: string[], change: BulkChange) => invoke<BulkSummary>("bulk_preview", { ids, change }),
   bulkEdit: (ids: string[], change: BulkChange) => invoke<{ tree: Tree; summary: BulkSummary }>("bulk_edit", { ids, change }),
+  bulkRunPlan: (ids: string[]) => invoke<PlannedHost[]>("bulk_run_plan", { ids }),
+  /** Ends when every host is finished. */
+  bulkRunStart: (hosts: ConfirmedHost[], parallel: number, timeoutSecs: number, onEvent: (event: BulkRunEvent) => void) => {
+    const channel = new Channel<BulkRunEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("bulk_run_start", { hosts, parallel, timeoutSecs, onEvent: channel });
+  },
+  bulkRunStop: () => invoke<void>("bulk_run_stop"),
+  bulkRunSave: (path: string, content: string) => invoke<void>("bulk_run_save", { path, content }),
   /** Take the last change to several hosts back; what was edited since then stays. */
   bulkUndo: () => invoke<{ tree: Tree; restored: number }>("bulk_undo"),
   /** Own or inherited password of a connection (`null` = none). Show briefly, never store. */
@@ -829,6 +876,8 @@ const ERROR_TEXT: Record<string, string> = {
   device_bad_address: "error.device_bad_address",
   device_taken: "error.device_taken",
   file_changed: "error.file_changed",
+  bulk_run_busy: "error.bulk_run_busy",
+  host_changed: "error.host_changed",
   invalid_ports: "error.invalid_ports",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",

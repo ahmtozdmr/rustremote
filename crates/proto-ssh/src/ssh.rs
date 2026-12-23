@@ -10,7 +10,8 @@ use russh::keys::{
     decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
 };
 use russh::{
-    cipher, kex, mac, AlgorithmKind, ChannelId, ChannelMsg, Disconnect, MethodKind, Preferred,
+    cipher, kex, mac, AlgorithmKind, Channel, ChannelId, ChannelMsg, Disconnect, MethodKind,
+    Preferred,
 };
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
@@ -478,6 +479,14 @@ impl SshSession {
         &self.weak_algorithms
     }
 
+    /// Open a channel for one command or shell.
+    pub(crate) async fn open_channel(&self) -> Result<Channel<client::Msg>> {
+        self.handle
+            .channel_open_session()
+            .await
+            .map_err(|err| ProtoSshError::Ssh(err.to_string()))
+    }
+
     /// Open a PTY shell channel multiplexed over this SSH session.
     pub async fn open_terminal(
         &self,
@@ -485,11 +494,7 @@ impl SshSession {
         cols: u32,
         rows: u32,
     ) -> Result<(SshTerminal, mpsc::Receiver<TerminalEvent>)> {
-        let mut channel = self
-            .handle
-            .channel_open_session()
-            .await
-            .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
+        let mut channel = self.open_channel().await?;
 
         channel
             .request_pty(false, term, cols, rows, 0, 0, &[])
@@ -560,11 +565,7 @@ impl SshSession {
     /// Open a multiplexed SFTP subsystem channel over the existing SSH session
     /// with zero extra TCP connection or authentication overhead.
     pub async fn open_sftp(&self) -> Result<SftpClient> {
-        let channel = self
-            .handle
-            .channel_open_session()
-            .await
-            .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
+        let channel = self.open_channel().await?;
         channel
             .request_subsystem(true, "sftp")
             .await
@@ -611,7 +612,7 @@ impl SshSession {
 }
 
 /// Start the SFTP subsystem and exchange `SSH_FXP_INIT` / `SSH_FXP_VERSION`.
-async fn sftp_handshake(channel: &mut russh::Channel<client::Msg>) -> bool {
+async fn sftp_handshake(channel: &mut Channel<client::Msg>) -> bool {
     // Packet length 5, type SSH_FXP_INIT (1), protocol version 3.
     const INIT: [u8; 9] = [0, 0, 0, 5, 1, 0, 0, 0, 3];
     const FXP_VERSION: u8 = 2;

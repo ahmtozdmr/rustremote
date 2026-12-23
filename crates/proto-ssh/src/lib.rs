@@ -9,6 +9,8 @@ pub mod log;
 pub mod login;
 pub mod reach;
 pub mod reconnect;
+pub mod run;
+mod screen;
 pub mod sftp;
 pub mod ssh;
 pub mod text_file;
@@ -19,6 +21,7 @@ pub use log::AnsiStripper;
 pub use login::{LoginPrompt, LoginQuestion, LoginQuestions};
 pub use reach::{check_host, Reach};
 pub use reconnect::ReconnectState;
+pub use run::{RunEnd, RunLimits, RunMode, RunOutput};
 pub use sftp::{CancelFlag, RemoteEntry, SftpClient, TransferProgress};
 pub use ssh::{
     HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, SshTerminal, TerminalEvent,

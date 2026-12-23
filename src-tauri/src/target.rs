@@ -2,7 +2,7 @@
 //! resolved into everything a protocol needs (secrets included).
 
 use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
-use rustremote_core::{DeviceLogin, NodeKind, Protocol, ResolvedSettings};
+use rustremote_core::{ConnectionTree, DeviceLogin, NodeKind, Protocol, ResolvedSettings};
 use rustremote_storage::Vault;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -96,6 +96,17 @@ impl Endpoint {
         self.password.as_deref().is_none_or(|p| p.is_empty())
     }
 
+    /// Fails while the device list has several logins and none was chosen.
+    fn need_choice(&mut self) -> AppResult<()> {
+        if self.no_password() && !self.choices.is_empty() {
+            return Err(AppError::DeviceChoice {
+                no_username: self.no_username(),
+                choices: std::mem::take(&mut self.choices),
+            });
+        }
+        Ok(())
+    }
+
     /// Fill what is missing from the login typed at the prompt.
     pub fn complete(&mut self, typed: Option<TypedLogin>) {
         let Some(TypedLogin {
@@ -151,12 +162,7 @@ pub fn resolve_with(
     let chosen = typed.as_ref().and_then(|typed| typed.device);
     let mut endpoint = resolve_chosen(vault, target, chosen)?;
     endpoint.complete(typed);
-    if endpoint.no_password() && !endpoint.choices.is_empty() {
-        return Err(AppError::DeviceChoice {
-            no_username: endpoint.no_username(),
-            choices: std::mem::take(&mut endpoint.choices),
-        });
-    }
+    endpoint.need_choice()?;
     Ok(endpoint)
 }
 
@@ -166,6 +172,23 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
 }
 
 fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> AppResult<Endpoint> {
+    resolve_in(vault, &vault.load_tree()?, target, chosen)
+}
+
+/// Resolve a saved connection of a tree that is loaded already, for work on
+/// many hosts. Fails like [`resolve_with`] when the device list needs a choice.
+pub fn resolve_node(vault: &Vault, tree: &ConnectionTree, id: String) -> AppResult<Endpoint> {
+    let mut endpoint = resolve_in(vault, tree, TargetDto::Node { id }, None)?;
+    endpoint.need_choice()?;
+    Ok(endpoint)
+}
+
+fn resolve_in(
+    vault: &Vault,
+    tree: &ConnectionTree,
+    target: TargetDto,
+    chosen: Option<Uuid>,
+) -> AppResult<Endpoint> {
     // Only an entry offered for this very address can be chosen.
     let choose = |mut login: Login| -> AppResult<Login> {
         let entry = login.choices.iter().find(|e| Some(e.id) == chosen).cloned();
@@ -174,7 +197,6 @@ fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> App
         }
         Ok(login)
     };
-    let tree = vault.load_tree()?;
     match target {
         TargetDto::Node { id } => {
             let id = parse_id(&id)?;
@@ -184,7 +206,7 @@ fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> App
             let NodeKind::Connection(conn) = &node.kind else {
                 return Err(AppError::Invalid("node is a folder".into()));
             };
-            let login = choose(node_login(vault, &tree, id)?)?;
+            let login = choose(node_login(vault, tree, id)?)?;
             let port = conn.effective_port(login.resolved.protocol);
             Ok(from_login(login, conn.host.clone(), port))
         }
@@ -208,7 +230,7 @@ fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> App
             let port = port.unwrap_or_else(|| protocol.default_port());
             let username = username.as_deref().map(str::trim).filter(|u| !u.is_empty());
             let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
-            let login = adhoc_login(vault, &tree, resolved, &host, username, password)?;
+            let login = adhoc_login(vault, tree, resolved, &host, username, password)?;
             let login = choose(login)?;
             Ok(from_login(login, host, port))
         }
@@ -250,7 +272,7 @@ mod tests {
         assert_eq!(ep.username.as_deref(), Some("bob"));
     }
     use rustremote_core::settings::{CredentialRef, Settings};
-    use rustremote_core::{Connection, ConnectionTree, Inheritable};
+    use rustremote_core::{Connection, Inheritable};
     use rustremote_crypto::SecretString;
 
     #[test]
