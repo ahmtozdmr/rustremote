@@ -1439,7 +1439,10 @@ export default function App() {
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  const covered = !!(edited || overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
+  // The RDP control stays visible under a menu: it leaves the menu's area free.
+  const menuOpen = !!(menu || tabMenu || popover);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const covered = menuOpen || dialogOpen;
 
   // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab, Ctrl+Shift+S SFTP panel.
   useEffect(() => {
@@ -1858,7 +1861,8 @@ export default function App() {
                     tabKey={tab.key}
                     target={tab.target}
                     visible={activeTab === tab.key}
-                    exposed={activeTab === tab.key && !covered}
+                    exposed={activeTab === tab.key && !dialogOpen}
+                    menuOpen={menuOpen}
                     reconnectAttempts={reconnectAttempts}
                     rdpMode={tab.rdpMode}
                     onStatus={(s) => patchTab(tab.key, { status: s })}

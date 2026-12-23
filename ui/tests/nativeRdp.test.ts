@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import en from "../src/i18n/en.ts";
 import tr from "../src/i18n/tr.ts";
-import { endCode, endTextKey, isFailure, placementOf } from "../src/nativeRdp.ts";
+import { endCode, endTextKey, isFailure, menuAreas, placementOf } from "../src/nativeRdp.ts";
 
 const KINDS = [
   "closed",
@@ -50,4 +50,12 @@ test("a tab's place is sent in CSS pixels with the pixel ratio", () => {
     visible: true,
   });
   assert.deepEqual(placementOf(undefined, 0, false), { bounds: { x: 0, y: 0, width: 1, height: 1 }, scale: 1, visible: false });
+});
+
+test("the areas of open menus leave out one that is not laid out yet", () => {
+  const menu = (left: number, top: number, width: number, height: number) => ({ getBoundingClientRect: () => ({ left, top, width, height }) });
+  assert.deepEqual(menuAreas([menu(208, 32, 282, 382), menu(0, 0, 0, 0), menu(490, 160, 192, 90)]), [
+    { x: 208, y: 32, width: 282, height: 382 },
+    { x: 490, y: 160, width: 192, height: 90 },
+  ]);
 });

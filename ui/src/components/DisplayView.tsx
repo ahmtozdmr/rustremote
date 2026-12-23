@@ -13,8 +13,10 @@ interface Props {
   tabKey: string;
   target: Target;
   visible: boolean;
-  /** `visible`, and no dialog, menu or list covers the content area. */
+  /** `visible`, and no dialog covers the content area. */
   exposed: boolean;
+  /** A menu or list of the page is open. */
+  menuOpen: boolean;
   /** Reconnect attempts after an established session drops (0 = off). */
   reconnectAttempts: number;
   onStatus: (status: TabStatus) => void;
@@ -31,7 +33,7 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, exposed, reconnectAttempts, rdpMode, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
@@ -230,7 +232,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, reconnec
   }
 
   if (native) {
-    return <NativeRdp target={target} exposed={exposed} onStatus={onStatus} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
+    return <NativeRdp target={target} exposed={exposed} menuOpen={menuOpen} onStatus={onStatus} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
   }
 
   return (

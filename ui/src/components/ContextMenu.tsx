@@ -52,7 +52,7 @@ function Submenu({ anchor, label, children }: { anchor: DOMRect; label: string; 
     });
   }, [anchor]);
   return (
-    <div ref={ref} role="menu" aria-label={label} className={panel} style={pos}>
+    <div ref={ref} role="menu" aria-label={label} data-over-native className={panel} style={pos}>
       {children}
     </div>
   );
@@ -174,6 +174,7 @@ export default function ContextMenu({ x, y, items = [], children, footer, anchor
     <div
       ref={ref}
       role={children ? "dialog" : "menu"}
+      data-over-native
       className={panel}
       style={pos}
       onContextMenu={(e) => e.preventDefault()}

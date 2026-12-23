@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText, missingLogin, nativeRdpApi, type MissingLogin, type MstscEvent, type Target, type Tree, type TypedLogin } from "../api";
 import { t } from "../i18n";
-import { endCode, endTextKey, isFailure, placementOf, type NativeEnd } from "../nativeRdp";
+import { endCode, endTextKey, isFailure, menuAreas, placementOf, type NativeEnd } from "../nativeRdp";
 import CopyButton from "./CopyButton";
 import PasswordPrompt from "./PasswordPrompt";
 import type { TabStatus } from "./TerminalView";
 
 interface Props {
   target: Target;
-  /** Tab is active and nothing (dialog, menu, list) covers the content area. */
+  /** Tab is active and no dialog covers the content area. */
   exposed: boolean;
+  /** A menu or list of the page is open; it is shown through a hole in the native window. */
+  menuOpen: boolean;
   onStatus: (status: TabStatus) => void;
   onOpenMstsc?: () => void;
   /** Remote desktop size, on connect and whenever it changes. */
@@ -24,10 +26,11 @@ const FIT_DELAY_MS = 400;
 /**
  * RDP tab drawn by the Windows RDP control (mstscax): a native child window
  * placed over this element. It is always above the page, so it is shown only
- * while the session is up and nothing of the page has to appear over it.
+ * while the session is up and no dialog has to appear over it. Menus get a hole
+ * in the window instead, so the picture stays.
  * Credentials stay in Rust; this component syncs geometry and shows the state.
  */
-export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSize, onTree }: Props) {
+export default function NativeRdp({ target, exposed, menuOpen, onStatus, onOpenMstsc, onSize, onTree }: Props) {
   const area = useRef<HTMLDivElement>(null);
   const idRef = useRef<string | null>(null);
   const callbacks = useRef({ onStatus, onSize });
@@ -147,9 +150,34 @@ export default function NativeRdp({ target, exposed, onStatus, onOpenMstsc, onSi
     const id = idRef.current;
     if (!id) return;
     const moved = shown ? nativeRdpApi.resize(id, placement(), false) : Promise.resolve(null);
-    void moved.then(() => nativeRdpApi.setVisible(id, shown, shown)).catch(() => undefined);
+    void moved.then(() => nativeRdpApi.setVisible(id, shown, shown && !menuOpen)).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
+
+  // Follow the open menus frame by frame: they move into the window after they open, and submenus come and go.
+  useEffect(() => {
+    const id = idRef.current;
+    if (!id || !shown || !menuOpen) return;
+    let frame = 0;
+    let sent = "[]";
+    const send = (holes: ReturnType<typeof menuAreas>) => void nativeRdpApi.setHoles(id, holes, window.devicePixelRatio).catch(() => undefined);
+    const follow = () => {
+      const holes = menuAreas(document.querySelectorAll("[data-over-native]"));
+      const key = JSON.stringify(holes);
+      if (key !== sent) {
+        sent = key;
+        send(holes);
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => {
+      cancelAnimationFrame(frame);
+      send([]);
+      // The menu had the keyboard; hand it back unless the tab was left or closed meanwhile.
+      if (shownRef.current && idRef.current === id) void nativeRdpApi.setVisible(id, true, true).catch(() => undefined);
+    };
+  }, [shown, menuOpen]);
 
   const retry = () => setAttempt((a) => a + 1);
   const failure = error ?? (end ? `${t(endTextKey(end))} (${t("mstsc.code", { code: endCode(end) })})` : null);

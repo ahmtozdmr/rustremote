@@ -160,6 +160,7 @@ pub fn run() {
             commands::native_rdp::native_rdp_reconnect,
             commands::native_rdp::native_rdp_resize,
             commands::native_rdp::native_rdp_set_visible,
+            commands::native_rdp::native_rdp_set_holes,
             commands::native_rdp::native_rdp_close,
             commands::web::web_embed_open,
             commands::web::web_embed_bounds,

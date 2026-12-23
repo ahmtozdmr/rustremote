@@ -911,6 +911,9 @@ function mstscChannel(onEvent: (event: MstscEvent) => void) {
   return channel;
 }
 
+/** Changes to one native window: a menu that closes at once must not leave its hole behind. */
+const changeNative = inOrder<() => Promise<unknown>, unknown>((_, change) => change());
+
 /** RDP tabs drawn by the Windows RDP control. `login`: typed at the prompt, used once, not stored. */
 export const nativeRdpApi = {
   open: (target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, login: TypedLogin | null) =>
@@ -919,8 +922,11 @@ export const nativeRdpApi = {
   reconnect: (id: string, target: Target, placement: NativePlacement, onEvent: (event: MstscEvent) => void, login: TypedLogin | null) =>
     invoke<NativeOpened>("native_rdp_reconnect", { id, target, placement, login, onEvent: mstscChannel(onEvent) }),
   /** With `fit`, also ask the server for a desktop of the new size; returns it when asked. */
-  resize: (id: string, placement: NativePlacement, fit: boolean) => invoke<[number, number] | null>("native_rdp_resize", { id, placement, fit }),
-  setVisible: (id: string, visible: boolean, focus: boolean) => invoke<void>("native_rdp_set_visible", { id, visible, focus }),
+  resize: (id: string, placement: NativePlacement, fit: boolean) =>
+    changeNative(id, () => invoke("native_rdp_resize", { id, placement, fit })) as Promise<[number, number] | null>,
+  setVisible: (id: string, visible: boolean, focus: boolean) => changeNative(id, () => invoke("native_rdp_set_visible", { id, visible, focus })),
+  /** Areas of open menus that the native window leaves to the page; empty when none is open. */
+  setHoles: (id: string, holes: WebBounds[], scale: number) => changeNative(id, () => invoke("native_rdp_set_holes", { id, holes, scale })),
   close: (id: string) => invoke<void>("native_rdp_close", { id }),
 };
 

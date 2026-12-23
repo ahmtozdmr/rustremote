@@ -20,11 +20,20 @@ export function endCode(end: NativeEnd): number {
   return end.type === "fatal" ? end.code : end.reason;
 }
 
+type Rect = { left: number; top: number; width: number; height: number };
+
+const boundsOf = (rect: Rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+
+/** Areas of the open menus, which the native window has to leave to the page. */
+export function menuAreas(menus: Iterable<{ getBoundingClientRect(): Rect }>) {
+  return [...menus].map((menu) => boundsOf(menu.getBoundingClientRect())).filter((b) => b.width > 0 && b.height > 0);
+}
+
 /**
  * Area of an element in CSS pixels plus the page's pixel ratio; the app turns
  * it into physical pixels of the window.
  */
-export function placementOf(rect: { left: number; top: number; width: number; height: number } | undefined, scale: number, visible: boolean) {
-  const bounds = rect ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : { x: 0, y: 0, width: 1, height: 1 };
+export function placementOf(rect: Rect | undefined, scale: number, visible: boolean) {
+  const bounds = rect ? boundsOf(rect) : { x: 0, y: 0, width: 1, height: 1 };
   return { bounds, scale: scale > 0 ? scale : 1, visible };
 }

@@ -172,6 +172,18 @@ pub async fn native_rdp_set_visible(
     imp::set_visible(&app, parse_id(&id)?, visible, focus).await
 }
 
+/// Leave the areas of open menus to the page, so that they show over the
+/// picture (CSS pixels, `scale` as in [`Placement`]). Empty: no menu is open.
+#[tauri::command]
+pub async fn native_rdp_set_holes(
+    id: String,
+    holes: Vec<Bounds>,
+    scale: f64,
+    app: AppHandle,
+) -> AppResult<()> {
+    imp::set_holes(&app, parse_id(&id)?, holes, scale).await
+}
+
 /// Disconnect and remove the tab's window.
 #[tauri::command]
 pub async fn native_rdp_close(
@@ -214,7 +226,7 @@ mod imp {
     use tauri::{AppHandle, Manager};
     use uuid::Uuid;
 
-    use super::{NativeOpened, Placement};
+    use super::{Bounds, NativeOpened, Placement};
     use crate::error::{AppError, AppResult};
 
     /// How long a command waits for the UI thread.
@@ -235,9 +247,12 @@ mod imp {
             RefCell::new(ManuallyDrop::new(HashMap::new()));
     }
 
+    fn pixels(b: Bounds, scale: f64) -> PixelRect {
+        PixelRect::from_logical(b.x, b.y, b.width, b.height, scale)
+    }
+
     fn rect_of(placement: Placement) -> PixelRect {
-        let b = placement.bounds;
-        PixelRect::from_logical(b.x, b.y, b.width, b.height, placement.scale)
+        pixels(placement.bounds, placement.scale)
     }
 
     /// Run `f` with tab `id`'s control. The control is taken out of the map
@@ -468,6 +483,30 @@ mod imp {
         .await?
     }
 
+    pub(super) async fn set_holes(
+        app: &AppHandle,
+        id: Uuid,
+        holes: Vec<Bounds>,
+        scale: f64,
+    ) -> AppResult<()> {
+        let page = app.get_webview("main");
+        on_main(app, move || {
+            let menu_open = !holes.is_empty();
+            let had_focus = with_host(id, |host| {
+                host.set_holes(holes.into_iter().map(|b| pixels(b, scale)).collect());
+                host.has_focus()
+            })?;
+            if menu_open && had_focus {
+                // Escape and the arrow keys belong to the menu.
+                if let Some(page) = page {
+                    let _ = page.set_focus();
+                }
+            }
+            Ok(())
+        })
+        .await?
+    }
+
     pub(super) async fn close(app: &AppHandle, ids: Vec<Uuid>) {
         let result = on_main(app, move || {
             for id in ids {
@@ -489,7 +528,7 @@ mod imp {
     use tauri::AppHandle;
     use uuid::Uuid;
 
-    use super::{NativeOpened, Placement};
+    use super::{Bounds, NativeOpened, Placement};
     use crate::error::{AppError, AppResult};
 
     fn unsupported<T>() -> AppResult<T> {
@@ -522,6 +561,15 @@ mod imp {
         _id: Uuid,
         _visible: bool,
         _focus: bool,
+    ) -> AppResult<()> {
+        unsupported()
+    }
+
+    pub(super) async fn set_holes(
+        _app: &AppHandle,
+        _id: Uuid,
+        _holes: Vec<Bounds>,
+        _scale: f64,
     ) -> AppResult<()> {
         unsupported()
     }

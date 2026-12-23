@@ -91,6 +91,20 @@ impl PixelRect {
         }
     }
 
+    /// The part of `other` inside this rectangle, seen from its top left
+    /// corner; `None` when they do not meet.
+    pub fn cut_out(&self, other: &Self) -> Option<Self> {
+        let (left, top) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.width).min(other.x + other.width);
+        let bottom = (self.y + self.height).min(other.y + other.height);
+        (left < right && top < bottom).then(|| Self {
+            x: left - self.x,
+            y: top - self.y,
+            width: right - left,
+            height: bottom - top,
+        })
+    }
+
     /// Remote desktop size for a session that fills this rectangle.
     pub fn desktop_size(&self) -> (u32, u32) {
         let fit = |v: i32| (v.max(0) as u32).clamp(MIN_DESKTOP, MAX_DESKTOP);
@@ -416,6 +430,29 @@ mod tests {
         assert_eq!(odd.desktop_size(), (MIN_DESKTOP, MIN_DESKTOP));
         let huge = PixelRect::from_logical(0.0, 0.0, 1e9, 1e9, 2.0);
         assert_eq!(huge.desktop_size(), (MAX_DESKTOP, MAX_DESKTOP));
+    }
+
+    #[test]
+    fn a_menu_is_cut_out_where_it_lies_over_the_picture() {
+        let rect = |x, y, width, height| PixelRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let picture = rect(300, 50, 1000, 700);
+        // A tab menu starts above the picture.
+        assert_eq!(
+            picture.cut_out(&rect(500, 30, 280, 380)),
+            Some(rect(200, 0, 280, 360))
+        );
+        assert_eq!(
+            picture.cut_out(&rect(1250, 700, 100, 100)),
+            Some(rect(950, 650, 50, 50))
+        );
+        // The main menu over the tree, and one that only touches the edge.
+        assert_eq!(picture.cut_out(&rect(10, 40, 200, 300)), None);
+        assert_eq!(picture.cut_out(&rect(100, 60, 200, 300)), None);
     }
 
     #[test]

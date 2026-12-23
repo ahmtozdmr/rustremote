@@ -8,6 +8,7 @@
 // The COM methods declared here keep the names of their interface definitions.
 #![allow(non_snake_case)]
 
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::OnceLock;
@@ -21,7 +22,8 @@ use windows::Win32::Foundation::{
     LRESULT, RECT, SIZE, VARIANT_TRUE, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
+    CombineRgn, CreateRectRgn, CreateSolidBrush, DeleteObject, RedrawWindow, SetWindowRgn,
+    RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RGN_DIFF,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, IAdviseSink, IAdviseSink_Impl, IConnectionPoint, IConnectionPointContainer,
@@ -472,6 +474,10 @@ pub struct MstscHost {
     advise: Option<u32>,
     class: &'static str,
     follows_size: bool,
+    /// Where the container is, in the parent's coordinates.
+    bounds: Cell<PixelRect>,
+    /// Areas of the parent left free for the page, see [`MstscHost::set_holes`].
+    holes: RefCell<Vec<PixelRect>>,
 }
 
 impl MstscHost {
@@ -531,6 +537,8 @@ impl MstscHost {
             advise: None,
             class,
             follows_size: config.fixed_size.is_none(),
+            bounds: Cell::new(rect),
+            holes: RefCell::default(),
         };
         match host.start(rect, config, on_event) {
             Ok(()) => {
@@ -706,7 +714,61 @@ impl MstscHost {
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
+        self.bounds.set(rect);
+        if !self.holes.borrow().is_empty() {
+            self.apply_holes();
+        }
         self.fit_control(rect.width, rect.height);
+    }
+
+    /// Leave these areas (in the parent's coordinates) to the page, so that a
+    /// menu shows over the picture while the rest of it stays visible. Empty
+    /// gives the whole area back to the picture.
+    pub fn set_holes(&self, holes: Vec<PixelRect>) {
+        if *self.holes.borrow() == holes {
+            return;
+        }
+        self.holes.replace(holes);
+        self.apply_holes();
+    }
+
+    /// Shape the container's window: its rectangle without the holes. The page
+    /// is drawn there because its window clips only what this one covers.
+    fn apply_holes(&self) {
+        let bounds = self.bounds.get();
+        let cut: Vec<PixelRect> = self
+            .holes
+            .borrow()
+            .iter()
+            .filter_map(|hole| bounds.cut_out(hole))
+            .collect();
+        // SAFETY: window and region calls on the owning thread. Every region
+        // is freed here, except the one the window takes over.
+        unsafe {
+            let region = (!cut.is_empty()).then(|| {
+                let region = CreateRectRgn(0, 0, bounds.width, bounds.height);
+                for hole in &cut {
+                    let part =
+                        CreateRectRgn(hole.x, hole.y, hole.x + hole.width, hole.y + hole.height);
+                    let _ = CombineRgn(Some(region), Some(region), Some(part), RGN_DIFF);
+                    let _ = DeleteObject(part.into());
+                }
+                region
+            });
+            if SetWindowRgn(self.hwnd, region, true) == 0 {
+                tracing::warn!("mstscax: the window did not take its new shape");
+                if let Some(region) = region {
+                    let _ = DeleteObject(region.into());
+                }
+            }
+            // The control paints the parts that are free again.
+            let _ = RedrawWindow(
+                Some(self.hwnd),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ALLCHILDREN,
+            );
+        }
     }
 
     /// Make the control fill the container and make sure its window shows.
