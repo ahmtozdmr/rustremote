@@ -98,11 +98,15 @@ function useLatency(protocol: Protocol | undefined, host: string | undefined, po
   return latency;
 }
 
-function latencyColor(l: Latency): string {
-  if (!l.online || l.latencyMs === null) return "text-red-400";
-  if (l.latencyMs <= 80) return "text-emerald-400";
-  return l.latencyMs <= 200 ? "text-amber-400" : "text-red-400";
+function latencyLevel(l: Latency): "good" | "slow" | "bad" {
+  if (!l.online || l.latencyMs === null) return "bad";
+  if (l.latencyMs <= 80) return "good";
+  return l.latencyMs <= 200 ? "slow" : "bad";
 }
+
+const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: "text-red-400" };
+/** The protocol badge takes the colour of the latency beside it. */
+const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
 export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp }: Props) {
@@ -118,7 +122,14 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             <span className="truncate text-slate-300">{tab.title}</span>
             {address !== tab.title && <span className="truncate text-slate-500">{address}</span>}
           </span>
-          <span className="shrink-0 rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
+          <span className="flex shrink-0 items-center gap-1.5" title={latency ? t("status.latency") : undefined}>
+            <span className={`rounded px-1 text-[10px] font-semibold uppercase leading-4 ${latency ? BADGE_COLORS[latencyLevel(latency)] : "bg-slate-700/60 text-slate-300"}`}>{tab.protocol}</span>
+            {latency && (
+              <span className={`tabular-nums ${LATENCY_COLORS[latencyLevel(latency)]}`}>
+                {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
+              </span>
+            )}
+          </span>
           {tab.status === "connected" && tab.connectedAt !== null && <Duration since={tab.connectedAt} />}
           {tab.protocol === "rdp" && tab.resolution && (
             <span className="tabular-nums" title={t("status.resolution")}>
@@ -128,11 +139,6 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
         </>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-3">
-        {latency && (
-          <span className={`tabular-nums ${latencyColor(latency)}`} title={t("status.latency")}>
-            {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
-          </span>
-        )}
         {ssh && tab?.status === "connected" && tab.weakCrypto.length > 0 && (
           <span className="text-amber-400" title={t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") })}>
             {t("status.weak_crypto")}
