@@ -1756,20 +1756,13 @@ export default function App() {
                         <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
                       )}
                       <span className="max-w-40 truncate">{tab.title}</span>
-                      {TERMINAL_PROTOCOLS.includes(tab.protocol) && tab.sessionId && tab.status === "connected" && (
-                        <button
-                          type="button"
-                          aria-pressed={tab.logPath !== null}
-                          className={`flex items-center gap-1 rounded px-1 text-[10px] font-bold ${tab.logPath ? "bg-red-900 text-red-200" : "text-slate-500 hover:text-red-300"}`}
-                          title={tab.logPath ? t("tabs.log_on", { path: tab.logPath }) : t("tabs.log_off")}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void toggleLog(tab);
-                          }}
-                        >
-                          {tab.logPath && <span className="h-1.5 w-1.5 rounded-full bg-red-400" />}
-                          {t("tabs.log")}
-                        </button>
+                      {tab.logPath && (
+                        <span role="img" aria-label={t("tabs.log_on", { path: tab.logPath })} title={t("tabs.log_on", { path: tab.logPath })} className="shrink-0 text-red-400">
+                          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                            <circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                            <circle cx="6" cy="6" r="2.4" fill="currentColor" />
+                          </svg>
+                        </span>
                       )}
                       <button
                         type="button"

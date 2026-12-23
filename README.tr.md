@@ -41,7 +41,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. B
 
 ### Switch'ler, eskileri dahil
 
-Cihaz düz metin gönderse bile arayüz durumları, hatalar ve adresler göze çarpar. Yalnızca eski algoritmaları bilen cihazlara da bağlanılır; KAYIT düğmesi o sekmenin oturumunu dosyaya yazar.
+Cihaz düz metin gönderse bile arayüz durumları, hatalar ve adresler göze çarpar. Yalnızca eski algoritmaları bilen cihazlara da bağlanılır; sekmenin sağ tık menüsünden oturum dosyaya kaydedilebilir.
 
 [![SSH sekmesinde bir switch'in renkli çıktısı, oturum kaydı açık](docs/readme/switch.png)](docs/readme/switch.png)
 
@@ -119,7 +119,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
-- SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesindeki KAYIT düğmesi oturum sürerken yalnızca o sekme için açıp kapatır.
+- SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesinin sağ tık menüsü oturum sürerken yalnızca o sekme için açıp kapatır, kayıt açıkken sekmede bir simge görünür.
 
 </details>
 

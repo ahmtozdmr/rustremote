@@ -41,9 +41,9 @@ RustRemote is an open source remote connection manager for Windows. It keeps con
 
 ### Switches, old ones included
 
-Interface states, errors and addresses stand out even when the device sends plain text. Devices that only know outdated algorithms can still be reached, and the LOG button writes the session of that tab to a file.
+Interface states, errors and addresses stand out even when the device sends plain text. Devices that only know outdated algorithms can still be reached, and the tab's right-click menu can write its session to a file.
 
-[![Coloured output of a switch in an SSH tab with the LOG button on](docs/readme/switch.png)](docs/readme/switch.png)
+[![Coloured output of a switch in an SSH tab with the session log on](docs/readme/switch.png)](docs/readme/switch.png)
 
 ### Your commands beside the terminal
 
@@ -119,7 +119,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
-- SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the LOG button on an SSH tab switches it on and off for that tab while it runs.
+- SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the right-click menu of an SSH tab switches it on and off for that tab while it runs, and an icon on the tab shows that it is on.
 
 </details>
 
