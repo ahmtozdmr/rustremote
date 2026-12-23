@@ -1,5 +1,7 @@
 /* Start-up neon sign (markup in index.html). Only opacity is animated, so the glow is
-   painted once and the sequence stays smooth while the app loads behind it. */
+   painted once and the sequence stays smooth while the app loads behind it.
+   splash.ts starts all animations at once, together with the sound: the times below are
+   those of the clicks in assets/fluorescent.mp3. */
 #splash {
   position: fixed;
   inset: 0;
@@ -25,7 +27,7 @@
   position: absolute;
   inset: -70%;
   background: radial-gradient(closest-side, rgb(56 189 248 / 0.17), rgb(45 212 191 / 0.06) 52%, transparent);
-  animation: splash-warm 1100ms 250ms ease-out both;
+  animation: splash-warm 900ms 250ms ease-out both;
 }
 
 #splash svg {
@@ -48,7 +50,6 @@
   --core: #ecfffb;
   --width: 20;
   will-change: opacity;
-  animation: splash-strike 420ms both;
 }
 #splash .halo {
   stroke: var(--gas);
@@ -73,33 +74,37 @@
 
 /* The prompt strikes first, the signal then travels outwards, the name comes last. */
 #splash .tube-prompt {
-  animation-delay: 150ms;
+  animation: splash-prompt 400ms linear both;
 }
-/* Keeps blinking like a terminal cursor while the app is still loading. */
+/* Blinks like a terminal cursor when the app needs longer than the sign. */
 #splash .tube-cursor {
   --gas: #a5c8ff;
   --core: #fff;
   animation:
-    splash-on 120ms 520ms both,
-    splash-blink 1100ms 1500ms infinite;
+    splash-on 40ms 530ms both,
+    splash-blink 1100ms 2300ms infinite;
 }
 #splash .tube-near {
   --gas: #a5c8ff;
   --core: #fff;
-  animation: splash-on 160ms 700ms both;
+  animation: splash-on 40ms 620ms both;
 }
 #splash .tube-far {
-  animation: splash-on 160ms 860ms both;
+  animation: splash-on 40ms 750ms both;
 }
 #splash .tube-tile {
   --gas: #2f7fd0;
   --core: #a9d8ff;
   --width: 9;
-  animation: splash-on 500ms 900ms both;
+  animation: splash-on 200ms 860ms both;
 }
 #splash .tube-name {
   --width: 10;
-  animation-delay: 1120ms;
+  animation: splash-name 2000ms linear both;
+}
+#splash .sign::before,
+#splash .sign .tube {
+  animation-play-state: paused;
 }
 #splash .glass use[href="#tube-tile"],
 #splash .glass use[href="#tube-name"] {
@@ -116,24 +121,64 @@
     opacity: 0;
   }
 }
-/* A tube catching: one weak strike, a dip, then steady. */
-@keyframes splash-strike {
-  0% {
+/* 400 ms: clicks at 120, 250 and 320. */
+@keyframes splash-prompt {
+  0%,
+  29% {
     opacity: 0;
   }
-  14% {
-    opacity: 0.75;
+  31% {
+    opacity: 0.7;
   }
-  26%,
-  48% {
-    opacity: 0.12;
+  42%,
+  61% {
+    opacity: 0.1;
   }
-  62% {
+  63% {
     opacity: 1;
   }
-  74% {
+  78% {
+    opacity: 0.55;
+  }
+  82%,
+  100% {
+    opacity: 1;
+  }
+}
+/* 2000 ms: clicks at 1070, 1260, 1400, 1660 and 1850. */
+@keyframes splash-name {
+  0%,
+  53% {
+    opacity: 0;
+  }
+  54% {
+    opacity: 0.7;
+  }
+  58%,
+  62.5% {
+    opacity: 0.08;
+  }
+  63.5% {
+    opacity: 0.4;
+  }
+  66%,
+  69.5% {
+    opacity: 0.08;
+  }
+  70.5% {
+    opacity: 0.9;
+  }
+  75%,
+  82.5% {
+    opacity: 0.2;
+  }
+  83.5% {
+    opacity: 1;
+  }
+  92% {
     opacity: 0.6;
   }
+  93.5%,
   100% {
     opacity: 1;
   }
