@@ -33,7 +33,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. B
 | Protokol | Nasıl çalışır |
 |---|---|
 | **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre, özel anahtar veya sunucunun sorularıyla giriş (keyboard-interactive, ör. ESXi veya tek kullanımlık kod): kayıtlı şifre yalnızca şifre sorusuna verilir, diğer sorular sekmede size sorulur. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. |
-| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, yeni dosya ve klasör, yeniden adlandırma, silme. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
+| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, yeni dosya ve klasör, yeniden adlandırma, silme, metin ve ayar dosyaları için düzenleyici. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
 | **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Kendi parolası olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur. |
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **SMB** | Windows'ta bir hostun `C$`, `D$`, `ADMIN$` veya başka bir paylaşımı, kasadaki giriş bilgisiyle Dosya Gezgini'nde açılır. |
@@ -59,9 +59,13 @@ Adresleri, kullanıcıları ve şifreleri Excel veya CSV'den bir kez içe aktar�
 
 ### Dosyalar terminalin yanında
 
-SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Dosyaları veya klasörleri sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin.
+SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Sağ alttaki **SFTP** düğmesiyle veya `Ctrl+Shift+S` ile açılır. Dosyaları veya klasörleri sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin.
 
 [![Aynı sunucunun SSH terminali yanında SFTP paneli](docs/readme/sftp.png)](docs/readme/sftp.png)
+
+Metin ve ayar dosyaları indirilmeden düzenlenebilir: dosyaya sağ tıklayıp **Düzenle**'yi seçin. Dosya bu arada sunucuda değiştiyse üzerine yazmadan önce size sorulur.
+
+[![Sunucudaki bir ayar dosyası düzenleyicide açık](docs/readme/editor.png)](docs/readme/editor.png)
 
 ### Windows paylaşımları Dosya Gezgini'nde
 
@@ -77,7 +81,7 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 
 ### Host iki tuşla bulunur
 
-`Ctrl+K` bağlantılarda ve komutlarda arar. Noktalar hangi hostlara ulaşılabildiğini gösterir.
+`Ctrl+K` bağlantılarda ve komutlarda arar. Noktalar hangi hostlara ulaşılabildiğini gösterir: yeşil çevrimiçi, turuncu cihaz açık ama servisi yanıt vermiyor, kırmızı yanıt yok demektir.
 
 [![Hostları protokol, adres ve durumla listeleyen komut paleti](docs/readme/search.png)](docs/readme/search.png)
 
@@ -92,19 +96,22 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 <details>
 <summary><b>Düzen ve arama</b></summary>
 
-- Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar, çevrimiçi/çevrimdışı noktaları.
+- Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar.
+- Durum noktaları: çevrimiçi host yeşil; cihaz açık ama servis portu kapalı veya sessizse turuncu; yanıt yoksa veya ad bulunamıyorsa kırmızı. Kapalı bir klasör, kaç hostunun çevrimiçi olduğunu gösterir.
+- Renkler: bir klasöre veya hosta sağ tıklayıp **Renk**'i seçin. Hostlar klasörünün rengini alır, sekmelerinde de görünür.
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
 - Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
-- Ağaçta, klasörlerde ve durum çubuğunda host sayıları.
-- Panele veya klasöre göre gruplanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
+- Ağaçta ve klasörlerde host sayıları.
+- Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
 - Domain kimlikleri: istediğiniz kadar Windows domaini için birer kullanıcı ve parola. Kendi parolası olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir. Hangi bilgiyle girileceği Özellikler panelinde görünür.
 - Cihaz şifreleri: `IP, host adı, kullanıcı, şifre` satırlarını Excel veya CSV'den içe aktarın. Kendi parolası olmayan host, adresi birebir aynı olan satırı kullanır; birden çok kullanıcı varsa siz seçersiniz, şifreler sırayla denenmez. Adres ve kullanıcılar dahil listenin tamamı şifrelidir ve ana şifre gerektirir.
+- Varsayılan giriş bilgisi: kendi bilgisi olmayan bütün hostlar için tek giriş. Değiştirdiğinizde uygulama, eski şifreyi kendi üzerinde saklayan host ve klasörleri listeler ve işaretlediklerinizi günceller.
 - Eksik kullanıcı adı veya parola: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
-- Durum çubuğu: bağlantı süresi, TCP gecikmesi, RDP çözünürlüğü, SFTP desteği.
+- Durum çubuğu: TCP gecikmesi, bağlantı süresi, RDP çözünürlüğü ve SFTP düğmesi.
 - Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 
 </details>
@@ -114,6 +121,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta (SSH hostları dışında) veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
+- Sunucudaki dosyalar için metin düzenleyici: satır numaraları, bul ve değiştir, `Ctrl+S` ile kaydetme, LF veya CRLF satır sonu. En çok 2 MB, UTF-8 metin. Kullanıcının yazma izni yoksa sunucuda hiçbir şey değişmez, düzenlemeleriniz açık kalır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir ve silinebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
@@ -139,6 +147,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
+- Açılışta kısık lamba sesiyle yanan bir neon tabela sizi karşılar. Herhangi bir tuş veya tıklama geçer; ses Ayarlar > Genel'den kapatılabilir.
 - Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
 
 </details>
@@ -232,6 +241,7 @@ Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güven
 | `F2` | Seçili öğeyi düzenle |
 | `Ctrl+Shift+W` | Etkin sekmeyi kapat |
 | `Ctrl+Shift+F` | Terminalde ara |
+| `Ctrl+Shift+S` | SFTP panelini aç veya kapat |
 | `Ctrl+C` | Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur (`Ctrl+Shift+C` yalnızca kopyalar) |
 | `Ctrl+V`, `Ctrl+Shift+V`, sağ tık | Terminale yapıştır |
 | `Ctrl` `+` / `-` / `0`, `Ctrl`+tekerlek | Terminal yazı boyutu |
@@ -245,6 +255,8 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Gömülü RDP'de uzak bilgisayarda kopyalanan dosyalar hemen indirilir; tek kopyada sınır 4 GB'tır.
 - Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir. Gömülü olan bağlanırsa uygulama o hostta hep onu kullanır.
 - SSH agent ile giriş desteklenmez.
+- RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
+- SFTP'de klasörler sürüklenerek yüklenebilir, ama bütün olarak indirilemez. Düzenleyici `sudo` ile kaydedemez.
 - Sekmeler yan yana bölünemez.
 
 ## Teknik ayrıntılar
