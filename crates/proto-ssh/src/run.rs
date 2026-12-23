@@ -302,7 +302,12 @@ async fn run_exec(
         };
         match msg {
             // Nobody types: a command that reads input gets its end at once.
-            Some(ChannelMsg::Success) => channel.eof().await.map_err(failed)?,
+            // If that fails the connection is gone, but the command was accepted.
+            Some(ChannelMsg::Success) => {
+                if channel.eof().await.is_err() {
+                    break RunEnd::Closed;
+                }
+            }
             Some(ChannelMsg::Failure) => {
                 let _ = channel.close().await;
                 return Ok(None);

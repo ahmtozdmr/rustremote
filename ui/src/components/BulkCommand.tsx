@@ -101,7 +101,7 @@ export default function BulkCommand({ start, tree, library, smart, onClose }: Pr
         onClose={onClose}
         onAgain={(rows) => {
           setIds(rows.map((r) => r.id));
-          setForm((f) => ({ ...f, text: run.template, values: run.values, rule: rows.length > 0 ? null : f.rule }));
+          setForm((f) => ({ ...f, text: run.template, values: run.values, marked: run.marked, rule: rows.length > 0 ? null : f.rule }));
           setView("form");
         }}
         onClear={() => {
@@ -125,6 +125,7 @@ export default function BulkCommand({ start, tree, library, smart, onClose }: Pr
             {
               shown: hosts.length === 1 ? hosts[0]!.shown : fillCommand(form.text, form.values, true),
               template: form.text,
+              marked: form.marked,
               values: Object.fromEntries(params.filter((p) => !p.secret && form.values[p.name] !== undefined).map((p) => [p.name, form.values[p.name]!])),
             },
             options,

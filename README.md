@@ -98,12 +98,15 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 
 - Connection tree with folders: drag and drop, favorites, recent connections.
 - Online dots: green for online, amber when the device is on but the port of its service is closed or silent, red for no reply or an unknown name. A closed folder shows how many of its hosts are online.
+- Tags for hosts and folders; the tag of a folder counts for every host in it. `#tag` in the search box finds them.
+- Smart folders show the hosts that match a rule such as `ssh + #proxmox + 10.20.*`; `|` means or, `-` means not.
 - Colours: right-click a folder or host and choose **Colour**. Hosts take the colour of their folder, and their tabs show it.
 - Settings inherited from folders: user name, password, protocol and protocol options.
 - The search box below the tree shows the chosen host in its folder; `Ctrl+K` opens the command palette from anywhere.
 - Host counts in the tree and on folders.
 - Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
+- Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
 - Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.
@@ -123,6 +126,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Shares in File Explorer (Windows): right-click a host (except SSH hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Text editor for files on the server: line numbers, find and replace, `Ctrl+S` to save, LF or CRLF line endings. UTF-8 text up to 2 MB. If the login may not write the file, nothing changes on the server, your edits stay open and saving with `sudo` is offered.
 - Broadcast: send a command or your typing to several SSH tabs.
+- A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
@@ -240,6 +244,7 @@ A forgotten master password cannot be recovered. Create a recovery code (Setting
 | `Ctrl+D` | Clone the selected item |
 | `F2` | Edit the selected item |
 | `Ctrl+Shift+W` | Close the active tab |
+| `Ctrl+Shift+E` | Go to the other terminal of a split |
 | `Ctrl+Shift+F` | Search in the terminal |
 | `Ctrl+Shift+S` | Open or close the SFTP panel |
 | `Ctrl+C` | Copy the selected text in the terminal; without a selection it interrupts the running command (`Ctrl+Shift+C` only copies) |
@@ -256,8 +261,9 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`. Once the embedded one connects, the app keeps using it for that host.
 - Login with an SSH agent is not supported.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
-- SFTP folders can be uploaded by dragging them in, but not downloaded as a whole. The editor cannot save with `sudo`.
-- Tabs cannot be split side by side.
+- SFTP transfers do not carry over permissions and dates. A file that the login may not read cannot be opened with `sudo` either.
+- Only SSH terminals can be shown side by side, two at a time.
+- A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
 
 ## Under the hood
 

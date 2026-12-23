@@ -20,6 +20,8 @@ export interface BulkRun {
   /** To fill the form again; without secrets. */
   template: string;
   values: Record<string, string>;
+  /** Marked as risky in the command vault: a retry must ask as strictly. */
+  marked: boolean;
   running: boolean;
   stopping: boolean;
   /** Hosts that wait for a second "go" after the first one was tried. */
@@ -93,7 +95,7 @@ async function send(hosts: ConfirmedHost[], options: RunOptions) {
 }
 
 /** Start on the hosts the person has confirmed. */
-export function startBulkRun(hosts: ConfirmedHost[], rows: RunRow[], about: Pick<BulkRun, "shown" | "template" | "values">, options: RunOptions) {
+export function startBulkRun(hosts: ConfirmedHost[], rows: RunRow[], about: Pick<BulkRun, "shown" | "template" | "values" | "marked">, options: RunOptions) {
   if (run?.running) return;
   const first = options.firstOnly && hosts.length > 1;
   held = first ? { hosts: hosts.slice(1), options } : null;

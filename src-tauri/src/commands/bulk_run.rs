@@ -29,6 +29,10 @@ const PARALLEL_MAX: usize = 20;
 const TIMEOUT_MAX: u64 = 3600;
 /// Connecting and logging in; a login that hangs must not hold a place.
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Beyond the limit of the command: opening the channel and the first prompt.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a stopped run may take to hand over what it has read.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Text kept per host.
 const OUTPUT_MAX: usize = 256 * 1024;
 
@@ -241,9 +245,22 @@ async fn run_one(
         ModeDto::Exec => RunMode::Exec,
         ModeDto::Shell => RunMode::Shell,
     };
-    let output = session.run(&host.command, mode, limits, stopping).await;
+    // A server that stops answering must not hold the run, and with it the
+    // automatic lock of the vault, for ever.
+    let output = tokio::select! {
+        output = session.run(&host.command, mode, limits, stopping) => {
+            output.map(HostResult::from)
+        }
+        () = tokio::time::sleep(limits.timeout + ANSWER_TIMEOUT) => {
+            Ok(HostResult::without_output("timeout", None))
+        }
+        () = async {
+            let _ = stop.wait_for(|stop| *stop).await;
+            tokio::time::sleep(STOP_TIMEOUT).await;
+        } => Ok(HostResult::without_output("stopped", None)),
+    };
     let _ = tokio::time::timeout(Duration::from_secs(1), session.disconnect()).await;
-    Ok(output?.into())
+    Ok(output?)
 }
 
 fn check(hosts: &[ConfirmedHost]) -> AppResult<()> {

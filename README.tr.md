@@ -98,12 +98,15 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 
 - Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar.
 - Durum noktaları: çevrimiçi host yeşil; cihaz açık ama servis portu kapalı veya sessizse turuncu; yanıt yoksa veya ad bulunamıyorsa kırmızı. Kapalı bir klasör, kaç hostunun çevrimiçi olduğunu gösterir.
+- Host ve klasör etiketleri; klasörün etiketi içindeki bütün hostlarda geçerlidir. Arama kutusunda `#etiket` ile bulunur.
+- Akıllı klasörler `ssh + #proxmox + 10.20.*` gibi bir kurala uyan hostları gösterir; `|` veya, `-` değil demektir.
 - Renkler: bir klasöre veya hosta sağ tıklayıp **Renk**'i seçin. Hostlar klasörünün rengini alır, sekmelerinde de görünür.
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
 - Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
 - Ağaçta ve klasörlerde host sayıları.
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
+- İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
@@ -123,6 +126,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta (SSH hostları dışında) veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
 - Sunucudaki dosyalar için metin düzenleyici: satır numaraları, bul ve değiştir, `Ctrl+S` ile kaydetme, LF veya CRLF satır sonu. En çok 2 MB, UTF-8 metin. Kullanıcının yazma izni yoksa sunucuda hiçbir şey değişmez, düzenlemeleriniz açık kalır ve `sudo` ile kaydetme önerilir.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
+- Sekme açmadan birden çok hostta komut: hostları seçim, klasör, akıllı klasör veya kuralla belirleyin, adres, kullanıcı ve komut listesine bakıp onaylayın. Onaydan önce hiçbir hosta bağlanılmaz. Riskli komutta host sayısı yazılır ve önce tek hostta denenebilir. Tablo her hostun sonucunu gösterir, aynı çıktıları birleştirir ve CSV olarak kaydedilebilir.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir, silinebilir ve dosya olarak başkasına verilebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
@@ -240,6 +244,7 @@ Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güven
 | `Ctrl+D` | Seçili öğeyi klonla |
 | `F2` | Seçili öğeyi düzenle |
 | `Ctrl+Shift+W` | Etkin sekmeyi kapat |
+| `Ctrl+Shift+E` | Bölünmüş ekranda diğer terminale geç |
 | `Ctrl+Shift+F` | Terminalde ara |
 | `Ctrl+Shift+S` | SFTP panelini aç veya kapat |
 | `Ctrl+C` | Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur (`Ctrl+Shift+C` yalnızca kopyalar) |
@@ -256,8 +261,9 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir. Gömülü olan bağlanırsa uygulama o hostta hep onu kullanır.
 - SSH agent ile giriş desteklenmez.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
-- SFTP'de klasörler sürüklenerek yüklenebilir, ama bütün olarak indirilemez. Düzenleyici `sudo` ile kaydedemez.
-- Sekmeler yan yana bölünemez.
+- SFTP aktarımında izin ve tarih bilgisi taşınmaz. Okuma izni olmayan dosya `sudo` ile de açılamaz.
+- Yalnızca SSH terminalleri yan yana gösterilebilir, aynı anda iki tane.
+- Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
 
 ## Teknik ayrıntılar
 
