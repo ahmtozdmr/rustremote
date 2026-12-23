@@ -25,7 +25,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. B
 
 | Hepsi sekmelerde | Şifreleriniz sizde kalır | Geçişi kolay |
 |---|---|---|
-| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Her host için ayrı ayrı yerine klasör veya Windows domaini başına tek giriş bilgisi.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz. |
+| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Her hosta ayrı ayrı yazmak yerine klasör veya Windows domaini başına tek giriş bilgisi ya da Excel'deki cihaz şifreleriniz.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz. |
 
 ## Neler yapar
 
@@ -43,6 +43,18 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. B
 Cihaz düz metin gönderse bile arayüz durumları, hatalar ve adresler göze çarpar. Yalnızca eski algoritmaları bilen cihazlara da bağlanılır; KAYIT düğmesi o sekmenin oturumunu dosyaya yazar.
 
 [![SSH sekmesinde bir switch'in renkli çıktısı, oturum kaydı açık](docs/readme/switch.png)](docs/readme/switch.png)
+
+### Komutlarınız terminalin yanında
+
+`Ctrl+Shift+K` komut kasasını SSH sekmesinin yanında açar; o cihaz türüne ait komutlar önde gelir. On bir cihaz türü için hazır komutlarla başlayın veya kendi gruplarınızda kendi komutlarınızı yazın. Komutlar değer sorabilir ve çalışmadan önce son halini gösterir; riskli olduğu bilinenler bir kez daha sorar.
+
+[![SSH sekmesinin yanında komut kasası, arayüz adını soran bir komut açık](docs/readme/commands.png)](docs/readme/commands.png)
+
+### Cihaz şifreleri Excel listenizden
+
+Adresleri, kullanıcıları ve şifreleri Excel veya CSV'den bir kez içe aktarın; kendi parolası olmayan her host, adresi birebir aynı olan satırı kullanır. Önizleme neyin yeni veya çelişkili olduğunu şifreleri göstermeden bildirir. Listenin tamamı kasada şifrelidir.
+
+[![Ayarlarda cihaz şifreleri listesi](docs/readme/devices.png)](docs/readme/devices.png)
 
 ### Dosyalar terminalin yanında
 
@@ -70,7 +82,7 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 
 ### Koyu veya açık
 
-Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili hostu ayrı pencere açmadan düzenler.
+Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayrıca seçilebilir. Özellikler paneli seçili hostu ayrı pencere açmadan düzenler.
 
 [![Özellikler paneli açık, açık tema](docs/readme/light.png)](docs/readme/light.png)
 
@@ -102,8 +114,8 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
-- Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
-- Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte, büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
+- Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir ve silinebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
+- Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
 - SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesindeki KAYIT düğmesi oturum sürerken yalnızca o sekme için açıp kapatır.
@@ -115,7 +127,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 
 - Kasa anahtarı ana şifreden Argon2id ile türetilir, şifreler AES-256-GCM ile şifrelenir.
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Şifresiz modda bilgisayara veya veritabanı dosyasına erişen herkes kayıtlı şifreleri açabilir.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Yedek parolası kasa şifresinden ayrıdır.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası ve cihaz şifreleri de yedeğe girer. Yedek parolası kasa şifresinden ayrıdır.
 
 </details>
 
@@ -124,7 +136,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 
 - mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme.
-- Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi.
+- Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
 

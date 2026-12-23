@@ -25,7 +25,7 @@ RustRemote is an open source remote connection manager for Windows. It keeps con
 
 | Everything in tabs | Your passwords stay yours | Easy to move in |
 |---|---|---|
-| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>One login per folder or Windows domain instead of one per host.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface. |
+| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>One login per folder or Windows domain, or your Excel list of device passwords, instead of typing them per host.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface. |
 
 ## What it does
 
@@ -43,6 +43,18 @@ RustRemote is an open source remote connection manager for Windows. It keeps con
 Interface states, errors and addresses stand out even when the device sends plain text. Devices that only know outdated algorithms can still be reached, and the LOG button writes the session of that tab to a file.
 
 [![Coloured output of a switch in an SSH tab with the LOG button on](docs/readme/switch.png)](docs/readme/switch.png)
+
+### Your commands beside the terminal
+
+`Ctrl+Shift+K` opens the command vault next to the SSH tab, with the commands for this kind of device first. Start with ready-made ones for eleven device types or write your own in your own groups. Commands can ask for values and show their final text before they run; those known to be dangerous ask once more.
+
+[![Command vault next to an SSH tab, with a command that asks for an interface](docs/readme/commands.png)](docs/readme/commands.png)
+
+### Device passwords from your Excel list
+
+Import addresses, users and passwords from Excel or CSV once, and every host without a password of its own uses the row with exactly its address. The preview shows what is new or conflicting without showing a password. The whole list is encrypted in the vault.
+
+[![List of device passwords in the settings](docs/readme/devices.png)](docs/readme/devices.png)
 
 ### Files next to the terminal
 
@@ -70,7 +82,7 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 
 ### Dark or light
 
-Many themes, or simply the one your system uses. The Properties panel edits the selected host without opening a dialog.
+Many themes, or simply the one your system uses. The terminal can have a colour palette of its own. The Properties panel edits the selected host without opening a dialog.
 
 [![Light theme with the Properties panel open](docs/readme/light.png)](docs/readme/light.png)
 
@@ -102,8 +114,8 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Shares in File Explorer (Windows): right-click a host or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Broadcast: send a command or your typing to several SSH tabs.
-- Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
-- Search in the terminal (`Ctrl+Shift+F`): the whole scrollback, with case and regular expression options; new output is included while the search is open.
+- Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined and deleted. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
+- Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
 - SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the LOG button on an SSH tab switches it on and off for that tab while it runs.
@@ -115,7 +127,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 
 - The vault key is derived from the master password with Argon2id; passwords are encrypted with AES-256-GCM.
 - One-time recovery code, automatic locking and an optional passwordless mode. In passwordless mode, anyone with access to the computer or the database file can open the saved passwords.
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. The backup password is separate from the vault password.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault and the device passwords. The backup password is separate from the vault password.
 
 </details>
 
@@ -124,7 +136,7 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
 - CSV import and export, encrypted `.rustbackup` export and restore.
-- Many dark and light themes, following the system theme, choice of terminal font.
+- Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
 - Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
 
