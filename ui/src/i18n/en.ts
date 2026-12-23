@@ -816,6 +816,20 @@ const dict: Dict = {
   "error.command_empty": "Enter a name and a command.",
   "error.command_too_long": "The text is too long.",
   "error.command_control": "The text contains invisible control characters. Type it again instead of pasting it.",
+  "find.placeholder": "Search in terminal",
+  "find.up": "Older match (Enter)",
+  "find.down": "Newer match (Shift+Enter)",
+  "find.case": "Match case",
+  "find.regex": "Regular expression",
+  "find.close": "Close search (Esc)",
+  "find.none": "No match",
+  "find.invalid": "Invalid pattern",
+  "find.count": "{current} of {count}",
+  "terminal.link_hint": "Ctrl+click:",
+  "terminal.link_refused": "The link was not opened: only plain http and https addresses are allowed.",
+  "shortcut.terminal_search": "Search in the terminal",
+  "shortcut.key.ctrl_click": "Ctrl + click",
+  "shortcut.terminal_link": "Open a web address shown in the terminal",
 };
 
 export default dict;

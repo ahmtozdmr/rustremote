@@ -816,6 +816,20 @@ const dict: Dict = {
   "error.command_empty": "Ad ve komut yazın.",
   "error.command_too_long": "Metin çok uzun.",
   "error.command_control": "Metinde görünmeyen kontrol karakterleri var. Yapıştırmak yerine yeniden yazın.",
+  "find.placeholder": "Terminalde ara",
+  "find.up": "Önceki sonuç (Enter)",
+  "find.down": "Sonraki sonuç (Shift+Enter)",
+  "find.case": "Büyük/küçük harf duyarlı",
+  "find.regex": "Regex (düzenli ifade)",
+  "find.close": "Aramayı kapat (Esc)",
+  "find.none": "Sonuç yok",
+  "find.invalid": "Geçersiz ifade",
+  "find.count": "{current} / {count}",
+  "terminal.link_hint": "Ctrl+tık:",
+  "terminal.link_refused": "Bağlantı açılmadı: yalnızca düz http ve https adreslerine izin verilir.",
+  "shortcut.terminal_search": "Terminalde ara",
+  "shortcut.key.ctrl_click": "Ctrl + tık",
+  "shortcut.terminal_link": "Terminalde görünen web adresini aç",
 };
 
 export default dict;

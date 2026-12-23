@@ -1756,6 +1756,7 @@ export default function App() {
                     key={tab.attempt}
                     target={tab.target}
                     visible={activeTab === tab.key}
+                    exposed={activeTab === tab.key && !covered}
                     prefs={termPrefs}
                     log={tab.log}
                     onStatus={(s) => patchTab(tab.key, { status: s })}

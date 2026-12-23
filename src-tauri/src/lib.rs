@@ -15,6 +15,7 @@ mod commands;
 mod device_import;
 mod dto;
 mod error;
+mod link;
 mod login;
 mod portable;
 mod secret_clipboard;
@@ -128,6 +129,7 @@ pub fn run() {
             commands::display::display_input,
             commands::display::display_cancel_transfer,
             commands::display::rdp_open_mstsc,
+            link::link_open,
             commands::command::command_list,
             commands::command::command_save,
             commands::command::command_delete,

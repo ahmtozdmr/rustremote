@@ -1,5 +1,6 @@
-import type { IBuffer, IBufferCell, IDecoration, IDisposable, IMarker, Terminal } from "@xterm/xterm";
+import type { IBuffer, IBufferCell, IDecoration, IDisposable, Terminal } from "@xterm/xterm";
 import { colourFor, highlightLine, waitingDevice } from "./highlight";
+import { cellIndexes, fixedMarker } from "./terminalLines";
 
 /** A wrapped line is followed at most this far above and below the screen. */
 const MAX_WRAP = 40;
@@ -136,31 +137,4 @@ export class TerminalHighlighter implements IDisposable {
       if (decoration) this.decorations.set(key, decoration);
     }
   }
-}
-
-/**
- * A marker that stays on its row. xterm's own markers are disposed when a part of
- * the screen is cleared and get line -1 before their decoration is looked up in a
- * list sorted by line: it is not found, stays in the list and breaks its order.
- * The rows are worked out again after every write, so nothing has to move here.
- */
-function fixedMarker(line: number): IMarker {
-  const nothing = { dispose: () => undefined };
-  return { id: -1, isDisposed: false, line, onDispose: () => nothing, ...nothing };
-}
-
-/** For every UTF-16 unit of the joined text of the rows, the cell it is drawn in. */
-function cellIndexes(buffer: IBuffer, top: number, end: number, cell: IBufferCell): number[] {
-  const indexes: number[] = [];
-  let index = 0;
-  for (let row = top; row < end; row++) {
-    const line = buffer.getLine(row);
-    if (!line) continue;
-    for (let x = 0; x < line.length; x++, index++) {
-      const c = line.getCell(x, cell);
-      if (!c || c.getWidth() === 0) continue;
-      for (let i = 0; i < Math.max(1, c.getChars().length); i++) indexes.push(index);
-    }
-  }
-  return indexes;
 }

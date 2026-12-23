@@ -71,6 +71,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "react-dom", version: "19.3.1", license: "MIT" },
       { name: "@xterm/xterm", version: "6.0.0", license: "MIT" },
       { name: "@xterm/addon-fit", version: "0.11.0", license: "MIT" },
+      { name: "@xterm/addon-web-links", version: "0.12.0", license: "MIT" },
       { name: "@xterm/addon-webgl", version: "0.19.0", license: "MIT" },
       { name: "@tauri-apps/api", version: "2.13.0", license: DUAL },
       { name: "@tauri-apps/plugin-dialog", version: "2.9.0", license: DUAL },

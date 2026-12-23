@@ -102,6 +102,8 @@ Many themes, or simply the one your system uses. The Properties panel edits the 
 - Shares in File Explorer (Windows): right-click a host or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Broadcast: send a command or your typing to several SSH tabs.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
+- Search in the terminal (`Ctrl+Shift+F`): the whole scrollback, with case and regular expression options; new output is included while the search is open.
+- Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
 - SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the LOG button on an SSH tab switches it on and off for that tab while it runs.
 
@@ -158,6 +160,7 @@ A forgotten master password cannot be recovered. Create a recovery code (Setting
 | `Ctrl+D` | Clone the selected item |
 | `F2` | Edit the selected item |
 | `Ctrl+Shift+W` | Close the active tab |
+| `Ctrl+Shift+F` | Search in the terminal |
 | `Ctrl+C` | Copy the selected text in the terminal; without a selection it interrupts the running command (`Ctrl+Shift+C` only copies) |
 | `Ctrl+V`, `Ctrl+Shift+V`, right click | Paste into the terminal |
 | `Ctrl` `+` / `-` / `0`, `Ctrl`+wheel | Terminal font size |

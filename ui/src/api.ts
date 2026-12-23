@@ -605,6 +605,8 @@ export const api = {
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
   autoBackupNow: (dir: string | null) => invoke<BackupRun>("auto_backup_now", { dir }),
+  /** Open an http/https link from a terminal in the default browser. */
+  linkOpen: (url: string) => invoke<void>("link_open", { url }),
   commandList: () => invoke<CommandLibrary>("command_list"),
   commandSave: (commands: SavedCommand[]) => invoke<CommandLibrary>("command_save", { commands }),
   commandDelete: (ids: string[]) => invoke<CommandLibrary>("command_delete", { ids }),

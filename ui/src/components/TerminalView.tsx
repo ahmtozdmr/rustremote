@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { t } from "../i18n";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
 import CopyButton from "./CopyButton";
 import PasswordPrompt from "./PasswordPrompt";
+import TerminalSearch from "./TerminalSearch";
 import { api, errorText, isAppError, missingLogin, type AppError, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
 
 export type TabStatus = "connecting" | "connected" | "closed" | "error";
@@ -38,6 +40,8 @@ export interface TerminalHandle {
 interface Props {
   target: Target;
   visible: boolean;
+  /** In front, with no dialog or menu over it: the search key is for this one. */
+  exposed: boolean;
   prefs: TerminalPrefs;
   /** The tab's own choice about session logging; null = the setting decides. */
   log: boolean | null;
@@ -61,7 +65,16 @@ interface Props {
   onTree?: (tree: Tree) => void;
 }
 
-export default function TerminalView({ target, visible, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
+/** The address a link really opens: host in ASCII, everything escaped. */
+function realAddress(uri: string): string {
+  try {
+    return new URL(uri).href;
+  } catch {
+    return uri;
+  }
+}
+
+export default function TerminalView({ target, visible, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -80,6 +93,10 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
     const timer = window.setTimeout(() => setZoomHint(null), 900);
     return () => window.clearTimeout(timer);
   }, [zoomHint]);
+  /** Open search bar and the text it starts with. */
+  const [search, setSearch] = useState<{ term: Terminal; query: string } | null>(null);
+  /** Address of the link under the mouse. */
+  const [link, setLink] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   /** Shown as an overlay, never written to the terminal buffer. */
   const [connecting, setConnecting] = useState(true);
@@ -116,6 +133,14 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
       // GPU rendering unavailable: xterm falls back to the DOM renderer.
     }
     fit.fit();
+    // The server decides what a link says: the address is shown before the click.
+    const openLink = (e: MouseEvent, uri: string) => {
+      if (e.ctrlKey || e.metaKey) void api.linkOpen(uri).catch(() => callbacks.current.onWarning?.(t("terminal.link_refused")));
+    };
+    const showLink = (_: MouseEvent, uri: string) => setLink(realAddress(uri));
+    const hideLink = () => setLink(null);
+    term.loadAddon(new WebLinksAddon(openLink, { hover: showLink, leave: hideLink }));
+    term.options.linkHandler = { activate: openLink, hover: showLink, leave: hideLink };
     const highlighter = new TerminalHighlighter(term, p.highlight);
     highlighterRef.current = highlighter;
 
@@ -294,6 +319,8 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
         callbacks.current.onSession(null);
         callbacks.current.onHandle?.(null);
       }
+      setSearch(null);
+      setLink(null);
       termRef.current = null;
       highlighterRef.current = null;
       highlighter.dispose();
@@ -337,6 +364,21 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
     if (visible) fitRef.current?.fit();
   }, [visible]);
 
+  // Before the terminal gets the key: Ctrl+Shift+F would reach the shell as Ctrl+F.
+  useEffect(() => {
+    if (!exposed) return;
+    const onKey = (e: KeyboardEvent) => {
+      const term = termRef.current;
+      if (!term || !e.ctrlKey || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const selected = term.getSelection();
+      setSearch({ term, query: selected.includes("\n") ? "" : selected.slice(0, 200) });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [exposed]);
+
   async function trust() {
     if (!hostKey?.host || hostKey.port === undefined || !hostKey.fingerprint) return;
     try {
@@ -355,6 +397,22 @@ export default function TerminalView({ target, visible, prefs, log, onStatus, on
       <div className="h-full w-full p-1" onContextMenu={onContextMenu}>
         <div ref={host} className="h-full w-full" />
       </div>
+      {search && (
+        <TerminalSearch
+          term={search.term}
+          start={search}
+          active={visible}
+          onClose={() => {
+            setSearch(null);
+            search.term.focus();
+          }}
+        />
+      )}
+      {link && (
+        <div className="pointer-events-none absolute bottom-0 left-0 z-10 max-w-[80%] truncate rounded-tr-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-xs text-slate-300">
+          {t("terminal.link_hint")} {link}
+        </div>
+      )}
       {connecting && (
         <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300 shadow">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />

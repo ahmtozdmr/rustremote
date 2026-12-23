@@ -102,6 +102,8 @@ Birçok tema var, isterseniz sistem teması izlenir. Özellikler paneli seçili 
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
+- Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte, büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
+- Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
 - SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesindeki KAYIT düğmesi oturum sürerken yalnızca o sekme için açıp kapatır.
 
@@ -160,6 +162,7 @@ Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güven
 | `Ctrl+D` | Seçili öğeyi klonla |
 | `F2` | Seçili öğeyi düzenle |
 | `Ctrl+Shift+W` | Etkin sekmeyi kapat |
+| `Ctrl+Shift+F` | Terminalde ara |
 | `Ctrl+C` | Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur (`Ctrl+Shift+C` yalnızca kopyalar) |
 | `Ctrl+V`, `Ctrl+Shift+V`, sağ tık | Terminale yapıştır |
 | `Ctrl` `+` / `-` / `0`, `Ctrl`+tekerlek | Terminal yazı boyutu |
