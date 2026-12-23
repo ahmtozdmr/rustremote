@@ -271,7 +271,6 @@ const dict: Dict = {
   "about.source": "Kaynak kod",
   "about.changelog": "Sürüm notları",
   "about.libraries": "Kaynaklar ve kütüphaneler",
-  "about.not_yet": "Henüz eklenmedi.",
   "display.password_required": "Bu host için kayıtlı şifre yok. Bağlanmak için girin.",
   "display.login_required": "Bu host için kayıtlı kullanıcı adı ve parola yok. Bağlanmak için girin.",
   "display.username_required": "Bu host için kayıtlı kullanıcı adı yok. Bağlanmak için girin.",
@@ -935,6 +934,10 @@ const dict: Dict = {
   "fileedit.reloading": "Yükleniyor...",
   "fileedit.reload_hint": "Düzenleyicideki metnin yerine geçer. Ctrl+Z ile kendi metninize dönersiniz.",
   "fileedit.overwrite": "Benimkiyle üzerine yaz",
+  "about.publisher": "Yayıncı",
+  "about.feedback": "Hata ve öneriler",
+  "about.changelog_link": "GitHub'da tüm sürümler ve notları",
+  "update.on_github": "GitHub'da görüntüle",
 };
 
 export default dict;

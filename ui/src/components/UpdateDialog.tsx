@@ -29,7 +29,7 @@ export default function UpdateDialog({ update, onDismissed, onClose }: Props) {
   async function open(url: string) {
     setError(null);
     try {
-      await api.openUpdateLink(url);
+      await api.openProjectLink(url);
     } catch (err) {
       setError(errorText(err));
     }
@@ -58,7 +58,12 @@ export default function UpdateDialog({ update, onDismissed, onClose }: Props) {
           </p>
         </header>
         <div className="min-h-0 flex-1 select-text space-y-1 overflow-y-auto px-5 py-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("update.notes")}</h3>
+          <div className="mb-2 flex items-baseline gap-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("update.notes")}</h3>
+            <button type="button" className="ml-auto text-xs text-sky-400 hover:underline" onClick={() => void open(update.releaseUrl)}>
+              {t("update.on_github")}
+            </button>
+          </div>
           {notes.length === 0 && <p className="text-slate-500">{t("update.no_notes")}</p>}
           {notes.map(({ kind, text }, i) =>
             kind === "heading" ? (

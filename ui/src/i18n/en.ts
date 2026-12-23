@@ -271,7 +271,6 @@ const dict: Dict = {
   "about.source": "Source code",
   "about.changelog": "Release notes",
   "about.libraries": "Sources and libraries",
-  "about.not_yet": "Not added yet.",
   "display.password_required": "No password is stored for this host. Enter it to connect.",
   "display.login_required": "No user name and password are stored for this host. Enter them to connect.",
   "display.username_required": "No user name is stored for this host. Enter it to connect.",
@@ -935,6 +934,10 @@ const dict: Dict = {
   "fileedit.reloading": "Loading...",
   "fileedit.reload_hint": "Replaces the text in the editor. Ctrl+Z brings yours back.",
   "fileedit.overwrite": "Overwrite with mine",
+  "about.publisher": "Publisher",
+  "about.feedback": "Bugs and ideas",
+  "about.changelog_link": "All versions and release notes on GitHub",
+  "update.on_github": "View on GitHub",
 };
 
 export default dict;

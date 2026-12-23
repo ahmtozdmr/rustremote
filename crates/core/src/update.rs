@@ -3,6 +3,9 @@
 /// Every link shown or opened must start with this.
 pub const REPOSITORY_URL: &str = "https://github.com/ahmtozdmr/rustremote/";
 
+/// Page of the developer, shown in Settings > About.
+pub const DEVELOPER_URL: &str = "https://github.com/ahmtozdmr";
+
 /// Seconds between two automatic checks.
 pub const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
 
@@ -59,6 +62,12 @@ pub fn is_repository_url(url: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
     })
+}
+
+/// Whether the app may open `url`: the pages of the repository, its front page
+/// and the page of the developer.
+pub fn is_project_url(url: &str) -> bool {
+    url == DEVELOPER_URL || Some(url) == REPOSITORY_URL.strip_suffix('/') || is_repository_url(url)
 }
 
 /// Whether an automatic check may run. A `last` in the future (the clock was
@@ -169,5 +178,26 @@ mod tests {
             assert!(is_matching_package(installer, false) && !is_matching_package(installer, true));
         }
         assert!(!is_matching_package("SHA256SUMS.txt", false));
+    }
+
+    #[test]
+    fn the_app_opens_only_pages_of_the_project() {
+        for url in [
+            "https://github.com/ahmtozdmr",
+            "https://github.com/ahmtozdmr/rustremote",
+            "https://github.com/ahmtozdmr/rustremote/releases",
+        ] {
+            assert!(is_project_url(url), "{url}");
+        }
+        for url in [
+            "https://github.com/ahmtozdmr/",
+            "https://github.com/ahmtozdmr2",
+            "https://github.com/ahmtozdmr/other",
+            "https://github.com/ahmtozdmr/rustremote2",
+            "https://github.com/ahmtozdmr@evil.example",
+            "",
+        ] {
+            assert!(!is_project_url(url), "{url}");
+        }
     }
 }

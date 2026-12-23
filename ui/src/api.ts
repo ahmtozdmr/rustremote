@@ -610,8 +610,8 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   checkForUpdates: (manual: boolean) => invoke<UpdateCheckResult>("check_for_updates", { manual }),
   dismissUpdate: (version: string) => invoke<void>("update_dismiss", { version }),
-  /** Opens the default browser; refused for anything but this project's GitHub pages. */
-  openUpdateLink: (url: string) => invoke<void>("update_open_link", { url }),
+  /** Opens the default browser; refused for anything but the GitHub pages of this project and its developer. */
+  openProjectLink: (url: string) => invoke<void>("update_open_link", { url }),
   ping: (id: string) => invoke<PingResult>("node_ping", { id }),
   /** TCP-probe many connections (15 in parallel, 1.5 s timeout); refused while locked. */
   probeBatch: (ids: string[]) => invoke<HostStatus[]>("probe_nodes_batch", { ids }),
