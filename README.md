@@ -115,7 +115,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Shares in File Explorer (Windows): right-click a host (except SSH hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Broadcast: send a command or your typing to several SSH tabs.
-- Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined and deleted. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
+- Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
@@ -135,7 +135,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <summary><b>Import, export and appearance</b></summary>
 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
-- CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders.
+- CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders, also from its right-click menu.
 - Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.

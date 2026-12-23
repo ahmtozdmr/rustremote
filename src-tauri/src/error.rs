@@ -169,6 +169,8 @@ impl AppError {
             Self::Command(CommandError::Empty) => "command_empty",
             Self::Command(CommandError::TooLong) => "command_too_long",
             Self::Command(CommandError::ControlCharacters) => "command_control",
+            Self::Command(CommandError::NotACommandFile) => "command_file",
+            Self::Command(CommandError::NewerFile) => "command_file_newer",
             Self::FileChanged => "file_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",

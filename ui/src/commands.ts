@@ -1,6 +1,6 @@
 // Command vault logic: parameters, dangerous commands, device types.
 // Plain logic, also run by `npm --prefix ui test`.
-import type { SavedCommand } from "./api";
+import type { CommandLibrary, SavedCommand } from "./api";
 import { fold } from "./search.ts";
 
 /** Details of the connection that fill parameters of the same meaning. */
@@ -244,6 +244,18 @@ export function parseCommandList(text: string): { name: string; command: string 
     }
   }
   return found;
+}
+
+/**
+ * What a command file adds to the vault: commands the group does not have yet,
+ * and words for groups that are new here. What exists is never changed.
+ */
+export function newFromFile(file: CommandLibrary, library: CommandLibrary): CommandLibrary {
+  const key = (c: SavedCommand) => JSON.stringify([c.group, c.command]);
+  const known = new Set(library.commands.map(key));
+  const commands = file.commands.filter((c) => !known.has(key(c)) && known.add(key(c)));
+  const here = new Set([...library.commands.map((c) => c.group), ...library.groups.map((g) => g.name)]);
+  return { commands, groups: file.groups.filter((g) => !here.has(g.name) && commands.some((c) => c.group === g.name)) };
 }
 
 /** `---(more)---`, `--More--`, `---- More ----`, `<--- More --->` and what may follow them. */

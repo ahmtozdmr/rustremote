@@ -157,6 +157,8 @@ pub fn run() {
             commands::command::command_save,
             commands::command::command_delete,
             commands::command::command_group_save,
+            commands::command::command_file_save,
+            commands::command::command_file_read,
             commands::web::web_open,
             commands::web::web_open_external,
             commands::native_rdp::native_rdp_open,

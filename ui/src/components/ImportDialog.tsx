@@ -9,6 +9,8 @@ import { folderChoices, hostsOf } from "../selection";
 
 interface Props {
   tree: Tree;
+  /** Folder to export: opens on the export tab. */
+  folder?: string | null;
   onClose: () => void;
   onImported: (tree: Tree) => void;
 }
@@ -32,14 +34,14 @@ function Warnings({ items }: { items: string[] }) {
   );
 }
 
-export default function ImportDialog({ tree, onClose, onImported }: Props) {
-  const [source, setSource] = useState<Source>("mremoteng");
+export default function ImportDialog({ tree, folder: chosen = null, onClose, onImported }: Props) {
+  const [source, setSource] = useState<Source>(chosen ? "export" : "mremoteng");
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [folder, setFolder] = useState("mRemoteNG");
   // What the export contains; null = everything.
-  const [exported, setExported] = useState<string | null>(null);
+  const [exported, setExported] = useState<string | null>(chosen);
   const folders = useMemo(() => folderChoices(tree, new Set()), [tree]);
   const exportedName = tree.nodes.find((n) => n.id === exported)?.name ?? null;
   const exportedHosts = exported ? hostsOf(tree, [exported]).length : tree.nodes.filter((n) => !n.isFolder).length;

@@ -7,6 +7,7 @@ pub mod app_settings;
 pub mod bulk;
 pub mod colors;
 pub mod command;
+pub mod command_file;
 pub mod device_passwords;
 pub mod domain_credentials;
 pub mod error;
@@ -25,6 +26,7 @@ pub mod update;
 
 pub use app_settings::AppSettings;
 pub use command::{CommandGroup, CommandLibrary, SavedCommand};
+pub use command_file::CommandFile;
 pub use device_passwords::DeviceLogin;
 pub use domain_credentials::DomainCredential;
 pub use error::CoreError;

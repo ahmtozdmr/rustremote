@@ -1,6 +1,8 @@
 //! Command vault: saved terminal commands and the groups they belong to.
 
-use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
+use rustremote_core::command::CommandError;
+use rustremote_core::command_file::MAX_COMMANDS;
+use rustremote_core::{CommandFile, CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_storage::Vault;
 use tauri::State;
 use uuid::Uuid;
@@ -8,8 +10,8 @@ use uuid::Uuid;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
 
-/// Most commands taken in one call; far more than any ready-made set has.
-const MAX_COMMANDS: usize = 2_000;
+/// Largest command file read into memory.
+const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// All commands and groups. Snippets of older versions are moved here first.
 #[tauri::command]
@@ -71,6 +73,46 @@ pub async fn command_group_save(
     .await
 }
 
+/// Write the commands of a group to a file, as plain text; returns how many.
+#[tauri::command]
+pub async fn command_file_save(
+    path: String,
+    group: String,
+    state: State<'_, AppState>,
+) -> AppResult<usize> {
+    with_vault(state.vault_slot(), move |vault| {
+        let library = vault.command_library()?;
+        let file = CommandFile::of_group(&library, &group)
+            .ok_or_else(|| AppError::Invalid("the group has no commands".into()))?;
+        let json =
+            serde_json::to_string_pretty(&file).map_err(|err| AppError::Io(err.to_string()))?;
+        std::fs::write(&path, json).map_err(|err| AppError::Io(err.to_string()))?;
+        Ok(library.commands.iter().filter(|c| c.group == group).count())
+    })
+    .await
+}
+
+/// Read and check a command file. Nothing is stored: the UI shows the commands first.
+#[tauri::command]
+pub async fn command_file_read(path: String) -> AppResult<CommandLibrary> {
+    tokio::task::spawn_blocking(move || {
+        let io = |err: std::io::Error| AppError::Io(err.to_string());
+        if std::fs::metadata(&path).map_err(io)?.len() > MAX_FILE_BYTES {
+            return Err(CommandError::TooLong.into());
+        }
+        parse_file(&std::fs::read(&path).map_err(io)?)
+    })
+    .await?
+}
+
+fn parse_file(bytes: &[u8]) -> AppResult<CommandLibrary> {
+    // Editors on Windows may put a byte order mark in front.
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let file: CommandFile =
+        serde_json::from_slice(bytes).map_err(|_| CommandError::NotACommandFile)?;
+    Ok(file.into_library()?)
+}
+
 /// Add the command vault of a backup. What exists here is kept; returns how
 /// many commands were added.
 pub fn restore(vault: &mut Vault, saved: &CommandLibrary) -> AppResult<usize> {
@@ -102,7 +144,7 @@ mod tests {
     use rustremote_storage::Vault;
     use uuid::Uuid;
 
-    use super::{restore, save, AppError};
+    use super::{parse_file, restore, save, AppError};
 
     fn command(name: &str, text: &str) -> SavedCommand {
         SavedCommand {
@@ -132,6 +174,22 @@ mod tests {
             Err(AppError::Command(CommandError::Empty))
         ));
         assert!(vault.command_library().unwrap().commands.is_empty());
+    }
+
+    #[test]
+    fn only_command_files_are_read() {
+        let text = r#"{"format":"rustremote-commands","version":1,
+            "groups":[{"name":"A","commands":[{"name":"x","command":"ls"}]}]}"#;
+        assert_eq!(parse_file(text.as_bytes()).unwrap().commands.len(), 1);
+        let marked = format!("\u{feff}{text}");
+        assert_eq!(parse_file(marked.as_bytes()).unwrap().commands.len(), 1);
+        for other in ["", "ls -l", "{}", "[1]", r#"{"format":1}"#] {
+            let error = parse_file(other.as_bytes()).unwrap_err();
+            assert!(matches!(
+                error,
+                AppError::Command(CommandError::NotACommandFile)
+            ));
+        }
     }
 
     #[test]
