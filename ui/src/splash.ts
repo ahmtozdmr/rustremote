@@ -1,10 +1,15 @@
-import { renderNeonSound, SOUND_SECONDS } from "./neonSound";
+// A real lamp starting: "Light switch fluorescent flickering electric bulb BANFF" by TRP,
+// https://freesound.org/people/TRP/sounds/574100/, CC0 1.0, cut to 3 seconds.
+// Inlined because the CSP allows no fetch() of app files.
+import soundUrl from "./assets/fluorescent.mp3?inline";
 
 /** Time the finished sign stays lit before it fades. */
 const HOLD_MS = 450;
 /** The sign never covers the app longer than this, whatever happens. */
 const LIMIT_MS = 8000;
 
+/** Volume of the recording, which peaks near full scale. Quiet on purpose. */
+const VOLUME = 0.14;
 /** Copy of the setting: the sound starts before the settings are loaded. */
 const SOUND_KEY = "rustremote.splash.sound";
 
@@ -28,10 +33,11 @@ function skip() {
   if (ready) leave();
 }
 
-/** Fluorescent clicks and hum in step with the sign. Silent when the system blocks or lacks audio. */
+/** Fluorescent lamp in step with the sign. Silent when the system blocks or lacks audio. */
 async function playSound(el: HTMLElement, sign: Animation) {
   const ctx = new AudioContext();
   const volume = ctx.createGain();
+  volume.gain.value = VOLUME;
   volume.connect(ctx.destination);
   let stopped = false;
   stopSound = () => {
@@ -40,12 +46,11 @@ async function playSound(el: HTMLElement, sign: Animation) {
     volume.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
     window.setTimeout(() => void ctx.close(), 500);
   };
-  const buffer = ctx.createBuffer(1, SOUND_SECONDS * ctx.sampleRate, ctx.sampleRate);
-  buffer.copyToChannel(renderNeonSound(ctx.sampleRate), 0);
-  await ctx.resume();
+  const bytes = Uint8Array.from(atob(soundUrl.slice(soundUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+  const [buffer] = await Promise.all([ctx.decodeAudioData(bytes.buffer), ctx.resume()]);
   // Opening the audio device takes a moment: join the sign where it is now.
   const at = Number(sign.currentTime ?? 0) / 1000;
-  if (stopped || !el.isConnected || at >= SOUND_SECONDS) return stopSound();
+  if (stopped || !el.isConnected || at >= buffer.duration) return stopSound();
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.connect(volume);
