@@ -1,0 +1,33 @@
+# Privacy policy
+
+English | [Türkçe](PRIVACY.tr.md)
+
+Last updated: 23 December 2026
+
+RustRemote is an open source remote connection manager for Windows. It has no account, no advertising, no analytics and no server of its own. **The developer receives no data from the app.**
+
+## What stays on your computer
+
+- The connections you create or import: names, addresses, user names, settings and passwords.
+- Your commands, recent connections, SSH host key fingerprints and app settings.
+- An app log for troubleshooting. It can contain host names and addresses, but no passwords. It is never sent anywhere by the app.
+- Browser profiles with the cookies of web pages you open in tabs, and temporary files of remote desktop sessions.
+- SSH session logs and backups, only if you turn them on.
+
+Passwords are encrypted with AES-256-GCM; the key is derived from your master password. If you choose to use the app without a master password, the key is part of the app and the passwords are not protected from someone who has the file. Names, addresses and user names of connections are not encrypted in the file. The details are in the [security section](README.md#security).
+
+## What the app sends, and to whom
+
+- **To the servers you connect to:** what the connection needs, such as your user name and password for that server.
+- **To the hosts in your list:** a TCP connection to see whether they are online. Settings > General turns this off.
+- **To GitHub:** a request for the newest version, at most once a day. GitHub sees your IP address and the app version ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). Settings > General turns this off. The version from the Microsoft Store does not make this request.
+
+The interface uses Microsoft Edge WebView2, a part of Windows, which has its own [privacy statement](https://privacy.microsoft.com/privacystatement). If you install from the Microsoft Store, Microsoft processes data about the installation under the same statement and can show the developer statistics such as the number of installations and crash reports.
+
+## Deleting your data
+
+You can delete single connections and passwords in the app. Uninstalling the Microsoft Store version deletes its data folder with the vault. For other versions, delete the [data folder](README.md#where-data-is-stored) yourself. Backups, logs and exports you saved elsewhere stay until you delete them.
+
+## Changes and contact
+
+Changes to this policy are published on this page, and its history is public. Please ask questions in an [issue](https://github.com/ahmtozdmr/rustremote/issues), without passwords or real addresses.

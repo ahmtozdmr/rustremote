@@ -24,6 +24,7 @@ mod shell;
 #[cfg(windows)]
 mod smb;
 mod state;
+mod store_package;
 mod target;
 mod web_popup;
 
@@ -42,11 +43,18 @@ pub fn run() {
     // browser switches would then share the main window's folder, which WebView2
     // refuses with 0x8007139F.
     std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
-    let portable_dir = portable::detect();
+    let store_dir = store_package::detect();
+    let store = store_dir.is_some();
+    // The folder of a Store package is read-only.
+    let portable_dir = if store { None } else { portable::detect() };
+    let portable = portable_dir.is_some();
+    // Vault, backups, logs and the main window's WebView2 data go here
+    // instead of `%APPDATA%`.
+    let own_dir = store_dir.or(portable_dir);
     let requested =
         log_filter_from_env(["RUSTREMOTE_LOG", "RUST_LOG"].map(|name| std::env::var(name).ok()));
     app_log::init(
-        portable_dir
+        own_dir
             .clone()
             .or_else(|| app_log::default_data_dir(&context.config().identifier)),
         requested.as_deref(),
@@ -55,14 +63,15 @@ pub fn run() {
         "RustRemote {} started ({}{})",
         context.package_info().version,
         std::env::consts::OS,
-        if portable_dir.is_some() {
+        if store {
+            ", Microsoft Store"
+        } else if portable {
             ", portable"
         } else {
             ""
         }
     );
-    if let Some(dir) = portable_dir {
-        // Vault, backups, logs and the main window's WebView2 data go to `<exe>/data`.
+    if let Some(dir) = own_dir {
         context.config_mut().app.app_directories_override =
             Some(tauri::utils::config::AppDirectoriesOverride::Root(dir));
     }

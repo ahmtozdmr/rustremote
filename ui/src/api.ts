@@ -161,6 +161,8 @@ export interface AutoBackupStatus extends BackupRun {
 
 export interface AppInfo {
   portable: boolean;
+  /** Installed from the Microsoft Store, which also updates it. */
+  store: boolean;
   dataDir: string;
   version: string;
   /** RDP tabs can use the Windows RDP control (mstscax). */

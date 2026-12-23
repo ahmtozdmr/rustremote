@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorText, type AppInfo } from "../api";
 import { t } from "../i18n";
+import { runMode } from "../runMode";
 
 /** Keys that are words, not symbols, are dictionary entries. */
 const SHORTCUTS: [string, string][] = [
@@ -90,7 +91,7 @@ export default function HelpPanel({ info }: { info: AppInfo | null }) {
       <Card title={t("help.diagnostics")}>
         <p className="text-slate-300">
           RustRemote {info ? t("about.version", { version: info.version }) : "…"}
-          {info && <span className="text-slate-500"> · {info.portable ? t("settings.portable") : t("settings.installed")}</span>}
+          {info && <span className="text-slate-500"> · {runMode(info)}</span>}
         </p>
         <p className="mb-3 mt-1 text-xs text-slate-500">{t("help.log_hint")}</p>
         <div className="flex flex-wrap items-center gap-2">

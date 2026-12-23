@@ -170,6 +170,8 @@ For the `mstsc.exe` mode the login is placed in Windows Credential Manager with 
 
 ### What the app does on the network by itself
 
+See also the [privacy policy](PRIVACY.md).
+
 - Asks GitHub for the newest release, at most once a day, without personal data. It never downloads or installs anything. Can be turned off under Settings > General.
 - Opens a TCP connection to the hosts visible in the tree for the online/offline dots. Can be turned off under Settings > General.
 - The interface is drawn by Microsoft's WebView2 Runtime, which has its own privacy terms.
@@ -200,7 +202,14 @@ Prebuilt versions are on the [Releases](https://github.com/ahmtozdmr/rustremote/
 | NSIS | `RustRemote_<version>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
 
-The packages are not signed, so Windows SmartScreen may show a warning.
+### If Windows shows a warning
+
+The packages are not signed yet, so Windows does not know them. What the message says makes the difference:
+
+- **"Windows protected your PC"**, or the browser calls the file "not commonly downloaded": SmartScreen has seen the file too rarely to judge it. It has not found a virus. If you downloaded the file from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, choose **More info > Run anyway**, or **Keep** in the browser.
+- **"Threat found"** with a name such as `Trojan:...`: Defender blocked the file. Do not turn Defender off. Please report the name and the version in an [issue](https://github.com/ahmtozdmr/rustremote/issues).
+
+To compare a file with the release, run `Get-FileHash <file>` in PowerShell and compare the result with the SHA-256 value GitHub shows next to it on the release page.
 
 ### Where data is stored
 
@@ -249,6 +258,7 @@ npm run setup     # once: dependencies
 npm run dev       # development mode
 npm run build     # MSI and NSIS packages
 powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1 -SkipBuild   # portable zip
+powershell -ExecutionPolicy Bypass -File scripts\build-msix.ps1 -SkipBuild       # MSIX for the Microsoft Store
 ```
 
 The output is under `target\release\bundle\`. `npm run build` raises the patch version by one each time; for a specific version run `node scripts/bump-version.mjs 0.2.0`.

@@ -7,6 +7,8 @@ import { Check, input, Row } from "./settingsForm";
 
 interface Props {
   value: AppSettings["backup"];
+  /** Windows deletes the data folder of a Store copy when it is uninstalled. */
+  store: boolean;
   status: AutoBackupStatus | null;
   onChange: (patch: Partial<AppSettings["backup"]>) => void;
   onStatus: (status: AutoBackupStatus) => void;
@@ -16,7 +18,7 @@ const button = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg
 const when = (secs: number) => new Date(secs * 1000).toLocaleString(getLang());
 
 /** Settings > Backup: automatic `.rustbackup` files while the vault is open. */
-export default function BackupSection({ value, status, onChange, onStatus }: Props) {
+export default function BackupSection({ value, store, status, onChange, onStatus }: Props) {
   // Typed passwords stay in the inputs and are cleared once stored.
   const pw = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
@@ -92,6 +94,7 @@ export default function BackupSection({ value, status, onChange, onStatus }: Pro
           {t("common.browse")}
         </button>
       </Row>
+      {store && !value.dir && <p className="text-xs text-amber-400">{t("backup.store_warning")}</p>}
 
       <h3 className="mb-1 mt-4 font-semibold">{t("import.backup_password")}</h3>
       <p className="mb-2 text-xs text-slate-500">

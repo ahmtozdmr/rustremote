@@ -4,6 +4,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { colourFor, type Kind } from "../highlight";
 import { LOCALES, t, useLang } from "../i18n";
+import { runMode } from "../runMode";
 import { SYSTEM_THEME, THEMES, resolveTerminalTheme, resolveTheme, selectedThemeId, themeName } from "../themes";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import AboutPanel from "./AboutPanel";
@@ -351,12 +352,14 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                     <option value={0}>{t("settings.manual_only")}</option>
                   </select>
                 </Row>
-                <Row label={t("settings.check_updates")} hint={t("settings.check_updates.hint")}>
-                  <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
-                </Row>
+                {!info?.store && (
+                  <Row label={t("settings.check_updates")} hint={t("settings.check_updates.hint")}>
+                    <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
+                  </Row>
+                )}
                 {info && (
                   <p className="mt-4 border-t border-slate-800 pt-3 text-xs text-slate-500">
-                    {t("settings.run_mode")} <span className="text-slate-300">{info.portable ? t("settings.portable") : t("settings.installed")}</span>
+                    {t("settings.run_mode")} <span className="text-slate-300">{runMode(info)}</span>
                     {" · "}v{info.version}
                     <br />
                     {t("settings.data_dir")} <span className="select-all font-mono text-slate-400">{info.dataDir}</span>
@@ -678,7 +681,7 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
               </>
             )}
             {section === "backup" && (
-              <BackupSection value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} />
+              <BackupSection store={info?.store ?? false} value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} />
             )}
             {section === "about" && <AboutPanel info={info} onUpdate={onUpdate} />}
             {section === "help" && <HelpPanel info={info} />}

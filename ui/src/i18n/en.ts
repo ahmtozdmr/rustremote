@@ -881,6 +881,9 @@ const dict: Dict = {
   "help.bulk.text": "Select rows in the tree with Ctrl+click or Shift+click and press F2. Folder, user name, panel, icon, port and protocol settings change together; only what you tick changes. The number of affected hosts is shown before saving, and Undo takes the last change back. Passwords are never changed this way.",
   "shortcut.key.ctrl_shift_click": "Ctrl / Shift+click",
   "shortcut.select_rows": "Select several rows in the tree",
+  "settings.store": "Microsoft Store",
+  "update.store": "New versions come through the Microsoft Store.",
+  "backup.store_warning": "Uninstalling the app also deletes the vault and the backups in this folder. Choose a folder outside the app, e.g. in Documents.",
 };
 
 export default dict;

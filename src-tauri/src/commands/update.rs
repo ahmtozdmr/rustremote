@@ -235,13 +235,16 @@ async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqwest::Error>
 
 /// Look for a newer release. Automatic checks (`manual == false`) ask GitHub at
 /// most once a day and never report an error; in between they repeat what the
-/// last check found.
+/// last check found. The Store copy is updated by the Store and never asks.
 #[tauri::command]
 pub async fn check_for_updates(
     manual: bool,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<CheckResult> {
+    if crate::store_package::active() {
+        return Ok(CheckResult::Skipped);
+    }
     let current = app.package_info().version.to_string();
     let portable = crate::portable::active_dir().is_some();
     let memory = match with_vault(state.vault_slot(), |vault| load_memory(vault)).await {

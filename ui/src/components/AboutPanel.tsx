@@ -1,6 +1,7 @@
 import type { AppInfo, UpdateInfo } from "../api";
 import { t } from "../i18n";
 import { LIBRARIES } from "../libraries";
+import { runMode } from "../runMode";
 import Logo from "./Logo";
 import UpdateCheck from "./UpdateCheck";
 
@@ -25,7 +26,7 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
         <div>
           <h3 className="text-xl font-semibold text-sky-400">RustRemote</h3>
           <p className="text-slate-400">{info ? t("about.version", { version: info.version }) : "…"}</p>
-          <UpdateCheck onUpdate={onUpdate} />
+          {info?.store ? <p className="mt-2 text-xs text-slate-500">{t("update.store")}</p> : <UpdateCheck onUpdate={onUpdate} />}
         </div>
       </div>
 
@@ -34,7 +35,7 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
         {info ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-slate-500">{t("settings.run_mode")}</dt>
-            <dd>{info.portable ? t("settings.portable") : t("settings.installed")}</dd>
+            <dd>{runMode(info)}</dd>
             <dt className="text-slate-500">{t("settings.data_dir")}</dt>
             <dd className="select-all break-all font-mono text-xs text-slate-300">{info.dataDir}</dd>
           </dl>

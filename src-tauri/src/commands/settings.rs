@@ -16,6 +16,8 @@ const MAX_RESTORED_TABS: usize = 32;
 pub struct AppInfo {
     /// Running in portable mode (data next to the executable).
     pub portable: bool,
+    /// Installed from the Microsoft Store, which also updates it.
+    pub store: bool,
     /// Folder holding the vault and the other app data.
     pub data_dir: String,
     /// App version.
@@ -36,6 +38,7 @@ pub fn app_info(app: tauri::AppHandle) -> AppResult<AppInfo> {
         .map_err(|err| crate::error::AppError::Io(err.to_string()))?;
     Ok(AppInfo {
         portable: crate::portable::active_dir().is_some(),
+        store: crate::store_package::active(),
         data_dir: data_dir.display().to_string(),
         version: app.package_info().version.to_string(),
         native_rdp: crate::commands::native_rdp::AVAILABLE,

@@ -170,6 +170,8 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 ### Uygulamanın kendiliğinden yaptığı ağ bağlantıları
 
+[Gizlilik politikasına](PRIVACY.tr.md) da bakabilirsiniz.
+
 - Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez. Hiçbir şey indirmez veya kurmaz. Ayarlar > Genel'den kapatılabilir.
 - Çevrimiçi/çevrimdışı noktaları için ağaçta görünen hostlara TCP bağlantısı açar. Ayarlar > Genel'den kapatılabilir.
 - Arayüzü Microsoft'un WebView2 Runtime bileşeni çizer; onun kendi gizlilik koşulları vardır.
@@ -200,7 +202,14 @@ Derlenmiş sürümler [Releases](https://github.com/ahmtozdmr/rustremote/release
 | NSIS | `RustRemote_<sürüm>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
 
-Paketler imzasızdır, bu yüzden Windows SmartScreen uyarı gösterebilir.
+### Windows uyarı gösterirse
+
+Paketler henüz imzalı değil, bu yüzden Windows onları tanımaz. Ne yapılacağı ekrandaki yazıya bağlıdır:
+
+- **"Windows kişisel bilgisayarınızı korudu"** veya tarayıcıda dosyanın "yaygın olarak indirilmediği" uyarısı: SmartScreen dosyayı değerlendirecek kadar sık görmemiştir, virüs bulmuş değildir. Dosyayı bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirdiyseniz **Ek bilgi > Yine de çalıştır**, tarayıcıda **Sakla** seçin.
+- `Trojan:...` gibi bir adla **"Tehdit bulundu"**: Defender dosyayı engellemiştir. Defender'ı kapatmayın. Adı ve sürümü bir [issue](https://github.com/ahmtozdmr/rustremote/issues) ile bildirin.
+
+Dosyayı yayımlananla karşılaştırmak için PowerShell'de `Get-FileHash <dosya>` çalıştırın ve sonucu, GitHub'ın sürüm sayfasında dosyanın yanında gösterdiği SHA-256 değeriyle karşılaştırın.
 
 ### Veriler nerede durur
 
@@ -249,6 +258,7 @@ npm run setup     # bir kez: bağımlılıklar
 npm run dev       # geliştirme modu
 npm run build     # MSI ve NSIS paketleri
 powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1 -SkipBuild   # portable zip
+powershell -ExecutionPolicy Bypass -File scripts\build-msix.ps1 -SkipBuild       # Microsoft Store için MSIX
 ```
 
 Çıktılar `target\release\bundle\` altındadır. `npm run build` her seferinde yama sürümünü bir artırır; belirli bir sürüm için `node scripts/bump-version.mjs 0.2.0` çalıştırın.

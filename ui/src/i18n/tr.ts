@@ -881,6 +881,9 @@ const dict: Dict = {
   "help.bulk.text": "Ağaçta satırları Ctrl veya Shift ile tıklayarak seçip F2'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir. Kaydetmeden önce kaç hostun etkileneceği gösterilir, \"Geri al\" son değişikliği geri alır. Şifreler bu yolla hiç değişmez.",
   "shortcut.key.ctrl_shift_click": "Ctrl / Shift+tıklama",
   "shortcut.select_rows": "Ağaçta birden çok satır seç",
+  "settings.store": "Microsoft Store",
+  "update.store": "Yeni sürümler Microsoft Store üzerinden gelir.",
+  "backup.store_warning": "Uygulama kaldırılınca kasa ve bu klasördeki yedekler de silinir. Uygulamanın dışında, örneğin Belgeler altında bir klasör seçin.",
 };
 
 export default dict;
