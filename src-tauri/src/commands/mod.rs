@@ -14,6 +14,7 @@ pub mod node;
 pub mod port_test;
 pub mod settings;
 pub mod sftp;
+pub mod smart_folder;
 pub mod smb;
 pub mod terminal;
 pub mod tree;

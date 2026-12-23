@@ -1,8 +1,9 @@
 //! CSV connection import.
 //!
 //! Expected header (order free, case-insensitive, `,` or `;` separated):
-//! `name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description`
+//! `name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags`
 //!
+//! `tags` holds any number of tags separated by `,`, `;` or `|`.
 //! `folder` is a `/`-separated path (e.g. `Production/Network/Firewall`) that creates
 //! the folder hierarchy. Passwords are returned as [`ImportedCredential`]s in
 //! zeroizing memory and never appear in warnings.
@@ -13,6 +14,7 @@ use rustremote_core::icons::{default_icon_for, normalize_icon};
 use rustremote_core::inherit::Inheritable;
 use rustremote_core::protocol::Protocol;
 use rustremote_core::settings::{CredentialRef, Settings};
+use rustremote_core::tags::split_tags;
 use rustremote_core::{Connection, ConnectionTree, NodeId, NodeKind};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -33,17 +35,18 @@ pub const CSV_COLUMNS: &[&str] = &[
     "auto_sftp",
     "ignore_ssl",
     "description",
+    "tags",
 ];
 
 /// Sample CSV offered to users as a starting template.
 pub const CSV_TEMPLATE: &str = "\
-name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description
-Web-01,Production/Web,ssh,192.0.2.21,22,root,,linux,true,,Web server
-Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page
-Switch-01,Production/Network,ssh,192.0.2.2,22,admin,,switch,false,,Core switch
-DC-01,Production/Windows,rdp,192.0.2.10,3389,Administrator,,windows,,,Domain controller
-App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server
-NAS-01,,ssh,198.51.100.50,22,admin,,nas,true,,Connection in the root folder
+name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags
+Web-01,Production/Web,ssh,192.0.2.21,22,root,,linux,true,,Web server,web|linux
+Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true,Firewall management page,firewall
+Switch-01,Production/Network,ssh,192.0.2.2,22,admin,,switch,false,,Core switch,
+DC-01,Production/Windows,rdp,192.0.2.10,3389,Administrator,,windows,,,Domain controller,windows
+App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
+NAS-01,,ssh,198.51.100.50,22,admin,,nas,true,,Connection in the root folder,
 ";
 
 /// Parse a CSV export into a connection tree.
@@ -174,6 +177,7 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
         )?;
         if let Some(node) = tree.get_mut(id) {
             node.icon = Some(icon);
+            node.tags = split_tags(get("tags"));
         }
         if let Some(cref) = credential {
             credentials.push(ImportedCredential {
@@ -232,7 +236,8 @@ pub fn export_csv(
                     _ => None,
                 };
                 let port = conn.port.map(|p| p.to_string()).unwrap_or_default();
-                let fields: [&str; 11] = [
+                let tags = tree.effective_tags(id)?.join(", ");
+                let fields: [&str; 12] = [
                     &node.name,
                     &path,
                     protocol_name(resolved.protocol),
@@ -252,6 +257,7 @@ pub fn export_csv(
                         "false"
                     },
                     conn.description.as_deref().unwrap_or(""),
+                    &tags,
                 ];
                 for (i, field) in fields.iter().enumerate() {
                     if i > 0 {
@@ -510,11 +516,13 @@ mod tests {
 
     #[test]
     fn export_then_import_round_trips() {
-        let src = "name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description\n\
-                   fw,Production/Network/Firewall,web,https://10.0.0.1:8443,,admin,\"p,\"\"q\",fortigate,false,true,\"FW, ana\"\n\
+        let src = "name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags\n\
+                   fw,Production/Network/Firewall,web,https://10.0.0.1:8443,,admin,\"p,\"\"q\",fortigate,false,true,\"FW, ana\",\"Ankara; #fw\"\n\
                    srv,Production/Network,ssh,10.0.0.2,2222,root,,linux,true,false,\n\
                    dc, Staging ,rdp,10.0.0.3,,Administrator,,windows,false,false,çok satır\n";
         let first = import_csv(src).unwrap();
+        let fw = first.tree.nodes().find(|n| n.name == "fw").unwrap();
+        assert_eq!(fw.tags, ["Ankara", "fw"]);
         let secrets: std::collections::HashMap<String, String> = first
             .credentials
             .iter()
@@ -554,6 +562,7 @@ mod tests {
                         r.auto_open_sftp,
                         r.web_ignore_cert_errors,
                         c.description.clone(),
+                        t.effective_tags(n.id).unwrap(),
                         t.children(n.parent).unwrap().len(),
                     )
                 })

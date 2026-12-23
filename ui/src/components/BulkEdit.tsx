@@ -6,6 +6,8 @@ import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
 import { folderChoices, hostsOf, tally } from "../selection";
+import { draftTags, knownTags, type TagDraft } from "../tags";
+import TagInput from "./TagInput";
 import { ColorPicker, IconPicker, InheritSwitch, input, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** Names listed under "affected hosts". */
@@ -70,6 +72,10 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
   const [icon, setIcon] = useState<{ name: string | null } | null>(null);
   const [port, setPort] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
+  const [addTags, setAddTags] = useState<TagDraft | null>(null);
+  const [removeTags, setRemoveTags] = useState<TagDraft | null>(null);
+  const allTags = useMemo(() => knownTags(tree.nodes), [tree]);
+  const hostTags = useMemo(() => knownTags(hosts), [hosts]);
   const [preview, setPreview] = useState<{ of: string; summary: BulkSummary } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,19 +113,22 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     }) ||
     (port !== null && port !== "default" && !/^[1-9]\d{0,4}$/.test(port)) ||
     Number(port) > 65535 ||
-    folder === "";
+    folder === "" ||
+    [addTags, removeTags].some((draft) => draft && draftTags(draft).length === 0);
 
   const change: BulkChange | null = useMemo(() => {
-    if (incomplete || (fields.length === 0 && !icon && port === null && folder === null)) return null;
+    if (incomplete || (fields.length === 0 && !icon && port === null && folder === null && !addTags && !removeTags)) return null;
     return {
       fields,
       settings: Object.fromEntries(fields.map((f) => [f, values[f]])),
       icon,
       port: port === null ? null : { port: port === "default" ? null : Number(port) },
       move_to: folder === null ? null : { parent: folder === "root" ? null : folder, index: null },
+      add_tags: addTags ? draftTags(addTags) : [],
+      remove_tags: removeTags ? draftTags(removeTags) : [],
     };
     // `fields` follows from these two.
-  }, [incomplete, fields.join(), values, icon, port, folder]);
+  }, [incomplete, fields.join(), values, icon, port, folder, addTags, removeTags]);
   const wanted = change ? JSON.stringify(change) : "";
 
   // Counted by the code that saves, so the numbers are the ones that will be true.
@@ -203,6 +212,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     panel: describe(hosts.map((h) => h.panel)),
     color: describe(hosts.map((h) => h.color && t(`color.${h.color}`))),
     port: describe(hosts.filter((h) => h.protocol !== "web").map((h) => String(h.port ?? ""))),
+    tags: describe(hosts.flatMap((h) => (h.tags.length > 0 ? h.tags : [null]))),
     icon: describe(hosts.map((h) => h.icon ?? t("editor.default"))),
   };
 
@@ -238,6 +248,15 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
               <option key={p} value={p} />
             ))}
           </datalist>
+          <Line label={t("tags.add")} now={now.tags} on={!!addTags} count={hostCount(summary?.tags)} onToggle={(on) => setAddTags(on ? { tags: [], text: "" } : null)}>
+            {addTags && <TagInput value={addTags} onChange={setAddTags} known={allTags} autoFocus />}
+          </Line>
+          {hostTags.length > 0 && (
+            <Line label={t("tags.take_off")} on={!!removeTags} count={hostCount(summary?.tags)} onToggle={(on) => setRemoveTags(on ? { tags: [], text: "" } : null)}>
+              {removeTags && <TagInput value={removeTags} onChange={setRemoveTags} known={hostTags} autoFocus />}
+              <p className="text-xs text-slate-500">{t("tags.take_off_hint")}</p>
+            </Line>
+          )}
           {field("color", t("color.label"), shared(hosts.map((h) => h.color)), (v, set) => <ColorPicker value={v} onChange={set} />, now.color)}
           <Line label={t("editor.icon")} now={now.icon} on={!!icon} count={hostCount(summary?.icons)} onToggle={(on) => setIcon(on ? { name: null } : null)}>
             <IconPicker value={icon?.name ?? null} onChange={(name) => setIcon({ name })} />

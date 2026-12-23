@@ -13,6 +13,7 @@ use crate::id::NodeId;
 use crate::inherit::Inheritable;
 use crate::protocol::Protocol;
 use crate::settings::Settings;
+use crate::tags::{has_tag, tag_key};
 use crate::tree::{ConnectionTree, Node, NodeKind};
 
 /// A setting that can be changed on several hosts.
@@ -126,6 +127,10 @@ pub struct BulkChange {
     pub port: Option<PortChange>,
     /// New place.
     pub move_to: Option<MoveTo>,
+    /// Tags to add to the hosts.
+    pub add_tags: Vec<String>,
+    /// Tags to take off the hosts; those of a folder stay.
+    pub remove_tags: Vec<String>,
 }
 
 /// What a change did.
@@ -143,6 +148,8 @@ pub struct BulkOutcome {
     pub icons: usize,
     /// How many hosts got a new port.
     pub ports: usize,
+    /// How many hosts got or lost a tag.
+    pub tags: usize,
     /// Hosts whose user name changed while they keep a password of their own.
     pub own_passwords: usize,
     /// Takes the change back.
@@ -155,6 +162,8 @@ struct Before {
     settings: Settings,
     icon: Option<String>,
     port: Option<u16>,
+    /// Tags it got, and those it lost.
+    tags: (Vec<String>, Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +225,31 @@ fn port_of(node: &Node) -> Option<u16> {
     }
 }
 
+/// Add and remove tags; returns those the host got and those it lost.
+fn change_tags(
+    tree: &mut ConnectionTree,
+    id: NodeId,
+    add: &[String],
+    remove: &[String],
+) -> Result<(Vec<String>, Vec<String>)> {
+    let has = tree.effective_tags(id)?;
+    let own = match tree.get(id) {
+        Some(node) => node.tags.clone(),
+        None => return Ok((Vec::new(), Vec::new())),
+    };
+    // One that comes from a folder is there already.
+    let added: Vec<String> = add
+        .iter()
+        .filter(|tag| !has_tag(&has, tag) && !has_tag(remove, tag))
+        .cloned()
+        .collect();
+    let (removed, kept): (Vec<_>, Vec<_>) = own.into_iter().partition(|tag| has_tag(remove, tag));
+    if !added.is_empty() || !removed.is_empty() {
+        tree.set_tags(id, kept.iter().chain(&added))?;
+    }
+    Ok((added, removed))
+}
+
 fn move_all(tree: &mut ConnectionTree, nodes: &[NodeId], to: MoveTo) -> Result<Vec<Place>> {
     let mut places = Vec::new();
     let mut gap = to.index;
@@ -250,17 +284,21 @@ pub fn apply(
     // Sorted, so the protocol comes first: it decides which others fit.
     let fields: BTreeSet<BulkField> = change.fields.iter().copied().collect();
     let mut counts: Vec<(BulkField, usize)> = fields.into_iter().map(|field| (field, 0)).collect();
-    let (mut icons, mut ports, mut own_passwords) = (0, 0, 0);
+    let (mut icons, mut ports, mut own_passwords, mut tagged) = (0, 0, 0, 0);
+    let add_tags = tree.known_tags(&change.add_tags);
     let mut before = Vec::new();
     for &id in &hosts {
         let Some(node) = tree.get(id) else { continue };
-        let old = Before {
+        let mut old = Before {
             id,
             settings: node.settings().clone(),
             icon: node.icon.clone(),
             port: port_of(node),
+            tags: Default::default(),
         };
-        let mut changed = false;
+        old.tags = change_tags(tree, id, &add_tags, &change.remove_tags)?;
+        let mut changed = !old.tags.0.is_empty() || !old.tags.1.is_empty();
+        tagged += usize::from(changed);
         for (field, count) in &mut counts {
             if !field.fits(tree.resolve_settings(id)?.protocol) {
                 continue;
@@ -307,6 +345,7 @@ pub fn apply(
         fields: counts,
         icons,
         ports,
+        tags: tagged,
         own_passwords,
         undo: BulkUndo {
             change: change.clone(),
@@ -325,6 +364,16 @@ impl BulkUndo {
             let Some(node) = tree.get_mut(old.id) else {
                 continue;
             };
+            let (added, removed) = &old.tags;
+            let taken_back: BTreeSet<String> = added.iter().map(|tag| tag_key(tag)).collect();
+            let lost = removed.iter().filter(|tag| !has_tag(&node.tags, tag));
+            let mut tags: Vec<String> = node.tags.iter().chain(lost).cloned().collect();
+            tags.retain(|tag| !taken_back.contains(&tag_key(tag)));
+            tags.sort_by_key(|tag| tag_key(tag));
+            if tags != node.tags {
+                node.tags = tags;
+                restored.insert(old.id);
+            }
             for field in &self.change.fields {
                 if field.same(&self.change.settings, node.settings())
                     && field.copy(&old.settings, node.settings_mut())
@@ -555,6 +604,8 @@ mod tests {
                 parent: Some(s.other),
                 index: None,
             }),
+            add_tags: vec!["ops".into()],
+            remove_tags: Vec::new(),
         };
         let within = to(Some(s.site), Some(3));
         let up = to(Some(s.site), Some(0));
@@ -591,5 +642,32 @@ mod tests {
         let last = s.tree.get(rdp).unwrap();
         assert_eq!(last.parent, Some(s.other));
         assert!(last.settings().username.is_inherit());
+    }
+
+    #[test]
+    fn tags_are_added_removed_and_taken_back() {
+        let mut s = sample();
+        let [ssh1, ssh2, rdp, web] = s.hosts;
+        s.tree.set_tags(s.rack, ["Ceph"]).unwrap();
+        s.tree.set_tags(ssh1, ["old", "x"]).unwrap();
+        let change = BulkChange {
+            add_tags: vec!["ceph".into()],
+            remove_tags: vec!["OLD".into()],
+            ..BulkChange::default()
+        };
+        let out = apply(&mut s.tree, &[s.site, web], &change).unwrap();
+        let own = |tree: &ConnectionTree, id| tree.get(id).unwrap().tags.clone();
+        // rdp has the tag from its folder.
+        assert_eq!((out.tags, out.changed), (3, vec![ssh1, ssh2, web]));
+        assert_eq!(own(&s.tree, ssh1), ["Ceph", "x"]);
+        assert_eq!(own(&s.tree, ssh2), ["Ceph"]);
+        assert!(own(&s.tree, rdp).is_empty());
+
+        // A tag added since then stays.
+        s.tree.set_tags(ssh2, ["Ceph", "new"]).unwrap();
+        assert_eq!(out.undo.apply(&mut s.tree), 3);
+        assert_eq!(own(&s.tree, ssh1), ["old", "x"]);
+        assert_eq!(own(&s.tree, ssh2), ["new"]);
+        assert!(own(&s.tree, web).is_empty());
     }
 }

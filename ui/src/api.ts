@@ -65,6 +65,17 @@ export interface TreeNode {
   color: string | null;
   /** The colour (or "no colour") is set on this node itself. */
   ownColor: boolean;
+  /** Tags, those of the folders above included. */
+  tags: string[];
+  /** Tags set on this node itself. */
+  ownTags: string[];
+}
+
+/** A saved rule that lists the matching hosts, see smartFolder.ts. */
+export interface SmartFolder {
+  id: string;
+  name: string;
+  query: string;
 }
 
 /** Settings that can be changed on several hosts; a password is not one of them. */
@@ -78,6 +89,9 @@ export interface BulkChange {
   port: { port: number | null } | null;
   /** Moves the selected rows themselves; `index` is a gap in the folder's list, `null` appends. */
   move_to: { parent: string | null; index: number | null } | null;
+  add_tags?: string[];
+  /** Tags of a folder stay on its hosts. */
+  remove_tags?: string[];
 }
 
 export interface BulkSummary {
@@ -89,6 +103,8 @@ export interface BulkSummary {
   fields: [BulkField, number][];
   icons: number;
   ports: number;
+  /** Hosts that get or lose a tag. */
+  tags: number;
   /** Hosts with a new user name and a password of their own. */
   ownPasswords: number;
 }
@@ -492,6 +508,10 @@ export interface NodeDetail {
     choices: string[];
   } | null;
   icon: string | null;
+  /** Tags of the node itself. */
+  tags: string[];
+  /** Tags from the folders above. */
+  inheritedTags: string[];
 }
 
 export type PasswordChange = { action: "keep" } | { action: "clear" } | { action: "set"; value: string };
@@ -504,6 +524,8 @@ export interface NodeInput {
   settings: Settings;
   password: PasswordChange;
   icon?: string | null;
+  /** Left out: the tags stay as they are. */
+  tags?: string[];
 }
 
 /** Asked by the SSH server during the login, e.g. for a one-time code. */
@@ -642,6 +664,11 @@ export const api = {
   /** Resolves to null when the host already opens that way. */
   setRdpMode: (id: string, mode: RdpMode) => invoke<Tree | null>("node_set_rdp_mode", { id, mode }),
   setColor: (id: string, color: Inh<string | null>) => invoke<Tree>("node_set_color", { id, color }),
+  /** Replace the tags of the node itself. */
+  setTags: (id: string, tags: string[]) => invoke<Tree>("node_set_tags", { id, tags }),
+  smartFolderList: () => invoke<SmartFolder[]>("smart_folder_list"),
+  smartFolderSave: (folder: SmartFolder) => invoke<SmartFolder[]>("smart_folder_save", { folder }),
+  smartFolderDelete: (id: string) => invoke<SmartFolder[]>("smart_folder_delete", { id }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
   /** Write a UI error to the app log. */

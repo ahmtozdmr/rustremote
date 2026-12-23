@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -17,6 +17,7 @@ import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import PasswordReveal from "./components/PasswordReveal";
 import PortTestDialog from "./components/PortTest";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
+import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
 import { endSplash, setSplashSound } from "./splash";
@@ -34,6 +35,8 @@ import { installEscape, useEscape } from "./escape";
 import { ESC } from "./escapeStack";
 import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { hostCounts, searchNodes } from "./search";
+import { hasTag, knownTags } from "./tags";
+import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, pick, single, type Selection } from "./selection";
 import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
@@ -100,6 +103,8 @@ type Popover = { kind: "main" | "new" | "tabs" | "theme"; anchor: HTMLElement; x
 type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
 const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
+/** Tags offered in a host's menu, the most frequent ones. */
+const MENU_TAGS = 20;
 const NO_COMMANDS: CommandLibrary = { commands: [], groups: [] };
 const DEFAULT_PORT: Partial<Record<Protocol, number>> = { ssh: 22, sftp: 22, rdp: 3389, vnc: 5900 };
 const DISPLAY_PROTOCOLS: Protocol[] = ["rdp", "vnc"];
@@ -223,6 +228,12 @@ export default function App() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [smartMenu, setSmartMenu] = useState<{ view: SmartView; x: number; y: number } | null>(null);
+  const closeSmartMenu = useCallback(() => setSmartMenu(null), []);
+  /** Smart folder being changed; `folder: null` = a new one. */
+  const [smartEdit, setSmartEdit] = useState<{ folder: SmartFolder | null } | null>(null);
+  /** Host or folder whose tags are being changed. */
+  const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
   /** Window asking for a share name. */
   const [shareName, setShareName] = useState<ShareHost | null>(null);
@@ -709,6 +720,8 @@ export default function App() {
     });
   }, []);
   const nodesById = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
+  const tagNames = useMemo(() => knownTags(tree.nodes), [tree]);
+  const smart = useSmartFolders(tree, hostStatus, !!status?.unlocked, setError);
   const panelNames = useMemo(
     () => [...new Set(tree.nodes.flatMap((n) => (n.panel ? [n.panel] : [])))].sort((a, b) => a.localeCompare(b)),
     [tree],
@@ -740,16 +753,16 @@ export default function App() {
       }
     };
     walk(tree.roots);
-    // Favorites and recent hosts show a dot too, even inside collapsed folders.
+    // Favorites, recent hosts and those of open smart folders show a dot too, even inside collapsed folders.
     const seen = new Set(out);
-    for (const id of [...tree.nodes.filter((n) => n.isFavorite).map((n) => n.id), ...recent.map((r) => r.nodeId)]) {
+    for (const id of [...tree.nodes.filter((n) => n.isFavorite).map((n) => n.id), ...recent.map((r) => r.nodeId), ...smart.shownHosts.map((n) => n.id)]) {
       if (!seen.has(id) && byId.get(id)?.host) {
         seen.add(id);
         out.push(id);
       }
     }
     return out;
-  }, [tree, recent]);
+  }, [tree, recent, smart.shownHosts]);
   /**
    * Check these hosts now. `showChecking`: grey dots until the answer comes,
    * for a check the user asked for.
@@ -1325,9 +1338,46 @@ export default function App() {
     };
   }
 
-  async function openAll(folder: TreeNode) {
-    const nodes = connectionsIn(folder);
-    const ok = await ask(t("app.open_all_confirm", { n: nodes.length, name: folder.name }), {
+  /** "Tags" with its submenu: a click adds or removes a known tag. */
+  function tagItem(node: TreeNode): MenuItem {
+    const set = (tags: string[]) => () => void api.setTags(node.id, tags).then(setTree).catch((err) => setError(errorText(err)));
+    const known = tagNames.slice(0, MENU_TAGS).map((tag): MenuItem => {
+      const own = hasTag(node.ownTags, tag);
+      return {
+        label: tag,
+        checked: hasTag(node.tags, tag),
+        // Comes from a folder above.
+        disabled: !own && hasTag(node.tags, tag),
+        run: set(own ? node.ownTags.filter((other) => !hasTag([tag], other)) : [...node.ownTags, tag]),
+      };
+    });
+    return {
+      label: t("tags.label"),
+      run: () => undefined,
+      submenu: [...known, ...(known.length > 0 ? ["separator" as const] : []), { label: t("tags.edit"), run: () => setTagsOf(node) }],
+    };
+  }
+
+  function smartMenuItems({ folder, hosts }: SmartView): (MenuItem | "separator")[] {
+    const remove = async () => {
+      if (!(await confirmDelete(t("smart.delete_confirm", { name: folder.name })))) return;
+      api.smartFolderDelete(folder.id).then(smart.setList).catch((err) => setError(errorText(err)));
+    };
+    return [
+      { label: t("menu.open_all"), disabled: hosts.length === 0, run: () => void openAll(hosts, folder.name) },
+      {
+        label: t("smart.select_all"),
+        disabled: hosts.length === 0,
+        run: () => setSelection(hosts.length > 1 ? { id: hosts[0]!.id, picked: new Set(hosts.map((h) => h.id)), anchor: null } : single(hosts[0]!.id)),
+      },
+      "separator",
+      { label: t("menu.edit"), run: () => setSmartEdit({ folder }) },
+      { label: t("menu.delete"), danger: true, run: () => void remove() },
+    ];
+  }
+
+  async function openAll(nodes: TreeNode[], name: string) {
+    const ok = await ask(t("app.open_all_confirm", { n: nodes.length, name }), {
       title: "RustRemote",
       kind: "info",
       okLabel: t("menu.open_all"),
@@ -1415,13 +1465,14 @@ export default function App() {
       }
       items.push("separator");
     } else {
-      items.push({ label: t("menu.open_all"), disabled: connectionsIn(node).length === 0, run: () => void openAll(node) }, "separator");
+      items.push({ label: t("menu.open_all"), disabled: connectionsIn(node).length === 0, run: () => void openAll(connectionsIn(node), node.name) }, "separator");
     }
     items.push(
       { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
       { label: t("menu.rename"), run: () => setRenaming(node.id) },
       { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
       colorItem(node),
+      tagItem(node),
     );
     if (!node.isFolder) {
       items.push(
@@ -1453,14 +1504,17 @@ export default function App() {
     setShareLogin(null);
     setPopover(null);
     setTabMenu(null);
+    setSmartMenu(null);
+    setSmartEdit(null);
+    setTagsOf(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
-  const menuOpen = !!(menu || tabMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const menuOpen = !!(menu || tabMenu || smartMenu || popover);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || smartEdit || tagsOf || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab, Ctrl+Shift+S SFTP panel.
@@ -1526,6 +1580,7 @@ export default function App() {
       ["quick", t("palette.quick"), () => setOverlay("quick")],
       ["new-conn", t("palette.new_conn"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: false })],
       ["new-folder", t("palette.new_folder"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: true })],
+      ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ["commands", t("palette.commands"), () => showCommands()],
       ["import", t("palette.import"), () => setOverlay("import")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
@@ -1541,6 +1596,7 @@ export default function App() {
     const create: MenuItem[] = [
       { label: t("palette.new_conn"), run: newConnection },
       { label: t("palette.new_folder"), run: newFolder },
+      { label: t("smart.new"), run: () => setSmartEdit({ folder: null }) },
     ];
     switch (kind) {
       case "new":
@@ -1655,6 +1711,9 @@ export default function App() {
           recent={recent}
           onToggleFavorite={toggleFavorite}
           onReveal={revealInTree}
+          smart={smart.views}
+          onSmartToggle={smart.setFolderOpen}
+          onSmartContextMenu={(view, x, y) => setSmartMenu({ view, x, y })}
           flash={treeFlash}
         />
         <HostSearch
@@ -1688,6 +1747,7 @@ export default function App() {
                 target={panelTarget}
                 folders={folderOptions}
                 panels={panelNames}
+                knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
                 shortcutsEnabled={!editor && !overlay && !bulkOpen && !edited}
@@ -1953,6 +2013,7 @@ export default function App() {
         <NodeEditor
           target={editor}
           panels={panelNames}
+          knownTags={tagNames}
           onClose={() => setEditor(null)}
           onSaved={(next, id) => {
             setTree(next);
@@ -1997,6 +2058,20 @@ export default function App() {
         </ContextMenu>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.node)} onClose={closeMenu} />}
+      {smartMenu && <ContextMenu x={smartMenu.x} y={smartMenu.y} items={smartMenuItems(smartMenu.view)} onClose={closeSmartMenu} />}
+      {smartEdit && (
+        <SmartFolderDialog
+          tree={tree}
+          tags={tagNames}
+          folder={smartEdit.folder}
+          onSaved={(list, id) => {
+            smart.setList(list);
+            if (!smartEdit.folder) smart.setFolderOpen(id, true);
+          }}
+          onClose={() => setSmartEdit(null)}
+        />
+      )}
+      {tagsOf && <TagDialog node={tagsOf} tags={tagNames} onSaved={setTree} onClose={() => setTagsOf(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
@@ -2024,7 +2099,11 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog tree={tree} onClose={() => setOverlay(null)} onImported={setTree} />}
+      {overlay === "import" && <ImportDialog tree={tree} onClose={() => setOverlay(null)} onImported={(next) => {
+        setTree(next);
+        // A backup brings its smart folders.
+        void smart.reload();
+      }} />}
       {overlay === "palette" && <CommandPalette items={paletteItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
     </div>
   );

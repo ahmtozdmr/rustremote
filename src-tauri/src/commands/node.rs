@@ -52,6 +52,10 @@ pub struct NodeDetail {
     pub login: Option<LoginInfo>,
     /// Explicit icon name (`None` = protocol default).
     pub icon: Option<String>,
+    /// Tags set on the node itself.
+    pub tags: Vec<String>,
+    /// Tags it has from the folders above.
+    pub inherited_tags: Vec<String>,
 }
 
 /// Effective login shown in the editor; never contains the password.
@@ -137,6 +141,9 @@ pub struct NodeInput {
     /// Icon name; empty or unknown means protocol default.
     #[serde(default)]
     pub icon: Option<String>,
+    /// Tags of the node itself; `None` leaves them as they are.
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
 }
 
 /// Result of creating a node.
@@ -256,6 +263,8 @@ fn node_detail(vault: &Vault, id: NodeId) -> AppResult<NodeDetail> {
         has_own_password: own_ref(node.settings()).is_some(),
         login: login_info(vault, &tree, id)?,
         icon: node.icon.clone(),
+        tags: node.tags.clone(),
+        inherited_tags: tree.inherited_tags(id)?,
     })
 }
 
@@ -284,6 +293,11 @@ pub async fn node_template(
             has_own_password: false,
             login: None,
             icon: None,
+            tags: Vec::new(),
+            inherited_tags: match parent {
+                Some(parent) => tree.effective_tags(parent)?,
+                None => Vec::new(),
+            },
         })
     })
     .await
@@ -330,6 +344,7 @@ pub async fn node_create(
         if let Some(node) = tree.get_mut(id) {
             node.icon = input.icon.as_deref().and_then(normalize_icon);
         }
+        tree.set_tags(id, input.tags.unwrap_or_default())?;
         vault.save_tree(&tree)?;
         Ok(Created {
             id: id.to_string(),
@@ -380,6 +395,9 @@ fn update_node(vault: &mut Vault, id: NodeId, input: NodeInput) -> AppResult<Con
             conn.description = Some(input.description.clone()).filter(|d| !d.trim().is_empty());
             conn.settings = settings;
         }
+    }
+    if let Some(tags) = input.tags {
+        tree.set_tags(id, tags)?;
     }
     vault.save_tree(&tree)?;
     Ok(tree)
@@ -580,6 +598,7 @@ mod tests {
                     settings: detail.settings,
                     password,
                     icon: None,
+                    tags: None,
                 },
             )
         };

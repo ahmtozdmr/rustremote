@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use rustremote_core::command::OldSnippet;
 use rustremote_core::settings::{CredentialRef, Settings};
-use rustremote_core::{AppSettings, DeviceLogin, DomainCredential};
+use rustremote_core::tags::tag_key;
+use rustremote_core::{AppSettings, DeviceLogin, DomainCredential, SmartFolder};
 use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
@@ -35,6 +36,14 @@ const PASSWORDLESS_FLAG: &str = "vault.passwordless";
 
 /// `app_kv` key of the domain login list (names and users, never passwords).
 const DOMAIN_CREDENTIALS_KV: &str = "domain_credentials";
+
+/// `app_kv` key of the tags by node id. They are not a column of `nodes`: this
+/// needs no new schema version, and a version that knows no tags leaves them
+/// alone when it saves the tree.
+const NODE_TAGS_KV: &str = "node_tags";
+
+/// `app_kv` key of the smart folders.
+const SMART_FOLDERS_KV: &str = "smart_folders";
 
 /// Credential holding the password of a domain login.
 pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
@@ -395,12 +404,14 @@ impl Vault {
 
     /// Collect the tree and every credential it references for a backup.
     pub fn backup_payload(&self) -> Result<crate::backup::BackupPayload> {
-        self.payload_of(
+        let mut payload = self.payload_of(
             self.load_tree()?,
             self.domain_credentials()?,
             self.device_logins()?,
             self.command_library()?,
-        )
+        )?;
+        payload.smart_folders = self.smart_folders()?;
+        Ok(payload)
     }
 
     /// A backup of just these parts, with the passwords that belong to them.
@@ -452,6 +463,7 @@ impl Vault {
             domain_credentials,
             device_logins,
             commands,
+            smart_folders: Vec::new(),
         })
     }
 
@@ -599,6 +611,12 @@ impl Vault {
                 }
             }
         }
+        let tags: BTreeMap<NodeId, &Vec<String>> = tree
+            .nodes()
+            .filter(|node| !node.tags.is_empty())
+            .map(|node| (node.id, &node.tags))
+            .collect();
+        self.set_value(NODE_TAGS_KV, &serde_json::to_string(&tags)?)?;
         // Deleted hosts leave the recent list.
         tx.execute(
             "DELETE FROM recent_connections WHERE node_id NOT IN (SELECT id FROM nodes)",
@@ -637,6 +655,10 @@ impl Vault {
             ))
         })?;
 
+        let mut tags: BTreeMap<NodeId, Vec<String>> = match self.get_value(NODE_TAGS_KV)? {
+            Some(json) => serde_json::from_str(&json)?,
+            None => BTreeMap::new(),
+        };
         let mut nodes_by_id: BTreeMap<NodeId, Node> = BTreeMap::new();
         let mut child_order: BTreeMap<Option<NodeId>, Vec<NodeId>> = BTreeMap::new();
 
@@ -678,6 +700,7 @@ impl Vault {
                     kind,
                     icon,
                     is_favorite,
+                    tags: tags.remove(&id).unwrap_or_default(),
                 },
             );
         }
@@ -755,6 +778,20 @@ impl Vault {
             refs.push(CredentialRef(row?));
         }
         Ok(refs)
+    }
+
+    /// Smart folders in alphabetical order.
+    pub fn smart_folders(&self) -> Result<Vec<SmartFolder>> {
+        Ok(match self.get_value(SMART_FOLDERS_KV)? {
+            Some(json) => serde_json::from_str(&json)?,
+            None => Vec::new(),
+        })
+    }
+
+    /// Store the whole list of smart folders.
+    pub fn set_smart_folders(&self, mut list: Vec<SmartFolder>) -> Result<()> {
+        list.sort_by_cached_key(|folder| (tag_key(&folder.name), folder.id));
+        self.set_value(SMART_FOLDERS_KV, &serde_json::to_string(&list)?)
     }
 
     /// Domain logins in the order they were added, without their passwords.
@@ -1362,6 +1399,59 @@ mod tests {
         );
         assert!(vault.delete_credential(&ref_a).expect("delete first"));
         assert!(!vault.delete_credential(&ref_a).expect("delete second"));
+    }
+
+    #[test]
+    fn tags_are_stored_beside_the_nodes() {
+        let mut vault = unlocked_test_vault();
+        let mut tree = ConnectionTree::new();
+        let folder = tree.add_folder(None, "site").expect("folder");
+        let host = tree
+            .add_connection(Some(folder), "a", ConnData::default())
+            .expect("host");
+        let gone = tree
+            .add_connection(None, "b", ConnData::default())
+            .expect("host");
+        tree.set_tags(folder, ["Ankara"]).expect("tags");
+        tree.set_tags(host, ["proxmox"]).expect("tags");
+        tree.set_tags(gone, ["x"]).expect("tags");
+        vault.save_tree(&tree).expect("save");
+        assert_eq!(vault.load_tree().expect("load"), tree);
+
+        // What 0.2.4 does when it saves the tree: the rows are written anew.
+        vault
+            .conn
+            .execute_batch(
+                "CREATE TEMP TABLE old AS SELECT * FROM nodes; DELETE FROM nodes; \
+                 INSERT INTO nodes SELECT * FROM old WHERE name <> 'b';",
+            )
+            .expect("old version");
+        let mut loaded = vault.load_tree().expect("load");
+        assert_eq!(
+            loaded.effective_tags(host).expect("tags"),
+            ["Ankara", "proxmox"]
+        );
+        loaded.set_tags(host, [""; 0]).expect("clear");
+        vault.save_tree(&loaded).expect("save");
+        let stored = vault.get_value(super::NODE_TAGS_KV).expect("kv");
+        assert_eq!(stored, Some(format!("{{\"{folder}\":[\"Ankara\"]}}")));
+    }
+
+    #[test]
+    fn smart_folders_are_sorted_and_part_of_a_backup() {
+        let vault = unlocked_test_vault();
+        assert!(vault.smart_folders().expect("none").is_empty());
+        let folder = |name: &str| rustremote_core::SmartFolder {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            query: "ssh".into(),
+        };
+        vault
+            .set_smart_folders(vec![folder("web"), folder("Ceph")])
+            .expect("save");
+        let payload = vault.backup_payload().expect("payload");
+        let names: Vec<_> = payload.smart_folders.iter().map(|f| &f.name).collect();
+        assert_eq!(names, ["Ceph", "web"]);
     }
 
     #[test]

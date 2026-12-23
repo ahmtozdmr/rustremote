@@ -27,6 +27,7 @@ const DRAW = {
       <path d="M16 16l4.5 4.5" />
     </>
   ),
+  filter: <path d="M4 5h16l-6.2 7.3v5.4l-3.6 1.8v-7.2z" />,
   refresh: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" />,
   collapse: <path d="M7 4l5 5 5-5M7 20l5-5 5 5" />,
   expand: <path d="M7 9l5-5 5 5M7 15l5 5 5-5" />,
