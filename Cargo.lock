@@ -4875,6 +4875,7 @@ dependencies = [
  "rustremote-proto-rdp",
  "rustremote-proto-ssh",
  "rustremote-proto-vnc",
+ "rustremote-proxmox",
  "rustremote-storage",
  "serde",
  "serde_json",
@@ -4974,6 +4975,23 @@ dependencies = [
  "tokio",
  "tracing",
  "vnc-rs",
+ "zeroize",
+]
+
+[[package]]
+name = "rustremote-proxmox"
+version = "0.2.4"
+dependencies = [
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "rustremote-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
  "zeroize",
 ]
 

@@ -607,7 +607,68 @@ async function cancellable<T>(signal: AbortSignal, run: (transferId: string) => 
   }
 }
 
+/** A stored login for a Proxmox address; without an id it is the one of the SSH host. */
+export interface ProxmoxLogins {
+  logins: { id: string | null; username: string; token: boolean }[];
+  /** The vault has a master password, so a login can be saved. */
+  protected: boolean;
+}
+
+export type ProxmoxLoginChoice = { kind: "device"; id: string } | { kind: "host" } | { kind: "typed"; username: string; secret: string; save: boolean };
+
+export interface ProxmoxUpdate {
+  from: string;
+  to: string;
+}
+
+/** A node or guest of Proxmox and how it stands to the tree. */
+export interface ProxmoxRow {
+  key: string;
+  kind: "node" | "vm" | "container";
+  name: string;
+  node: string;
+  vmid: number | null;
+  running: boolean;
+  windows: boolean;
+  os: string;
+  addresses: string[];
+  noAddress: "stopped" | "no_agent" | "denied" | "unknown" | null;
+  tags: string[];
+  status: "new" | "deleted" | "exists" | "same" | "changed";
+  id: string | null;
+  path: string | null;
+  rename: ProxmoxUpdate | null;
+  readdress: ProxmoxUpdate | null;
+}
+
+export interface ProxmoxInventory {
+  id: string;
+  name: string;
+  rows: ProxmoxRow[];
+  gone: { id: string; path: string }[];
+  templates: number;
+  folder: string | null;
+}
+
+export interface ProxmoxSelection {
+  target: { folder: string } | { new: string };
+  /** Name of the folder for the guests. */
+  guests: string;
+  add: { key: string; host: string }[];
+  rename: string[];
+  readdress: string[];
+  tags: boolean;
+}
+
 export const api = {
+  proxmoxLogins: (address: string) => invoke<ProxmoxLogins>("proxmox_logins", { address }),
+  proxmoxFetch: (request: { address: string; login: ProxmoxLoginChoice; trust: string | null }, onProgress: (p: { done: number; total: number }) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => {
+      const channel = new Channel<{ done: number; total: number }>();
+      channel.onmessage = onProgress;
+      return invoke<ProxmoxInventory>("proxmox_fetch", { request, transferId, onProgress: channel });
+    }),
+  proxmoxApply: (id: string, selection: ProxmoxSelection) => invoke<{ tree: Tree; added: number; updated: number }>("proxmox_apply", { id, selection }),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   vaultCreate: (password: string) => invoke<VaultStatus>("vault_create", { password }),
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
@@ -840,6 +901,12 @@ const ERROR_TEXT: Record<string, string> = {
   device_taken: "error.device_taken",
   file_changed: "error.file_changed",
   management_address: "error.management_address",
+  proxmox_login: "error.proxmox_login",
+  proxmox_second_factor: "error.proxmox_second_factor",
+  proxmox_denied: "error.proxmox_denied",
+  proxmox_not: "error.proxmox_not",
+  proxmox_no_folder: "error.proxmox_no_folder",
+  proxmox_unreachable: "error.proxmox_unreachable",
   invalid_ports: "error.invalid_ports",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
@@ -872,7 +939,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^file_incomplete$/;
+const DETAILED = /^smb_(?!bad_)|^file_incomplete$|^proxmox_(not|unreachable)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

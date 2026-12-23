@@ -5,6 +5,7 @@ use rustremote_core::device_passwords::DeviceLoginError;
 use rustremote_core::domain_credentials::DomainEntryError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
+use rustremote_proxmox::ProxmoxError;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -46,6 +47,29 @@ pub enum AppError {
         /// Presented SHA-256 fingerprint.
         fingerprint: String,
     },
+    /// A web server with a certificate nobody vouches for: the user must confirm it.
+    #[error("unknown certificate of {host}:{port}")]
+    CertificateUnknown {
+        /// Host name.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// Presented SHA-256 fingerprint.
+        fingerprint: String,
+    },
+    /// The certificate is another one than the user has accepted before.
+    #[error("CERTIFICATE CHANGED for {host}:{port}")]
+    CertificateChanged {
+        /// Host name.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// Presented SHA-256 fingerprint.
+        fingerprint: String,
+    },
+    /// The Proxmox VE API could not be read.
+    #[error(transparent)]
+    Proxmox(#[from] ProxmoxError),
     /// mRemoteNG import failure.
     #[error(transparent)]
     Import(#[from] rustremote_importer::ImportError),
@@ -160,6 +184,21 @@ impl AppError {
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
             Self::HostKeyUnknown { .. } => "host_key_unknown",
             Self::HostKeyChanged { .. } => "host_key_changed",
+            Self::CertificateUnknown { .. } => "certificate_unknown",
+            Self::CertificateChanged { .. } => "certificate_changed",
+            Self::Proxmox(err) => match err {
+                ProxmoxError::BadAddress => "device_bad_address",
+                ProxmoxError::LoginRefused => "proxmox_login",
+                ProxmoxError::SecondFactor => "proxmox_second_factor",
+                ProxmoxError::Denied => "proxmox_denied",
+                ProxmoxError::NotProxmox(_) => "proxmox_not",
+                ProxmoxError::NoFolder => "proxmox_no_folder",
+                ProxmoxError::Cancelled => "cancelled",
+                ProxmoxError::UntrustedCertificate { .. } | ProxmoxError::Unreachable(_) => {
+                    "proxmox_unreachable"
+                }
+                ProxmoxError::Tree(_) => "core",
+            },
             Self::VaultClosed => "vault_closed",
             Self::SessionNotFound => "session_not_found",
             Self::PasswordRequired => "password_required",
@@ -232,6 +271,16 @@ impl Serialize for AppError {
                 fingerprint,
             }
             | Self::HostKeyChanged {
+                host,
+                port,
+                fingerprint,
+            }
+            | Self::CertificateUnknown {
+                host,
+                port,
+                fingerprint,
+            }
+            | Self::CertificateChanged {
                 host,
                 port,
                 fingerprint,

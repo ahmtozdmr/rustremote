@@ -32,6 +32,7 @@ rustremote-proto-rdp = { workspace = true }
 rustremote-proto-ssh = { workspace = true }
 rustremote-proto-vnc = { workspace = true }
 rustremote-importer = { workspace = true }
+rustremote-proxmox = { workspace = true }
 rustremote-storage = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }

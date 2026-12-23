@@ -113,6 +113,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 <summary><b>Araçlar</b></summary>
 
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
+- Yönetim sayfaları: bir SSH hostuna sağ tıklayıp Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate veya Palo Alto sayfasını ya da yazdığınız bir adresi sekmede açın. Seçim hatırlanır, bütün bir klasöre de verilebilir. Giriş için cihaz şifrelerindeki web satırı kullanılır; hostun kendi adresindeki sayfada SSH girişi de kullanılabilir.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta (SSH hostları dışında) veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir ve silinebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
@@ -136,6 +137,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 
 - mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme. Her şey ya da alt klasörleriyle tek bir klasör dışa aktarılabilir.
+- Proxmox'tan içe aktarma: cluster'daki sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Salt okunur bir API anahtarı (`PVEAuditor` rolü) yeterlidir. Sanal makinelerin adresleri QEMU misafir ajanından gelir.
 - Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
@@ -166,6 +168,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 | **VNC** | Sunucunun kendi girişi. | Oturumun kendisi çoğunlukla şifreli değildir. Güvendiğiniz ağda veya VPN üzerinden kullanın. |
 | **Web** | Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır, sayfalar uygulamaya komut veremez. | Self-signed sertifika kabulü bağlantı başına sizin seçiminizdir. Otomatik giriş yalnızca bağlantının kendi adresindeki sayfaları doldurur. Gömülü sekmelerde SmartScreen kapalıdır. |
 | **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır. |
+| **Proxmox içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. | İlk seferde parmak izini karşılaştırın. Şifre yerine salt okunur bir API anahtarı kullanın. |
 
 `mstsc.exe` modunda giriş bilgisi Windows'un `cmdkey` aracıyla, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra silinir. Şifre bir an için bu aracın komut satırında yer alır.
 
@@ -289,6 +292,7 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `crates/proto-ssh` | SSH ve SFTP |
 | `crates/proto-rdp` | Gömülü RDP, Windows RDP bileşeni (`mstscax`) ve `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
+| `crates/proxmox` | Proxmox VE envanterini okuma ve ağaçla karşılaştırma |
 | `src-tauri` | Tauri kabuğu ve IPC komutları |
 | `ui` | React ve TypeScript arayüzü |
 

@@ -113,6 +113,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <summary><b>Tools</b></summary>
 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
+- Management pages: right-click an SSH host to open its Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate or Palo Alto page, or an address of your own, in a tab. The choice is remembered and can be set for a whole folder. The login is the web entry of the device passwords; a page on the host's own address can also use the SSH login.
 - Shares in File Explorer (Windows): right-click a host (except SSH hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Broadcast: send a command or your typing to several SSH tabs.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined and deleted. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
@@ -136,6 +137,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
 - CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders.
+- Proxmox import: reads the nodes, virtual machines and containers of a cluster, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A read-only API token (role `PVEAuditor`) is enough. Addresses of virtual machines come from the QEMU guest agent.
 - Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
@@ -166,6 +168,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 | **VNC** | The login of the server. | The session itself is usually not encrypted. Use it on trusted networks or through a VPN. |
 | **Web** | Certificates are verified. Each site has its own browser profile, and pages cannot call the app. | Accepting self-signed certificates is a choice per connection. Automatic login fills in only pages of the connection's own address. SmartScreen is off in embedded tabs. |
 | **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings. |
+| **Proxmox import** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. | Compare the fingerprint the first time. Prefer a read-only API token to a password. |
 
 For the `mstsc.exe` mode the login is placed in Windows Credential Manager with the Windows tool `cmdkey` while the session runs and removed afterwards. For a moment the password is on the command line of that tool.
 
@@ -289,6 +292,7 @@ Errors are written to `logs\app.log` in the data directory (up to 5 MB, two olde
 | `crates/proto-ssh` | SSH and SFTP |
 | `crates/proto-rdp` | Embedded RDP, the Windows RDP control (`mstscax`) and `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
+| `crates/proxmox` | Reading the Proxmox VE inventory and comparing it with the tree |
 | `src-tauri` | Tauri shell and IPC commands |
 | `ui` | React and TypeScript interface |
 

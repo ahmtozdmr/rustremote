@@ -38,6 +38,7 @@ import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHea
 import { hostCounts, searchNodes } from "./search";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
 import ManagementDialog from "./components/ManagementDialog";
+import ProxmoxImport from "./components/ProxmoxImport";
 import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, pick, single, type Selection } from "./selection";
@@ -252,6 +253,8 @@ export default function App() {
   const [smartEdit, setSmartEdit] = useState<{ folder: SmartFolder | null } | null>(null);
   /** SSH host whose management page gets an address of its own. */
   const [pageOf, setPageOf] = useState<TreeNode | null>(null);
+  /** The Proxmox import is open, with this address to start with. */
+  const [proxmoxAt, setProxmoxAt] = useState<string | null>(null);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
@@ -1455,6 +1458,7 @@ export default function App() {
       rest.push("separator", { label: t("management.forget"), run: forget });
     }
     items.push({ label: t("management.menu"), run: () => undefined, submenu: rest });
+    if (likely === "proxmox") items.push({ label: t("proxmox.menu"), run: () => setProxmoxAt(node.host) });
     return items;
   }
 
@@ -1667,6 +1671,7 @@ export default function App() {
     setSmartEdit(null);
     setTagsOf(null);
     setPageOf(null);
+    setProxmoxAt(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
 
@@ -1674,7 +1679,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || smartEdit || tagsOf || pageOf || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || smartEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1765,6 +1770,7 @@ export default function App() {
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ["commands", t("palette.commands"), () => showCommands()],
       ["import", t("palette.import"), () => setOverlay("import")],
+      ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
       ["lock", t("palette.lock"), lock],
     ];
@@ -1788,6 +1794,7 @@ export default function App() {
           ...create,
           "separator",
           { label: t("menu.import_export"), run: () => setOverlay("import") },
+          { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
@@ -2327,6 +2334,7 @@ export default function App() {
           onClose={() => setPageOf(null)}
         />
       )}
+      {proxmoxAt !== null && <ProxmoxImport address={proxmoxAt} tree={tree} onImported={setTree} onClose={() => setProxmoxAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
