@@ -176,6 +176,8 @@ const dict: Dict = {
   "settings.section.terminal": "Terminal",
   "settings.show_hidden": "Show hidden files",
   "settings.show_hidden.hint": "Names starting with a dot",
+  "settings.single_instance": "Only one RustRemote at a time",
+  "settings.single_instance.hint": "Starting RustRemote while it is open brings the open window to the front instead of opening a second copy",
   "settings.system_default": "System default",
   "settings.theme": "Theme",
   "settings.title": "Settings",

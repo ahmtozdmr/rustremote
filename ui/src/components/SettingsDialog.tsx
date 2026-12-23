@@ -348,6 +348,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.restore")} hint={t("settings.restore.hint")}>
                   <Check checked={draft.general.restore_sessions} onChange={(v) => patch("general", { restore_sessions: v })} />
                 </Row>
+                <Row label={t("settings.single_instance")} hint={t("settings.single_instance.hint")}>
+                  <Check checked={draft.general.single_instance} onChange={(v) => patch("general", { single_instance: v })} />
+                </Row>
                 <Row label={t("settings.confirm_close")} hint={t("settings.confirm_close.hint")}>
                   <Check checked={draft.general.confirm_on_close} onChange={(v) => patch("general", { confirm_on_close: v })} />
                 </Row>

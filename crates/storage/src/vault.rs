@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use rustremote_core::command::OldSnippet;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::{AppSettings, DeviceLogin, DomainCredential};
@@ -468,6 +468,16 @@ impl Vault {
             Some(json) => serde_json::from_str::<AppSettings>(&json)?.normalized(),
             None => AppSettings::default(),
         })
+    }
+
+    /// Application preferences of the vault file at `path`, read without
+    /// creating, migrating or changing it. Defaults when there is no file.
+    pub fn peek_app_settings(path: &Path) -> Result<AppSettings> {
+        if !path.exists() {
+            return Ok(AppSettings::default());
+        }
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self { conn, key: None }.load_app_settings()
     }
 
     /// Persist application preferences (normalized first); returns what was stored.
@@ -1665,6 +1675,27 @@ mod tests {
         let loaded = vault.load_app_settings().unwrap();
         assert_eq!(loaded.general.theme, "light");
         assert_eq!(loaded.terminal.scrollback, 5000);
+    }
+
+    #[test]
+    fn app_settings_can_be_read_beside_an_open_vault() {
+        let dir = std::env::temp_dir().join(format!("rustremote-peek-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v.db");
+        assert_eq!(
+            Vault::peek_app_settings(&path).unwrap(),
+            rustremote_core::AppSettings::default()
+        );
+        assert!(!path.exists());
+
+        let vault = Vault::open(&path).unwrap();
+        let mut settings = rustremote_core::AppSettings::default();
+        settings.general.single_instance = false;
+        let stored = vault.save_app_settings(settings).unwrap();
+        assert_eq!(Vault::peek_app_settings(&path).unwrap(), stored);
+        drop(vault);
+        assert_eq!(Vault::peek_app_settings(&path).unwrap(), stored);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Telnet was removed from the app; vaults written before still hold it.

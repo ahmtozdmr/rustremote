@@ -176,6 +176,8 @@ const dict: Dict = {
   "settings.section.terminal": "Terminal",
   "settings.show_hidden": "Gizli dosyaları göster",
   "settings.show_hidden.hint": "Nokta ile başlayanlar",
+  "settings.single_instance": "Aynı anda tek RustRemote",
+  "settings.single_instance.hint": "RustRemote açıkken yeniden başlatılırsa ikinci kopya açılmaz, açık pencere öne gelir",
   "settings.system_default": "Sistem varsayılanı",
   "settings.theme": "Tema",
   "settings.title": "Ayarlar",
