@@ -118,6 +118,11 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             <span className="truncate text-slate-300">{tab.title}</span>
             {address !== tab.title && <span className="truncate text-slate-500">{address}</span>}
           </span>
+          {latency && (
+            <span className={`shrink-0 tabular-nums ${latencyColor(latency)}`} title={t("status.latency")}>
+              {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
+            </span>
+          )}
           <span className="shrink-0 rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
           {tab.status === "connected" && tab.connectedAt !== null && <Duration since={tab.connectedAt} />}
           {tab.protocol === "rdp" && tab.resolution && (
@@ -128,11 +133,6 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
         </>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-3">
-        {latency && (
-          <span className={`tabular-nums ${latencyColor(latency)}`} title={t("status.latency")}>
-            {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
-          </span>
-        )}
         {ssh && tab?.status === "connected" && tab.weakCrypto.length > 0 && (
           <span className="text-amber-400" title={t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") })}>
             {t("status.weak_crypto")}
