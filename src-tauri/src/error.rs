@@ -140,6 +140,8 @@ impl AppError {
                 "rdp_standard_security"
             }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Cancelled) => "cancelled",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::LoginCancelled) => "login_cancelled",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::LoginExpired) => "login_expired",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AlreadyExists) => "sftp_exists",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::PermissionDenied) => "sftp_denied",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::InvalidFileName) => "invalid_file_name",

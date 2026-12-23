@@ -101,6 +101,15 @@ impl TreeDto {
     }
 }
 
+/// One question of an SSH server during the login.
+#[derive(Debug, Clone, Serialize)]
+pub struct LoginPromptDto {
+    /// What the server asks.
+    pub text: String,
+    /// The answer must not be shown while it is typed.
+    pub hidden: bool,
+}
+
 /// Terminal output event streamed to the UI over a Tauri channel.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -126,6 +135,17 @@ pub enum TerminalEventDto {
     ServerId {
         /// Identification line, printable ASCII only.
         id: String,
+    },
+    /// The SSH server asks something during the login; `terminal_answer` replies.
+    LoginQuestion {
+        /// Identifies the question.
+        id: String,
+        /// Title given by the server, may be empty.
+        title: String,
+        /// Explanation given by the server, may be empty.
+        text: String,
+        /// What to ask for, in this order.
+        prompts: Vec<LoginPromptDto>,
     },
     /// The server only offers outdated encryption (sent before any output).
     WeakCrypto {

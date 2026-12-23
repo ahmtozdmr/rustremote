@@ -8,13 +8,16 @@ use rustremote_core::app_settings::LoggingSettings;
 use rustremote_core::protocol::{SftpAccess, SshAuthMethod};
 use rustremote_core::Protocol;
 use rustremote_proto_ssh::{
-    HostKeyPolicy, ProtoSshError, SshConnectConfig, SshCredentials, SshSession, TerminalEvent,
+    HostKeyPolicy, LoginQuestions, ProtoSshError, SshConnectConfig, SshCredentials, SshSession,
+    TerminalEvent,
 };
 use tauri::ipc::Channel;
 use tauri::State;
+use tokio::sync::mpsc;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
-use crate::dto::TerminalEventDto;
+use crate::dto::{LoginPromptDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
 use crate::state::{parse_session, with_vault, AppState, SessionEntry};
@@ -116,9 +119,13 @@ fn accept_host_key(
 /// Connect, pinning the key of a new host first if the settings allow it. The
 /// refused first attempt ends before authentication, so no credential is sent
 /// to a key that is not pinned.
-async fn connect_ssh(config: SshConnectConfig, state: &AppState) -> AppResult<SshSession> {
+async fn connect_ssh(
+    config: SshConnectConfig,
+    questions: LoginQuestions,
+    state: &AppState,
+) -> AppResult<SshSession> {
     let mut retry = config.clone();
-    match SshSession::connect(config).await {
+    match SshSession::connect_asking(config, Some(questions.clone())).await {
         Err(ProtoSshError::HostKeyRejected { fingerprint, .. }) => {
             let (host, port, key) = (retry.host.clone(), retry.port, fingerprint.clone());
             with_vault(state.vault_slot(), move |vault| {
@@ -126,10 +133,68 @@ async fn connect_ssh(config: SshConnectConfig, state: &AppState) -> AppResult<Ss
             })
             .await?;
             retry.host_key_policy = HostKeyPolicy::PinnedSha256(fingerprint);
-            Ok(SshSession::connect(retry).await?)
+            Ok(SshSession::connect_asking(retry, Some(questions)).await?)
         }
         other => Ok(other?),
     }
+}
+
+/// [`connect_ssh`], passing what the server asks during the login on to the tab.
+async fn connect_and_ask(
+    config: SshConnectConfig,
+    on_event: &Channel<TerminalEventDto>,
+    state: &AppState,
+) -> AppResult<SshSession> {
+    let (tx, mut questions) = mpsc::channel(1);
+    let connect = connect_ssh(config, tx, state);
+    tokio::pin!(connect);
+    let mut waiting = None;
+    let result = loop {
+        tokio::select! {
+            result = &mut connect => break result,
+            Some(question) = questions.recv() => {
+                let id = Uuid::new_v4();
+                let event = TerminalEventDto::LoginQuestion {
+                    id: id.to_string(),
+                    title: question.title.clone(),
+                    text: question.text.clone(),
+                    prompts: question
+                        .prompts
+                        .iter()
+                        .map(|p| LoginPromptDto { text: p.text.clone(), hidden: p.hidden })
+                        .collect(),
+                };
+                // Without a tab to answer the question is dropped, which cancels.
+                if on_event.send(event).is_ok() {
+                    state.add_question(id, question.into_answer());
+                    waiting = Some(id);
+                }
+            }
+        }
+    };
+    // The server may have hung up in the meantime.
+    if let Some(id) = waiting {
+        state.take_question(id);
+    }
+    result
+}
+
+/// Answer a question of the server during the login, one text per prompt.
+/// `None` cancels the login. Nothing of it is stored.
+#[tauri::command]
+pub fn terminal_answer(
+    id: String,
+    answers: Option<Vec<String>>,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let id = parse_session(&id)?;
+    let answers: Option<Vec<_>> = answers.map(|a| a.into_iter().map(Zeroizing::new).collect());
+    let sender = state.take_question(id);
+    if let (Some(sender), Some(answers)) = (sender, answers) {
+        // The login has ended already: its own error says why.
+        let _ = sender.send(answers);
+    }
+    Ok(())
 }
 
 /// Connect a terminal tab for a connection node.
@@ -166,7 +231,7 @@ pub async fn terminal_open(
     match plan {
         Plan::Ssh { config, sftp } => {
             let host = config.host.clone();
-            let session = Arc::new(connect_ssh(config, &state).await?);
+            let session = Arc::new(connect_and_ask(config, &on_event, &state).await?);
             let (terminal, mut events) =
                 session.open_terminal("xterm-256color", cols, rows).await?;
             if !session.weak_algorithms().is_empty() {

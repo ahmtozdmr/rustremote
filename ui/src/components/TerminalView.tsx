@@ -7,9 +7,10 @@ import { t } from "../i18n";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
 import CopyButton from "./CopyButton";
+import LoginQuestions from "./LoginQuestions";
 import PasswordPrompt from "./PasswordPrompt";
 import TerminalSearch from "./TerminalSearch";
-import { api, errorText, isAppError, missingLogin, type AppError, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
+import { api, errorText, isAppError, missingLogin, type AppError, type LoginQuestion, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
 
 export type TabStatus = "connecting" | "connected" | "closed" | "error";
 
@@ -104,6 +105,8 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
   const [failure, setFailure] = useState<string | null>(null);
   const [hostKey, setHostKey] = useState<AppError | null>(null);
   const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
+  /** What the server asks while the login is running. */
+  const [question, setQuestion] = useState<LoginQuestion | null>(null);
   /** Typed at the prompt and not stored; kept until the connection is up or has failed. */
   const oneTimeLogin = useRef<TypedLogin | null>(null);
 
@@ -220,6 +223,7 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
     let sessionId: string | null = null;
     /** The shell has ended: input and size changes would only fail. */
     let ended = false;
+    let asked: string | null = null;
     callbacks.current.onStatus("connecting");
     setConnecting(true);
     setFailure(null);
@@ -231,6 +235,10 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
         } else if (event.type === "serverId") {
           if (!disposed) callbacks.current.onServerId?.(event.id);
+        } else if (event.type === "loginQuestion") {
+          asked = event.id;
+          if (disposed) void api.terminalAnswer(event.id, null);
+          else setQuestion(event);
         } else if (event.type === "weakCrypto") {
           term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
           if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
@@ -254,6 +262,7 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
           return;
         }
         sessionId = id;
+        setQuestion(null);
         oneTimeLogin.current = null;
         setConnecting(false);
         callbacks.current.onSession(id);
@@ -265,6 +274,7 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
       .catch((err) => {
         if (disposed) return;
         setConnecting(false);
+        setQuestion(null);
         const missing = missingLogin(err);
         if (isAppError(err) && (err.code === "host_key_unknown" || err.code === "host_key_changed")) {
           term.writeln(`\x1b[33m${t("hostkey.waiting")}\x1b[0m`);
@@ -321,6 +331,9 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
       }
       setSearch(null);
       setLink(null);
+      setQuestion(null);
+      // A closed tab cancels its login; an answered question is gone already.
+      if (asked && !sessionId) void api.terminalAnswer(asked, null).catch(() => undefined);
       termRef.current = null;
       highlighterRef.current = null;
       highlighter.dispose();
@@ -440,6 +453,18 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
               oneTimeLogin.current = oneTime;
               setAskLogin(null);
               setAttempt((a) => a + 1);
+            }}
+          />
+        </div>
+      )}
+      {question && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <LoginQuestions
+            key={question.id}
+            question={question}
+            onAnswer={(answers) => {
+              setQuestion(null);
+              void api.terminalAnswer(question.id, answers).catch((err) => onWarning?.(errorText(err)));
             }}
           />
         </div>

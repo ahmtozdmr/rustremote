@@ -425,12 +425,22 @@ export interface NodeInput {
   icon?: string | null;
 }
 
+/** Asked by the SSH server during the login, e.g. for a one-time code. */
+export interface LoginQuestion {
+  id: string;
+  /** Texts of the server; may be empty. */
+  title: string;
+  text: string;
+  prompts: { text: string; hidden: boolean }[];
+}
+
 export type TerminalEvent =
   | { type: "data"; bytes: number[] }
   | { type: "exit"; code: number }
   | { type: "closed" }
   | { type: "sftpSupport"; supported: boolean }
   | { type: "serverId"; id: string }
+  | ({ type: "loginQuestion" } & LoginQuestion)
   | { type: "weakCrypto"; algorithms: string[] }
   | { type: "logStarted"; path: string }
   | { type: "logError"; error: string };
@@ -605,6 +615,8 @@ export const api = {
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
   autoBackupNow: (dir: string | null) => invoke<BackupRun>("auto_backup_now", { dir }),
+  /** One answer per prompt; null cancels the login. */
+  terminalAnswer: (id: string, answers: string[] | null) => invoke<void>("terminal_answer", { id, answers }),
   /** Open an http/https link from a terminal in the default browser. */
   linkOpen: (url: string) => invoke<void>("link_open", { url }),
   commandList: () => invoke<CommandLibrary>("command_list"),
@@ -697,6 +709,11 @@ const ERROR_TEXT: Record<string, string> = {
   smb_not_found: "error.smb_not_found",
   smb_smb1: "error.smb_smb1",
   smb_other: "error.smb_other",
+  command_empty: "error.command_empty",
+  command_too_long: "error.command_too_long",
+  command_control: "error.command_control",
+  login_cancelled: "error.login_cancelled",
+  login_expired: "error.login_expired",
 };
 
 /** Errors whose message has details worth showing: path, Windows error code. */

@@ -5,6 +5,7 @@
 pub mod error;
 pub mod health;
 pub mod log;
+pub mod login;
 pub mod reconnect;
 pub mod sftp;
 pub mod ssh;
@@ -12,6 +13,7 @@ pub mod ssh;
 pub use error::{ProtoSshError, Result};
 pub use health::{probe_node, probe_tcp_port};
 pub use log::AnsiStripper;
+pub use login::{LoginPrompt, LoginQuestion, LoginQuestions};
 pub use reconnect::ReconnectState;
 pub use sftp::{CancelFlag, RemoteEntry, SftpClient, TransferProgress};
 pub use ssh::{

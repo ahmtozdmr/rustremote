@@ -119,6 +119,7 @@ pub fn run() {
             commands::tree::tree_rename,
             commands::tree::tree_move,
             commands::tree::tree_remove,
+            commands::terminal::terminal_answer,
             commands::terminal::terminal_open,
             commands::terminal::ssh_trust_host,
             commands::terminal::terminal_write,

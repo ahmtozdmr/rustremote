@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::{decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey};
-use russh::{cipher, kex, AlgorithmKind, ChannelId, ChannelMsg, Disconnect, Preferred};
+use russh::{cipher, kex, AlgorithmKind, ChannelId, ChannelMsg, Disconnect, MethodKind, Preferred};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::error::{ProtoSshError, Result};
+use crate::login::{self, LoginQuestions};
 use crate::sftp::SftpClient;
 
 /// Credentials used to authenticate an SSH2 session.
@@ -306,8 +307,18 @@ impl fmt::Debug for SshSession {
 }
 
 impl SshSession {
-    /// Connect and authenticate against an SSH2 server.
+    /// Connect and authenticate against an SSH2 server. A login that needs more
+    /// than the credentials in `config` fails.
     pub async fn connect(config: SshConnectConfig) -> Result<Self> {
+        Self::connect_asking(config, None).await
+    }
+
+    /// Like [`SshSession::connect`]; what the server asks during the login and the
+    /// credentials do not answer goes to `questions`.
+    pub async fn connect_asking(
+        config: SshConnectConfig,
+        questions: Option<LoginQuestions>,
+    ) -> Result<Self> {
         if config.host.trim().is_empty() {
             return Err(ProtoSshError::InvalidConfig("host must not be empty"));
         }
@@ -389,8 +400,31 @@ impl SshSession {
             }
         };
 
-        if !matches!(auth_result, AuthResult::Success) {
-            return Err(ProtoSshError::AuthFailed("server rejected credentials"));
+        if let AuthResult::Failure {
+            remaining_methods,
+            partial_success,
+        } = auth_result
+        {
+            let password = match &config.credentials {
+                // Accepted as the first of two steps: not given out again.
+                SshCredentials::Password(password) if !partial_success => Some(password),
+                _ => None,
+            };
+            // A rejected password is not tried a second time on another way.
+            let not_tried =
+                password.is_some() && !remaining_methods.contains(&MethodKind::Password);
+            if !remaining_methods.contains(&MethodKind::KeyboardInteractive)
+                || !(partial_success || not_tried)
+            {
+                return Err(ProtoSshError::AuthFailed("server rejected credentials"));
+            }
+            login::keyboard_interactive(
+                &mut handle,
+                &config.username,
+                password,
+                questions.as_ref(),
+            )
+            .await?;
         }
 
         tracing::debug!(host = %config.host, port = config.port, "ssh session authenticated");

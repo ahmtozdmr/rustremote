@@ -60,6 +60,14 @@ pub enum ProtoSshError {
     #[error("transfer cancelled")]
     Cancelled,
 
+    /// The person did not answer a question of the server.
+    #[error("login cancelled")]
+    LoginCancelled,
+
+    /// The server hung up while it was waiting for an answer.
+    #[error("the server closed the connection while waiting for an answer")]
+    LoginExpired,
+
     /// Underlying session is no longer connected.
     #[error("session disconnected")]
     Disconnected,

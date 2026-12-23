@@ -7,8 +7,9 @@ use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_vnc::VncSession;
 use rustremote_storage::Vault;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{oneshot, Mutex as AsyncMutex};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::commands::native_rdp::NativeTabs;
 use crate::commands::web::WebTabs;
@@ -71,7 +72,11 @@ pub struct AppState {
     web_tabs: AsyncMutex<WebTabs>,
     native_tabs: AsyncMutex<NativeTabs>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
+    questions: Mutex<HashMap<Uuid, AnswerSender>>,
 }
+
+/// Where the answers to the questions of an SSH login go.
+pub type AnswerSender = oneshot::Sender<Vec<Zeroizing<String>>>;
 
 /// A running SFTP transfer; dropping it forgets the transfer's id.
 pub struct RunningTransfer<'a> {
@@ -134,6 +139,22 @@ impl AppState {
             .entry(id)
             .or_default()
             .cancel();
+    }
+
+    /// Keep the way back for a question of a login until the person has answered.
+    pub fn add_question(&self, id: Uuid, answer: AnswerSender) {
+        self.lock_questions().insert(id, answer);
+    }
+
+    /// The question is answered, cancelled or no longer waited for.
+    pub fn take_question(&self, id: Uuid) -> Option<AnswerSender> {
+        self.lock_questions().remove(&id)
+    }
+
+    fn lock_questions(&self) -> MutexGuard<'_, HashMap<Uuid, AnswerSender>> {
+        self.questions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Async session registry.

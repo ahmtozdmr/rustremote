@@ -830,6 +830,12 @@ const dict: Dict = {
   "shortcut.terminal_search": "Search in the terminal",
   "shortcut.key.ctrl_click": "Ctrl + click",
   "shortcut.terminal_link": "Open a web address shown in the terminal",
+  "question.title": "The server asks",
+  "question.info": "Asked by the server during the login, for example for a one-time code. Your answer goes to the server only and is not stored.",
+  "question.answer": "Answer {n}",
+  "question.send": "Send",
+  "error.login_cancelled": "Login cancelled.",
+  "error.login_expired": "The server closed the connection because it got no answer in time.",
 };
 
 export default dict;

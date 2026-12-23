@@ -830,6 +830,12 @@ const dict: Dict = {
   "shortcut.terminal_search": "Terminalde ara",
   "shortcut.key.ctrl_click": "Ctrl + tık",
   "shortcut.terminal_link": "Terminalde görünen web adresini aç",
+  "question.title": "Sunucu soruyor",
+  "question.info": "Giriş sırasında sunucunun sorduğu soru, örneğin tek kullanımlık kod. Yanıtınız yalnızca sunucuya gider, kaydedilmez.",
+  "question.answer": "Yanıt {n}",
+  "question.send": "Gönder",
+  "error.login_cancelled": "Giriş iptal edildi.",
+  "error.login_expired": "Sunucu zamanında yanıt alamadığı için bağlantıyı kapattı.",
 };
 
 export default dict;
