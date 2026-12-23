@@ -59,9 +59,13 @@ Import addresses, users and passwords from Excel or CSV once, and every host wit
 
 ### Files next to the terminal
 
-The SFTP panel opens over the same SSH session, so there is no second login. Drag files or folders in, create, rename and delete, and follow every transfer with speed and remaining time.
+The SFTP panel opens over the same SSH session, so there is no second login. Open it with the **SFTP** button at the bottom right or `Ctrl+Shift+S`. Drag files or folders in, create, rename and delete, and follow every transfer with speed and remaining time.
 
 [![SFTP panel next to the SSH terminal of the same server](docs/readme/sftp.png)](docs/readme/sftp.png)
+
+Text and configuration files can be edited without downloading them: right-click a file and choose **Edit**. If the file changed on the server in the meantime, you are asked before anything is overwritten.
+
+[![Configuration file of the server open in the editor](docs/readme/editor.png)](docs/readme/editor.png)
 
 ### Windows shares in File Explorer
 
@@ -77,7 +81,7 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 
 ### Find a host in two keys
 
-`Ctrl+K` searches connections and commands. The dots show which hosts are reachable.
+`Ctrl+K` searches connections and commands. The dots show which hosts are reachable: green is online, amber means the device is on but its service does not answer, red means no reply.
 
 [![Command palette listing hosts with their protocol, address and status](docs/readme/search.png)](docs/readme/search.png)
 
@@ -92,19 +96,22 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <details>
 <summary><b>Organization and search</b></summary>
 
-- Connection tree with folders: drag and drop, favorites, recent connections, online/offline dots.
+- Connection tree with folders: drag and drop, favorites, recent connections.
+- Online dots: green for online, amber when the device is on but the port of its service is closed or silent, red for no reply or an unknown name. A closed folder shows how many of its hosts are online.
+- Colours: right-click a folder or host and choose **Colour**. Hosts take the colour of their folder, and their tabs show it.
 - Settings inherited from folders: user name, password, protocol and protocol options.
 - The search box below the tree shows the chosen host in its folder; `Ctrl+K` opens the command palette from anywhere.
-- Host counts in the tree, on folders and in the status bar.
-- Tabs grouped by panel or folder; reconnecting and closing several tabs from the tab menu.
+- Host counts in the tree and on folders.
+- Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
 - Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.
 - Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts. The Properties panel shows which login will be used.
 - Device passwords: import `IP, host name, user, password` rows from Excel or CSV. A host without a password of its own uses the row with exactly its address; if there are several users you choose, passwords are never tried one after another. The whole list is encrypted, including addresses and users, and needs a master password.
+- Default login: one login for every host without one of its own. When you change it, the app lists the hosts and folders that store the old password themselves and updates those you tick.
 - Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.
-- Status bar: connection time, TCP latency, RDP resolution, SFTP support.
+- Status bar: TCP latency, connection time, RDP resolution and the SFTP button.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
 
 </details>
@@ -114,6 +121,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Shares in File Explorer (Windows): right-click a host (except SSH hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
+- Text editor for files on the server: line numbers, find and replace, `Ctrl+S` to save, LF or CRLF line endings. UTF-8 text up to 2 MB. If the login may not write the file, nothing changes on the server, your edits stay open and saving with `sudo` is offered.
 - Broadcast: send a command or your typing to several SSH tabs.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
@@ -139,6 +147,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
+- A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sound can be turned off under Settings > General.
 - Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
 
 </details>
@@ -232,6 +241,7 @@ A forgotten master password cannot be recovered. Create a recovery code (Setting
 | `F2` | Edit the selected item |
 | `Ctrl+Shift+W` | Close the active tab |
 | `Ctrl+Shift+F` | Search in the terminal |
+| `Ctrl+Shift+S` | Open or close the SFTP panel |
 | `Ctrl+C` | Copy the selected text in the terminal; without a selection it interrupts the running command (`Ctrl+Shift+C` only copies) |
 | `Ctrl+V`, `Ctrl+Shift+V`, right click | Paste into the terminal |
 | `Ctrl` `+` / `-` / `0`, `Ctrl`+wheel | Terminal font size |
@@ -245,6 +255,8 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - In embedded RDP, files copied on the remote computer are downloaded right away; the limit is 4 GB per copy.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`. Once the embedded one connects, the app keeps using it for that host.
 - Login with an SSH agent is not supported.
+- Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
+- SFTP folders can be uploaded by dragging them in, but not downloaded as a whole. The editor cannot save with `sudo`.
 - Tabs cannot be split side by side.
 
 ## Under the hood
