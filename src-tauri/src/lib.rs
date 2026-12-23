@@ -22,6 +22,7 @@ mod portable;
 mod secret_clipboard;
 mod session_log;
 mod shell;
+mod single_instance;
 #[cfg(windows)]
 mod smb;
 mod state;
@@ -54,12 +55,14 @@ pub fn run() {
     let own_dir = store_dir.or(portable_dir);
     let requested =
         log_filter_from_env(["RUSTREMOTE_LOG", "RUST_LOG"].map(|name| std::env::var(name).ok()));
-    app_log::init(
-        own_dir
-            .clone()
-            .or_else(|| app_log::default_data_dir(&context.config().identifier)),
-        requested.as_deref(),
-    );
+    let data_dir = own_dir
+        .clone()
+        .or_else(|| app_log::default_data_dir(&context.config().identifier));
+    app_log::init(data_dir.clone(), requested.as_deref());
+    if data_dir.is_some_and(|dir| !single_instance::claim(&dir)) {
+        tracing::info!("RustRemote is already open, its window was brought to the front");
+        return;
+    }
     tracing::info!(
         "RustRemote {} started ({}{})",
         context.package_info().version,
@@ -81,6 +84,7 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             auto_backup::spawn(app.handle().clone());
+            single_instance::listen(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

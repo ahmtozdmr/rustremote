@@ -138,6 +138,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders.
 - Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
+- One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
 - Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
 
 </details>

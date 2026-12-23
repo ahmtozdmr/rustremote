@@ -43,6 +43,9 @@ pub struct GeneralSettings {
     /// Look for a newer release shortly after the start (at most once a day).
     #[serde(default = "default_true")]
     pub check_updates_on_startup: bool,
+    /// A second start with the same data brings the open window to the front.
+    #[serde(default = "default_true")]
+    pub single_instance: bool,
 }
 
 fn default_true() -> bool {
@@ -60,6 +63,7 @@ impl Default for GeneralSettings {
             host_status_interval_secs: 60,
             language: None,
             check_updates_on_startup: true,
+            single_instance: true,
         }
     }
 }
