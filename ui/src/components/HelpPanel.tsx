@@ -15,6 +15,7 @@ const SHORTCUTS: [string, string][] = [
   ["shortcut.key.ctrl_shift_click", "shortcut.select_rows"],
   ["Ctrl+Shift+W", "shortcut.close_tab"],
   ["Ctrl+Shift+F", "shortcut.terminal_search"],
+  ["Ctrl+Shift+S", "shortcut.sftp"],
   ["Ctrl+C", "shortcut.terminal_copy"],
   ["Ctrl+V", "shortcut.terminal_paste"],
   ["shortcut.key.shift_drag", "shortcut.terminal_select"],

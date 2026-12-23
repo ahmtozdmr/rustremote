@@ -20,6 +20,8 @@ export interface StatusBarTab {
   resolution: { w: number; h: number } | null;
   /** Null until the server was checked. */
   sftp: boolean | null;
+  /** Whether the SFTP panel is open; null when the tab cannot show one. */
+  sftpOpen: boolean | null;
   /** Outdated SSH algorithms in use; empty for an up-to-date server. */
   weakCrypto: string[];
 }
@@ -35,6 +37,8 @@ interface Props {
   /** Newer version to announce. */
   update: string | null;
   onUpdate: () => void;
+  /** Open or close the SFTP panel of the active tab. */
+  onSftp: () => void;
 }
 
 type Latency = { online: boolean; latencyMs: number | null };
@@ -103,7 +107,7 @@ function latencyColor(l: Latency): string {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, hosts, update, onUpdate }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, hosts, update, onUpdate, onSftp }: Props) {
   useLang();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
@@ -136,9 +140,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, host
             {t("status.weak_crypto")}
           </span>
         )}
-        {ssh && tab?.status === "connected" && tab.sftp !== null && (
-          <span className={tab.sftp ? "text-teal-300" : "text-slate-500"}>{t(tab.sftp ? "status.sftp_yes" : "status.sftp_no")}</span>
-        )}
+        {ssh && tab?.status === "connected" && tab.sftp === false && <span className="text-slate-500">{t("status.sftp_no")}</span>}
         {broadcast !== null && <span className="font-semibold text-red-400">{t("status.broadcast", { n: broadcast })}</span>}
         <span className="tabular-nums" title={hosts.checked > 0 ? t("status.hosts_checked", { n: hosts.checked, total: hosts.total }) : undefined}>
           {hosts.checked > 0 ? t("status.hosts_online", { n: hosts.online, total: hosts.total }) : t("status.hosts", { n: hosts.total })}
@@ -148,6 +150,19 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, host
         {update && (
           <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={t("update.badge", { version: update })} onClick={onUpdate}>
             ↑ v{update}
+          </button>
+        )}
+        {tab && tab.sftpOpen !== null && (
+          <button
+            type="button"
+            aria-pressed={tab.sftpOpen}
+            className={`rounded border px-2 text-[10px] font-bold leading-4 ${
+              tab.sftpOpen ? "border-teal-800 bg-teal-800 text-teal-200" : "border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-teal-300"
+            }`}
+            title={`${t(tab.sftpOpen ? "tabmenu.sftp_close" : "tabmenu.sftp_open")} (Ctrl+Shift+S)`}
+            onClick={onSftp}
+          >
+            SFTP
           </button>
         )}
       </span>

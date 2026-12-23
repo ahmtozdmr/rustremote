@@ -193,7 +193,6 @@ const dict: Dict = {
   "tabs.close_group": "Gruptaki tüm sekmeleri kapat",
   "tabs.collapse": "daralt",
   "tabs.expand": "genişlet",
-  "tabs.sftp_panel": "SFTP paneli",
   "theme.dark": "Koyu Slate",
   "theme.dracula": "Dracula",
   "theme.gruvbox_dark": "Gruvbox Dark",
@@ -451,7 +450,6 @@ const dict: Dict = {
   "status.resolution": "Uzak masaüstü çözünürlüğü",
   "status.latency": "TCP bağlantı gecikmesi; pencere odaktayken 10 saniyede bir ölçülür",
   "status.no_reply": "yanıt yok",
-  "status.sftp_yes": "SFTP destekleniyor",
   "status.sftp_no": "SFTP yok",
   "status.broadcast": "Çoklu komut: {n} hedef",
   "status.tabs": "Sekme: {n}",
@@ -460,7 +458,8 @@ const dict: Dict = {
   "menu.open_all": "Tümünü Aç",
   "tabmenu.reconnect": "Yeniden Bağlan",
   "tabmenu.mstsc": "Harici mstsc.exe ile Aç",
-  "tabmenu.sftp": "SFTP Aç",
+  "tabmenu.sftp_open": "SFTP Panelini Aç",
+  "tabmenu.sftp_close": "SFTP Panelini Kapat",
   "tabmenu.close": "Kapat",
   "tabmenu.close_others": "Diğerlerini Kapat",
   "tabmenu.close_right": "Sağdakileri Kapat",
@@ -521,7 +520,7 @@ const dict: Dict = {
   "help.single_tab.title": "Host başına tek sekme",
   "help.single_tab.text": "Açık bir hosta yeniden tıklamak mevcut sekmesine geçer; kopan bağlantı aynı sekmede yeniden kurulur. İkinci bir SSH kabuğu için hosta sağ tıklayıp \"Yeni sekmede aç\" seçin.",
   "help.sftp.title": "SSH yanında SFTP",
-  "help.sftp.text": "SSH oturumu açılınca sunucunun SFTP desteği kendiliğinden denenir; varsa sekmede SFTP düğmesi çıkar. Dosyaları Explorer'dan panele sürükleyebilirsiniz.",
+  "help.sftp.text": "SSH oturumu açılınca sunucunun SFTP desteği kendiliğinden denenir; varsa alttaki durum çubuğunun sağındaki SFTP düğmesi, sekmenin sağ tık menüsü ve Ctrl+Shift+S paneli açıp kapatır. Dosyaları Explorer'dan panele sürükleyebilirsiniz.",
   "help.port_test.title": "TCP Port Testi",
   "help.port_test.text": "Hosta sağ tıklayıp \"Port Testi\" seçin veya Araçlar panelini kullanın. 22, 443, 8000-8010 gibi portlar yazılabilir. \"Kapalı\" sunucunun reddettiğini, zaman aşımı ise genellikle bir güvenlik duvarının engellediğini gösterir.",
   "help.old_windows.title": "Windows 7 / Server 2012",
@@ -884,6 +883,7 @@ const dict: Dict = {
   "settings.store": "Microsoft Store",
   "update.store": "Yeni sürümler Microsoft Store üzerinden gelir.",
   "backup.store_warning": "Uygulama kaldırılınca kasa ve bu klasördeki yedekler de silinir. Uygulamanın dışında, örneğin Belgeler altında bir klasör seçin.",
+  "shortcut.sftp": "Etkin SSH sekmesinin SFTP panelini aç veya kapat",
 };
 
 export default dict;

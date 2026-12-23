@@ -193,7 +193,6 @@ const dict: Dict = {
   "tabs.close_group": "Close all tabs in the group",
   "tabs.collapse": "collapse",
   "tabs.expand": "expand",
-  "tabs.sftp_panel": "SFTP panel",
   "theme.dark": "Dark Slate",
   "theme.dracula": "Dracula",
   "theme.gruvbox_dark": "Gruvbox Dark",
@@ -451,7 +450,6 @@ const dict: Dict = {
   "status.resolution": "Remote desktop size",
   "status.latency": "TCP connect time, measured every 10 seconds while the window is focused",
   "status.no_reply": "no reply",
-  "status.sftp_yes": "SFTP available",
   "status.sftp_no": "No SFTP",
   "status.broadcast": "Broadcast: {n} targets",
   "status.tabs": "Tabs: {n}",
@@ -460,7 +458,8 @@ const dict: Dict = {
   "menu.open_all": "Open all",
   "tabmenu.reconnect": "Reconnect",
   "tabmenu.mstsc": "Open in mstsc.exe",
-  "tabmenu.sftp": "Open SFTP",
+  "tabmenu.sftp_open": "Open SFTP panel",
+  "tabmenu.sftp_close": "Close SFTP panel",
   "tabmenu.close": "Close",
   "tabmenu.close_others": "Close others",
   "tabmenu.close_right": "Close tabs to the right",
@@ -521,7 +520,7 @@ const dict: Dict = {
   "help.single_tab.title": "One tab per host",
   "help.single_tab.text": "Opening a host again shows its open tab; a dropped connection reconnects in the same tab. For a second SSH shell, right-click the host and choose Open in a new tab.",
   "help.sftp.title": "SFTP next to SSH",
-  "help.sftp.text": "After an SSH login the app checks whether the server offers SFTP. If it does, an SFTP button appears on the tab. You can drop files from Explorer into the panel.",
+  "help.sftp.text": "After an SSH login the app checks whether the server offers SFTP. If it does, the SFTP button at the right of the status bar, the tab's right-click menu and Ctrl+Shift+S open and close the panel. You can drop files from Explorer into the panel.",
   "help.port_test.title": "TCP port test",
   "help.port_test.text": "Right-click a host and choose Port test, or use the Tools panel. Enter ports such as 22, 443, 8000-8010. Closed means the server refused; timeout usually means a firewall drops the traffic.",
   "help.old_windows.title": "Windows 7 / Server 2012",
@@ -884,6 +883,7 @@ const dict: Dict = {
   "settings.store": "Microsoft Store",
   "update.store": "New versions come through the Microsoft Store.",
   "backup.store_warning": "Uninstalling the app also deletes the vault and the backups in this folder. Choose a folder outside the app, e.g. in Documents.",
+  "shortcut.sftp": "Open or close the SFTP panel of the active SSH tab",
 };
 
 export default dict;

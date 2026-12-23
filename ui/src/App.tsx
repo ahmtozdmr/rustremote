@@ -162,6 +162,16 @@ function servicePort(host: string, port: number | null, protocol: Protocol): { h
   }
 }
 
+/** The tab can show the SFTP panel: the server offers SFTP on a session of this tab. */
+function hasSftp(tab: Tab): boolean {
+  return TERMINAL_PROTOCOLS.includes(tab.protocol) && !!tab.sessionId && tab.sftpSupported === true;
+}
+
+/** The SFTP panel is on screen; `sftpOpen` alone may still wait for the server's answer. */
+function sftpShown(tab: Tab): boolean {
+  return tab.sftpOpen && hasSftp(tab);
+}
+
 /** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
 function isTyping(): boolean {
   const el = document.activeElement as HTMLElement | null;
@@ -915,6 +925,7 @@ export default function App() {
       connectedAt,
       resolution,
       sftp: sftpSupported,
+      sftpOpen: hasSftp(active) ? active.sftpOpen : null,
       weakCrypto,
     };
   }, [active, nodesById]);
@@ -1285,11 +1296,12 @@ export default function App() {
     items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
     if (tab.protocol === "ssh" || tab.protocol === "sftp") {
       items.push({
-        label: t("tabmenu.sftp"),
-        disabled: !tab.sftpSupported || !tab.sessionId,
+        label: t(sftpShown(tab) ? "tabmenu.sftp_close" : "tabmenu.sftp_open"),
+        hint: tab.key === activeTab ? "Ctrl+Shift+S" : undefined,
+        disabled: !hasSftp(tab),
         run: () => {
-          patchTab(tab.key, { sftpOpen: true });
           setActiveTab(tab.key);
+          void toggleSftp(tab);
         },
       });
       items.push({
@@ -1382,7 +1394,11 @@ export default function App() {
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
 
-  // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab.
+  // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
+  // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
+  const covered = !!(overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
+
+  // Global shortcuts: Ctrl+K palette, Ctrl+Shift+Q quick connect, F2 edit, Ctrl+Shift+W close tab, Ctrl+Shift+S SFTP panel.
   useEffect(() => {
     if (!status?.unlocked) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1410,11 +1426,16 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "w" && activeTab) {
         e.preventDefault();
         closeTab(activeTab);
+      } else if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "s" && active && TERMINAL_PROTOCOLS.includes(active.protocol)) {
+        // Kept from the terminal in every case: as Ctrl+S it would freeze the remote screen (XOFF).
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat && !covered && hasSftp(active)) void toggleSftp(active);
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal]);
+  }, [status?.unlocked, selected, picked, bulkOpen, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered]);
 
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
@@ -1479,9 +1500,6 @@ export default function App() {
   if (!status.unlocked)
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
-  // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
-  // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  const covered = !!(overlay || updateOpen || editor || bulkOpen || portTest || shareName || shareLogin || reveal || menu || tabMenu || popover || searchOpen || dragging);
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -1629,7 +1647,7 @@ export default function App() {
           {sidebarOpen && narrowSidebar && historyButtons}
           <TabBar
             activeTab={activeTab}
-            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${g.tabs.map((tb) => `${tb.key}${tb.title}${tb.sftpSupported}${tb.status}${!!tb.logPath}`)}`).join() + settings.general.tab_show_protocol}
+            layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${g.tabs.map((tb) => `${tb.key}${tb.title}${tb.status}${!!tb.logPath}`)}`).join() + settings.general.tab_show_protocol}
             listOpen={popover?.kind === "tabs"}
             onList={(anchor) => togglePopover("tabs", anchor)}
           >
@@ -1685,20 +1703,6 @@ export default function App() {
                         <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
                       )}
                       <span className="max-w-40 truncate">{tab.title}</span>
-                      {tab.sftpSupported && (
-                        <button
-                          type="button"
-                          className={`rounded px-1 text-[10px] font-bold ${tab.sftpOpen ? "bg-teal-800 text-teal-200" : "text-slate-500 hover:text-teal-300"}`}
-                          title={t("tabs.sftp_panel")}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void toggleSftp(tab);
-                            setActiveTab(tab.key);
-                          }}
-                        >
-                          SFTP
-                        </button>
-                      )}
                       {TERMINAL_PROTOCOLS.includes(tab.protocol) && tab.sessionId && tab.status === "connected" && (
                         <button
                           type="button"
@@ -1841,7 +1845,7 @@ export default function App() {
                   />
                 )}
               </div>
-              {tab.sftpOpen && tab.sessionId && tab.sftpSupported && (
+              {tab.sessionId && sftpShown(tab) && (
                 <SftpPanel tabKey={tab.key} sessionId={tab.sessionId} prefs={sftpPrefs} onClose={() => void toggleSftp(tab)} />
               )}
             </div>
@@ -1863,6 +1867,7 @@ export default function App() {
         hosts={hostTotals}
         update={update && !update.dismissed ? update.latestVersion : null}
         onUpdate={() => setUpdateOpen(true)}
+        onSftp={() => active && void toggleSftp(active)}
       />
 
       {editor && (
