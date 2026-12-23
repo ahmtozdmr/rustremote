@@ -19,7 +19,7 @@ import PortTestDialog from "./components/PortTest";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
-import { endSplash } from "./splash";
+import { endSplash, setSplashSound } from "./splash";
 import { applyTheme, resolveTerminalTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
@@ -381,6 +381,10 @@ export default function App() {
       .catch((err) => setError(errorText(err)))
       .finally(endSplash);
   }, []);
+
+  useEffect(() => {
+    if (settingsLoaded) setSplashSound(settings.general.startup_sound);
+  }, [settingsLoaded, settings.general.startup_sound]);
 
   // Ask before closing the window while sessions are open.
   useEffect(() => {

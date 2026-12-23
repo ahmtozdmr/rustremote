@@ -117,6 +117,8 @@ export interface AppSettings {
     check_updates_on_startup: boolean;
     /** A second start brings the open window to the front. Read by Rust at startup. */
     single_instance: boolean;
+    /** Fluorescent sound of the start-up sign. */
+    startup_sound: boolean;
   };
   terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean };
   sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
@@ -143,6 +145,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     language: null,
     check_updates_on_startup: true,
     single_instance: true,
+    startup_sound: true,
   },
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true },
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
