@@ -61,6 +61,11 @@ interface Transfer {
 
 let transferSeq = 0;
 
+/** Until the size is known and nothing has arrived there is nothing to count. */
+function progressText({ progress: { transferred, total }, rate }: Transfer): string {
+  return total === null && transferred === 0 ? t("sftp.preparing") : transferText(transferred, total, rate);
+}
+
 
 function baseName(path: string) {
   return path.split(/[\\/]/).pop() ?? path;
@@ -425,7 +430,7 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
         {!loading && cwd && shown.length === 0 && <p className="p-3 text-xs text-slate-500">{t("sftp.empty")}</p>}
       </div>
       {transfers.length > 0 && (
-        <div className="space-y-1 border-t border-slate-800 p-2">
+        <div className="max-h-[40%] shrink-0 space-y-1 overflow-y-auto border-t border-slate-800 p-2">
           {transfers.map((item) => {
             const pct = percent(item.progress.transferred, item.progress.total);
             return (
@@ -436,6 +441,17 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
                     <span className={`ml-2 shrink-0 ${item.error ? "text-red-400" : "text-slate-400"}`}>
                       {item.error ? t("sftp.failed") : item.cancelled ? t("sftp.cancelled") : `${formatSize(item.progress.transferred)} \u00b7 ${t("sftp.done")}`}
                     </span>
+                  )}
+                  {item.error && (
+                    <button
+                      type="button"
+                      className="ml-2 shrink-0 rounded px-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
+                      title={t("common.close")}
+                      aria-label={t("common.close")}
+                      onClick={() => setTransfers((prev) => prev.filter((other) => other.id !== item.id))}
+                    >
+                      ×
+                    </button>
                   )}
                   {!item.done && (
                     <button
@@ -450,11 +466,11 @@ export default function SftpPanel({ tabKey, sessionId, prefs, savedFile, onEdit,
                     </button>
                   )}
                 </div>
-                {!item.done && <p className="truncate tabular-nums text-slate-400">{item.stopping ? t("sftp.stopping") : transferText(item.progress.transferred, item.progress.total, item.rate)}</p>}
+                {!item.done && <p className="truncate tabular-nums text-slate-400">{item.stopping ? t("sftp.stopping") : progressText(item)}</p>}
                 <div className="mt-0.5 h-1 rounded bg-slate-800">
                   <div
                     className={`h-1 rounded ${item.error ? "bg-red-500" : item.cancelled ? "bg-slate-600" : "bg-teal-500"}`}
-                    style={{ width: `${item.done && !item.cancelled ? 100 : (pct ?? 30)}%` }}
+                    style={{ width: `${item.done && !item.cancelled ? 100 : (pct ?? (item.progress.transferred > 0 ? 30 : 0))}%` }}
                   />
                 </div>
                 {item.error && <p className="select-text text-red-400">{item.error}</p>}

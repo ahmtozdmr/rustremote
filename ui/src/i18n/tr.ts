@@ -366,6 +366,7 @@ const dict: Dict = {
   "sftp.overwrite": "Üzerine yaz",
   "sftp.skip": "Atla",
   "sftp.no_folder_upload": "Klasör yükleme henüz desteklenmiyor",
+  "sftp.preparing": "Hazırlanıyor...",
   "sftp.up": "Üst klasör",
   "sftp.refresh": "Yenile",
   "sftp.new_folder": "Yeni klasör",

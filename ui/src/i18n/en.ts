@@ -366,6 +366,7 @@ const dict: Dict = {
   "sftp.overwrite": "Overwrite",
   "sftp.skip": "Skip",
   "sftp.no_folder_upload": "Uploading folders is not supported yet",
+  "sftp.preparing": "Preparing...",
   "sftp.up": "Parent folder",
   "sftp.refresh": "Refresh",
   "sftp.new_folder": "New folder",

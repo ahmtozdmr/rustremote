@@ -751,6 +751,8 @@ export const api = {
   sftpUploadFile: (sessionId: string, file: File, remoteDir: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
     cancellable(signal, async (transferId) => {
       const CHUNK = 1024 * 1024;
+      // The size is known before the first chunk has arrived, which can take a while.
+      onProgress({ transferred: 0, total: file.size });
       let offset = 0;
       do {
         const data = new Uint8Array(await file.slice(offset, offset + CHUNK).arrayBuffer());
