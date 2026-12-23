@@ -4,6 +4,7 @@ import { t } from "./i18n";
 /**
  * Theme registry: the only place where a theme is defined. Each entry drives
  * both the UI (Tailwind colour variables on <html>) and the terminal (xterm.js),
+ * which can also be set to the colours of another entry (Settings > Terminal),
  * so adding a theme means adding one entry here.
  *
  * The UI is written with Tailwind's slate scale for a dark look; light themes
@@ -85,17 +86,37 @@ function mix(a: string, b: string, amount: number): string {
     .join("")}`;
 }
 
+/** The 16 ANSI colours of a palette, in PuTTY's order: each colour followed by its bright variant. */
+const PUTTY_ORDER = [
+  "black", "brightBlack",
+  "red", "brightRed",
+  "green", "brightGreen",
+  "yellow", "brightYellow",
+  "blue", "brightBlue",
+  "magenta", "brightMagenta",
+  "cyan", "brightCyan",
+  "white", "brightWhite",
+] as const;
+
 /**
- * Theme from a terminalpalette.org palette. The site publishes only background,
- * foreground and cursor (as set in PuTTY), so the UI scale is mixed from those
- * three. ANSI colours are not published: dark palettes keep the xterm.js
- * defaults, light ones those of our light theme, both with a contrast floor.
+ * Theme from a PuTTY colour scheme. The terminal uses the published colours;
+ * the UI scale is mixed from background and text, the buttons and links from
+ * `accent`, one of the scheme's own colours. The cursor takes the text colour,
+ * because several schemes ship one that is hard to see on their background.
  */
-function palette(id: string, name: string, mode: ThemeDef["mode"], bg: string, fg: string, cursor: string): ThemeDef {
+function putty(
+  id: string,
+  name: string,
+  mode: ThemeDef["mode"],
+  [bg, fg, accent]: [string, string, string],
+  ansi: string,
+  ui: Record<string, string> = {},
+): ThemeDef {
   const light = mode === "light";
   const tone = (amount: number) => mix(bg, fg, amount);
-  // Light palettes come with darker cursor colours: less black for buttons, more text colour for links.
-  const button = (amount: number) => mix(cursor, "#000000", light ? amount / 2 : amount);
+  // Light schemes have darker accents: less black for buttons, more text colour for links.
+  const button = (amount: number) => mix(accent, "#000000", light ? amount / 2 : amount);
+  const colours = ansi.split(" ");
   return {
     id,
     name,
@@ -105,33 +126,34 @@ function palette(id: string, name: string, mode: ThemeDef["mode"], bg: string, f
       "slate-50": fg,
       "slate-100": fg,
       "slate-200": tone(0.95),
-      "slate-300": tone(0.88),
-      "slate-400": tone(light ? 0.82 : 0.78),
-      "slate-500": tone(light ? 0.74 : 0.66),
+      "slate-300": tone(0.9),
+      "slate-400": tone(0.82),
+      "slate-500": tone(0.74),
       "slate-600": tone(0.48),
       "slate-700": tone(0.24),
       "slate-800": tone(0.13),
       "slate-900": tone(0.06),
       "slate-950": bg,
-      "sky-200": mix(cursor, fg, 0.65),
-      "sky-300": mix(cursor, fg, 0.5),
-      "sky-400": mix(cursor, fg, light ? 0.35 : 0.2),
+      "sky-200": mix(accent, fg, 0.65),
+      "sky-300": mix(accent, fg, 0.5),
+      "sky-400": mix(accent, fg, light ? 0.35 : 0.2),
       "sky-500": button(0.25),
       "sky-600": button(0.4),
       "sky-700": button(0.48),
       "sky-800": button(0.55),
-      "sky-900": mix(bg, cursor, 0.3),
-      "sky-950": mix(bg, cursor, 0.18),
+      "sky-900": mix(bg, accent, 0.3),
+      "sky-950": mix(bg, accent, 0.18),
+      ...ui,
     },
     terminal: {
-      ...(light ? LIGHT_ANSI : {}),
+      ...Object.fromEntries(PUTTY_ORDER.map((colour, i) => [colour, `#${colours[i]}`])),
       background: bg,
       foreground: fg,
-      cursor,
+      cursor: fg,
       cursorAccent: bg,
       selectionBackground: tone(0.25),
     },
-    minContrast: 4.5,
+    minContrast: 3,
   };
 }
 
@@ -418,23 +440,24 @@ export const THEMES: ThemeDef[] = [
       brightWhite: "#002b36",
     },
   },
-  // https://terminalpalette.org (read 2026-12-21)
-  palette("obsidian", "Obsidian", "dark", "#121213", "#d2d0cc", "#6e7c86"),
-  palette("midnight_blue", "Midnight Blue", "dark", "#111b2c", "#c8d2e2", "#5e86b4"),
-  palette("ocean_glass", "Ocean Glass", "dark", "#17323e", "#d3dfe2", "#7fb0bc"),
-  palette("blueprint", "Blueprint", "dark", "#123a6b", "#cfe6f5", "#6ec8e8"),
-  palette("forest", "Forest", "dark", "#213c32", "#e5ded1", "#7fa87e"),
-  palette("amber_terminal", "Amber Terminal", "dark", "#251e17", "#e0c9a6", "#e99800"),
-  palette("copper", "Copper", "dark", "#241c18", "#e4d2c2", "#c4794b"),
-  palette("oxblood", "Oxblood", "dark", "#4a1526", "#f2e3dc", "#e5806b"),
-  palette("eclipse", "Eclipse", "dark", "#16151a", "#d4d1d8", "#9a7fb0"),
-  palette("grape_shell", "Grape Shell", "dark", "#3b1e4a", "#e4d8ee", "#d96fbf"),
-  palette("cape_cod_morning", "Cape Cod Morning", "light", "#f2f0e0", "#3b3a37", "#b07c3a"),
-  palette("arctic_glass", "Arctic Glass", "light", "#e7f3f2", "#2e3639", "#3f7180"),
-  palette("sage_field", "Sage Field", "light", "#edefe6", "#33372f", "#5f6f4c"),
-  palette("whiskey", "Whiskey", "light", "#efe0c8", "#3a2e1f", "#8a5a22"),
-  palette("apricot", "Apricot", "light", "#f7e6d6", "#3d3128", "#b85c2e"),
-  palette("morning_mist", "Morning Mist", "light", "#edebf2", "#34323a", "#6f6a8c"),
+  // PuTTY colour schemes shown on https://puttycolors.com/putty_color_scheme.php (read 2026-12-23), one per
+  // background tone that the themes above do not cover. Values: the .reg files of AlexAkulov/putty-color-themes.
+  putty("birds_of_paradise", "Birds Of Paradise", "dark", ["#2a1f1d", "#e0dbb7", "#6ba18a"],
+    "573d26 9b6c4a be2d26 e84627 6ba18a 95d8ba e99d2a d0d150 5a86ad b8d3ed ac80a6 d19ecb 74a6ad 93cfd7 e0dbb7 fff9d5"),
+  putty("monokai_soda", "Monokai Soda", "dark", ["#1a1a1a", "#c4c5b5", "#58d1eb"],
+    "1a1a1a 625e4c f4005f f4005f 98e024 98e024 fa8419 e0d561 9d65ff 9d65ff f4005f f4005f 58d1eb 58d1eb c4c5b5 f6f6ef"),
+  putty("seafoam_pastel", "Seafoam Pastel", "dark", ["#243435", "#d4e7d4", "#ade0e0"],
+    "757575 8a8a8a 825d4d cf937a 728c62 98d9aa ada16d fae79d 4d7b82 7ac3cf 8a7267 d6b2a1 729494 ade0e0 e0e0e0 e0e0e0"),
+  putty("vaughn", "Vaughn", "dark", ["#25234f", "#dcdccc", "#f08cc3"],
+    "25234f 709080 705050 dca3a3 60b48a 60b48a dfaf8f f0dfaf 5555ff 5555ff f08cc3 ec93d3 8cd0d3 93e0e3 709080 ffffff"),
+  putty("zenburn", "Zenburn", "dark", ["#3f3f3f", "#dcdccc", "#94bff3"],
+    "4d4d4d 709080 705050 dca3a3 60b48a c3bf9f f0dfaf e0cf9f 506070 94bff3 dc8cc3 ec93d3 8cd0d3 93e0e3 dcdccc ffffff", { "red-400": "#ff9c9c" }),
+  putty("red_sands", "Red Sands", "dark", ["#7a251e", "#d7c9a7", "#e7b000"],
+    "000000 555555 ff3f00 bb0000 00bb00 00bb00 e7b000 e7b000 0072ff 0072ae bb00bb ff55ff 00bbbb 55ffff bbbbbb ffffff", { "red-300": "#ffd0c4", "red-400": "#ffb9a8" }),
+  putty("man_page", "Man Page", "light", ["#fef49c", "#000000", "#0000b2"],
+    "000000 666666 cc0000 e50000 00a600 00d900 999900 e5e500 0000b2 0000ff b200b2 e500e5 00a6b2 00e5e5 cccccc e5e5e5"),
+  putty("novel", "Novel", "light", ["#dfdbc3", "#3b2322", "#d06b00"],
+    "000000 808080 cc0000 cc0000 009600 009600 d06b00 d06b00 0000cc 0000cc cc00cc cc00cc 0087cc 0087cc cccccc ffffff", { "sky-400": "#8f4d0c" }),
 ];
 
 /** Pseudo theme id: follow the operating system. */
@@ -452,12 +475,17 @@ export const selectedThemeId = (id: string) => (id === SYSTEM_THEME ? id : resol
 
 export const themeName = (d: ThemeDef) => (typeof d.name === "string" ? d.name : t(d.name.key));
 
-/** Colours to show on the theme background: text and cursor, or text plus ANSI colours when the theme defines its own. */
-export const swatches = ({ terminal: c, minContrast }: ThemeDef): string[] =>
-  minContrast
-    ? [c.foreground ?? "#ffffff", c.cursor ?? "#ffffff"]
-    : // The fallbacks are the xterm.js defaults.
-      [c.foreground ?? "#ffffff", c.red ?? "#cc0000", c.green ?? "#4e9a06", c.yellow ?? "#c4a000", c.blue ?? "#3465a4"];
+/** Colours to show on the theme background: text plus ANSI colours. The fallbacks are the xterm.js defaults. */
+export const swatches = ({ terminal: c }: ThemeDef): string[] => [
+  c.foreground ?? "#ffffff",
+  c.red ?? "#cc0000",
+  c.green ?? "#4e9a06",
+  c.yellow ?? "#c4a000",
+  c.blue ?? "#3465a4",
+];
+
+/** Theme whose colours the terminal shows: its own choice, else (empty, removed or unknown id) the app theme. */
+export const resolveTerminalTheme = (id: string, app: ThemeDef): ThemeDef => byId(id) ?? app;
 
 let applied: string[] = [];
 

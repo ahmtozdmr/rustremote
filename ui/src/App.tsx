@@ -18,7 +18,7 @@ import PortTestDialog from "./components/PortTest";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
-import { applyTheme, resolveTheme, SYSTEM_THEME } from "./themes";
+import { applyTheme, resolveTerminalTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
 import TabBar from "./components/TabBar";
@@ -283,6 +283,7 @@ export default function App() {
   );
   const theme = settings.general.theme;
   const themeDef = resolveTheme(theme, systemLight);
+  const terminalTheme = resolveTerminalTheme(settings.terminal.theme, themeDef);
   useEffect(() => applyTheme(themeDef), [themeDef]);
   // Native title bar. "system" clears the override: a forced window theme would
   // also pin prefers-color-scheme and hide later OS changes from the listener above.
@@ -299,10 +300,10 @@ export default function App() {
       rightClickPaste: settings.terminal.right_click_paste,
       copyOnSelect: settings.terminal.copy_on_select,
       highlight: settings.terminal.highlight,
-      theme: themeDef.terminal,
-      minContrast: themeDef.minContrast ?? 1,
+      theme: terminalTheme.terminal,
+      minContrast: terminalTheme.minContrast ?? 1,
     }),
-    [settings.terminal, themeDef],
+    [settings.terminal, terminalTheme],
   );
   const sftpPrefs = useMemo(
     () => ({

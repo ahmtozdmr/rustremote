@@ -407,7 +407,7 @@ export default function TerminalView({ target, visible, exposed, prefs, log, onS
   return (
     <div className="relative h-full w-full">
       {/* Padding on the wrapper: the fit addon counts the padding of its own host as usable rows. */}
-      <div className="h-full w-full p-1" onContextMenu={onContextMenu}>
+      <div className="h-full w-full p-1" style={{ background: prefs.theme.background }} onContextMenu={onContextMenu}>
         <div ref={host} className="h-full w-full" />
       </div>
       {search && (

@@ -74,4 +74,7 @@ test("colours come from the theme, else fit its background", () => {
   assert.equal(colourFor("error", { background: "#020617" }), "#ff6b6b");
   assert.equal(colourFor("error", { background: "#ffffff" }), "#b91c1c");
   assert.equal(colourFor("error", undefined), "#ff6b6b");
+  // Zenburn's red is hard to see on its background; a dimmer bright variant is no help.
+  assert.equal(colourFor("error", { background: "#3f3f3f", red: "#705050", brightRed: "#dca3a3" }), "#dca3a3");
+  assert.equal(colourFor("error", { background: "#3f3f3f", red: "#705050", brightRed: "#604040" }), "#705050");
 });

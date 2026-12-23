@@ -68,6 +68,9 @@ impl Default for GeneralSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalSettings {
+    /// Colours of the terminal only: a theme id from the UI's registry, or empty
+    /// to follow the app theme (also what the UI does for ids it does not know).
+    pub theme: String,
     /// CSS font-family list.
     pub font_family: String,
     /// Font size in pixels.
@@ -85,6 +88,7 @@ pub struct TerminalSettings {
 impl Default for TerminalSettings {
     fn default() -> Self {
         Self {
+            theme: String::new(),
             font_family: "Cascadia Mono, Consolas, monospace".into(),
             font_size: 14,
             scrollback: 5000,
@@ -230,15 +234,11 @@ impl AppSettings {
             *interval = (*interval).clamp(15, 3600);
         }
         self.security.auto_lock_minutes = self.security.auto_lock_minutes.min(24 * 60);
-        // Theme ids are short snake_case names.
-        let theme = &self.general.theme;
-        if theme.is_empty()
-            || theme.len() > 64
-            || !theme
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-        {
+        if !is_theme_id(&self.general.theme) {
             self.general.theme = DEFAULT_THEME.into();
+        }
+        if !is_theme_id(&self.terminal.theme) {
+            self.terminal.theme.clear();
         }
         // Language codes are short lowercase tags such as "en" or "tr".
         self.general.language = self
@@ -277,6 +277,15 @@ impl AppSettings {
     }
 }
 
+/// Theme ids are short snake_case names.
+fn is_theme_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +302,7 @@ mod tests {
         assert_eq!(partial.terminal.scrollback, 5000);
         assert!(!partial.terminal.copy_on_select);
         assert!(partial.terminal.highlight);
+        assert_eq!(partial.terminal.theme, "");
         assert!(partial.general.confirm_on_close);
         assert!(!partial.general.tab_show_protocol);
         assert!(partial.general.check_updates_on_startup);
@@ -307,6 +317,7 @@ mod tests {
     fn round_trips_and_normalizes() {
         let mut s = AppSettings::default();
         s.general.theme = "light".into();
+        s.terminal.theme = "zenburn".into();
         s.sftp.overwrite = OverwritePolicy::Skip;
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains(r#""theme":"light""#));
@@ -319,6 +330,7 @@ mod tests {
         s.backup.keep = 0;
         s.backup.dir = Some(" ".into());
         let n = s.normalized();
+        assert_eq!(n.terminal.theme, "zenburn");
         assert_eq!(n.terminal.font_size, 32);
         assert_eq!(n.terminal.scrollback, 100);
         assert!(!n.terminal.font_family.is_empty());
@@ -345,7 +357,10 @@ mod tests {
         for junk in ["", "a b", "../x"] {
             let mut s = AppSettings::default();
             s.general.theme = junk.into();
-            assert_eq!(s.normalized().general.theme, DEFAULT_THEME);
+            s.terminal.theme = junk.into();
+            let n = s.normalized();
+            assert_eq!(n.general.theme, DEFAULT_THEME);
+            assert_eq!(n.terminal.theme, "");
         }
     }
 

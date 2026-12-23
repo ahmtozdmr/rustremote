@@ -28,13 +28,32 @@ const COLOURS: Record<Kind, { theme: keyof ITheme; dark: string; light: string }
   address: { theme: "magenta", dark: "#c792ea", light: "#7e22ce" },
 };
 
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** WCAG contrast ratio (1..21) of two `#rrggbb` colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r, g, bl] = channels(hex).map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** Below this a theme's colour is lost on its background; its bright variant is used if that is clearer. */
+const TOO_DIM = 2.5;
+
 export function colourFor(kind: Kind, theme: ITheme | undefined): string {
   const { theme: name, dark, light } = COLOURS[kind];
-  const themed = theme?.[name];
-  if (typeof themed === "string") return themed;
   const background = theme?.background ?? "#000000";
-  const channel = (i: number) => parseInt(background.slice(1 + i * 2, 3 + i * 2), 16);
-  return channel(0) + channel(1) + channel(2) > 3 * 128 ? light : dark;
+  const themed = theme?.[name];
+  if (typeof themed === "string") {
+    const bright = theme?.[`bright${name[0].toUpperCase()}${name.slice(1)}` as keyof ITheme];
+    const own = contrast(themed, background);
+    return own < TOO_DIM && typeof bright === "string" && contrast(bright, background) > own ? bright : themed;
+  }
+  const [r, g, b] = channels(background);
+  return r + g + b > 3 * 128 ? light : dark;
 }
 
 /** Lines longer than this are left alone (minified files, base64). */

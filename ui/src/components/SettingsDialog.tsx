@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { ITheme } from "@xterm/xterm";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
+import { colourFor, type Kind } from "../highlight";
 import { LOCALES, t, useLang } from "../i18n";
-import { SYSTEM_THEME, THEMES, selectedThemeId, themeName } from "../themes";
+import { SYSTEM_THEME, THEMES, resolveTerminalTheme, resolveTheme, selectedThemeId, themeName } from "../themes";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
@@ -53,6 +55,38 @@ const SECTIONS: [Section, string][] = [
   ["about", "settings.section.about"],
 ];
 
+/** Every theme as <option>s, grouped into dark and light. */
+function ThemeOptions() {
+  return (["dark", "light"] as const).map((mode) => (
+    <optgroup key={mode} label={t(`theme.group_${mode}`)}>
+      {THEMES.filter((d) => d.mode === mode).map((d) => (
+        <option key={d.id} value={d.id}>
+          {themeName(d)}
+        </option>
+      ))}
+    </optgroup>
+  ));
+}
+
+/** Sample terminal lines in the given colours. */
+function TerminalPreview({ theme, fontFamily, fontSize }: { theme: ITheme; fontFamily: string; fontSize: number }) {
+  const colour = (kind: Kind) => ({ color: colourFor(kind, theme) });
+  return (
+    <div
+      className="my-3 overflow-hidden whitespace-pre rounded-md border border-slate-700 p-3"
+      style={{ fontFamily: fontFamily || "monospace", fontSize, background: theme.background, color: theme.foreground }}
+    >
+      <div>
+        <span style={colour("prompt")}>user@host:~$</span> <span style={colour("command")}>ping</span>{" "}
+        <span style={colour("option")}>-c 1</span> <span style={colour("address")}>10.0.0.1</span>
+      </div>
+      <div>
+        eth0 <span style={colour("ok")}>up</span>, eth1 <span style={colour("error")}>down</span>, <span style={colour("warning")}>warning</span>
+      </div>
+    </div>
+  );
+}
+
 /** Value of an inheritable tree-default field (root defaults are normally concrete). */
 function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
   return field === "inherit" ? fallback : field.value;
@@ -62,6 +96,8 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
   useLang();
   const [section, setSection] = useState<Section>("general");
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+  const terminalTheme = resolveTerminalTheme(draft.terminal.theme, resolveTheme(draft.general.theme, systemLight));
   const [defaults, setDefaults] = useState<Settings | null>(null);
   const [rdpMode, setRdpMode] = useState<RdpMode>("embedded");
   // Default credentials (tree defaults): hosts with an empty user / domain / password use these.
@@ -273,15 +309,7 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                     value={selectedThemeId(draft.general.theme)}
                     onChange={(e) => patch("general", { theme: e.target.value })}
                   >
-                    {(["dark", "light"] as const).map((mode) => (
-                      <optgroup key={mode} label={t(`theme.group_${mode}`)}>
-                        {THEMES.filter((d) => d.mode === mode).map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {themeName(d)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
+                    <ThemeOptions />
                     <option value={SYSTEM_THEME}>{t("theme.system")}</option>
                   </select>
                 </Row>
@@ -378,6 +406,16 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
             {section === "devices" && <DevicePasswords onChanged={reloadTree} onSecurity={() => setSection("security")} />}
             {section === "terminal" && (
               <>
+                <Row label={t("settings.terminal_theme")} hint={t("settings.terminal_theme.hint")}>
+                  <select
+                    className={input}
+                    value={THEMES.some((d) => d.id === draft.terminal.theme) ? draft.terminal.theme : ""}
+                    onChange={(e) => patch("terminal", { theme: e.target.value })}
+                  >
+                    <option value="">{t("settings.terminal_theme.app")}</option>
+                    <ThemeOptions />
+                  </select>
+                </Row>
                 <Row label={t("settings.font")} hint={t("settings.font.hint")}>
                   <FontPicker value={draft.terminal.font_family} onChange={(font_family) => patch("terminal", { font_family })} />
                 </Row>
@@ -391,6 +429,11 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                     onChange={(e) => patch("terminal", { font_size: Number(e.target.value) })}
                   />
                 </Row>
+                <TerminalPreview
+                  theme={terminalTheme.terminal}
+                  fontFamily={draft.terminal.font_family}
+                  fontSize={draft.terminal.font_size}
+                />
                 <Row label={t("settings.scrollback")} hint="100–100.000">
                   <input
                     type="number"
@@ -411,12 +454,6 @@ export default function SettingsDialog({ settings, onSaved, onTree, onVault, onU
                 <Row label={t("settings.highlight")} hint={t("settings.highlight.hint")}>
                   <Check checked={draft.terminal.highlight} onChange={(v) => patch("terminal", { highlight: v })} />
                 </Row>
-                <div
-                  className="mt-3 truncate rounded-md border border-slate-800 bg-slate-950 p-3"
-                  style={{ fontFamily: draft.terminal.font_family || "monospace", fontSize: draft.terminal.font_size }}
-                >
-                  user@host:~$ ls -la
-                </div>
               </>
             )}
             {section === "logging" && (
