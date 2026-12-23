@@ -191,6 +191,7 @@ pub fn run() {
             commands::tree::tree_set_expanded,
             commands::tree::node_set_favorite,
             commands::tree::node_set_color,
+            commands::tree::node_set_rdp_mode,
             commands::tree::recent_list,
             commands::tree::recent_record,
             commands::tree::node_ping,

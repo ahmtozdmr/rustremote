@@ -595,6 +595,8 @@ const dict: Dict = {
   "opt.embedded_native": "Embedded Windows RDP (mstscax)",
   "rdp.mode.native": "Mode C: Embedded Windows RDP (mstscax)",
   "display.open_native": "Open with Embedded Windows RDP (mstscax)",
+  "display.native_remember": "If Embedded Windows RDP connects, this host always opens with it from now on.",
+  "display.native_remembered": "{title} now always opens with Embedded Windows RDP. To change it: host settings > RDP mode.",
   "mstsc.failed": "Windows RDP connection failed",
   "mstsc.ended": "The session has ended",
   "mstsc.code": "code {code}",

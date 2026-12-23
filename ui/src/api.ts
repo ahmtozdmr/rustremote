@@ -639,6 +639,8 @@ export const api = {
   nodeSetLogin: (id: string, login: TypedLogin) => invoke<Tree>("node_set_login", { id, login }),
   setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),
   /** `"inherit"` = the colour of the folder, `{ value: null }` = none. */
+  /** Resolves to null when the host already opens that way. */
+  setRdpMode: (id: string, mode: RdpMode) => invoke<Tree | null>("node_set_rdp_mode", { id, mode }),
   setColor: (id: string, color: Inh<string | null>) => invoke<Tree>("node_set_color", { id, color }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),

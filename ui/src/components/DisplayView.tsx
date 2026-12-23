@@ -25,6 +25,8 @@ interface Props {
   rdpMode?: RdpMode;
   /** Offered when the server is too old for the embedded client. */
   onOpenMstsc?: () => void;
+  /** The Windows RDP control connected after the built-in client could not talk to the server. */
+  onNativeWorked?: () => void;
   /** Remote desktop size, on connect and whenever the server changes it. */
   onSize?: (w: number, h: number) => void;
   /** Tree after a password typed at the prompt was saved to the vault. */
@@ -33,7 +35,7 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onOpenMstsc, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onOpenMstsc, onNativeWorked, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
@@ -55,6 +57,8 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   /** The tab is drawn by the Windows RDP control instead of the canvas. */
   const [native, setNative] = useState(false);
   const nativeAvailable = useNativeRdp();
+  /** `native` was picked on the error screen, and no connection has come up yet. */
+  const nativeChosen = useRef(false);
   const oneTimeLogin = useRef<TypedLogin | null>(null);
   const maxRetries = useRef(reconnectAttempts);
   maxRetries.current = reconnectAttempts;
@@ -232,7 +236,13 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   }
 
   if (native) {
-    return <NativeRdp target={target} exposed={exposed} menuOpen={menuOpen} onStatus={onStatus} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
+    const nativeStatus = (status: TabStatus) => {
+      onStatus(status);
+      if (status !== "connected" || !nativeChosen.current) return;
+      nativeChosen.current = false;
+      onNativeWorked?.();
+    };
+    return <NativeRdp target={target} exposed={exposed} menuOpen={menuOpen} onStatus={nativeStatus} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
   }
 
   return (
@@ -261,7 +271,14 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
           {legacyTls && (
             <div className="mt-3 flex flex-wrap gap-2">
               {nativeAvailable && (
-                <button type="button" className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500" onClick={() => setNative(true)}>
+                <button
+                  type="button"
+                  className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500"
+                  onClick={() => {
+                    nativeChosen.current = true;
+                    setNative(true);
+                  }}
+                >
                   {t("display.open_native")}
                 </button>
               )}
@@ -274,6 +291,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
                   {t("tabmenu.mstsc")}
                 </button>
               )}
+              {nativeAvailable && target.kind === "node" && <p className="w-full text-xs text-slate-500">{t("display.native_remember")}</p>}
             </div>
           )}
         </div>

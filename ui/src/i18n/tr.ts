@@ -595,6 +595,8 @@ const dict: Dict = {
   "opt.embedded_native": "Gömülü Windows RDP (mstscax)",
   "rdp.mode.native": "Mod C: Gömülü Windows RDP (mstscax)",
   "display.open_native": "Gömülü Windows RDP (mstscax) ile Aç",
+  "display.native_remember": "Gömülü Windows RDP bağlanırsa bu host bundan sonra hep onunla açılır.",
+  "display.native_remembered": "{title} bundan sonra Gömülü Windows RDP ile açılacak. Değiştirmek için: host ayarları > RDP modu.",
   "mstsc.failed": "Windows RDP bağlantısı kurulamadı",
   "mstsc.ended": "Oturum sona erdi",
   "mstsc.code": "kod {code}",

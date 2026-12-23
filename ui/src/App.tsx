@@ -1051,6 +1051,21 @@ export default function App() {
     [openTarget, focusTab],
   );
 
+  /** The built-in client cannot talk to this server and the Windows RDP control can: the host opens with it from now on. */
+  async function rememberNativeRdp(tab: Tab) {
+    if (tab.target.kind !== "node") return;
+    try {
+      const next = await api.setRdpMode(tab.target.id, "embedded_native");
+      // A mode picked from the menu for this tab must not bring the failing client back on reconnect.
+      patchTab(tab.key, { rdpMode: undefined });
+      if (!next) return;
+      setTree(next);
+      setNotice(t("display.native_remembered", { title: tab.title }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   /**
    * Open an RDP host with a mode picked from its menu. Only this tab uses it; the saved
    * mode stays. Still one tab per host: an open tab connects again in the new mode.
@@ -1872,6 +1887,7 @@ export default function App() {
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onTree={setTree}
                     onOpenMstsc={tab.protocol === "rdp" ? () => void openInMstsc(tab) : undefined}
+                    onNativeWorked={() => void rememberNativeRdp(tab)}
                     onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
                     onExternal={(program) => {
                       closeTab(tab.key);

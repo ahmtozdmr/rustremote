@@ -1,6 +1,7 @@
 //! Connection tree CRUD commands.
 
 use rustremote_core::colors::clean_color;
+use rustremote_core::protocol::RdpMode;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{Inheritable, NodeId, NodeKind, Protocol};
 use rustremote_proto_ssh::{check_host, Reach};
@@ -233,6 +234,34 @@ pub async fn node_set_color(
         Ok(TreeDto::from_tree(&tree))
     })
     .await
+}
+
+/// Make `mode` the host's own RDP mode; its folder and other hosts keep theirs.
+/// Returns `None` when the host already opens that way.
+#[tauri::command]
+pub async fn node_set_rdp_mode(
+    id: String,
+    mode: RdpMode,
+    state: State<'_, AppState>,
+) -> AppResult<Option<TreeDto>> {
+    let id = parse_id(&id)?;
+    with_vault(state.vault_slot(), move |vault| {
+        set_rdp_mode(vault, id, mode)
+    })
+    .await
+}
+
+fn set_rdp_mode(vault: &mut Vault, id: NodeId, mode: RdpMode) -> AppResult<Option<TreeDto>> {
+    let mut tree = vault.load_tree()?;
+    if tree.resolve_settings(id)?.rdp_mode == mode {
+        return Ok(None);
+    }
+    let node = tree
+        .get_mut(id)
+        .ok_or_else(|| AppError::Invalid(format!("unknown node `{id}`")))?;
+    node.settings_mut().rdp_mode = Inheritable::Value(mode);
+    vault.save_tree(&tree)?;
+    Ok(Some(TreeDto::from_tree(&tree)))
 }
 
 /// One entry of the recent-connections list.
@@ -475,6 +504,40 @@ mod tests {
     use super::*;
     use rustremote_core::{Connection, ConnectionTree, Settings};
     use rustremote_crypto::SecretString;
+
+    #[test]
+    fn an_rdp_mode_is_set_on_one_host_only() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let mut tree = ConnectionTree::new();
+        let folder = tree.add_folder(None, "Old").unwrap();
+        let mut host = |name: &str| {
+            let conn = Connection {
+                host: name.into(),
+                ..Connection::default()
+            };
+            tree.add_connection(Some(folder), name, conn).unwrap()
+        };
+        let (a, b) = (host("a"), host("b"));
+        vault.save_tree(&tree).unwrap();
+
+        let native = RdpMode::EmbeddedNative;
+        assert!(set_rdp_mode(&mut vault, a, native).unwrap().is_some());
+        let tree = vault.load_tree().unwrap();
+        let mode = |id| tree.resolve_settings(id).unwrap().rdp_mode;
+        assert_eq!((mode(a), mode(b)), (native, RdpMode::default()));
+        assert_eq!(
+            tree.get(folder).unwrap().settings().rdp_mode,
+            Inheritable::Inherit
+        );
+
+        // Already so, also when it comes from the folder: nothing to save or announce.
+        assert!(set_rdp_mode(&mut vault, a, native).unwrap().is_none());
+        let mut tree = vault.load_tree().unwrap();
+        tree.get_mut(folder).unwrap().settings_mut().rdp_mode = Inheritable::Value(native);
+        vault.save_tree(&tree).unwrap();
+        assert!(set_rdp_mode(&mut vault, b, native).unwrap().is_none());
+    }
 
     #[test]
     fn duplicate_copies_owned_credentials_into_new_entries() {
