@@ -1,13 +1,16 @@
 // A real lamp starting: "Light switch fluorescent flickering electric bulb BANFF" by TRP,
-// https://freesound.org/people/TRP/sounds/574100/, CC0 1.0, cut to 3 seconds.
-// Inlined because the CSP allows no fetch() of app files.
+// https://freesound.org/people/TRP/sounds/574100/, CC0 1.0, cut to 2.85 seconds.
+// Inlined because the CSP allows no fetch() of app files. The flicker in splash.css follows its clicks.
 import soundUrl from "./assets/fluorescent.mp3?inline";
 
 /** Time the finished sign stays lit before it fades. */
-const HOLD_MS = 450;
+const HOLD_MS = 200;
+/** Fade of sign and sound; the same as the transition in splash.css. */
+const FADE_MS = 320;
+/** The dark sign waits this long for the audio device, so that light and sound start together. */
+const SOUND_WAIT_MS = 800;
 /** The sign never covers the app longer than this, whatever happens. */
 const LIMIT_MS = 8000;
-
 /** Volume of the recording, which peaks near full scale. Quiet on purpose. */
 const VOLUME = 0.14;
 /** Copy of the setting: the sound starts before the settings are loaded. */
@@ -15,16 +18,20 @@ const SOUND_KEY = "rustremote.splash.sound";
 
 let ready = false;
 let shown = false;
+let left = false;
 let stopSound: (() => void) | undefined;
+
+const wait = (ms: number) => new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), ms));
 
 function leave() {
   const el = document.getElementById("splash");
-  if (!el || el.classList.contains("leaving")) return;
+  if (!el || left) return;
+  left = true;
   window.removeEventListener("keydown", skip, true);
   window.removeEventListener("pointerdown", skip, true);
   el.classList.add("leaving");
   stopSound?.();
-  window.setTimeout(() => el.remove(), 400);
+  window.setTimeout(() => el.remove(), FADE_MS + 80);
 }
 
 /** A key or click cuts the show short. The key still reaches the app, so a password can be typed at once. */
@@ -33,8 +40,11 @@ function skip() {
   if (ready) leave();
 }
 
-/** Fluorescent lamp in step with the sign. Silent when the system blocks or lacks audio. */
-async function playSound(el: HTMLElement, sign: Animation) {
+/** Plays the recording and returns when its beginning is (or would have been) heard, on the clock of `performance.now()`. */
+type Play = (litAt?: number) => number;
+
+/** Resolves once the audio device really runs; never does when the system blocks sound. */
+async function openSound(): Promise<Play> {
   const ctx = new AudioContext();
   const volume = ctx.createGain();
   volume.gain.value = VOLUME;
@@ -43,19 +53,37 @@ async function playSound(el: HTMLElement, sign: Animation) {
   stopSound = () => {
     if (stopped) return;
     stopped = true;
-    volume.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
-    window.setTimeout(() => void ctx.close(), 500);
+    volume.gain.setValueAtTime(VOLUME, ctx.currentTime);
+    volume.gain.linearRampToValueAtTime(0, ctx.currentTime + FADE_MS / 1000);
+    window.setTimeout(() => void ctx.close(), FADE_MS + 100);
   };
   const bytes = Uint8Array.from(atob(soundUrl.slice(soundUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
   const [buffer] = await Promise.all([ctx.decodeAudioData(bytes.buffer), ctx.resume()]);
-  // Opening the audio device takes a moment: join the sign where it is now.
-  const at = Number(sign.currentTime ?? 0) / 1000;
-  if (stopped || !el.isConnected || at >= buffer.duration) return stopSound();
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.connect(volume);
-  source.onended = () => stopSound?.();
-  source.start(0, at);
+  while (ctx.currentTime === 0 && !stopped) await wait(5);
+
+  return (litAt) => {
+    const lead = 0.03;
+    const heardAt = performance.now() + (lead + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000;
+    const offset = litAt === undefined ? 0 : Math.max(0, (heardAt - litAt) / 1000);
+    if (!stopped && offset < buffer.duration) {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(volume);
+      source.onended = () => stopSound?.();
+      source.start(ctx.currentTime + lead, offset);
+    }
+    return heardAt - offset * 1000;
+  };
+}
+
+/** Starts the paused animations of the sign, together with the sound if there is one. */
+async function lightUp(tubes: Animation[]) {
+  const sound = localStorage.getItem(SOUND_KEY) === "0" ? undefined : openSound().catch(() => undefined);
+  const play = sound && (await Promise.race([sound, wait(SOUND_WAIT_MS)]));
+  const litAt = play && !left ? play() : performance.now();
+  for (const tube of tubes) tube.startTime = litAt;
+  // A device that opened too late joins at the point the sign has reached.
+  if (!play) void sound?.then((late) => !left && late?.(litAt));
 }
 
 /** Keeps the setting for the next start; turning it off also ends a sound that is playing. */
@@ -64,7 +92,7 @@ export function setSplashSound(on: boolean) {
   if (!on) stopSound?.();
 }
 
-/** Follows the start-up sign of index.html, which is already playing when the scripts start. */
+/** Lights the sign of index.html, which has been on screen, still dark, since before the scripts loaded. */
 export function startSplash() {
   const el = document.getElementById("splash");
   if (!el) return;
@@ -72,11 +100,11 @@ export function startSplash() {
   window.addEventListener("pointerdown", skip, true);
   window.setTimeout(leave, LIMIT_MS);
   // Without animations (reduced motion) the list is empty.
-  const strikes = el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
-  // The blinking cursor runs until the sign is gone, so its clock never stops early.
-  const clock = el.getAnimations({ subtree: true }).find((a) => !strikes.includes(a));
-  if (clock && localStorage.getItem(SOUND_KEY) !== "0") playSound(el, clock).catch(() => undefined);
-  void Promise.allSettled(strikes.map((a) => a.finished)).then(() => window.setTimeout(skip, strikes.length ? HOLD_MS : 0));
+  const tubes = el.getAnimations({ subtree: true });
+  if (tubes.length === 0) return skip();
+  void lightUp(tubes);
+  const strikes = tubes.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+  void Promise.allSettled(strikes.map((a) => a.finished)).then(() => window.setTimeout(skip, HOLD_MS));
 }
 
 /** The app has something to show; the sign goes away once it has lit up. */
