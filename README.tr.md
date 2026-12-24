@@ -110,6 +110,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
 - Çalışma alanları: açık sekmeleri "Sabah kontrolü" gibi bir adla kaydedin, sonra sıraları, bölünmüş terminalleri ve SFTP panelleriyle birlikte açın. Durum çubuğundan, menüden, başlangıç sayfasından veya `Ctrl+K` ile açılır.
+- SSH sekmesini kendi penceresine alma, örneğin ikinci monitör için: sekme menüsünden veya sekmeyi pencerenin dışına sürükleyerek. Bağlantı ve çalışan program sürer. Pencere kapanınca terminal geri gelir.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
@@ -271,7 +272,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - SSH ajanındaki anahtarlar sırayla denenir. Yalnızca birkaç denemeye izin veren bir sunucu, ajanda çok anahtar varsa bağlantıyı kapatabilir; o host için anahtar dosyasını seçin.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz; yalnızca sunucudan sunucuya kopyalanan yeni dosyalar kaynağın izinlerini alır. Okuma izni olmayan dosya `sudo` ile de açılamaz.
-- Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane.
+- Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane. Kendi penceresine yalnızca SSH sekmeleri alınabilir.
 - Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
 - Yapılandırma yedeği için kullanıcının yapılandırmanın tamamını okuma yetkisi olmalıdır; Cisco'da `enable` parolası girilmez. FortiGate şifreli parolaları her okumada farklı yazdığı için yalnızca bir parolanın değişmesi fark olarak görünmez. Kasa yedeğine (`.rustbackup`) her cihazın yalnızca en yeni tam yapılandırması girer.
 

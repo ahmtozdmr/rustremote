@@ -16,9 +16,11 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::commands::native_rdp::NativeTabs;
+use crate::commands::tab_window::TabWindows;
 use crate::commands::web::WebTabs;
 use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
+use crate::terminal_output::TerminalOutput;
 
 /// Graphical remote desktop backend of a tab.
 #[derive(Clone)]
@@ -71,6 +73,8 @@ pub struct SessionEntry {
     pub terminal: Option<TabTerminal>,
     /// Log file switch of `terminal`.
     pub log: Option<Arc<TerminalLog>>,
+    /// Output of `terminal`, on its way to the window that shows it.
+    pub output: Option<Arc<TerminalOutput>>,
     /// Remote desktop backend (RDP / VNC tabs).
     pub display: Option<DisplayHandle>,
     /// SSH session (multiplexes the terminal and SFTP), if any.
@@ -82,6 +86,9 @@ pub struct SessionEntry {
 impl SessionEntry {
     /// Close every resource owned by this entry.
     pub async fn shutdown(self) {
+        if let Some(output) = &self.output {
+            output.close();
+        }
         if let Some(sftp) = &self.sftp {
             let _ = sftp.close().await;
         }
@@ -111,6 +118,7 @@ pub struct AppState {
     backup: AsyncMutex<()>,
     web_tabs: AsyncMutex<WebTabs>,
     native_tabs: AsyncMutex<NativeTabs>,
+    tab_windows: Mutex<TabWindows>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
@@ -257,6 +265,13 @@ impl AppState {
         &self.native_tabs
     }
 
+    /// SSH tabs that are in a window of their own.
+    pub fn tab_windows(&self) -> MutexGuard<'_, TabWindows> {
+        self.tab_windows
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Embedded web tabs; locked while one is opened or closed.
     pub fn web_tabs(&self) -> &AsyncMutex<WebTabs> {
         &self.web_tabs
@@ -312,6 +327,16 @@ impl AppState {
             .await
             .get(&id)
             .and_then(|entry| entry.terminal.clone())
+            .ok_or(AppError::SessionNotFound)
+    }
+
+    /// The switch of a terminal's output between windows.
+    pub async fn output(&self, id: Uuid) -> AppResult<Arc<TerminalOutput>> {
+        self.sessions
+            .lock()
+            .await
+            .get(&id)
+            .and_then(|entry| entry.output.clone())
             .ok_or(AppError::SessionNotFound)
     }
 

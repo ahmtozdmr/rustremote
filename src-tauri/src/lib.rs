@@ -32,6 +32,7 @@ mod state;
 mod store_package;
 mod target;
 mod team;
+mod terminal_output;
 mod web_popup;
 
 use state::AppState;
@@ -92,9 +93,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                return;
+            }
+            if window.label() == "main" {
                 web_popup::close_all(window.app_handle());
+                commands::tab_window::close_all(window.app_handle());
                 commands::native_rdp::close_all_now();
+            } else {
+                commands::tab_window::destroyed(window.app_handle(), window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -159,6 +166,16 @@ pub fn run() {
             commands::terminal::terminal_resize,
             commands::terminal::terminal_set_log,
             commands::terminal::session_close,
+            commands::terminal::terminal_hold,
+            commands::terminal::terminal_attach,
+            commands::tab_window::tab_window_open,
+            commands::tab_window::tab_window_start,
+            commands::tab_window::tab_window_ready,
+            commands::tab_window::tab_window_update,
+            commands::tab_window::tab_window_return,
+            commands::tab_window::tab_window_take,
+            commands::tab_window::tab_window_focus,
+            commands::tab_window::tab_window_close,
             commands::display::display_open,
             commands::display::display_input,
             commands::display::display_cancel_transfer,

@@ -1656,6 +1656,15 @@ const dict: Dict = {
   "error.team_address": "The address of the host was changed in the list; your password was not sent. Before: {old}, now: {new}. Select the host in the tree to accept the new address.",
   "help.team.title": "Team lists",
   "help.team.text": "In the main menu, \"Team lists\" founds a host list for the whole team or joins one with an invitation file and its code. The list is kept encrypted in a synced folder, a network folder or on an SFTP server, and only its administrators can change it; others can propose changes. \"Manage\" holds the requests, the people, the trash and earlier states. Your own login goes into the properties of the selected host and never leaves your computer.",
+  "window.move": "Move to a window of its own",
+  "window.back": "Back to the main window",
+  "window.to_front": "Bring the window to the front",
+  "window.elsewhere": "{title} is in a window of its own.",
+  "window.tab_hint": "In a window of its own, click to bring it to the front",
+  "window.broadcast": "Broadcast",
+  "window.failed": "{title} could not be moved to its own window: {error}",
+  "help.window.title": "A terminal on the second monitor",
+  "help.window.text": "Drag an SSH tab out of the window, or right-click it and choose Move to a window of its own. The session goes on without a break. The tab stays in the main window: click it to find the window again. Closing the window does not end the connection, the terminal comes back to the main window.",
 };
 
 export default dict;

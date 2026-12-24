@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { SerializeAddon } from "@xterm/addon-serialize";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { getLang, t } from "../i18n";
 import { waitsForKey } from "../commands";
+import { drawHandover, RecentOutput, trackModes, unfinished, type Handover } from "../handover";
 import { continueBelow, leaveOldSession } from "../terminalReconnect";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
@@ -12,7 +14,7 @@ import CopyButton from "./CopyButton";
 import LoginQuestions from "./LoginQuestions";
 import PasswordPrompt from "./PasswordPrompt";
 import TerminalSearch from "./TerminalSearch";
-import { api, errorText, isAppError, missingLogin, type AppError, type KeyExchange, type LoginQuestion, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
+import { api, errorText, isAppError, missingLogin, type AppError, type KeyExchange, type LoginQuestion, type MissingLogin, type Target, type TerminalEvent, type Tree, type TypedLogin } from "../api";
 
 export type TabStatus = "connecting" | "connected" | "closed" | "error";
 
@@ -33,6 +35,13 @@ const MIN_FONT = 8;
 const MAX_FONT = 32;
 /** Wheel travel for one step; a mouse notch is ~100, touchpads send many small deltas. */
 const ZOOM_WHEEL_STEP = 50;
+/** A view smaller than this is not on the screen yet, for example in a window that is still hidden. */
+const MIN_VIEW_PX = 40;
+
+/** Fit the terminal to its view. A size of a few characters would break every line and make programs draw for it. */
+function fitTo(view: HTMLElement | null, fit: FitAddon | null) {
+  if (view && view.offsetWidth >= MIN_VIEW_PX && view.offsetHeight >= MIN_VIEW_PX) fit?.fit();
+}
 
 /**
  * What became of a command. Everything but `sent` means that nothing was sent:
@@ -45,6 +54,13 @@ export type SendResult = "sent" | "lines" | "pager" | "closed";
 export interface TerminalHandle {
   /** Send a command; `run` starts it. */
   send: (text: string, run: boolean) => SendResult;
+  /**
+   * Give the running terminal away: another view goes on with it, and closing this
+   * one no longer ends the session. Until then this one keeps showing its last screen.
+   */
+  release: () => Promise<Handover>;
+  /** Nobody took it: go on here. */
+  resume: () => Promise<void>;
 }
 
 interface Props {
@@ -53,6 +69,8 @@ interface Props {
   attempt: number;
   /** The port and its settings, for a tab on a serial port. */
   serial: string | null;
+  /** A running terminal from another window to go on with; only read when the view opens. */
+  handover?: Handover;
   visible: boolean;
   /** The active tab: the keyboard is for this terminal. In a split another one is visible too. */
   active: boolean;
@@ -92,11 +110,13 @@ function realAddress(uri: string): string {
   }
 }
 
-export default function TerminalView({ target, attempt, serial, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, attempt, serial, handover, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const highlighterRef = useRef<TerminalHighlighter | null>(null);
+  /** The whole terminal as text, for another window. */
+  const serializeRef = useRef<() => string>(() => "");
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning });
@@ -106,7 +126,8 @@ export default function TerminalView({ target, attempt, serial, visible, active,
   const logRef = useRef(log);
   logRef.current = log;
   // Zoomed font size of this tab only; the setting stays the default (Ctrl+0).
-  const fontSizeRef = useRef(prefs.fontSize);
+  const fontSizeRef = useRef(handover?.fontSize ?? prefs.fontSize);
+  const taken = useRef(handover ?? null);
   const [zoomHint, setZoomHint] = useState<{ size: number } | null>(null);
   useEffect(() => {
     if (!zoomHint) return;
@@ -119,7 +140,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
   const [link, setLink] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   /** Shown as an overlay, never written to the terminal buffer. */
-  const [connecting, setConnecting] = useState(true);
+  const [connecting, setConnecting] = useState(!handover);
   /** The serial port is open and the device has said nothing yet. */
   const [silent, setSilent] = useState(false);
   /** Why the connection could not be opened; a banner so it can be selected and copied. */
@@ -160,7 +181,11 @@ export default function TerminalView({ target, attempt, serial, visible, active,
     } catch {
       // GPU rendering unavailable: xterm falls back to the DOM renderer.
     }
-    fit.fit();
+    fitTo(el, fit);
+    const serializer = new SerializeAddon();
+    term.loadAddon(serializer);
+    const modes = trackModes(term);
+    serializeRef.current = () => serializer.serialize() + modes.restore();
     // The server decides what a link says: the address is shown before the click.
     const openLink = (e: MouseEvent, uri: string) => {
       if (e.ctrlKey || e.metaKey) void api.linkOpen(uri).catch(() => callbacks.current.onWarning?.(t("terminal.link_refused")));
@@ -178,7 +203,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
       if (next !== fontSizeRef.current) {
         fontSizeRef.current = next;
         term.options.fontSize = next;
-        fit.fit();
+        fitTo(el, fit);
       }
       setZoomHint({ size: next });
     };
@@ -243,9 +268,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
     };
     el.addEventListener("mousedown", onMouseDown, true);
     window.addEventListener("mouseup", onMouseUp);
-    const observer = new ResizeObserver(() => {
-      if (el.offsetWidth > 0) fit.fit();
-    });
+    const observer = new ResizeObserver(() => fitTo(el, fit));
     observer.observe(el);
 
     return () => {
@@ -258,6 +281,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
       termRef.current = null;
       highlighterRef.current = null;
       highlighter.dispose();
+      modes.dispose();
       term.dispose();
     };
   }, []);
@@ -276,8 +300,14 @@ export default function TerminalView({ target, attempt, serial, visible, active,
     /** Something has arrived. */
     let heard = false;
     let asked: string | null = null;
-    callbacks.current.onStatus("connecting");
-    setConnecting(true);
+    /** Another view goes on with the session. */
+    let released = false;
+    let onHeld: (() => void) | null = null;
+    const recent = new RecentOutput();
+    const from = taken.current;
+    taken.current = null;
+    if (!from) callbacks.current.onStatus("connecting");
+    setConnecting(!from);
     setFailure(null);
     setSilent(false);
     setHostKey(null);
@@ -300,49 +330,71 @@ export default function TerminalView({ target, attempt, serial, visible, active,
     /** Size the session was opened with. */
     let cols = term.cols;
     let rows = term.rows;
+    const onEvent = (event: TerminalEvent) => {
+      // Late output of a session that was replaced.
+      if (disposed && event.type !== "loginQuestion" && event.type !== "logError") return;
+      if (event.type === "data" || event.type === "weakCrypto" || event.type === "portLost" || event.type === "exit" || event.type === "closed") begin();
+      if (event.type === "data") {
+        heard = true;
+        setSilent(false);
+        const bytes = new Uint8Array(event.bytes);
+        recent.add(bytes);
+        term.write(bytes);
+      } else if (event.type === "portLost") term.writeln(`\r\n\x1b[33m[${t("serial.lost", { error: event.error })}]\x1b[0m`);
+      else if (event.type === "held") onHeld?.();
+      else if (event.type === "sftpSupport") {
+        if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
+      } else if (event.type === "serverId") {
+        if (!disposed) callbacks.current.onServerId?.(event.id);
+      } else if (event.type === "loginQuestion") {
+        asked = event.id;
+        if (disposed) void api.terminalAnswer(event.id, null);
+        else setQuestion(event);
+      } else if (event.type === "weakCrypto") {
+        term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
+        if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
+      } else if (event.type === "keyExchange") {
+        if (!disposed) callbacks.current.onKeyExchange?.({ algorithm: event.algorithm, postQuantum: event.postQuantum });
+      } else if (event.type === "logStarted") {
+        if (!disposed) callbacks.current.onLog?.(event.path);
+      } else if (event.type === "logError") {
+        if (!disposed) callbacks.current.onLog?.(null);
+        callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
+      } else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
+      else {
+        ended = true;
+        setSilent(false);
+        term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
+        if (disposed) return;
+        callbacks.current.onLog?.(null);
+        callbacks.current.onStatus("closed");
+      }
+    };
     const connect = () => {
       ({ cols, rows } = term);
-      return api.terminalOpen(target, cols, rows, logRef.current, oneTimeLogin.current, (event) => {
-        // Late output of a session that was replaced.
-        if (disposed && event.type !== "loginQuestion" && event.type !== "logError") return;
-        if (event.type === "data" || event.type === "weakCrypto" || event.type === "portLost" || event.type === "exit" || event.type === "closed") begin();
-        if (event.type === "data") {
-          heard = true;
-          setSilent(false);
-          term.write(new Uint8Array(event.bytes));
-        } else if (event.type === "portLost") term.writeln(`\r\n\x1b[33m[${t("serial.lost", { error: event.error })}]\x1b[0m`);
-        else if (event.type === "sftpSupport") {
-          if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
-        } else if (event.type === "serverId") {
-          if (!disposed) callbacks.current.onServerId?.(event.id);
-        } else if (event.type === "loginQuestion") {
-          asked = event.id;
-          if (disposed) void api.terminalAnswer(event.id, null);
-          else setQuestion(event);
-        } else if (event.type === "weakCrypto") {
-          term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
-          if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
-        } else if (event.type === "keyExchange") {
-          if (!disposed) callbacks.current.onKeyExchange?.({ algorithm: event.algorithm, postQuantum: event.postQuantum });
-        } else if (event.type === "logStarted") {
-          if (!disposed) callbacks.current.onLog?.(event.path);
-        } else if (event.type === "logError") {
-          if (!disposed) callbacks.current.onLog?.(null);
-          callbacks.current.onWarning?.(t("log.failed", { error: event.error }));
-        } else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
-        else {
-          ended = true;
-          setSilent(false);
-          term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
-          if (disposed) return;
-          callbacks.current.onLog?.(null);
-          callbacks.current.onStatus("closed");
-        }
-      });
+      return api.terminalOpen(target, cols, rows, logRef.current, oneTimeLogin.current, onEvent);
     };
-    if (!again) term.reset();
+    /** Go on with the session of another window. */
+    const takeOver = async (old: Handover) => {
+      begun = true;
+      hasOutput.current = true;
+      ended = old.ended;
+      await drawHandover(term, old);
+      if (disposed) return null;
+      fitTo(host.current, fitRef.current);
+      // The size the server knows; it is told the new one below.
+      ({ cols, rows } = old);
+      if (!ended) await api.terminalAttach(old.sessionId, onEvent);
+      // Full-screen programs draw everything again when the size changes.
+      if (!ended && term.buffer.active.type === "alternate" && term.cols === cols && term.rows === rows && rows > 2) {
+        await api.terminalResize(old.sessionId, cols, rows - 1).catch(() => undefined);
+        rows--;
+      }
+      return old.sessionId;
+    };
+    if (!again && !from) term.reset();
     // Not opened when the tab was closed or connected again in the meantime.
-    (again ? leaveOldSession(term).then(() => (disposed ? null : connect())) : connect())
+    (from ? takeOver(from) : again ? leaveOldSession(term).then(() => (disposed ? null : connect())) : connect())
       .then((id) => {
         if (id === null) return;
         if (disposed) {
@@ -358,7 +410,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
         setConnecting(false);
         setSilent(!heard && !ended);
         callbacks.current.onSession(id);
-        callbacks.current.onHandle?.({ send });
+        callbacks.current.onHandle?.({ send, release, resume });
         // The shell may already have ended before its id arrived.
         callbacks.current.onStatus(ended ? "closed" : "connected");
         // The user may be typing into the other terminal of a split.
@@ -404,6 +456,33 @@ export default function TerminalView({ target, attempt, serial, visible, active,
       return "sent";
     };
 
+    const release = async (): Promise<Handover> => {
+      const id = sessionId;
+      if (!id) throw new Error(t("terminal.closed"));
+      if (!ended) {
+        const held = new Promise<void>((resolve) => (onHeld = resolve));
+        await api.terminalHold(id);
+        await held;
+      }
+      // Everything that has arrived is on the screen after this.
+      await new Promise<void>((resolve) => term.write("", resolve));
+      released = true;
+      return {
+        sessionId: id,
+        ended,
+        screen: serializeRef.current(),
+        cols: term.cols,
+        rows: term.rows,
+        rest: ended ? [] : [...unfinished(recent.joined())],
+        fontSize: fontSizeRef.current === prefsRef.current.fontSize ? null : fontSizeRef.current,
+      };
+    };
+    const resume = async () => {
+      if (!sessionId || disposed) return;
+      released = false;
+      if (!ended) await api.terminalAttach(sessionId, onEvent);
+    };
+
     const dataSub = term.onData((data) => {
       if (sessionId && !ended) void api.terminalWrite(sessionId, data).catch(() => undefined);
       callbacks.current.onInput?.(data);
@@ -417,7 +496,13 @@ export default function TerminalView({ target, attempt, serial, visible, active,
       keySub.dispose();
       dataSub.dispose();
       resizeSub.dispose();
-      if (sessionId) {
+      if (from && !sessionId) {
+        // Not taken over yet. React's development mode opens the view twice: the second one takes it.
+        taken.current = from;
+        window.setTimeout(() => taken.current === from && void api.sessionClose(from.sessionId));
+      }
+      if (released) callbacks.current.onHandle?.(null);
+      else if (sessionId) {
         void api.sessionClose(sessionId);
         callbacks.current.onSession(null);
         callbacks.current.onHandle?.(null);
@@ -437,7 +522,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
     term.options.theme = prefs.theme;
     term.options.minimumContrastRatio = prefs.minContrast;
     highlighterRef.current?.refresh();
-    if (host.current && host.current.offsetWidth > 0) fitRef.current?.fit();
+    fitTo(host.current, fitRef.current);
   }, [prefs.fontFamily, prefs.scrollback, prefs.theme, prefs.minContrast]);
   useEffect(() => highlighterRef.current?.setEnabled(prefs.highlight), [prefs.highlight]);
   // A new size in the settings replaces the tab's zoom.
@@ -445,7 +530,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
     fontSizeRef.current = prefs.fontSize;
     if (!termRef.current) return;
     termRef.current.options.fontSize = prefs.fontSize;
-    if (host.current && host.current.offsetWidth > 0) fitRef.current?.fit();
+    fitTo(host.current, fitRef.current);
   }, [prefs.fontSize]);
 
   function onContextMenu(e: React.MouseEvent) {
@@ -461,7 +546,7 @@ export default function TerminalView({ target, attempt, serial, visible, active,
   }
 
   useEffect(() => {
-    if (visible) fitRef.current?.fit();
+    if (visible) fitTo(host.current, fitRef.current);
   }, [visible]);
 
   // Before the terminal gets the key: Ctrl+Shift+F would reach the shell as Ctrl+F.

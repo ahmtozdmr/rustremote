@@ -40,7 +40,7 @@ interface Props {
   onLibrary: (library: CommandLibrary) => void;
   /** Null while no connected terminal is in front. */
   target: CommandTarget | null;
-  onSend: (text: string, run: boolean) => SendResult;
+  onSend: (text: string, run: boolean) => SendResult | Promise<SendResult>;
   /** Run it on several hosts; secrets are not passed on. */
   onMany?: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   /** Command chosen in the palette; a new object opens it again. */
@@ -405,7 +405,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
 interface RunnerProps {
   command: SavedCommand;
   target: CommandTarget | null;
-  onSend: (text: string, run: boolean) => SendResult;
+  onSend: (text: string, run: boolean) => SendResult | Promise<SendResult>;
   onMany: Props["onMany"];
   onEdit: () => void;
   onDelete: () => void;
@@ -445,7 +445,7 @@ function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerPro
     remembered.set(command.id, forHost(next));
   }
 
-  function send(run: boolean, confirmed = false) {
+  async function send(run: boolean, confirmed = false) {
     if (!target) return;
     setHint(null);
     if (missing.length > 0) {
@@ -457,7 +457,7 @@ function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerPro
       return;
     }
     setAsked(null);
-    const result = onSend(text, run);
+    const result = await onSend(text, run);
     if (result === "lines") setHint(t("command.multiline"));
     else if (result === "pager") setHint(t("command.pager"));
     else if (result === "sent") setTyped((v) => Object.fromEntries(Object.entries(v).filter(([name]) => !params.some((p) => p.secret && p.name === name))));
@@ -470,7 +470,7 @@ function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerPro
       autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
-        send(true);
+        void send(true);
       }}
     >
       {command.description && <p className="select-text whitespace-pre-wrap text-xs text-slate-400">{command.description}</p>}
@@ -511,7 +511,7 @@ function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerPro
             <button ref={refuse} type="button" className={plain} onClick={() => setAsked(null)}>
               {t("common.cancel")}
             </button>
-            <button type="button" className="rounded-md bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-600" onClick={(e) => again(e) || send(true, true)}>
+            <button type="button" className="rounded-md bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-600" onClick={(e) => again(e) || void send(true, true)}>
               {t("command.run_anyway")}
             </button>
           </div>
@@ -530,7 +530,7 @@ function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerPro
               {t("run.many")}
             </button>
           )}
-          <button type="button" className={plain} disabled={!target} title={t("command.insert_hint")} onClick={(e) => again(e) || send(false)}>
+          <button type="button" className={plain} disabled={!target} title={t("command.insert_hint")} onClick={(e) => again(e) || void send(false)}>
             {t("command.insert")}
           </button>
           <button type="submit" className={primary} disabled={!target} onClick={(e) => again(e) && e.preventDefault()}>

@@ -77,6 +77,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "react-dom", version: "19.3.1", license: "MIT" },
       { name: "@xterm/xterm", version: "6.0.0", license: "MIT" },
       { name: "@xterm/addon-fit", version: "0.11.0", license: "MIT" },
+      { name: "@xterm/addon-serialize", version: "0.14.0", license: "MIT" },
       { name: "@xterm/addon-web-links", version: "0.12.0", license: "MIT" },
       { name: "@xterm/addon-webgl", version: "0.19.0", license: "MIT" },
       { name: "@codemirror/state", version: "6.7.6", license: "MIT" },

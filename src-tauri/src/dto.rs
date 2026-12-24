@@ -170,6 +170,8 @@ pub enum TerminalEventDto {
     },
     /// Channel closed.
     Closed,
+    /// Nothing more comes on this channel: the tab moves to another window.
+    Held,
     /// Whether this SSH tab can offer SFTP (sent once, after connecting).
     SftpSupport {
         /// The server answered the SFTP probe, or the user forced it on.

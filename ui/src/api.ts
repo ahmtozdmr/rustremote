@@ -2,6 +2,8 @@ import type { LogFile, LogLine, LogSearch } from "./sessionLogs";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
+import type { Handover } from "./handover";
+import type { WindowTab } from "./tabWindows";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
 import type { TeamDetails, TeamHost, TeamLocation, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin } from "./team";
@@ -766,7 +768,9 @@ export type TerminalEvent =
   | ({ type: "keyExchange" } & KeyExchange)
   | { type: "portLost"; error: string }
   | { type: "logStarted"; path: string }
-  | { type: "logError"; error: string };
+  | { type: "logError"; error: string }
+  /** The last event before the tab moves to another window. */
+  | { type: "held" };
 
 export type RemoteEntry = FileEntry;
 
@@ -1122,6 +1126,14 @@ export const api = {
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
   autoBackupNow: (dir: string | null) => invoke<BackupRun>("auto_backup_now", { dir }),
+  /** Stop the output of a terminal that moves to another window; its channel gets `held`. */
+  terminalHold: (sessionId: string) => invoke<void>("terminal_hold", { sessionId }),
+  /** Show a running terminal in this window. */
+  terminalAttach: (sessionId: string, onEvent: (e: TerminalEvent) => void) => {
+    const channel = new Channel<TerminalEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("terminal_attach", { sessionId, onEvent: channel });
+  },
   /** One answer per prompt; null cancels the login. */
   terminalAnswer: (id: string, answers: string[] | null) => invoke<void>("terminal_answer", { id, answers }),
   /** Open an http/https link from a terminal in the default browser. */
@@ -1138,6 +1150,21 @@ export const api = {
   sshAgentKeys: () => invoke<SshAgent[]>("ssh_agent_keys"),
   trustHost: (host: string, port: number, fingerprint: string) =>
     invoke<void>("ssh_trust_host", { host, port, fingerprint }),
+  /** Move a terminal to a window of its own; resolves once the window shows it. */
+  tabWindowOpen: (key: string, title: string, props: WindowTab, handover: Handover, atPointer: boolean) =>
+    invoke<void>("tab_window_open", { key, title, props, handover, atPointer }),
+  tabWindowUpdate: (key: string, title: string, props: WindowTab) => invoke<void>("tab_window_update", { key, title, props }),
+  tabWindowFocus: (key: string) => invoke<void>("tab_window_focus", { key }),
+  /** `back`: the main window shows the terminal again and comes to the front. */
+  tabWindowClose: (key: string, back: boolean) => invoke<void>("tab_window_close", { key, back }),
+  /** What the window of a tab left for the main window. */
+  tabWindowTake: (key: string) => invoke<Handover | null>("tab_window_take", { key }),
+  /** From the window of a tab: what to show. */
+  tabWindowStart: () => invoke<{ key: string; props: WindowTab; handover: Handover | null }>("tab_window_start"),
+  /** From the window of a tab: the terminal is drawn, show the window. */
+  tabWindowReady: () => invoke<void>("tab_window_ready"),
+  /** From the window of a tab: the main window goes on with the terminal. */
+  tabWindowReturn: (handover: Handover | null) => invoke<void>("tab_window_return", { handover }),
   terminalWrite: inOrder<string>((sessionId, data) => invoke<void>("terminal_write", { sessionId, data })),
   terminalResize: (sessionId: string, cols: number, rows: number) =>
     invoke<void>("terminal_resize", { sessionId, cols, rows }),

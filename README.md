@@ -110,6 +110,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
 - Workspaces: save the open tabs under a name such as "Morning check" and open them together later, with their order, split terminals and SFTP panels. They open from the status bar, the menu, the start page or `Ctrl+K`.
+- An SSH tab in its own window, for example on a second monitor: from the tab menu, or by dragging the tab out of the window. The connection and the running program go on. Closing the window brings the terminal back.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
 - Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.
@@ -271,7 +272,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - With an SSH agent, its keys are tried in turn. A server that allows only a few attempts may hang up when the agent holds many; choose the key file for that host then.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
 - SFTP transfers do not carry over permissions and dates; only new files copied from server to server get the permissions of the source. A file that the login may not read cannot be opened with `sudo` either.
-- Only terminals can be shown side by side, two at a time.
+- Only terminals can be shown side by side, two at a time, and only SSH tabs can move to a window of their own.
 - A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
 - For a configuration backup the user must be allowed to read the whole configuration; the `enable` password of Cisco is not entered. FortiGate writes encrypted passwords differently on every read, so a change of nothing but a password is not shown as a difference. Vault backups (`.rustbackup`) hold only the newest complete configuration of each device.
 

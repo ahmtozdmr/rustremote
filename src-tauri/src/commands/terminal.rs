@@ -14,7 +14,7 @@ use rustremote_proto_ssh::{
     TerminalEvent,
 };
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Manager as _, State};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -24,6 +24,7 @@ use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
 use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
+use crate::terminal_output::TerminalOutput;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const KEEPALIVE: Duration = Duration::from_secs(30);
@@ -252,6 +253,7 @@ pub async fn terminal_open(
     log: Option<bool>,
     login: Option<TypedLogin>,
     on_event: Channel<TerminalEventDto>,
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
@@ -285,11 +287,13 @@ pub async fn terminal_open(
             if log.unwrap_or(logging.ssh_auto_log) {
                 log_from_start(&app, &logging, &file, &on_event);
             }
+            let output = Arc::new(TerminalOutput::new(on_event));
             state.sessions().lock().await.insert(
                 session_id,
                 SessionEntry {
                     terminal: Some(TabTerminal::Ssh(terminal)),
                     log: Some(Arc::clone(&file)),
+                    output: Some(Arc::clone(&output)),
                     display: None,
                     ssh: Some(Arc::clone(&session)),
                     sftp: None,
@@ -297,14 +301,16 @@ pub async fn terminal_open(
             );
             let mut unnamed = Some(Arc::clone(&session));
             // The probe runs beside the shell and can only end in "no SFTP".
-            let sftp_event = on_event.clone();
+            let sftp_output = Arc::clone(&output);
             tauri::async_runtime::spawn(async move {
                 let supported = match sftp {
                     SftpAccess::On => true,
                     SftpAccess::Off => false,
                     SftpAccess::Auto => session.probe_sftp(SFTP_PROBE_TIMEOUT).await,
                 };
-                let _ = sftp_event.send(TerminalEventDto::SftpSupport { supported });
+                sftp_output
+                    .send(TerminalEventDto::SftpSupport { supported })
+                    .await;
             });
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = events.recv().await {
@@ -312,25 +318,25 @@ pub async fn terminal_open(
                         .take()
                         .and_then(|s| s.server_id().map(str::to_owned))
                     {
-                        let _ = on_event.send(TerminalEventDto::ServerId { id });
+                        output.send(TerminalEventDto::ServerId { id }).await;
                     }
                     let dto = match event {
                         TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes) => {
-                            log_output(&file, &bytes, &on_event);
+                            if let Some(failed) = log_output(&file, &bytes) {
+                                output.send(failed).await;
+                            }
                             TerminalEventDto::Data { bytes }
                         }
                         TerminalEvent::ExitStatus(code) => TerminalEventDto::Exit { code },
                         TerminalEvent::Eof => continue,
                         TerminalEvent::Closed => break,
                     };
-                    if on_event.send(dto).is_err() {
-                        break;
-                    }
+                    output.send(dto).await;
                 }
                 if let Err(err) = file.end() {
                     tracing::warn!("ssh session log close failed: {err}");
                 }
-                let _ = on_event.send(TerminalEventDto::Closed);
+                output.send(TerminalEventDto::Closed).await;
             });
         }
         Plan::Serial {
@@ -343,11 +349,13 @@ pub async fn terminal_open(
             if log.unwrap_or(logging.ssh_auto_log) {
                 log_from_start(&app, &logging, &file, &on_event);
             }
+            let output = Arc::new(TerminalOutput::new(on_event));
             state.sessions().lock().await.insert(
                 session_id,
                 SessionEntry {
                     terminal: Some(TabTerminal::Serial(terminal)),
                     log: Some(Arc::clone(&file)),
+                    output: Some(Arc::clone(&output)),
                     display: None,
                     ssh: None,
                     sftp: None,
@@ -357,23 +365,28 @@ pub async fn terminal_open(
                 while let Some(event) = events.recv().await {
                     let dto = match event {
                         SerialEvent::Data(bytes) => {
-                            log_output(&file, &bytes, &on_event);
+                            if let Some(failed) = log_output(&file, &bytes) {
+                                output.send(failed).await;
+                            }
                             TerminalEventDto::Data { bytes }
                         }
                         SerialEvent::Lost(error) => TerminalEventDto::PortLost { error },
                     };
-                    if on_event.send(dto).is_err() {
-                        break;
-                    }
+                    output.send(dto).await;
                 }
                 if let Err(err) = file.end() {
                     tracing::warn!("serial session log close failed: {err}");
                 }
-                let _ = on_event.send(TerminalEventDto::Closed);
+                output.send(TerminalEventDto::Closed).await;
             });
         }
     }
 
+    // The window of the tab was closed during the login: nobody would close the session.
+    if app.get_webview(webview.label()).is_none() {
+        close_session(session_id, &state).await;
+        return Err(AppError::SessionNotFound);
+    }
     Ok(session_id.to_string())
 }
 
@@ -408,13 +421,20 @@ fn log_from_start(
     }
 }
 
-/// Output only, never what is typed; a write error stops logging, not the session.
-fn log_output(log: &TerminalLog, bytes: &[u8], on_event: &Channel<TerminalEventDto>) {
-    if let Err(err) = log.write(bytes) {
-        tracing::warn!("session log write failed: {err}");
-        let _ = on_event.send(TerminalEventDto::LogError {
-            error: err.to_string(),
-        });
+/// Output only, never what is typed. A write error stops logging, not the session;
+/// the event tells the tab.
+fn log_output(log: &TerminalLog, bytes: &[u8]) -> Option<TerminalEventDto> {
+    let err = log.write(bytes).err()?;
+    tracing::warn!("session log write failed: {err}");
+    Some(TerminalEventDto::LogError {
+        error: err.to_string(),
+    })
+}
+
+async fn close_session(id: Uuid, state: &AppState) {
+    let entry = state.sessions().lock().await.remove(&id);
+    if let Some(entry) = entry {
+        entry.shutdown().await;
     }
 }
 
@@ -508,11 +528,29 @@ pub async fn terminal_resize(
 /// Close a tab and every resource it owns (terminal, SFTP, SSH).
 #[tauri::command]
 pub async fn session_close(session_id: String, state: State<'_, AppState>) -> AppResult<()> {
-    let sid = parse_session(&session_id)?;
-    let entry = state.sessions().lock().await.remove(&sid);
-    if let Some(entry) = entry {
-        entry.shutdown().await;
-    }
+    close_session(parse_session(&session_id)?, &state).await;
+    Ok(())
+}
+
+/// Stop the output of a terminal whose tab moves to another window. The channel
+/// it was opened with gets `held` as its last event.
+#[tauri::command]
+pub async fn terminal_hold(session_id: String, state: State<'_, AppState>) -> AppResult<()> {
+    state.output(parse_session(&session_id)?).await?.hold();
+    Ok(())
+}
+
+/// Show a running terminal in the calling window; its output goes on where it was held.
+#[tauri::command]
+pub async fn terminal_attach(
+    session_id: String,
+    on_event: Channel<TerminalEventDto>,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    state
+        .output(parse_session(&session_id)?)
+        .await?
+        .attach(on_event);
     Ok(())
 }
 

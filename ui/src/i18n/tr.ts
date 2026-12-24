@@ -1656,6 +1656,15 @@ const dict: Dict = {
   "error.team_address": "Hostun adresi listede değişti, şifreniz gönderilmedi. Önceki: {old}, şimdiki: {new}. Hostu ağaçtan seçip yeni adresi onaylayabilirsiniz.",
   "help.team.title": "Ekip listeleri",
   "help.team.text": "Ana menüdeki \"Ekip listeleri\" penceresinden, bütün ekibin kullandığı ortak bir host listesi oluşturabilir veya davet dosyası ve koduyla birine katılabilirsiniz. Liste eşitlenen bir klasörde, ağ klasöründe veya SFTP sunucusunda şifreli durur, yalnızca yöneticileri değiştirebilir, diğerleri değişiklik önerebilir. İstekler, kişiler, çöp kutusu ve eski sürümler \"Yönet\" bölümündedir. Kendi giriş bilginizi host seçiliyken Özellikler bölümüne yazarsınız; bilgisayarınızdan çıkmaz.",
+  "window.move": "Ayrı pencereye al",
+  "window.back": "Ana pencereye geri al",
+  "window.to_front": "Pencereyi öne getir",
+  "window.elsewhere": "{title} ayrı bir pencerede.",
+  "window.tab_hint": "Ayrı pencerede, öne getirmek için tıklayın",
+  "window.broadcast": "Çoklu komut",
+  "window.failed": "{title} ayrı pencereye alınamadı: {error}",
+  "help.window.title": "Terminal ikinci monitörde",
+  "help.window.text": "Bir SSH sekmesini pencerenin dışına sürükleyin veya sağ tıklayıp Ayrı pencereye al'ı seçin. Oturum kesilmeden sürer. Sekme ana pencerede kalır; tıklayınca ayrı pencere öne gelir. Ayrı pencereyi kapatmak bağlantıyı kesmez, terminal ana pencereye geri döner.",
 };
 
 export default dict;
