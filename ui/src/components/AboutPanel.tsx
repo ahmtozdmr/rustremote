@@ -49,7 +49,8 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
         <div>
           <h3 className="text-xl font-semibold text-sky-400">RustRemote</h3>
           <p className="text-slate-400">{info ? t("about.version", { version: info.version }) : "…"}</p>
-          {info?.store ? <p className="mt-2 text-xs text-slate-500">{t("update.store")}</p> : <UpdateCheck onUpdate={onUpdate} />}
+          <UpdateCheck onUpdate={onUpdate} />
+          {info?.store && <p className="mt-2 text-xs text-slate-500">{t("update.store")}</p>}
         </div>
       </div>
 

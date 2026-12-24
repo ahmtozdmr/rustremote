@@ -5151,6 +5151,8 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "windows",
+ "windows-collections",
+ "windows-future",
  "zeroize",
 ]
 

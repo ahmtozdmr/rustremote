@@ -28,6 +28,7 @@ pub mod settings;
 pub mod sftp;
 pub mod smart_folder;
 pub mod smb;
+pub mod store_update;
 pub mod tab_window;
 pub mod team;
 pub mod team_edit;

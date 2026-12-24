@@ -12,6 +12,7 @@ use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
+use super::store_update;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
 
@@ -59,13 +60,16 @@ struct Asset {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
     current_version: String,
-    latest_version: String,
+    /// `None`: the Microsoft Store has a newer one but does not say which.
+    latest_version: Option<String>,
     /// ISO 8601.
     published_at: Option<String>,
     /// Markdown, to be shown as text.
     notes: String,
     release_url: String,
     portable: bool,
+    /// Comes from the Microsoft Store: the app downloads and installs it.
+    store: bool,
     /// Files that fit this copy (portable zip or installers).
     packages: Vec<Package>,
     /// The user chose to skip this version.
@@ -92,6 +96,8 @@ pub enum CheckError {
     Unreachable,
     /// The answer could not be used.
     BadAnswer,
+    /// The Microsoft Store did not answer.
+    Store,
 }
 
 /// Outcome of a check.
@@ -178,9 +184,26 @@ fn evaluate(
                 size: a.size,
             })
             .collect(),
+        store: false,
         dismissed: dismissed == Some(latest_version.as_str()),
-        latest_version,
+        latest_version: Some(latest_version),
     }))
+}
+
+/// The update the Microsoft Store offers. It has no notes: they are on the
+/// app's page there.
+fn from_store(current: String, version: Option<String>, dismissed: Option<&str>) -> UpdateInfo {
+    UpdateInfo {
+        current_version: current,
+        published_at: None,
+        notes: String::new(),
+        release_url: String::new(),
+        portable: false,
+        store: true,
+        packages: Vec::new(),
+        dismissed: version.is_some() && version.as_deref() == dismissed,
+        latest_version: version,
+    }
 }
 
 /// Map GitHub's answer to a release.
@@ -237,17 +260,15 @@ async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqwest::Error>
 
 /// Look for a newer release. Automatic checks (`manual == false`) ask GitHub at
 /// most once a day and never report an error; in between they repeat what the
-/// last check found. The Store copy is updated by the Store and never asks.
+/// last check found. The Store copy asks the Microsoft Store instead.
 #[tauri::command]
 pub async fn check_for_updates(
     manual: bool,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<CheckResult> {
-    if crate::store_package::active() {
-        return Ok(CheckResult::Skipped);
-    }
     let current = app.package_info().version.to_string();
+    let store = crate::store_package::active();
     let portable = crate::portable::active_dir().is_some();
     let memory = match with_vault(state.vault_slot(), |vault| load_memory(vault)).await {
         Ok(memory) => memory,
@@ -263,7 +284,7 @@ pub async fn check_for_updates(
         if !memory.enabled {
             return Ok(CheckResult::Skipped);
         }
-        if !check_due(memory.last_checked, now) {
+        if !store && !check_due(memory.last_checked, now) {
             let known = memory
                 .latest
                 .and_then(|r| evaluate(&r, &current, portable, dismissed).ok().flatten());
@@ -272,6 +293,19 @@ pub async fn check_for_updates(
                 None => CheckResult::Skipped,
             });
         }
+    }
+
+    if store {
+        return Ok(match store_update::look(current.clone()).await {
+            Ok(Some(version)) => CheckResult::UpdateAvailable {
+                update: from_store(current, version, dismissed),
+            },
+            Ok(None) => CheckResult::UpToDate,
+            Err(err) => {
+                tracing::debug!("update check in the Microsoft Store: {err}");
+                failed(manual, CheckError::Store)
+            }
+        });
     }
 
     let (status, body) = match request_latest(&current).await {
@@ -377,7 +411,7 @@ mod tests {
     fn newer_release_offers_the_files_for_this_copy() {
         let r = release(&answer("v0.2.1"));
         let update = evaluate(&r, "0.2.0", true, None).unwrap().unwrap();
-        assert_eq!(update.latest_version, "0.2.1");
+        assert_eq!(update.latest_version.as_deref(), Some("0.2.1"));
         assert_eq!(update.release_url, format!("{REPO}/tag/v0.2.1"));
         assert_eq!(update.packages.len(), 1);
         assert!(update.packages[0].name.ends_with(".zip"));
@@ -455,6 +489,14 @@ mod tests {
             .unwrap()
             .notes
             .is_empty());
+    }
+
+    #[test]
+    fn a_store_update_without_a_version_cannot_be_skipped() {
+        let known = |dismissed| from_store("0.3.0".into(), Some("0.3.1".into()), dismissed);
+        assert!(known(Some("0.3.1")).dismissed);
+        assert!(!known(Some("0.3.0")).dismissed);
+        assert!(!from_store("0.3.0".into(), None, None).dismissed);
     }
 
     #[test]

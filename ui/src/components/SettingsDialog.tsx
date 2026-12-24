@@ -379,11 +379,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     <option value={0}>{t("settings.manual_only")}</option>
                   </select>
                 </Row>
-                {!info?.store && (
-                  <Row label={t("settings.check_updates")} hint={t("settings.check_updates.hint")}>
-                    <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
-                  </Row>
-                )}
+                <Row label={t("settings.check_updates")} hint={t(info?.store ? "settings.check_updates.store_hint" : "settings.check_updates.hint")}>
+                  <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
+                </Row>
                 {info && (
                   <p className="mt-4 border-t border-slate-800 pt-3 text-xs text-slate-500">
                     {t("settings.run_mode")} <span className="text-slate-300">{runMode(info)}</span>

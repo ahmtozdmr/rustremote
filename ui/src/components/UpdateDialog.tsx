@@ -8,7 +8,7 @@ import { formatSize } from "../transferRate";
 
 interface Props {
   update: UpdateInfo;
-  onDismissed: (version: string) => void;
+  onDismissed: () => void;
   onClose: () => void;
 }
 
@@ -37,8 +37,8 @@ export default function UpdateDialog({ update, onDismissed, onClose }: Props) {
 
   async function skip() {
     try {
-      await api.dismissUpdate(update.latestVersion);
-      onDismissed(update.latestVersion);
+      await api.dismissUpdate(update.latestVersion ?? "");
+      onDismissed();
       onClose();
     } catch (err) {
       setError(errorText(err));

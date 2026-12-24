@@ -47,3 +47,5 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 [target.'cfg(windows)'.dependencies]
 clipboard-win = { workspace = true }
 windows = { workspace = true }
+windows-collections = { workspace = true }
+windows-future = { workspace = true }
