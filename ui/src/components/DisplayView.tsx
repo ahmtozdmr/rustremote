@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, displayApi, errorText, isAppError, missingLogin, type DisplayInput, type MissingLogin, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
+import { api, displayApi, errorText, isAppError, missingLogin, type DisplayInput, type MissingLogin, type RdpFilesGone, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import NativeRdp from "./NativeRdp";
@@ -114,7 +114,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         const [sx, sy, dx, dy, w, h] = [u16(0), u16(1), u16(2), u16(3), u16(4), u16(5)];
         ctx.drawImage(cv, sx, sy, w, h, dx, dy, w, h);
       } else if (kind === 6) {
-        onTransfer(JSON.parse(new TextDecoder().decode(new Uint8Array(data, 1))) as RdpFileTransfer);
+        onTransfer(JSON.parse(new TextDecoder().decode(new Uint8Array(data, 1))) as RdpFileTransfer | RdpFilesGone);
       } else if (kind === 4) {
         // Nothing may be sent to it any more: it would only fail.
         ended = true;

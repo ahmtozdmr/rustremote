@@ -2091,9 +2091,16 @@ export interface RdpFileTransfer {
   fileCount: number;
   bytesTransferred: number;
   totalBytes: number | null;
-  state: "started" | "progress" | "done" | "failed" | "cancelled";
+  /** `offered`: copied on the server, nothing is read yet. */
+  state: "offered" | "started" | "progress" | "done" | "failed" | "cancelled";
   /** A finished download is on this computer's clipboard. */
   pasteable: boolean;
+}
+
+/** What a session copied can no longer be pasted elsewhere. */
+export interface RdpFilesGone {
+  sessionId: string;
+  state: "gone";
 }
 
 export const displayApi = {
@@ -2107,6 +2114,8 @@ export const displayApi = {
   /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
   openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),
   cancelTransfer: (sessionId: string, direction: RdpTransferDirection) => invoke<void>("display_cancel_transfer", { sessionId, direction }),
+  /** Download the files copied on the server, for a paste on this computer. */
+  fetchFiles: (sessionId: string) => invoke<void>("display_fetch_files", { sessionId }),
   input: inOrder<DisplayInput>((sessionId, event) => invoke<void>("display_input", { sessionId, event })),
 };
 

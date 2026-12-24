@@ -27,6 +27,7 @@ mod log_search;
 mod login;
 mod password_prompt;
 mod portable;
+mod rdp_files;
 mod secret_clipboard;
 mod self_update;
 mod session_log;
@@ -230,6 +231,7 @@ pub fn run() {
             commands::display::display_open,
             commands::display::display_input,
             commands::display::display_cancel_transfer,
+            commands::display::display_fetch_files,
             commands::display::rdp_open_mstsc,
             link::link_open,
             commands::smart_folder::smart_folder_list,

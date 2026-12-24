@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { displayApi, type RdpFileTransfer, type RdpTransferDirection } from "../api";
+import { displayApi, type RdpFilesGone, type RdpFileTransfer, type RdpTransferDirection } from "../api";
+import { copies, type CopyInfo } from "../fileCopies";
 import { t } from "../i18n";
 import { idleRate, percent, startRate, updateRate, type Rate } from "../transferRate";
 import { transfers } from "../transfers";
@@ -26,21 +27,68 @@ interface Running {
 
 const running = (item: Item) => item.state === "started" || item.state === "progress";
 
+/** Sessions with files that wait on their server, by tab. */
+const waiting = new Map<string, string>();
+
+/** Download the files that wait on the server of a tab. */
+export async function fetchCopied(tabKey: string): Promise<void> {
+  const sessionId = waiting.get(tabKey);
+  if (sessionId) await displayApi.fetchFiles(sessionId);
+}
+
+/** Tell the status bar, which shows copies of all tabs. */
+function report(tab: string, event: RdpFileTransfer, now: number) {
+  const id = `${tab}/${event.direction}`;
+  const down = event.direction === "remoteToLocal";
+  const info: CopyInfo = {
+    tab,
+    kind: "rdp",
+    label: event.fileName,
+    arrow: down ? "\u2193" : "\u2191",
+    files: { done: event.fileIndex, total: event.fileCount },
+    transferred: event.bytesTransferred,
+    total: event.totalBytes,
+  };
+  if (event.state === "offered") {
+    waiting.set(tab, event.sessionId);
+    copies.offer(id, info, now);
+  } else if (event.state === "started") copies.start(id, info, now);
+  else if (event.state === "progress") copies.progress(id, info, now);
+  else if (event.state === "cancelled") {
+    copies.remove(id);
+    // Still on the server's clipboard.
+    if (down && waiting.has(tab)) copies.offer(id, { ...info, transferred: 0 }, now);
+  } else {
+    copies.progress(id, info, now);
+    copies.end(id, down && event.pasteable ? "ready" : event.state === "failed" || down ? "failed" : "done", now, event.state === "failed");
+  }
+}
+
 /** File copies over the RDP clipboard of one tab: at most one in each direction. */
 export function useRdpTransfers(tabKey: string) {
   const [items, setItems] = useState<Item[]>([]);
   const live = useRef(new Map<RdpTransferDirection, Running>());
 
   const onTransfer = useCallback(
-    (event: RdpFileTransfer) => {
+    (event: RdpFileTransfer | RdpFilesGone) => {
       const now = Date.now();
+      if (event.state === "gone") {
+        waiting.delete(tabKey);
+        copies.gone(tabKey);
+        return;
+      }
+      report(tabKey, event, now);
+      if (event.state === "offered") return;
       const { direction, sessionId } = event;
       const active = event.state === "started" || event.state === "progress";
       if (active && !live.current.has(direction)) {
         // Known to the whole app, so closing the tab asks first.
         const stop = new AbortController();
-        void transfers.run(tabKey, "rdp", stop, (signal) => {
+        // Files copied on another server are read through its tab, so that one counts too.
+        const owners = direction === "localToRemote" ? [...new Set([tabKey, ...waiting.keys()])] : tabKey;
+        void transfers.run(owners, "rdp", stop, (signal) => {
           signal.addEventListener("abort", () => {
+            copies.stopping(`${tabKey}/${direction}`);
             setItems((prev) => prev.map((item) => (item.direction === direction ? { ...item, stopping: true } : item)));
             void displayApi.cancelTransfer(sessionId, direction).catch(() => undefined);
           });
@@ -72,8 +120,10 @@ export function useRdpTransfers(tabKey: string) {
   const reset = useCallback(() => {
     for (const { end } of live.current.values()) end();
     live.current.clear();
+    waiting.delete(tabKey);
+    copies.drop(tabKey, "rdp");
     setItems([]);
-  }, []);
+  }, [tabKey]);
   useEffect(() => reset, [reset]);
 
   // Shows a copy once it takes a moment, and forgets the speed of a stalled one.
