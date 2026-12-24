@@ -4,6 +4,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { working, type StorePhase } from "../storeUpdate";
+import Movable from "./Movable";
 import UpdateProgress from "./UpdateProgress";
 
 interface Props {
@@ -35,8 +36,8 @@ export default function StoreUpdateDialog({ update, phase, sessions, onStart, on
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-label={t("update.title")} className="flex w-[30rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm shadow-xl">
-        <header className="border-b border-slate-800 px-5 py-4">
+      <Movable role="dialog" aria-label={t("update.title")} className="flex w-[30rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm shadow-xl">
+        <header data-title className="border-b border-slate-800 px-5 py-4">
           <h2 className="text-base font-semibold">{t("update.title")}</h2>
           <p className="mt-1 text-slate-400">
             <span className="tabular-nums">v{update.currentVersion}</span>
@@ -96,7 +97,7 @@ export default function StoreUpdateDialog({ update, phase, sessions, onStart, on
             </button>
           )}
         </footer>
-      </div>
+      </Movable>
     </div>
   );
 }

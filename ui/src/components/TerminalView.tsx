@@ -15,6 +15,7 @@ import { cursorLine, lineReader, markAnswer } from "../terminalScreen";
 import { isDevice, LinePaste, pasteLines, pastePlan, type PasteConfirm, type PasteState } from "../safePaste";
 import { confirmStep, DeviceWatch, type ConfirmStep, type Rollback, type WatchState } from "../deviceWatch";
 import { readAddress, type Address } from "../address";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 import LoginQuestions from "./LoginQuestions";
 import PasswordPrompt from "./PasswordPrompt";
@@ -894,7 +895,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
       )}
       {hostKey && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
-          <div
+          <Movable
             className={`w-[30rem] space-y-3 rounded-xl border p-6 text-sm ${
               changed ? "border-red-600 bg-red-950" : "border-slate-700 bg-slate-900"
             }`}
@@ -919,7 +920,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
                 {t(changed ? "hostkey.accept_new" : "hostkey.trust")}
               </button>
             </div>
-          </div>
+          </Movable>
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@ import { getLang, t, useLang } from "../i18n";
 import { parseNotes } from "../releaseNotes";
 import { working, type StorePhase } from "../storeUpdate";
 import { formatSize } from "../transferRate";
+import Movable from "./Movable";
 import UpdateProgress from "./UpdateProgress";
 
 interface Props {
@@ -56,8 +57,8 @@ export default function UpdateDialog({ update, phase, sessions, onStart, onDismi
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-label={t("update.title")} className="flex max-h-[80vh] w-[34rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm shadow-xl">
-        <header className="border-b border-slate-800 px-5 py-4">
+      <Movable role="dialog" aria-label={t("update.title")} className="flex max-h-[80vh] w-[34rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm shadow-xl">
+        <header data-title className="border-b border-slate-800 px-5 py-4">
           <h2 className="text-base font-semibold">{t("update.title")}</h2>
           <p className="mt-1 text-slate-400">
             <span className="tabular-nums">v{update.currentVersion}</span>
@@ -143,7 +144,7 @@ export default function UpdateDialog({ update, phase, sessions, onStart, onDismi
             </button>
           )}
         </footer>
-      </div>
+      </Movable>
     </div>
   );
 }

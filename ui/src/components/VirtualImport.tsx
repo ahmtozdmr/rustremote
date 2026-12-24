@@ -5,6 +5,7 @@ import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { changeCount, firstPicks, hostOf, protocolOf, rowsOf, selectionOf, SOURCES, tabCount, tabOf, toggled, VIRTUAL_TABS, type Picks, type VirtualTab } from "../virtualImport";
 import { folderChoices } from "../selection";
+import Movable from "./Movable";
 import { input } from "./settingsForm";
 
 interface Props {
@@ -140,7 +141,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
   if (done) {
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-        <div role="dialog" aria-label={t("virtual.title")} className="w-[30rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+        <Movable role="dialog" aria-label={t("virtual.title")} className="w-[30rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
           <h2 className="text-base font-semibold">{t("virtual.title")}</h2>
           <p className="text-emerald-400">{t("virtual.done", done)}</p>
           {done.added > 0 && <p className="text-xs text-slate-400">{t("virtual.done_hint")}</p>}
@@ -149,7 +150,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
               {t("common.ok")}
             </button>
           </div>
-        </div>
+        </Movable>
       </div>
     );
   }
@@ -159,7 +160,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
     const changed = certificate?.code === "certificate_changed";
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-        <form role="dialog" aria-label={t("virtual.title")} onSubmit={submit} className="w-[34rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+        <Movable as="form" role="dialog" aria-label={t("virtual.title")} onSubmit={submit} className="w-[34rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
           <h2 className="text-base font-semibold">{t("virtual.title")}</h2>
           <p className="text-xs text-slate-500">{t("virtual.info")}</p>
           <fieldset disabled={!!progress} className="space-y-3">
@@ -250,7 +251,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
               {t("virtual.read")}
             </button>
           </div>
-        </form>
+        </Movable>
       </div>
     );
   }
@@ -270,7 +271,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-label={t("virtual.title")} className="flex max-h-[90vh] w-[56rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable role="dialog" aria-label={t("virtual.title")} className="flex max-h-[90vh] w-[56rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="text-base font-semibold">
           {t("virtual.title")}
           <span className="ml-2 text-xs font-normal text-slate-500">{`${SOURCES.find((item) => item.id === source)?.label} · ${inventory.name}`}</span>
@@ -430,7 +431,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
             {t(busy ? "import.busy" : "virtual.apply", { n: changes })}
           </button>
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

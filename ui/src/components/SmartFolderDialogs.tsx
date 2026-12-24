@@ -6,6 +6,7 @@ import { t, useLang } from "../i18n";
 import { NodeIcon } from "../icons";
 import { hasPart, smartHosts, togglePart } from "../smartFolder";
 import { draftTags, type TagDraft } from "../tags";
+import Movable from "./Movable";
 import { input, PROTOCOLS } from "./nodeFields";
 import TagInput from "./TagInput";
 
@@ -31,7 +32,7 @@ export function Dialog({ title, width, error, busy, disabled, submit, extra, onS
   useLayer(ESC.dialog, onClose);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <form
+      <Movable as="form"
         className={`flex max-h-[88vh] ${width} flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm`}
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
@@ -50,7 +51,7 @@ export function Dialog({ title, width, error, busy, disabled, submit, extra, onS
             {submit ?? t("common.save")}
           </button>
         </div>
-      </form>
+      </Movable>
     </div>
   );
 }

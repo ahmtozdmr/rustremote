@@ -5,6 +5,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { insertAt, TOOL_SAMPLES, TOOL_VARIABLES } from "../externalTools";
 import { t, useLang } from "../i18n";
+import Movable from "./Movable";
 import { Check, input } from "./settingsForm";
 
 const EMPTY = { name: "", program: "", args: "", console: false };
@@ -66,7 +67,7 @@ export default function ExternalTools({ tools, onTools, onClose }: { tools: Exte
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-label={t("tools.title")} className="flex max-h-[88vh] w-[38rem] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm">
+      <Movable role="dialog" aria-label={t("tools.title")} className="flex max-h-[88vh] w-[38rem] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm">
         {draft ? (
           <form
             className="flex min-h-0 flex-col gap-3 overflow-y-auto"
@@ -160,7 +161,7 @@ export default function ExternalTools({ tools, onTools, onClose }: { tools: Exte
             </div>
           </>
         )}
-      </div>
+      </Movable>
     </div>
   );
 }

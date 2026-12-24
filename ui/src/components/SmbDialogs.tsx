@@ -4,6 +4,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { isShareName } from "../shareName";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 
 const LAST_SHARE = "rustremote.smb.share";
@@ -14,7 +15,7 @@ function Dialog({ title, detail, onClose, children }: { title: string; detail: s
   useLayer(ESC.dialog, onClose);
   return (
     <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
-      <div role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()} className="w-88 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()} className="w-88 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <div className="mb-3 flex items-start gap-2">
           <h2 className="min-w-0 flex-1 font-semibold">
             {title}
@@ -25,7 +26,7 @@ function Dialog({ title, detail, onClose, children }: { title: string; detail: s
           </button>
         </div>
         {children}
-      </div>
+      </Movable>
     </div>
   );
 }

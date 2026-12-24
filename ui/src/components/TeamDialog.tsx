@@ -6,6 +6,7 @@ import { ESC } from "../escapeStack";
 import { getLang, t } from "../i18n";
 import { folderChoices } from "../selection";
 import { age, needsSpare, todo, type TeamFound, type TeamList, type TeamLocation, type TeamPlace, type TeamState, type TeamStoreLogin } from "../team";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 import { input } from "./settingsForm";
 import TeamManage, { type Tab } from "./TeamManage";
@@ -342,7 +343,7 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
   function frame(content: ReactNode, submit?: { label: string; ready: boolean; run: () => void }) {
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-        <form
+        <Movable as="form"
           role="dialog"
           aria-label={t("team.title")}
           className="flex max-h-[90vh] w-[36rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm"
@@ -367,7 +368,7 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
               </button>
             )}
           </div>
-        </form>
+        </Movable>
       </div>
     );
   }

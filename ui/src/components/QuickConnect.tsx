@@ -4,6 +4,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { comPort, DEFAULT_LINE, protocolTag } from "../serial";
+import Movable from "./Movable";
 import { BaudSelect, SerialPorts } from "./nodeFields";
 
 interface Props {
@@ -136,8 +137,8 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
 export default function QuickConnect({ onClose, onConnect }: Props) {
   useLayer(ESC.dialog, onClose);
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-[32rem] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
+      <Movable onMouseDown={(e) => e.stopPropagation()} className="w-[32rem] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="font-semibold">⚡ {t("app.quick")}</h2>
         <QuickConnectForm
           onCancel={onClose}
@@ -146,7 +147,7 @@ export default function QuickConnect({ onClose, onConnect }: Props) {
             onClose();
           }}
         />
-      </div>
+      </Movable>
     </div>
   );
 }

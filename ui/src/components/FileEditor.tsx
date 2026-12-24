@@ -8,6 +8,7 @@ import { errorText, formatBytes, isAppError, type LineEnding, type RemoteText, t
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 
 /** Text that is not on the server yet. */
@@ -332,8 +333,8 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
   const button = "rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
-      <div role="dialog" aria-modal="true" aria-label={t("fileedit.title")} className="flex h-full max-h-[56rem] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-xl">
-        <div className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-3 py-2">
+      <Movable role="dialog" aria-modal="true" aria-label={t("fileedit.title")} className="flex h-full max-h-[56rem] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-xl">
+        <div data-title className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-3 py-2">
           <div className="mr-auto min-w-0">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-200">
               <span className="select-text truncate font-mono" title={path}>{path}</span>
@@ -469,7 +470,7 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
           <span>UTF-8</span>
           {sudoOn && <span className="text-amber-400">{t("fileedit.sudo_on")}</span>}
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

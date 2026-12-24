@@ -26,6 +26,7 @@ import { useNativeRdp } from "../platform";
 import { DEFAULT_LINE } from "../serial";
 import { draftTags, type TagDraft } from "../tags";
 import { nodeDiff, type SharedLogin, type TeamLogin, type TeamNode, type TeamState } from "../team";
+import Movable from "./Movable";
 import TagInput from "./TagInput";
 import { fieldNames, NoteField, TeamLoginField } from "./TeamChange";
 import { DeviceKindInput } from "./DeviceKindInput";
@@ -633,7 +634,7 @@ function Overlay({ children, onClose }: { children: ReactNode; onClose: () => vo
   useLayer(ESC.dialog, onClose);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div className="rounded-xl border border-slate-700 bg-slate-900 p-6">{children}</div>
+      <Movable className="rounded-xl border border-slate-700 bg-slate-900 p-6">{children}</Movable>
     </div>
   );
 }

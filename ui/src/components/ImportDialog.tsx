@@ -6,6 +6,7 @@ import { ESC } from "../escapeStack";
 import { exportName } from "../fileName";
 import { t } from "../i18n";
 import { folderChoices, hostsOf } from "../selection";
+import Movable from "./Movable";
 
 interface Props {
   tree: Tree;
@@ -182,7 +183,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div className="flex max-h-[85vh] w-[40rem] flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable className="flex max-h-[85vh] w-[40rem] flex-col rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="mb-3 text-base font-semibold">{t("menu.import_export")}</h2>
         {report ? (
           <div className="flex min-h-0 flex-col gap-2">
@@ -373,7 +374,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
             </div>
           </form>
         )}
-      </div>
+      </Movable>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { LoginQuestion } from "../api";
 import { t } from "../i18n";
+import Movable from "./Movable";
 
 interface Props {
   question: LoginQuestion;
@@ -25,7 +26,8 @@ export default function LoginQuestions({ question, focus, onAnswer }: Props) {
   }
 
   return (
-    <form
+    <Movable
+      as="form"
       ref={form}
       role="dialog"
       aria-label={t("question.title")}
@@ -68,6 +70,6 @@ export default function LoginQuestions({ question, focus, onAnswer }: Props) {
           {t("question.send")}
         </button>
       </div>
-    </form>
+    </Movable>
   );
 }

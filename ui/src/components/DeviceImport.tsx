@@ -5,6 +5,7 @@ import { deviceName, LOGIN_PROTOCOLS, mapComplete, PREVIEW_TABS, previewCount, p
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import Movable from "./Movable";
 import { input } from "./settingsForm";
 
 interface Props {
@@ -148,7 +149,7 @@ export default function DeviceImport({ onClose, onImported }: Props) {
   if (done) {
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-        <div className="w-[34rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+        <Movable className="w-[34rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
           <h2 className="text-base font-semibold">{t("devices.import_title")}</h2>
           <p className="text-emerald-400">{t("devices.done", { added: done.added, changed: done.changed, removed: done.removed })}</p>
           <div className="space-y-1 rounded-md border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-300">
@@ -160,14 +161,14 @@ export default function DeviceImport({ onClose, onImported }: Props) {
               {t("common.ok")}
             </button>
           </div>
-        </div>
+        </Movable>
       </div>
     );
   }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <div className="flex max-h-[90vh] w-[54rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable className="flex max-h-[90vh] w-[54rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="text-base font-semibold">{t("devices.import_title")}</h2>
         <p className="text-xs text-slate-500">{t("devices.import_info")}</p>
         <div className="flex gap-2">
@@ -317,7 +318,7 @@ export default function DeviceImport({ onClose, onImported }: Props) {
             {t(busy ? "import.busy" : "devices.import_button", { n: changes + removals })}
           </button>
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

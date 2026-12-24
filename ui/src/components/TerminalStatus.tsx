@@ -7,6 +7,7 @@ import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { useMaker } from "../makers";
 import type { PasteState } from "../safePaste";
+import Movable from "./Movable";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 
 function useNow(on: boolean): number {
@@ -127,8 +128,8 @@ export function RollbackDialog({ rollback: r, step, onSend, onDismiss, onClose }
   // Junos shows it from the configuration mode only with `run`.
   const query = status && r.kind === "junos" && "command" in next ? `run ${status}` : status && r.kind === "cisco" && "command" in next && next.command.startsWith("do ") ? `do ${status}` : status;
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onClick={onClose}>
-      <div role="dialog" aria-label={t("rollback.title", { device: r.device })} onClick={(e) => e.stopPropagation()} className="w-[30rem] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
+      <Movable role="dialog" aria-label={t("rollback.title", { device: r.device })} onMouseDown={(e) => e.stopPropagation()} className="w-[30rem] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="font-semibold">{t("rollback.title", { device: r.device })}</h2>
         {live && (
           <p className={`text-3xl font-semibold tabular-nums ${r.until - now > 60_000 ? "text-amber-300" : "text-red-400"}`}>
@@ -167,7 +168,7 @@ export function RollbackDialog({ rollback: r, step, onSend, onDismiss, onClose }
             </button>
           )}
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }
