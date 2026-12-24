@@ -16,6 +16,7 @@ use russh::{
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
+use crate::agent;
 use crate::error::{ProtoSshError, Result};
 use crate::login::{self, LoginQuestions};
 use crate::sftp::SftpClient;
@@ -41,6 +42,12 @@ pub enum SshCredentials {
         /// Optional passphrase protecting the key.
         passphrase: Option<Zeroizing<String>>,
     },
+    /// The keys of an SSH agent. They never leave the agent, it only signs.
+    Agent {
+        /// Socket (Windows: named pipe) of one agent; `None` for the agents
+        /// that run on this computer.
+        socket: Option<PathBuf>,
+    },
 }
 
 impl fmt::Debug for SshCredentials {
@@ -57,6 +64,7 @@ impl fmt::Debug for SshCredentials {
                 .field("pem", &"***")
                 .field("passphrase", &passphrase.as_ref().map(|_| "***"))
                 .finish(),
+            Self::Agent { socket } => f.debug_struct("Agent").field("socket", socket).finish(),
         }
     }
 }
@@ -164,10 +172,32 @@ impl SshTerminal {
     }
 }
 
+/// How a session agreed on its encryption keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyExchange {
+    /// SSH name of the method (`curve25519-sha256`).
+    pub algorithm: String,
+    /// Also holds against a future quantum computer that decrypts recorded
+    /// traffic.
+    pub post_quantum: bool,
+}
+
+impl KeyExchange {
+    fn named(algorithm: &str) -> Self {
+        Self {
+            algorithm: algorithm.to_owned(),
+            post_quantum: ["mlkem", "sntrup"]
+                .iter()
+                .any(|family| algorithm.starts_with(family)),
+        }
+    }
+}
+
 struct ClientHandler {
     policy: HostKeyPolicy,
     rejected_fingerprint: Arc<Mutex<Option<String>>>,
     server_id: Arc<OnceLock<String>>,
+    key_exchange: Arc<OnceLock<KeyExchange>>,
 }
 
 impl client::Handler for ClientHandler {
@@ -191,6 +221,18 @@ impl client::Handler for ClientHandler {
             }
             Ok(false)
         }
+    }
+
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> std::result::Result<(), Self::Error> {
+        let _ = self
+            .key_exchange
+            .get_or_init(|| KeyExchange::named(names.kex.as_ref()));
+        Ok(())
     }
 
     async fn channel_open_confirmation(
@@ -322,6 +364,7 @@ pub struct SshSession {
     handle: Arc<Handle<ClientHandler>>,
     weak_algorithms: Vec<String>,
     server_id: Arc<OnceLock<String>>,
+    key_exchange: Arc<OnceLock<KeyExchange>>,
 }
 
 impl fmt::Debug for SshSession {
@@ -350,14 +393,22 @@ impl SshSession {
             return Err(ProtoSshError::InvalidConfig("username must not be empty"));
         }
 
+        // Without a key there is no need to bother the server.
+        let agents = match &config.credentials {
+            SshCredentials::Agent { socket } => agent::open_with_keys(socket.as_deref()).await?,
+            _ => Vec::new(),
+        };
+
         let rejected = Arc::new(Mutex::new(None));
         let server_id = Arc::new(OnceLock::new());
+        let key_exchange = Arc::new(OnceLock::new());
         let mut fallback = Fallback::default();
         let mut handle = loop {
             let handler = ClientHandler {
                 policy: config.host_key_policy.clone(),
                 rejected_fingerprint: Arc::clone(&rejected),
                 server_id: Arc::clone(&server_id),
+                key_exchange: Arc::clone(&key_exchange),
             };
             let client_config = Arc::new(fallback.client_config(config.keepalive_interval)?);
             let connected = tokio::time::timeout(
@@ -422,6 +473,9 @@ impl SshSession {
                     .await
                     .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
             }
+            SshCredentials::Agent { .. } => {
+                agent::authenticate(&mut handle, &config.username, agents).await?
+            }
         };
 
         if let AuthResult::Failure {
@@ -464,6 +518,7 @@ impl SshSession {
             handle: Arc::new(handle),
             weak_algorithms: fallback.weak,
             server_id,
+            key_exchange,
         })
     }
 
@@ -471,6 +526,11 @@ impl SshSession {
     /// once a channel is open, at the latest with its first output.
     pub fn server_id(&self) -> Option<&str> {
         self.server_id.get().map(String::as_str)
+    }
+
+    /// How the encryption keys of this session were agreed on.
+    pub fn key_exchange(&self) -> Option<&KeyExchange> {
+        self.key_exchange.get()
     }
 
     /// Outdated algorithms used because the server offers nothing newer

@@ -1,6 +1,7 @@
 // Controls shared by the editor of one node and the one for several hosts.
+import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Protocol, RdpMode, RdpResolution, SshAuth } from "../api";
+import { api, errorText, type Protocol, type RdpMode, type RdpResolution, type SshAgent, type SshAuth } from "../api";
 import { COLOR_NAMES, tone } from "../colors";
 import { Icon, ICON_GROUPS } from "../icons";
 import { t } from "../i18n";
@@ -18,7 +19,7 @@ export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
 
 const LABELS: Record<string, string> = {
   ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web",
-  password: "opt.password", agent: "SSH agent", private_key: "opt.private_key",
+  password: "opt.password", agent: "opt.agent", private_key: "opt.private_key",
   embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",
   auto: "opt.auto", on: "opt.on", off: "opt.off",
   fit_to_window: "res.fit", fullscreen: "res.fullscreen", fixed: "opt.fixed",
@@ -76,12 +77,58 @@ function resKind(r: RdpResolution): "fit_to_window" | "fullscreen" | "fixed" {
   return typeof r === "string" ? r : "fixed";
 }
 
+const AGENT_NAMES: Record<SshAgent["kind"], string> = { openssh: "agent.openssh", pageant: "Pageant", socket: "opt.agent" };
+
+/** What the agents of this computer offer, read when asked for. */
+function AgentKeys() {
+  const [agents, setAgents] = useState<SshAgent[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+
+  async function read() {
+    setBusy(true);
+    setFailed("");
+    try {
+      setAgents(await api.sshAgentKeys());
+    } catch (err) {
+      setFailed(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 text-xs">
+      <p className="text-slate-500">{t("agent.hint")}</p>
+      <button type="button" className="rounded-md border border-slate-700 px-2 py-1 hover:bg-slate-800 disabled:opacity-50" disabled={busy} onClick={() => void read()}>
+        {t(busy ? "common.wait" : "agent.show_keys")}
+      </button>
+      {failed && <p className="text-red-400">{failed}</p>}
+      {agents?.map((agent) => (
+        <div key={agent.kind} data-agent={agent.kind}>
+          <p className="font-medium text-slate-300">
+            {t(AGENT_NAMES[agent.kind])}: {agent.keys === null ? t("agent.not_running") : t("agent.count", { n: agent.keys.length })}
+          </p>
+          <ul>
+            {agent.keys?.map((key, i) => (
+              <li key={i} className="truncate text-slate-400" title={`${key.algorithm}\n${key.fingerprint}`}>
+                {key.comment || key.fingerprint} <span className="text-slate-500">{key.algorithm}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {agents?.every((agent) => !agent.keys?.length) && <p className="text-amber-400">{t("agent.how_to")}</p>}
+    </div>
+  );
+}
+
 export function SshAuthInput({ value, onChange }: { value: SshAuth; onChange: (v: SshAuth) => void }) {
   return (
     <div className="space-y-2">
       <Select
         value={authKind(value)}
-        options={["password", "private_key"]}
+        options={["password", "private_key", "agent"]}
         onChange={(k) => onChange(k === "private_key" ? { private_key: { path: "" } } : k)}
       />
       {typeof value === "object" && (
@@ -107,6 +154,7 @@ export function SshAuthInput({ value, onChange }: { value: SshAuth; onChange: (v
       {typeof value === "object" && (
         <p className="text-xs text-slate-500">{t("editor.key_passphrase")}</p>
       )}
+      {value === "agent" && <AgentKeys />}
     </div>
   );
 }

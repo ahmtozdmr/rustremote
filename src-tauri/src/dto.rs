@@ -189,6 +189,14 @@ pub enum TerminalEventDto {
         /// SSH names of the outdated algorithms in use.
         algorithms: Vec<String>,
     },
+    /// How the encryption keys were agreed on (sent before any output).
+    #[serde(rename_all = "camelCase")]
+    KeyExchange {
+        /// SSH name of the method.
+        algorithm: String,
+        /// Also holds against a future quantum computer.
+        post_quantum: bool,
+    },
     /// Session logging is on from the start (default for new tabs, or the
     /// tab's own choice after a reconnect).
     LogStarted {

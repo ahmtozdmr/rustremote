@@ -2,6 +2,7 @@
 //! session with zero extra connection overhead), auto-reconnect backoff, and TCP/port
 //! health probing for RustRemote.
 
+pub mod agent;
 pub mod error;
 pub mod health;
 mod icmp;
@@ -25,6 +26,7 @@ pub use reconnect::ReconnectState;
 pub use run::{RunEnd, RunLimits, RunMode, RunOutput};
 pub use sftp::{CancelFlag, RemoteEntry, RemoteStat, SftpClient, TransferProgress};
 pub use ssh::{
-    HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, SshTerminal, TerminalEvent,
+    HostKeyPolicy, KeyExchange, SshConnectConfig, SshCredentials, SshSession, SshTerminal,
+    TerminalEvent,
 };
 pub use text_file::{LineEnding, RemoteText, SavedText};

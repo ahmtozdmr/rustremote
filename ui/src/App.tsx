@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -69,6 +69,8 @@ interface Tab {
   sftpSupported: boolean | null;
   /** Outdated SSH algorithms in use because the server offers nothing newer. */
   weakCrypto: string[];
+  /** Null until the connection is up. */
+  keyExchange: KeyExchange | null;
   /** How the SSH server names itself; empty until its first output. */
   serverId: string;
   /** Session logging chosen on this tab, kept over reconnects; null = the setting decides. */
@@ -1000,7 +1002,7 @@ export default function App() {
   const statusTab = useMemo<StatusBarTab | null>(() => {
     if (!active) return null;
     const node = active.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
-    const { key, title, protocol, status: tabStatus, connectedAt, resolution, sftpSupported, weakCrypto } = active;
+    const { key, title, protocol, status: tabStatus, connectedAt, resolution, sftpSupported, weakCrypto, keyExchange } = active;
     return {
       key,
       title,
@@ -1013,6 +1015,7 @@ export default function App() {
       sftp: sftpSupported,
       sftpOpen: hasSftp(active) ? active.sftpOpen : null,
       weakCrypto,
+      keyExchange,
     };
   }, [active, nodesById]);
   const broadcastRef = useRef({ broadcast, broadcastTargets });
@@ -1064,6 +1067,7 @@ export default function App() {
       sftpOpen: TERMINAL_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
       sftpSupported: null,
       weakCrypto: [],
+      keyExchange: null,
       serverId: "",
       log: null,
       logPath: null,
@@ -1329,7 +1333,7 @@ export default function App() {
     const restart = (list: Tab[]) =>
       list.map((tb): Tab =>
         tb.key === key
-          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], logPath: null, connectedAt: null, resolution: null, stale: false }
+          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], keyExchange: null, logPath: null, connectedAt: null, resolution: null, stale: false }
           : tb,
       );
     tabsRef.current = restart(tabsRef.current);
@@ -2265,6 +2269,7 @@ export default function App() {
                       else terminals.current.delete(tab.key);
                     }}
                     onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
+                    onKeyExchange={(keyExchange) => patchTab(tab.key, { keyExchange })}
                     onLog={(logPath) => patchTab(tab.key, { logPath })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
                     onTree={setTree}

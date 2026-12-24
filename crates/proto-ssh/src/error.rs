@@ -116,6 +116,28 @@ pub enum ProtoSshError {
     #[error("the server closed the connection while waiting for an answer")]
     LoginExpired,
 
+    /// No SSH agent runs on this computer.
+    #[error("no SSH agent is running")]
+    AgentUnavailable,
+
+    /// The agent holds no key this program can use.
+    #[error("the SSH agent holds no usable key")]
+    AgentNoKeys,
+
+    /// The server knows a key, but the agent did not sign with it: the person
+    /// declined, or did not touch the hardware key in time.
+    #[error("the SSH agent did not sign with the key")]
+    AgentRefused,
+
+    /// The server knows none of the keys.
+    #[error("the server accepted none of the {0} keys of the SSH agent")]
+    AgentKeysRejected(usize),
+
+    /// The server closed the connection while keys were offered; most allow
+    /// only a few attempts.
+    #[error("the server closed the connection after {0} keys of the SSH agent")]
+    AgentHungUp(usize),
+
     /// Underlying session is no longer connected.
     #[error("session disconnected")]
     Disconnected,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Protocol } from "../api";
+import { api, type KeyExchange, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
@@ -26,6 +26,7 @@ export interface StatusBarTab {
   sftpOpen: boolean | null;
   /** Outdated SSH algorithms in use; empty for an up-to-date server. */
   weakCrypto: string[];
+  keyExchange: KeyExchange | null;
 }
 
 interface Props {
@@ -121,6 +122,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
+  const exchange = tab?.keyExchange ? t("status.key_exchange", { algorithm: tab.keyExchange.algorithm }) : "";
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-slate-800 bg-slate-900 px-2.5 text-[11px] text-slate-400">
       {tab && (
@@ -147,8 +149,19 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
       )}
       <span className="ml-auto flex shrink-0 items-center gap-3">
         {ssh && tab?.status === "connected" && tab.weakCrypto.length > 0 && (
-          <span className="text-amber-400" title={t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") })}>
+          <span className="text-amber-400" title={[t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") }), exchange].filter(Boolean).join("\n")}>
             {t("status.weak_crypto")}
+          </span>
+        )}
+        {/* An old server has its own note above; everything else here is information, no warning. */}
+        {ssh && tab?.status === "connected" && tab.weakCrypto.length === 0 && tab.keyExchange && (
+          <span
+            data-key-exchange
+            className={`flex items-center gap-1 ${tab.keyExchange.postQuantum ? "text-emerald-400" : "text-slate-500"}`}
+            title={`${exchange}\n${t(tab.keyExchange.postQuantum ? "status.post_quantum_hint" : "status.classic_hint")}`}
+          >
+            <ChromeIcon name="lock" size={11} />
+            {t(tab.keyExchange.postQuantum ? "status.post_quantum" : "status.classic")}
           </span>
         )}
         {ssh && tab?.status === "connected" && tab.sftp === false && <span className="text-slate-500">{t("status.sftp_no")}</span>}

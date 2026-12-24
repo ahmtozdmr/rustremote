@@ -595,6 +595,19 @@ export interface LoginQuestion {
   prompts: { text: string; hidden: boolean }[];
 }
 
+/** How an SSH session agreed on its encryption keys. */
+export interface KeyExchange {
+  /** SSH name of the method. */
+  algorithm: string;
+  postQuantum: boolean;
+}
+
+/** An SSH agent of this computer; `keys` is null when it does not run. */
+export interface SshAgent {
+  kind: "openssh" | "pageant" | "socket";
+  keys: { algorithm: string; comment: string; fingerprint: string }[] | null;
+}
+
 export type TerminalEvent =
   | { type: "data"; bytes: number[] }
   | { type: "exit"; code: number }
@@ -603,6 +616,7 @@ export type TerminalEvent =
   | { type: "serverId"; id: string }
   | ({ type: "loginQuestion" } & LoginQuestion)
   | { type: "weakCrypto"; algorithms: string[] }
+  | ({ type: "keyExchange" } & KeyExchange)
   | { type: "logStarted"; path: string }
   | { type: "logError"; error: string };
 
@@ -889,6 +903,7 @@ export const api = {
   commandFileRead: (path: string) => invoke<CommandLibrary>("command_file_read", { path }),
   /** No words = back to the built-in ones. */
   commandGroupSave: (group: { name: string; words: string[] }) => invoke<CommandLibrary>("command_group_save", { group }),
+  sshAgentKeys: () => invoke<SshAgent[]>("ssh_agent_keys"),
   trustHost: (host: string, port: number, fingerprint: string) =>
     invoke<void>("ssh_trust_host", { host, port, fingerprint }),
   terminalWrite: inOrder<string>((sessionId, data) => invoke<void>("terminal_write", { sessionId, data })),
@@ -1024,6 +1039,11 @@ const ERROR_TEXT: Record<string, string> = {
   command_file_newer: "error.command_file_newer",
   login_cancelled: "error.login_cancelled",
   login_expired: "error.login_expired",
+  agent_unavailable: "error.agent_unavailable",
+  agent_no_keys: "error.agent_no_keys",
+  agent_refused: "error.agent_refused",
+  agent_rejected: "error.agent_rejected",
+  agent_hung_up: "error.agent_hung_up",
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */

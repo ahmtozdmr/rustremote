@@ -49,6 +49,12 @@ const DRAW = {
       <path d="M3 12h18" />
     </>
   ),
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11" />
+    </>
+  ),
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   commands: (
     <>
