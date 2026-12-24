@@ -296,6 +296,46 @@ mod tests {
         assert!(!text.contains("app_settings"));
     }
 
+    /// Backups lie on network folders and are handed on. What opens this vault or
+    /// speaks for this person must not be in one, nor what a job of its own does:
+    /// think twice before a name is added here.
+    #[test]
+    fn a_backup_holds_nothing_that_belongs_to_this_computer_or_person() {
+        let mut vault = crate::Vault::open_in_memory().unwrap();
+        vault
+            .initialize_with_params(&SecretString::new("pw"), params())
+            .unwrap();
+        let team = rustremote_core::settings::CredentialRef(crate::vault::TEAM_IDENTITY.into());
+        vault
+            .put_credential(&team, &SecretString::new("team-private-key"))
+            .unwrap();
+        vault.set_value("config.daily", "own-mark").unwrap();
+        let payload = serde_json::to_value(vault.backup_payload().unwrap()).unwrap();
+        let mut parts: Vec<_> = payload.as_object().unwrap().keys().cloned().collect();
+        parts.sort();
+        assert_eq!(
+            parts,
+            [
+                "app_settings",
+                "audit_rules",
+                "commands",
+                "config_templates",
+                "credentials",
+                "device_configs",
+                "device_logins",
+                "domain_credentials",
+                "external_tools",
+                "smart_folders",
+                "tree",
+                "workspaces",
+            ]
+        );
+        let text = payload.to_string();
+        for own in [crate::vault::TEAM_IDENTITY, "team-private-key", "own-mark"] {
+            assert!(!text.contains(own), "{own}");
+        }
+    }
+
     #[test]
     fn round_trip_and_wrong_password() {
         let mut tree = ConnectionTree::new();
