@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(back.credentials[0].secret, "p@ss");
         let counts = back.counts();
         assert_eq!(counts, payload.counts());
-        assert_eq!((counts.hosts, counts.folders), (0, 1));
+        assert_eq!((counts.hosts, counts.folders), (1, 1));
         assert_eq!((counts.passwords, counts.smart_folders), (1, 1));
 
         assert!(matches!(
