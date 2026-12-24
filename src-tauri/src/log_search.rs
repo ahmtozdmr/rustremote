@@ -3,10 +3,12 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustremote_proto_ssh::AnsiStripper;
 use serde::Serialize;
+
+use crate::log_name;
 
 /// Characters of a long line that are returned with a search hit.
 const EXCERPT: usize = 400;
@@ -16,14 +18,21 @@ const BEFORE_HIT: usize = 80;
 /// A session log file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LogFile {
-    /// File name, the id of the log.
+    /// The id of the log, see [`log_name::path`]: its file name, after the
+    /// folder of the device and `/` if it is in one.
     pub name: String,
-    /// Host as in the file name (see `session_log::sanitize_host`).
+    /// Address as in the file name, see [`log_name::sanitize_host`].
     pub host: String,
     /// Local start time, `YYYY-MM-DD HH:MM:SS`.
     pub started: String,
     /// Bytes.
     pub size: u64,
+    /// Name of the connection when the log was written, in logs since 0.3.1.
+    pub device: Option<String>,
+    /// Which file of a long session, from 1.
+    pub part: u32,
+    /// Started by itself: counts for the limits and may be deleted by them.
+    pub auto: bool,
 }
 
 /// One line of a log.
@@ -77,25 +86,9 @@ pub struct Limits {
     pub total: usize,
 }
 
-/// Start time (as in the name) and host of a session log. `None` for any other
-/// name, also for everything that is not a plain file name.
-fn parse_name(name: &str) -> Option<(&str, &str)> {
-    let base = name.strip_suffix(".log")?;
-    let (start, rest) = base.split_at_checked(19)?;
-    let host = rest.strip_prefix('_')?;
-    let digits = start.bytes().enumerate().all(|(at, b)| match at {
-        4 | 7 | 13 | 16 => b == b'-',
-        10 => b == b'_',
-        _ => b.is_ascii_digit(),
-    });
-    let plain = host
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
-    (digits && plain && !host.is_empty()).then_some((start, host))
-}
-
-/// Host of a log. The second log of the same second is called `<host>_2`.
-fn host_of<'a>(start: &str, host: &'a str, names: &HashSet<&str>) -> &'a str {
+/// Host of a log named as up to 0.3.0, where the second log of the same second is
+/// called `<host>_2`.
+fn old_host<'a>(start: &str, host: &'a str, names: &HashSet<&str>) -> &'a str {
     match host.rsplit_once('_') {
         Some((first, n))
             if n.parse::<u32>().is_ok_and(|n| n >= 2)
@@ -107,7 +100,8 @@ fn host_of<'a>(start: &str, host: &'a str, names: &HashSet<&str>) -> &'a str {
     }
 }
 
-/// Every session log in `dir`, newest first. A folder that is not there yet is empty.
+/// Every session log in `dir` and in the folders of the devices there, newest
+/// first. A folder that is not there yet is empty. No log is marked as `auto`.
 pub fn list(dir: &Path) -> io::Result<Vec<LogFile>> {
     let entries = match fs::read_dir(dir) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -119,41 +113,63 @@ pub fn list(dir: &Path) -> io::Result<Vec<LogFile>> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if parse_name(&name).is_none() {
-            continue;
-        }
-        // Deleted in the meantime: leave it out.
-        if let Ok(meta) = entry.metadata() {
-            if meta.is_file() {
-                found.push((name, meta.len()));
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            // One that cannot be read does not hide the others.
+            for entry in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
+                if let Ok(file) = entry.file_name().into_string() {
+                    add(&mut found, dir, format!("{name}/{file}"), &entry);
+                }
             }
+        } else {
+            add(&mut found, dir, name, &entry);
         }
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
     let names: HashSet<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
-    Ok(found
+    let mut logs: Vec<_> = found
         .iter()
-        .filter_map(|(name, size)| {
-            let (start, host) = parse_name(name)?;
-            let (date, time) = start.split_once('_')?;
+        .filter_map(|(id, size)| {
+            let name = log_name::parse(id.rsplit('/').next()?)?;
+            let (date, time) = name.start.split_once('_')?;
+            let host = if name.old {
+                old_host(name.start, name.host, &names)
+            } else {
+                name.host
+            };
             Some(LogFile {
-                name: name.clone(),
-                host: host_of(start, host, &names).to_owned(),
+                name: id.clone(),
+                host: host.to_owned(),
                 started: format!("{date} {}", time.replace('-', ":")),
                 size: *size,
+                device: name.device.map(str::to_owned),
+                part: name.part,
+                auto: false,
             })
         })
-        .collect())
+        .collect();
+    logs.sort_by(|a, b| {
+        let key = |log: &LogFile| (log.started.clone(), log.part, log.name.clone());
+        key(b).cmp(&key(a))
+    });
+    Ok(logs)
 }
 
-fn check_name(name: &str) -> io::Result<()> {
-    match parse_name(name) {
-        Some(_) => Ok(()),
-        None => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a session log",
-        )),
+/// Add `entry` with its size if it is a session log.
+fn add(found: &mut Vec<(String, u64)>, dir: &Path, id: String, entry: &fs::DirEntry) {
+    if log_name::path(dir, &id).is_none() {
+        return;
     }
+    // Deleted in the meantime: leave it out.
+    if let Ok(meta) = entry.metadata() {
+        if meta.is_file() {
+            found.push((id, meta.len()));
+        }
+    }
+}
+
+/// Path of the log `id` in `dir`; an error for anything that is not a log there.
+fn log_path(dir: &Path, id: &str) -> io::Result<PathBuf> {
+    log_name::path(dir, id)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a session log"))
 }
 
 /// Call `line` with the number and text of every line until it returns `false`.
@@ -283,16 +299,17 @@ pub fn search(
     limits: Limits,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<SearchResult> {
-    for name in names {
-        check_name(name)?;
-    }
+    let paths = names
+        .iter()
+        .map(|name| log_path(dir, name))
+        .collect::<io::Result<Vec<_>>>()?;
     let mut result = SearchResult::default();
     let query = fold(query.trim());
     if query.is_empty() {
         return Ok(result);
     }
     let mut left = limits.total;
-    for name in names {
+    for (name, path) in names.iter().zip(paths) {
         if cancelled() {
             break;
         }
@@ -306,7 +323,7 @@ pub fn search(
             lines: Vec::new(),
             more: false,
         };
-        let read = each_line(&dir.join(name), cancelled, |number, text| {
+        let read = each_line(&path, cancelled, |number, text| {
             let hits = find(text, &query);
             if hits.is_empty() {
                 return true;
@@ -332,13 +349,13 @@ pub fn search(
 
 /// `count` lines of a log starting with line `from`, with the hits of `query`.
 pub fn read(dir: &Path, name: &str, from: usize, count: usize, query: &str) -> io::Result<LogPage> {
-    check_name(name)?;
+    let path = log_path(dir, name)?;
     let query = fold(query.trim());
     let mut page = LogPage {
         total: 0,
         lines: Vec::new(),
     };
-    each_line(&dir.join(name), &|| false, |number, text| {
+    each_line(&path, &|| false, |number, text| {
         page.total = number;
         if number >= from && page.lines.len() < count {
             page.lines
@@ -352,7 +369,6 @@ pub fn read(dir: &Path, name: &str, from: usize, count: usize, query: &str) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     const LIMITS: Limits = Limits {
         per_file: 100,
@@ -414,6 +430,9 @@ mod tests {
                 host: "10.0.0.1".into(),
                 started: "2026-12-23 09:00:00".into(),
                 size: 3,
+                device: None,
+                part: 1,
+                auto: false,
             }
         );
         assert_eq!(list(&dir.0.join("missing")).unwrap(), []);
@@ -433,6 +452,40 @@ mod tests {
         let mut hosts: Vec<_> = list(&dir.0).unwrap().into_iter().map(|l| l.host).collect();
         hosts.sort();
         assert_eq!(hosts, ["rack_2", "sw", "sw"]);
+    }
+
+    #[test]
+    fn logs_in_the_folders_of_the_devices_are_listed_too() {
+        let dir = Dir::new("folders", &[(A, "abc"), (B, "")]);
+        let folder = dir.0.join("sw (10.0.0.1)");
+        fs::create_dir(&folder).unwrap();
+        for (file, text) in [
+            ("2026-12-24_09-00-00 sw (10.0.0.1).log", "one\n"),
+            ("2026-12-24_09-00-00 sw (10.0.0.1) p2.log", "two\n"),
+            ("notes.log", "one\n"),
+        ] {
+            fs::write(folder.join(file), text).unwrap();
+        }
+        fs::create_dir(folder.join("deeper")).unwrap();
+        fs::write(
+            folder
+                .join("deeper")
+                .join("2026-12-24_09-00-00 sw (10.0.0.1).log"),
+            "",
+        )
+        .unwrap();
+        let logs = list(&dir.0).unwrap();
+        let names: Vec<_> = logs.iter().map(|l| l.name.as_str()).collect();
+        let first = "sw (10.0.0.1)/2026-12-24_09-00-00 sw (10.0.0.1).log";
+        let second = "sw (10.0.0.1)/2026-12-24_09-00-00 sw (10.0.0.1) p2.log";
+        assert_eq!(names, [B, second, first, A]);
+        assert_eq!(logs[2].device.as_deref(), Some("sw"));
+        assert_eq!((logs[2].host.as_str(), logs[1].part), ("10.0.0.1", 2));
+        assert_eq!(logs[3].device, None);
+
+        let found = dir.search(&[second, first, A], "o", LIMITS);
+        assert_eq!(found.files.len(), 2);
+        assert_eq!(read(&dir.0, second, 1, 5, "").unwrap().lines[0].text, "two");
     }
 
     #[test]

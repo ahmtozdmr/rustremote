@@ -19,10 +19,11 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::auto_logs::{self, AutoIndex};
 use crate::dto::{LoginPromptDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
 use crate::password_prompt::PromptWatch;
-use crate::session_log::TerminalLog;
+use crate::session_log::{AutoLog, LogDevice, LogLink, TerminalLog};
 use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 use crate::terminal_output::TerminalOutput;
@@ -56,12 +57,14 @@ enum Plan {
     Ssh {
         config: SshConnectConfig,
         sftp: SftpAccess,
+        /// Name of the saved connection.
+        name: Option<String>,
     },
     Serial {
         port: String,
         line: SerialLine,
-        /// What the log file is named after.
-        log_name: String,
+        /// Name of the saved connection.
+        name: Option<String>,
     },
 }
 
@@ -105,16 +108,13 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
                     keepalive_interval: Some(KEEPALIVE),
                 },
                 sftp,
+                name: ep.name,
             })
         }
         Protocol::Serial => Ok(Plan::Serial {
-            // One cable serves many devices: the port alone does not say which.
-            log_name: match &ep.name {
-                Some(name) => format!("{} {name}", ep.host),
-                None => ep.host.clone(),
-            },
             port: ep.host,
             line: ep.serial_line,
+            name: ep.name,
         }),
         other => Err(AppError::Unsupported(format!(
             "{other:?} is not a terminal protocol"
@@ -314,20 +314,23 @@ pub async fn terminal_open(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
-    let (plan, stored, logging) = with_vault(state.vault_slot(), move |vault| {
+    let (plan, stored, logging, turkish) = with_vault(state.vault_slot(), move |vault| {
         let typed = login.as_ref().is_some_and(|login| login.password.is_some());
         let endpoint = crate::target::resolve_with(vault, target.clone(), login)?;
         let stored = (!typed && has_password(&endpoint)).then_some(target);
         let plan = plan_for(endpoint, vault)?;
-        Ok((plan, stored, vault.load_app_settings()?.logging))
+        let settings = vault.load_app_settings()?;
+        let turkish = settings.general.language.as_deref() == Some("tr");
+        Ok((plan, stored, settings.logging, turkish))
     })
     .await?;
     let (cols, rows) = (cols.max(1), rows.max(1));
     let session_id = Uuid::new_v4();
 
     match plan {
-        Plan::Ssh { config, sftp } => {
-            let host = config.host.clone();
+        Plan::Ssh { config, sftp, name } => {
+            let (host, port) = (config.host.clone(), config.port);
+            let username = config.username.clone();
             let prompt = Arc::new(TerminalPrompt {
                 target: stored,
                 host: config.host.clone(),
@@ -348,9 +351,18 @@ pub async fn terminal_open(
                     post_quantum: exchange.post_quantum,
                 });
             }
-            let file = Arc::new(TerminalLog::new(host));
+            let file = Arc::new(TerminalLog::new(LogDevice {
+                name,
+                host,
+                link: LogLink::Ssh {
+                    ip: session.peer(),
+                    port,
+                    username,
+                },
+                turkish,
+            }));
             if log.unwrap_or(logging.ssh_auto_log) {
-                log_from_start(&app, &logging, &file, &on_event);
+                log_from_start(&app, &logging, &file, log.is_none(), &on_event);
             }
             let output = Arc::new(TerminalOutput::new(on_event));
             state.sessions().lock().await.insert(
@@ -378,6 +390,7 @@ pub async fn terminal_open(
                     .send(TerminalEventDto::SftpSupport { supported })
                     .await;
             });
+            let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let mut waiting = false;
                 loop {
@@ -406,8 +419,8 @@ pub async fn terminal_open(
                     let dto = match event {
                         TerminalEvent::Data(bytes) if bytes.is_empty() => continue,
                         TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes) => {
-                            if let Some(failed) = log_output(&file, &bytes) {
-                                output.send(failed).await;
+                            if let Some(event) = log_output(&app, &file, &bytes) {
+                                output.send(event).await;
                             }
                             TerminalEventDto::Data { bytes }
                         }
@@ -430,15 +443,16 @@ pub async fn terminal_open(
                 output.send(TerminalEventDto::Closed).await;
             });
         }
-        Plan::Serial {
-            port,
-            line,
-            log_name,
-        } => {
+        Plan::Serial { port, line, name } => {
             let (terminal, mut events) = SerialTerminal::open(&port, line).await?;
-            let file = Arc::new(TerminalLog::new(log_name));
+            let file = Arc::new(TerminalLog::new(LogDevice {
+                name,
+                host: port,
+                link: LogLink::Serial(line),
+                turkish,
+            }));
             if log.unwrap_or(logging.ssh_auto_log) {
-                log_from_start(&app, &logging, &file, &on_event);
+                log_from_start(&app, &logging, &file, log.is_none(), &on_event);
             }
             let output = Arc::new(TerminalOutput::new(on_event));
             state.sessions().lock().await.insert(
@@ -453,12 +467,13 @@ pub async fn terminal_open(
                     sftp: None,
                 },
             );
+            let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = events.recv().await {
                     let dto = match event {
                         SerialEvent::Data(bytes) => {
-                            if let Some(failed) = log_output(&file, &bytes) {
-                                output.send(failed).await;
+                            if let Some(event) = log_output(&app, &file, &bytes) {
+                                output.send(event).await;
                             }
                             TerminalEventDto::Data { bytes }
                         }
@@ -492,16 +507,28 @@ pub(super) fn log_folder(
     Ok(crate::session_log::log_dir(logging.dir.as_deref(), &data))
 }
 
-/// Log a new terminal from its first output on. Without a log it goes on.
+/// The list of the logs that started by themselves.
+pub(super) fn auto_index(app: &tauri::AppHandle) -> std::io::Result<AutoIndex> {
+    use tauri::Manager as _;
+    let data = app.path().app_data_dir().map_err(std::io::Error::other)?;
+    Ok(AutoIndex::new(&data))
+}
+
+/// Log a new terminal from its first output on; `auto` if the settings say so and
+/// not the tab. Without a log the terminal goes on.
 fn log_from_start(
     app: &tauri::AppHandle,
     logging: &LoggingSettings,
     log: &TerminalLog,
+    auto: bool,
     on_event: &Channel<TerminalEventDto>,
 ) {
-    match start_log(app, logging, log) {
+    match start_log(app, logging, log, auto) {
         Ok(Some(path)) => {
             let _ = on_event.send(TerminalEventDto::LogStarted { path });
+            if auto {
+                clean_logs(app.clone());
+            }
         }
         Ok(None) => {}
         Err(err) => {
@@ -513,14 +540,60 @@ fn log_from_start(
     }
 }
 
-/// Output only, never what is typed. A write error stops logging, not the session;
-/// the event tells the tab.
-fn log_output(log: &TerminalLog, bytes: &[u8]) -> Option<TerminalEventDto> {
-    let err = log.write(bytes).err()?;
-    tracing::warn!("session log write failed: {err}");
-    Some(TerminalEventDto::LogError {
-        error: err.to_string(),
-    })
+/// Output only, never what is typed. A write error stops logging, not the session.
+/// The event tells the tab of it, or that the log goes on in a new file.
+fn log_output(app: &tauri::AppHandle, log: &TerminalLog, bytes: &[u8]) -> Option<TerminalEventDto> {
+    match log.write(bytes) {
+        Ok(None) => None,
+        Ok(Some(path)) => {
+            clean_logs(app.clone());
+            Some(TerminalEventDto::LogStarted {
+                path: path.display().to_string(),
+            })
+        }
+        Err(err) => {
+            tracing::warn!("session log write failed: {err}");
+            Some(TerminalEventDto::LogError {
+                error: err.to_string(),
+            })
+        }
+    }
+}
+
+/// Delete the automatic logs that the settings leave no room for, in the background.
+fn clean_logs(app: tauri::AppHandle) {
+    use tauri::Manager as _;
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        // A locked vault still knows its settings.
+        let logging = with_vault(state.vault_slot(), |vault| {
+            Ok(vault.load_app_settings()?.logging)
+        })
+        .await;
+        let cleaned = match logging {
+            Ok(logging) => {
+                let paths = log_folder(&app, &logging).and_then(|dir| Ok((dir, auto_index(&app)?)));
+                tokio::task::spawn_blocking(move || {
+                    let (dir, index) = paths?;
+                    auto_logs::clean(&dir, &index, (&logging).into())
+                })
+                .await
+                .map_err(std::io::Error::other)
+                .and_then(|cleaned| cleaned)
+                .map_err(|err| err.to_string())
+            }
+            Err(err) => Err(err.to_string()),
+        };
+        match cleaned {
+            Ok(done) if done.old_files > 0 => tracing::info!(
+                files = done.old_files,
+                bytes = done.old_bytes,
+                "old automatic session logs deleted"
+            ),
+            Ok(_) => {}
+            Err(err) => tracing::warn!("old session logs could not be deleted: {err}"),
+        }
+    });
 }
 
 async fn close_session(id: Uuid, state: &AppState) {
@@ -530,15 +603,21 @@ async fn close_session(id: Uuid, state: &AppState) {
     }
 }
 
-/// Start logging with the folder and format of the settings. Returns the file,
-/// or `None` if the terminal is already closed.
+/// Start logging with the folder and format of the settings, and their limits if
+/// it is `auto`. Returns the file, or `None` if the terminal is already closed.
 fn start_log(
     app: &tauri::AppHandle,
     logging: &LoggingSettings,
     log: &TerminalLog,
+    auto: bool,
 ) -> std::io::Result<Option<String>> {
     let dir = log_folder(app, logging)?;
-    let path = log.start(&dir, logging.into())?;
+    let auto = if auto {
+        Some(AutoLog::new(auto_index(app)?, logging))
+    } else {
+        None
+    };
+    let path = log.start(&dir, logging.into(), auto)?;
     Ok(path.map(|p| p.display().to_string()))
 }
 
@@ -567,7 +646,7 @@ pub async fn terminal_set_log(
         Ok(vault.load_app_settings()?.logging)
     })
     .await?;
-    start_log(&app, &logging, &log)
+    start_log(&app, &logging, &log, false)
         .map_err(|err| AppError::Io(err.to_string()))?
         .ok_or(AppError::SessionNotFound)
         .map(Some)
@@ -747,8 +826,8 @@ mod tests {
         vault.save_tree(&tree).unwrap();
         let plan = |target| plan_for(resolve(&vault, target).unwrap(), &vault).unwrap();
         let saved = plan(TargetDto::node(id.to_string()));
-        assert!(matches!(saved, Plan::Serial { port, line: l, log_name }
-                if port == "COM3" && l == line && log_name == "COM3 core switch"));
+        assert!(matches!(saved, Plan::Serial { port, line: l, name }
+                if port == "COM3" && l == line && name.as_deref() == Some("core switch")));
         let typed = plan(TargetDto::Adhoc {
             protocol: Protocol::Serial,
             host: "COM4".into(),
@@ -757,8 +836,8 @@ mod tests {
             password: None,
             serial_line: None,
         });
-        assert!(matches!(typed, Plan::Serial { port, line, log_name }
-                if port == "COM4" && line == SerialLine::default() && log_name == "COM4"));
+        assert!(matches!(typed, Plan::Serial { port, line, name: None }
+                if port == "COM4" && line == SerialLine::default()));
     }
 
     #[test]

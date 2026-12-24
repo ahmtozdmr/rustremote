@@ -191,6 +191,14 @@ pub struct LoggingSettings {
     pub strip_ansi: bool,
     /// Begin every line with the date and time (plain text only).
     pub timestamps: bool,
+    /// Megabytes after which an automatic log goes on in a new file (`0` = never).
+    pub max_file_mb: u32,
+    /// Lines after which an automatic log goes on in a new file (`0` = never).
+    pub max_file_lines: u32,
+    /// Megabytes of all automatic logs; the oldest beyond are deleted (`0` = no limit).
+    pub max_total_mb: u32,
+    /// Days after which automatic logs are deleted (`0` = never).
+    pub keep_days: u32,
 }
 
 impl Default for LoggingSettings {
@@ -200,6 +208,10 @@ impl Default for LoggingSettings {
             dir: None,
             strip_ansi: true,
             timestamps: false,
+            max_file_mb: 10,
+            max_file_lines: 100_000,
+            max_total_mb: 1000,
+            keep_days: 0,
         }
     }
 }
@@ -315,6 +327,16 @@ impl AppSettings {
         {
             self.logging.dir = None;
         }
+        let logging = &mut self.logging;
+        logging.max_file_mb = logging.max_file_mb.min(1024);
+        if logging.max_file_lines != 0 {
+            logging.max_file_lines = logging.max_file_lines.clamp(1000, 10_000_000);
+        }
+        if logging.max_total_mb != 0 {
+            // Room for one full file at least.
+            logging.max_total_mb = logging.max_total_mb.clamp(logging.max_file_mb, 1_000_000);
+        }
+        logging.keep_days = logging.keep_days.min(3650);
         let mut room = MAX_PACK_CHOICES;
         self.commands.packs.retain(|id, _| {
             let keep = room > 0 && is_plain_id(id);
@@ -456,6 +478,29 @@ mod tests {
         let n = s.normalized();
         assert_eq!(n.commands.packs.len(), 500);
         assert!(!n.commands.packs.contains_key("<b>"));
+    }
+
+    #[test]
+    fn log_limits_are_kept_sensible() {
+        let limits = |file, lines, total, days| {
+            let mut s = AppSettings::default();
+            s.logging.max_file_mb = file;
+            s.logging.max_file_lines = lines;
+            s.logging.max_total_mb = total;
+            s.logging.keep_days = days;
+            let l = s.normalized().logging;
+            (l.max_file_mb, l.max_file_lines, l.max_total_mb, l.keep_days)
+        };
+        assert_eq!(limits(0, 0, 0, 0), (0, 0, 0, 0), "0 switches a limit off");
+        assert_eq!(limits(5, 5000, 50, 7), (5, 5000, 50, 7));
+        assert_eq!(limits(1, 1, 1, 1).1, 1000);
+        let max = u32::MAX;
+        assert_eq!(
+            limits(max, max, max, max),
+            (1024, 10_000_000, 1_000_000, 3650)
+        );
+        // Otherwise a file would be deleted as soon as it is full.
+        assert_eq!(limits(100, 0, 20, 0).2, 100);
     }
 
     #[test]

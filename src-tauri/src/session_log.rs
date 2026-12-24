@@ -1,12 +1,25 @@
-//! SSH session logs: terminal output (never keystrokes) appended to a file.
+//! Session logs: terminal output (never keystrokes) appended to a file. The logs
+//! of a device are in a folder of its own (see [`crate::log_name`]) and begin with
+//! a few lines that say what they are from. A log that starts by itself goes on in
+//! a new file once one is full; [`crate::auto_logs`] keeps those from piling up.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use chrono::{DateTime, Local};
 use rustremote_core::app_settings::LoggingSettings;
+use rustremote_core::serial::SerialLine;
 use rustremote_proto_ssh::AnsiStripper;
+
+use crate::auto_logs::AutoIndex;
+use crate::log_name;
+
+/// A new file begins at a line start, but after this many bytes too many
+/// anywhere: raw output of a full-screen program may never end a line.
+const MAX_OVER: u64 = 1024 * 1024;
 
 /// How the output is written.
 #[derive(Debug, Clone, Copy)]
@@ -27,52 +40,240 @@ impl From<&LoggingSettings> for LogFormat {
     }
 }
 
-/// An open session log file.
-pub struct SessionLog {
+/// The other end of a terminal, as its logs describe it.
+#[derive(Debug, Clone)]
+pub struct LogDevice {
+    /// Name of the saved connection.
+    pub name: Option<String>,
+    /// Address as it was entered, or the serial port.
+    pub host: String,
+    /// How the terminal is connected.
+    pub link: LogLink,
+    /// Describe it in Turkish, not in English.
+    pub turkish: bool,
+}
+
+/// How a terminal is connected.
+#[derive(Debug, Clone)]
+pub enum LogLink {
+    /// Over SSH.
+    Ssh {
+        /// The address behind the host name.
+        ip: Option<IpAddr>,
+        /// TCP port.
+        port: u16,
+        /// Login name.
+        username: String,
+    },
+    /// Over a serial port.
+    Serial(SerialLine),
+}
+
+/// What is different for a log that starts by itself.
+#[derive(Debug, Clone)]
+pub struct AutoLog {
+    /// Its files are put on this list.
+    pub index: AutoIndex,
+    /// A new file begins before one gets bigger than this many bytes.
+    pub max_bytes: Option<u64>,
+    /// Lines after which a new file begins.
+    pub max_lines: Option<u64>,
+}
+
+impl AutoLog {
+    /// A log with the limits of the settings, on the list `index`.
+    pub fn new(index: AutoIndex, settings: &LoggingSettings) -> Self {
+        let limit = |n: u32| (n > 0).then_some(u64::from(n));
+        Self {
+            index,
+            max_bytes: limit(settings.max_file_mb).map(|mb| mb * 1024 * 1024),
+            max_lines: limit(settings.max_file_lines),
+        }
+    }
+}
+
+/// Marks a log as being written until it is dropped: it is not deleted.
+#[derive(Debug)]
+pub struct OpenLog(String);
+
+impl OpenLog {
+    /// `id` as in [`log_name::path`].
+    pub fn new(id: String) -> Self {
+        open_logs().push(id.clone());
+        Self(id)
+    }
+}
+
+impl Drop for OpenLog {
+    fn drop(&mut self) {
+        let mut open = open_logs();
+        if let Some(at) = open.iter().position(|id| *id == self.0) {
+            open.swap_remove(at);
+        }
+    }
+}
+
+/// Ids of the logs being written.
+fn open_logs() -> MutexGuard<'static, Vec<String>> {
+    static OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether this program is writing the log `id`.
+pub fn is_open(id: &str) -> bool {
+    open_logs().iter().any(|open| open == id)
+}
+
+/// One file of a log.
+struct Part {
+    /// Which one of the session, from 1.
+    number: u32,
+    name: String,
     path: PathBuf,
     out: BufWriter<File>,
+    bytes: u64,
+    lines: u64,
+    /// There is output in it.
+    used: bool,
+    line_start: bool,
+    _open: OpenLog,
+}
+
+impl Part {
+    /// Create the file after `previous`, or the first one.
+    fn create(
+        dir: &Path,
+        device: &LogDevice,
+        auto: Option<&AutoLog>,
+        started: DateTime<Local>,
+        previous: Option<&Self>,
+    ) -> io::Result<Self> {
+        let label = log_name::label(device.name.as_deref(), &device.host);
+        let folder = log_name::folder(&label);
+        let number = previous.map_or(1, |part| part.number + 1);
+        let since = match previous {
+            Some(_) => Local::now(),
+            None => started,
+        };
+        let (mut copy, mut again) = (1, 3);
+        let (name, path, file) = loop {
+            let name = log_name::file(since, &label, number, copy);
+            let folder = dir.join(&folder);
+            fs::create_dir_all(&folder)?;
+            let path = folder.join(&name);
+            let file = fs::OpenOptions::new()
+                .create_new(true)
+                .append(true)
+                .open(&path);
+            match file {
+                Ok(file) => break (name, path, file),
+                // Two sessions to the same device in the same second.
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => copy += 1,
+                // The folder was empty and has just been deleted, see `auto_logs::clean`.
+                Err(err) if err.kind() == io::ErrorKind::NotFound && again > 0 => again -= 1,
+                Err(err) => return Err(err),
+            }
+        };
+        let id = format!("{folder}/{name}");
+        let open = OpenLog::new(id.clone());
+        if let Some(auto) = auto {
+            // Not on the list it is never deleted, which is no reason not to log.
+            if let Err(err) = auto.index.add(&id) {
+                tracing::warn!("session log could not be put on the list: {err}");
+            }
+        }
+        let continued = previous.map(|part| Continued {
+            number,
+            since,
+            previous: &part.name,
+        });
+        let head = header(device, started, auto.is_some(), continued.as_ref());
+        let mut out = BufWriter::new(file);
+        out.write_all(head.as_bytes())?;
+        out.flush()?;
+        Ok(Self {
+            number,
+            name,
+            path,
+            out,
+            bytes: head.len() as u64,
+            lines: 0,
+            used: false,
+            line_start: true,
+            _open: open,
+        })
+    }
+
+    /// Write one line, or a piece of one.
+    fn write(&mut self, line: &[u8]) -> io::Result<()> {
+        self.out.write_all(line)?;
+        self.bytes += line.len() as u64;
+        self.used = true;
+        self.line_start = line.ends_with(b"\n");
+        self.lines += u64::from(self.line_start);
+        Ok(())
+    }
+
+    /// Whether `next` more bytes belong in a new file.
+    fn is_full(&self, auto: &AutoLog, next: usize) -> bool {
+        let bytes = self.bytes + next as u64;
+        let full = auto.max_bytes.is_some_and(|max| bytes > max)
+            || auto.max_lines.is_some_and(|max| self.lines >= max);
+        let far_over = auto
+            .max_bytes
+            .is_some_and(|max| self.bytes > max + MAX_OVER);
+        self.used && ((full && self.line_start) || far_over)
+    }
+}
+
+/// The log of a session, in one file or several.
+pub struct SessionLog {
+    dir: PathBuf,
+    device: LogDevice,
+    auto: Option<AutoLog>,
+    started: DateTime<Local>,
     strip: Option<AnsiStripper>,
     timestamps: bool,
+    part: Part,
 }
 
 impl SessionLog {
-    /// Create `<dir>/YYYY-MM-DD_HH-mm-ss_<host>.log` (the folder is created if needed).
-    pub fn create(dir: &Path, host: &str, format: LogFormat) -> io::Result<Self> {
-        fs::create_dir_all(dir)?;
-        let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
-        let base = format!("{stamp}_{}", sanitize_host(host));
-        // Two sessions to the same host in the same second get a suffix.
-        let mut path = dir.join(format!("{base}.log"));
-        let mut n = 2;
-        while path.exists() {
-            path = dir.join(format!("{base}_{n}.log"));
-            n += 1;
-        }
-        let file = fs::OpenOptions::new()
-            .create_new(true)
-            .append(true)
-            .open(&path)?;
+    /// Create the first file, in the folder of the device in `dir`.
+    pub fn create(
+        dir: &Path,
+        device: &LogDevice,
+        format: LogFormat,
+        auto: Option<AutoLog>,
+    ) -> io::Result<Self> {
+        let started = Local::now();
         Ok(Self {
-            path,
-            out: BufWriter::new(file),
+            part: Part::create(dir, device, auto.as_ref(), started, None)?,
+            dir: dir.to_owned(),
+            device: device.clone(),
+            auto,
+            started,
             strip: format.strip_ansi.then(AnsiStripper::new),
             timestamps: format.timestamps,
         })
     }
 
-    /// Append terminal output.
-    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+    /// The file being written.
+    pub fn path(&self) -> &Path {
+        &self.part.path
+    }
+
+    /// Append terminal output. Returns the new file if one has begun.
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+        let before = self.part.number;
         match &mut self.strip {
             Some(strip) => {
-                let text = strip.feed(bytes);
-                if text.is_empty() {
-                    return Ok(());
-                }
-                self.write_lines(&text)?;
+                let lines = strip.feed(bytes);
+                self.write_lines(&lines)?;
             }
-            None => self.out.write_all(bytes)?,
+            None => self.append(bytes)?,
         }
-        self.out.flush()
+        self.part.out.flush()?;
+        Ok((self.part.number != before).then(|| self.part.path.clone()))
     }
 
     /// Write the unfinished last line and close the file.
@@ -81,19 +282,113 @@ impl SessionLog {
             let rest = strip.finish();
             self.write_lines(&rest)?;
         }
-        self.out.flush()
+        self.part.out.flush()
     }
 
     /// Whole lines. Their time is that of the line end: for a typed command
     /// the moment it was sent, not the moment the prompt appeared.
     fn write_lines(&mut self, text: &[u8]) -> io::Result<()> {
         if self.timestamps {
-            let stamp = chrono::Local::now().format("[%Y-%m-%d %H:%M:%S] ");
-            self.out.write_all(&stamp_lines(text, &stamp.to_string()))
+            let stamp = Local::now().format("[%Y-%m-%d %H:%M:%S] ").to_string();
+            self.append(&stamp_lines(text, &stamp))
         } else {
-            self.out.write_all(text)
+            self.append(text)
         }
     }
+
+    /// Write `text`, in as many files as the limits make of it.
+    fn append(&mut self, text: &[u8]) -> io::Result<()> {
+        for line in text.split_inclusive(|&b| b == b'\n') {
+            if let Some(auto) = &self.auto {
+                if self.part.is_full(auto, line.len()) {
+                    self.next_part()?;
+                }
+            }
+            self.part.write(line)?;
+        }
+        Ok(())
+    }
+
+    fn next_part(&mut self) -> io::Result<()> {
+        let next = Part::create(
+            &self.dir,
+            &self.device,
+            self.auto.as_ref(),
+            self.started,
+            Some(&self.part),
+        )?;
+        let mut full = std::mem::replace(&mut self.part, next);
+        let end = if full.line_start { "" } else { "\n" };
+        let text = if self.device.turkish {
+            "Devamı"
+        } else {
+            "Continued in"
+        };
+        writeln!(full.out, "{end}# {text}: {}", self.part.name)?;
+        full.out.flush()
+    }
+}
+
+/// Of a file that is not the first of its session.
+struct Continued<'a> {
+    /// Which one, from 2.
+    number: u32,
+    since: DateTime<Local>,
+    /// Name of the file before.
+    previous: &'a str,
+}
+
+/// The first lines of a log.
+fn header(
+    device: &LogDevice,
+    started: DateTime<Local>,
+    auto: bool,
+    part: Option<&Continued<'_>>,
+) -> String {
+    let words = |english, turkish| if device.turkish { turkish } else { english };
+    let time = |time: DateTime<Local>| time.format("%Y-%m-%d %H:%M:%S %:z").to_string();
+    let mut lines = vec![words("RustRemote session log", "RustRemote oturum kaydı").to_owned()];
+    let mut add = |name: &str, value: &str| lines.push(format!("{name}: {value}"));
+    if let Some(name) = &device.name {
+        add(words("Device", "Cihaz"), name);
+    }
+    let host = &device.host;
+    match &device.link {
+        LogLink::Ssh { ip, port, username } => {
+            let address = match ip {
+                Some(ip) if host.parse() != Ok(*ip) => format!("{host} ({ip}), port {port}"),
+                _ => format!("{host}, port {port}"),
+            };
+            add(words("Address", "Adres"), &address);
+            add(words("User", "Kullanıcı"), username);
+        }
+        LogLink::Serial(line) => add("Port", &format!("{host}, {line}")),
+    }
+    let by = if auto {
+        words("automatically", "otomatik")
+    } else {
+        words("by hand", "elle")
+    };
+    add(
+        words("Started", "Başlangıç"),
+        &format!("{}, {by}", time(started)),
+    );
+    if let Some(part) = part {
+        add(
+            words("Part", "Bölüm"),
+            &format!("{}, {}", part.number, time(part.since)),
+        );
+        add(words("Previous file", "Önceki dosya"), part.previous);
+    }
+    let mut text = String::new();
+    for line in lines {
+        text.push_str("# ");
+        // Names come from imports and shared lists too.
+        text.extend(line.chars().map(|c| if c.is_control() { ' ' } else { c }));
+        text.push('\n');
+    }
+    text.push('\n');
+    text
 }
 
 /// Put `stamp` before every line of `text`.
@@ -108,53 +403,58 @@ fn stamp_lines(text: &[u8], stamp: &str) -> Vec<u8> {
 
 /// Logging of one terminal, switched on and off while it runs.
 pub struct TerminalLog {
-    host: String,
+    device: LogDevice,
     state: Mutex<LogState>,
 }
 
 enum LogState {
     Off,
-    On(SessionLog),
+    On(Box<SessionLog>),
     /// The terminal is closed; nothing can be logged any more.
     Ended,
 }
 
 impl TerminalLog {
     /// Logging starts switched off.
-    pub fn new(host: String) -> Self {
+    pub fn new(device: LogDevice) -> Self {
         Self {
-            host,
+            device,
             state: Mutex::new(LogState::Off),
         }
     }
 
     fn state(&self) -> MutexGuard<'_, LogState> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Log from now on, to a new file in `dir`. Returns the file being written,
-    /// or `None` if the terminal is already closed.
-    pub fn start(&self, dir: &Path, format: LogFormat) -> io::Result<Option<PathBuf>> {
+    /// Log from now on, to a new file in `dir`; with `auto` because the settings
+    /// say so. Returns the file being written, or `None` if the terminal is
+    /// already closed.
+    pub fn start(
+        &self,
+        dir: &Path,
+        format: LogFormat,
+        auto: Option<AutoLog>,
+    ) -> io::Result<Option<PathBuf>> {
         let mut state = self.state();
         match &*state {
             LogState::Ended => Ok(None),
-            LogState::On(log) => Ok(Some(log.path.clone())),
+            LogState::On(log) => Ok(Some(log.path().to_owned())),
             LogState::Off => {
-                let log = SessionLog::create(dir, &self.host, format)?;
-                let path = log.path.clone();
-                *state = LogState::On(log);
+                let log = SessionLog::create(dir, &self.device, format, auto)?;
+                let path = log.path().to_owned();
+                *state = LogState::On(Box::new(log));
                 Ok(Some(path))
             }
         }
     }
 
-    /// Append output if logging is on. An error switches logging off.
-    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+    /// Append output if logging is on. Returns the new file if one has begun.
+    /// An error switches logging off.
+    pub fn write(&self, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
         let mut state = self.state();
         let LogState::On(log) = &mut *state else {
-            return Ok(());
+            return Ok(None);
         };
         let result = log.write(bytes);
         if result.is_err() {
@@ -194,60 +494,300 @@ pub fn log_dir(configured: Option<&str>, app_data: &Path) -> PathBuf {
     }
 }
 
-/// Host name safe for a file name: anything but letters, digits, `.`, `-`
-/// and `_` becomes `_`.
-pub fn sanitize_host(host: &str) -> String {
-    let s: String = host
-        .trim()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(64)
-        .collect();
-    if s.is_empty() {
-        "host".into()
-    } else {
-        s
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone as _;
+    use rustremote_core::serial::SerialFlow;
+    use std::collections::HashSet;
 
     const PLAIN: LogFormat = LogFormat {
         strip_ansi: true,
         timestamps: false,
     };
+    const RAW: LogFormat = LogFormat {
+        strip_ansi: false,
+        timestamps: false,
+    };
 
-    #[test]
-    fn sanitizes_hosts() {
-        assert_eq!(sanitize_host("srv-01.corp.local"), "srv-01.corp.local");
-        assert_eq!(sanitize_host("fe80::1%eth0"), "fe80__1_eth0");
-        assert_eq!(sanitize_host("../x/y"), ".._x_y");
-        assert_eq!(sanitize_host("  "), "host");
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("rustremote-log-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            Self(dir)
+        }
+
+        fn index(&self) -> AutoIndex {
+            AutoIndex::new(&self.0)
+        }
+
+        /// Write `pieces` to an automatic log, and return the output in each of
+        /// its files.
+        fn split(
+            &self,
+            format: LogFormat,
+            max_bytes: Option<u64>,
+            max_lines: Option<u64>,
+            pieces: &[&[u8]],
+        ) -> Vec<String> {
+            let auto = AutoLog {
+                index: self.index(),
+                max_bytes,
+                max_lines,
+            };
+            let mut log = SessionLog::create(&self.0, &device(), format, Some(auto)).unwrap();
+            for piece in pieces {
+                log.write(piece).unwrap();
+            }
+            let last = log.path().to_owned();
+            log.finish().unwrap();
+            let files = self.files();
+            assert_eq!(files.last(), Some(&last));
+            files.iter().map(|path| output(path)).collect()
+        }
+
+        /// The automatic logs, first part first.
+        fn files(&self) -> Vec<PathBuf> {
+            let ids = self.index().ids().unwrap();
+            let mut files: Vec<_> = ids
+                .iter()
+                .map(|id| log_name::path(&self.0, id).unwrap())
+                .collect();
+            files.sort_by_key(|path| log_name::parse(name(path)).unwrap().part);
+            files
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn device() -> LogDevice {
+        LogDevice {
+            name: Some("core sw".into()),
+            host: "sw1".into(),
+            link: LogLink::Ssh {
+                ip: Some([10, 0, 0, 1].into()),
+                port: 22,
+                username: "oper".into(),
+            },
+            turkish: false,
+        }
+    }
+
+    fn name(path: &Path) -> &str {
+        path.file_name().unwrap().to_str().unwrap()
+    }
+
+    /// What a log contains beside its own remarks.
+    fn output(path: &Path) -> String {
+        let text = fs::read_to_string(path).unwrap();
+        let (head, output) = text.split_once("\n\n").unwrap();
+        assert!(head.lines().all(|line| line.starts_with("# ")), "{head}");
+        match output.rsplit_once("# Continued in: ") {
+            Some((output, _)) => output.to_owned(),
+            None => output.to_owned(),
+        }
     }
 
     #[test]
-    fn writes_plain_text_log() {
-        let dir = std::env::temp_dir().join(format!("rustremote-log-test-{}", std::process::id()));
-        let mut log = SessionLog::create(&dir, "10.0.0.1", PLAIN).unwrap();
+    fn writes_plain_text_in_the_folder_of_the_device() {
+        let dir = Dir::new("plain");
+        let mut log = SessionLog::create(&dir.0, &device(), PLAIN, None).unwrap();
+        let path = log.path().to_owned();
         log.write(b"\x1b[32mok\x1b[0m\r\nprompt$ ").unwrap();
         log.finish().unwrap();
-        let entries: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
-        assert_eq!(entries.len(), 1);
-        let name = entries[0].file_name().to_string_lossy().into_owned();
-        assert!(name.ends_with("_10.0.0.1.log"), "{name}");
-        assert_eq!(
-            fs::read_to_string(entries[0].path()).unwrap(),
-            "ok\nprompt$ \n"
+        assert_eq!(path.parent().unwrap(), dir.0.join("core sw (sw1)"));
+        assert!(
+            name(&path).ends_with(" core sw (sw1).log"),
+            "{}",
+            path.display()
         );
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(output(&path), "ok\nprompt$ \n");
+    }
+
+    #[test]
+    fn logs_of_the_same_second_are_separate_files() {
+        let dir = Dir::new("second");
+        let logs: Vec<_> = (0..4)
+            .map(|_| SessionLog::create(&dir.0, &device(), PLAIN, None).unwrap())
+            .collect();
+        let names: HashSet<_> = logs.iter().map(|log| name(log.path())).collect();
+        assert_eq!(names.len(), 4);
+        assert!(names.iter().all(|name| log_name::parse(name).is_some()));
+    }
+
+    #[test]
+    fn a_log_begins_with_what_it_is_from() {
+        let at = |s| Local.with_ymd_and_hms(2026, 12, 24, 9, 5, s).unwrap();
+        let zone = at(0).format("%:z").to_string();
+        assert_eq!(
+            header(&device(), at(0), false, None),
+            format!(
+                "# RustRemote session log\n\
+                 # Device: core sw\n\
+                 # Address: sw1 (10.0.0.1), port 22\n\
+                 # User: oper\n\
+                 # Started: 2026-12-24 09:05:00 {zone}, by hand\n\n"
+            )
+        );
+        let turkish = LogDevice {
+            host: "10.0.0.1".into(),
+            turkish: true,
+            ..device()
+        };
+        let part = Continued {
+            number: 2,
+            since: at(9),
+            previous: "a.log",
+        };
+        assert_eq!(
+            header(&turkish, at(0), true, Some(&part)),
+            format!(
+                "# RustRemote oturum kaydı\n\
+                 # Cihaz: core sw\n\
+                 # Adres: 10.0.0.1, port 22\n\
+                 # Kullanıcı: oper\n\
+                 # Başlangıç: 2026-12-24 09:05:00 {zone}, otomatik\n\
+                 # Bölüm: 2, 2026-12-24 09:05:09 {zone}\n\
+                 # Önceki dosya: a.log\n\n"
+            )
+        );
+        let serial = LogDevice {
+            name: Some("line\none".into()),
+            host: "COM3".into(),
+            link: LogLink::Serial(SerialLine {
+                flow: SerialFlow::Hardware,
+                ..SerialLine::default()
+            }),
+            turkish: false,
+        };
+        assert_eq!(
+            header(&serial, at(0), true, None),
+            format!(
+                "# RustRemote session log\n\
+                 # Device: line one\n\
+                 # Port: COM3, 9600 8N1 RTS/CTS\n\
+                 # Started: 2026-12-24 09:05:00 {zone}, automatically\n\n"
+            )
+        );
+        let unnamed = LogDevice {
+            name: None,
+            ..device()
+        };
+        assert!(!header(&unnamed, at(0), false, None).contains("Device"));
+    }
+
+    #[test]
+    fn a_full_file_goes_on_in_a_new_one() {
+        let dir = Dir::new("parts");
+        let pieces: &[&[u8]] = &[b"1\n2\n3\n4\n5", b"\n6\n", b"7\n8"];
+        assert_eq!(
+            dir.split(PLAIN, None, Some(2), pieces),
+            ["1\n2\n", "3\n4\n", "5\n6\n", "7\n8\n"]
+        );
+        let files = dir.files();
+        let text = |n: usize| fs::read_to_string(&files[n]).unwrap();
+        assert!(text(1).contains(&format!("# Previous file: {}\n", name(&files[0]))));
+        assert!(text(1).ends_with(&format!("# Continued in: {}\n", name(&files[2]))));
+        assert!(!text(3).contains("Continued"));
+    }
+
+    #[test]
+    fn a_new_file_is_reported() {
+        let dir = Dir::new("report");
+        let auto = AutoLog {
+            index: dir.index(),
+            max_bytes: None,
+            max_lines: Some(2),
+        };
+        let mut log = SessionLog::create(&dir.0, &device(), PLAIN, Some(auto)).unwrap();
+        assert_eq!(log.write(b"1\r\n2\r\n").unwrap(), None);
+        let next = log.write(b"3\r\n").unwrap();
+        assert_eq!(next.as_deref(), Some(log.path()));
+    }
+
+    #[test]
+    fn files_do_not_get_bigger_than_allowed() {
+        let dir = Dir::new("bytes");
+        let line = [b"x".repeat(99), b"\n".to_vec()].concat();
+        let lines = line.repeat(30);
+        let files = dir.split(PLAIN, Some(1000), None, &[&lines[..1550], &lines[1550..]]);
+        assert_eq!(files.concat().len(), 3000, "nothing is lost");
+        assert!(files.len() >= 4, "{}", files.len());
+        for file in dir.files() {
+            let text = fs::read_to_string(file).unwrap();
+            let end = text.find("# Continued in").unwrap_or(text.len());
+            assert!(end <= 1000, "{end}");
+        }
+    }
+
+    #[test]
+    fn a_line_longer_than_a_file_is_not_split() {
+        let dir = Dir::new("long");
+        let long = "x".repeat(3000) + "\n";
+        assert_eq!(
+            dir.split(PLAIN, Some(1000), None, &[long.as_bytes(), b"y\n"]),
+            [long.as_str(), "y\n"]
+        );
+    }
+
+    #[test]
+    fn raw_output_is_split_between_lines_only() {
+        let dir = Dir::new("raw");
+        assert_eq!(
+            dir.split(RAW, None, Some(1), &[b"\x1b[1ma", b"b\r\n\x1b[", b"0mc"]),
+            ["\x1b[1mab\r\n", "\x1b[0mc"]
+        );
+        let endless = "x".repeat(700_000);
+        let dir = Dir::new("endless");
+        let files = dir.split(RAW, Some(1000), None, &[endless.as_bytes(); 3]);
+        assert_eq!(
+            files
+                .iter()
+                .map(|text| text.trim_end().len())
+                .collect::<Vec<_>>(),
+            [1_400_000, 700_000]
+        );
+    }
+
+    #[test]
+    fn the_settings_say_when_a_file_is_full() {
+        let dir = Dir::new("settings");
+        let limits = |max_file_mb, max_file_lines| {
+            let settings = LoggingSettings {
+                max_file_mb,
+                max_file_lines,
+                ..LoggingSettings::default()
+            };
+            let auto = AutoLog::new(dir.index(), &settings);
+            (auto.max_bytes, auto.max_lines)
+        };
+        assert_eq!(limits(0, 0), (None, None));
+        assert_eq!(limits(2, 5000), (Some(2 * 1024 * 1024), Some(5000)));
+    }
+
+    #[test]
+    fn a_log_started_by_hand_is_one_file_and_not_on_the_list() {
+        let dir = Dir::new("hand");
+        let mut log = SessionLog::create(&dir.0, &device(), PLAIN, None).unwrap();
+        assert_eq!(log.write(&b"line\n".repeat(200_000)).unwrap(), None);
+        assert!(dir.index().ids().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_log_is_open_until_it_is_finished() {
+        let dir = Dir::new("open");
+        let log = SessionLog::create(&dir.0, &device(), PLAIN, None).unwrap();
+        let id = format!("core sw (sw1)/{}", name(log.path()));
+        assert!(is_open(&id));
+        log.finish().unwrap();
+        assert!(!is_open(&id));
     }
 
     #[test]
@@ -259,18 +799,18 @@ mod tests {
 
     #[test]
     fn lines_are_stamped_once_even_if_they_arrive_in_pieces() {
-        let dir = std::env::temp_dir().join(format!("rustremote-log-stamp-{}", std::process::id()));
+        let dir = Dir::new("stamp");
         let format = LogFormat {
             strip_ansi: true,
             timestamps: true,
         };
-        let mut log = SessionLog::create(&dir, "sw1", format).unwrap();
+        let mut log = SessionLog::create(&dir.0, &device(), format, None).unwrap();
         for piece in ["sw1# sh", "ow ver\r", "\nJunos\r\nsw1# "] {
             log.write(piece.as_bytes()).unwrap();
         }
-        let path = log.path.clone();
+        let path = log.path().to_owned();
         log.finish().unwrap();
-        let text = fs::read_to_string(path).unwrap();
+        let text = output(&path);
         let lines: Vec<_> = text
             .lines()
             .map(|line| {
@@ -280,7 +820,6 @@ mod tests {
             })
             .collect();
         assert_eq!(lines, ["sw1# show ver", "Junos", "sw1# "]);
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -295,28 +834,27 @@ mod tests {
 
     #[test]
     fn logging_can_be_switched_while_the_terminal_runs() {
-        let dir =
-            std::env::temp_dir().join(format!("rustremote-log-switch-{}", std::process::id()));
-        let log = TerminalLog::new("sw1".into());
+        let dir = Dir::new("switch");
+        let log = TerminalLog::new(device());
         log.write(b"before\r\n").unwrap();
-        assert!(!dir.exists(), "nothing is written while logging is off");
+        assert!(!dir.0.exists(), "nothing is written while logging is off");
 
-        let first = log.start(&dir, PLAIN).unwrap().unwrap();
-        assert_eq!(log.start(&dir, PLAIN).unwrap().unwrap(), first);
+        let start = || log.start(&dir.0, PLAIN, None).unwrap();
+        let first = start().unwrap();
+        assert_eq!(start().unwrap(), first);
         log.write(b"one\r\n").unwrap();
         log.stop().unwrap();
         log.write(b"between\r\n").unwrap();
-        let second = log.start(&dir, PLAIN).unwrap().unwrap();
+        let second = start().unwrap();
         log.write(b"two\r\n").unwrap();
         log.end().unwrap();
-        assert_eq!(fs::read_to_string(&first).unwrap(), "one\n");
-        assert_eq!(fs::read_to_string(&second).unwrap(), "two\n");
+        assert_eq!(output(&first), "one\n");
+        assert_eq!(output(&second), "two\n");
 
-        assert_eq!(log.start(&dir, PLAIN).unwrap(), None);
+        assert_eq!(start(), None);
         log.stop().unwrap();
-        assert_eq!(log.start(&dir, PLAIN).unwrap(), None);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(start(), None);
+        assert_eq!(fs::read_dir(first.parent().unwrap()).unwrap().count(), 2);
     }
 
     #[test]

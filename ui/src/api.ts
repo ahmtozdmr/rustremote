@@ -1,4 +1,4 @@
-import type { LogFile, LogLine, LogSearch } from "./sessionLogs";
+import type { LogFile, LogLine, LogSearch, LogUsage } from "./sessionLogs";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
@@ -696,7 +696,17 @@ export interface AppSettings {
     confirm_new_host_keys: boolean;
   };
   /** SSH session logging (terminal output only). */
-  logging: { ssh_auto_log: boolean; dir: string | null; strip_ansi: boolean; timestamps: boolean };
+  logging: {
+    ssh_auto_log: boolean;
+    dir: string | null;
+    strip_ansi: boolean;
+    timestamps: boolean;
+    /** Limits of the logs that start by themselves; 0 = none. */
+    max_file_mb: number;
+    max_file_lines: number;
+    max_total_mb: number;
+    keep_days: number;
+  };
   /** Automatic encrypted backups; `keep` = number of files, `dir` null = `backups/` in the data folder. */
   backup: { enabled: boolean; frequency: "daily" | "weekly"; keep: number; dir: string | null };
   /** Ready-made command packs switched on or off, see `packs.ts`. */
@@ -722,7 +732,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, confirm_new_host_keys: false },
-  logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false },
+  logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
   backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
   commands: { packs: {} },
 };
@@ -1619,7 +1629,10 @@ export const api = {
   /** `count` lines from line `from` (1 = first), with the hits of `query`. */
   sessionLogRead: (name: string, from: number, count: number, query: string) =>
     invoke<{ total: number; lines: LogLine[] }>("session_log_read", { name, from, count, query }),
-  sessionLogOpenFolder: () => invoke<void>("session_log_open_folder"),
+  /** The folder with the log `name`, or that of all logs. */
+  sessionLogOpenFolder: (name: string | null) => invoke<void>("session_log_open_folder", { name }),
+  /** The automatic logs, and those that would be deleted with these settings. */
+  sessionLogUsage: (settings: AppSettings) => invoke<LogUsage>("session_log_usage", { settings }),
   webOpen: (target: Target) =>
     invoke<{ mode: "external"; program: string } | { mode: "embedded" }>("web_open", { target }),
   /** Open a web connection in Chrome/Edge, whatever its engine setting says. */

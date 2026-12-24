@@ -156,6 +156,8 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
 - SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the right-click menu of an SSH tab switches it on and off for that tab while it runs, and an icon on the tab shows that it is on. If you like, every line begins with the date and time.
+- Every device has its own log folder, named after the device and its address. A log file begins with the name, IP address, port, user and start time.
+- Limits for logs that start by themselves: a file that reaches its size or number of lines goes on in a new one (10 MB or 100,000 lines), and beyond a total (1000 MB) or an age of your choice the oldest are deleted. Logs you start by hand have no limit and are never deleted.
 - Session logs in the app: listed by host with the names of your connections, with a search in all of them or in one; a click on a result opens the log at that line. Open them from Tools in the main menu, the right-click menu of an SSH host or the icon in the bottom bar.
 
 </details>

@@ -5,13 +5,13 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { fold } from "../search";
-import { byHost, isRecording, nextHit, segments, type HostLogs, type LogFile, type LogLine, type LogSearch } from "../sessionLogs";
+import { groupLogs, isRecording, nextHit, ownerGroup, segments, type DeviceLogs, type LogFile, type LogLine, type LogOwner, type LogSearch } from "../sessionLogs";
 import { formatSize } from "../transferRate";
 import { input } from "./settingsForm";
 
 interface Props {
-  /** Show the logs of this host (as `logHost` writes it) first. */
-  host: string | null;
+  /** Show the logs of this host first. */
+  owner: LogOwner | null;
   tree: Tree;
   /** Files the open tabs are writing. */
   recording: string[];
@@ -49,11 +49,26 @@ function LineText({ line }: { line: LogLine }) {
   );
 }
 
+/** Which file of a long session it is, and that it may be deleted by the limits. */
+function Marks({ file }: { file: LogFile }) {
+  return (
+    <>
+      {file.part > 1 && <span className="shrink-0 text-xs text-slate-400">{t("logs.part", { n: file.part })}</span>}
+      {file.auto && (
+        <span className="shrink-0 rounded border border-slate-700 px-1 text-[11px] text-slate-400" title={t("logs.auto.hint")}>
+          {t("logs.auto")}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** The SSH session logs by host, with a search in all of them or in one. */
-export default function SessionLogs({ host: first, tree, recording, onClose }: Props) {
+export default function SessionLogs({ owner, tree, recording, onClose }: Props) {
   useLang();
   const [logs, setLogs] = useState<{ dir: string; files: LogFile[] } | null>(null);
-  const [host, setHost] = useState(first);
+  /** Key of the group, null = all; undefined = nothing chosen yet, that of `owner`. */
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const [hostQuery, setHostQuery] = useState("");
   const [typed, setTyped] = useState("");
   const [open, setOpen] = useState<{ file: LogFile; line: number | null } | null>(null);
@@ -80,10 +95,13 @@ export default function SessionLogs({ host: first, tree, recording, onClose }: P
 
   const settled = useSettled(typed).trim();
   const query = settled.length >= MIN_QUERY ? settled : "";
-  const groups = useMemo(() => byHost(logs?.files ?? [], tree.nodes), [logs, tree]);
-  const group = groups.find((g) => g.host === host);
+  const groups = useMemo(() => groupLogs(logs?.files ?? [], tree.nodes), [logs, tree]);
+  const first = useMemo(() => owner && ownerGroup(owner, tree.nodes, groups), [owner, tree, groups]);
+  const host = chosen === undefined ? first : chosen;
+  const group = groups.find((g) => g.key === host);
   const files = useMemo(() => (host === null ? (logs?.files ?? []) : (group?.files ?? [])), [logs, host, group]);
-  const names = useMemo(() => new Map(groups.map((g) => [g.host, g.names.join(", ") || g.host])), [groups]);
+  /** Name of its device for every log. */
+  const names = useMemo(() => new Map(groups.flatMap((g) => g.files.map((f) => [f.name, g.names.join(", ") || g.address]))), [groups]);
 
   // Coming back from a log shows the same results again without a new search.
   const scope = JSON.stringify([query, host, round, files.length]);
@@ -104,7 +122,7 @@ export default function SessionLogs({ host: first, tree, recording, onClose }: P
   const result = found?.scope === scope ? found.result : null;
 
   function choose(next: string | null) {
-    setHost(next);
+    setChosen(next);
     setOpen(null);
   }
 
@@ -137,7 +155,7 @@ export default function SessionLogs({ host: first, tree, recording, onClose }: P
               <LogView
                 key={open.file.name}
                 file={open.file}
-                title={names.get(open.file.host) ?? open.file.host}
+                title={names.get(open.file.name) ?? open.file.host}
                 start={open.line}
                 query={query}
                 round={round}
@@ -157,7 +175,8 @@ export default function SessionLogs({ host: first, tree, recording, onClose }: P
                   <li key={file.name} className="border-b border-slate-800/60 [content-visibility:auto]">
                     <button type="button" className="flex w-full items-center gap-4 px-3 py-1.5 text-left hover:bg-slate-800/60" onClick={() => setOpen({ file, line: null })}>
                       <span className="w-40 shrink-0 whitespace-nowrap tabular-nums">{file.started}</span>
-                      <span className="min-w-0 flex-1 truncate text-slate-300">{host === null && names.get(file.host)}</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-300">{host === null && names.get(file.name)}</span>
+                      <Marks file={file} />
                       {isRecording(file, recording) ? (
                         <span className="shrink-0 text-xs text-red-400">● {t("logs.recording")}</span>
                       ) : (
@@ -174,7 +193,7 @@ export default function SessionLogs({ host: first, tree, recording, onClose }: P
           <span className="min-w-0 flex-1 truncate text-xs text-slate-500" title={logs?.dir}>
             {logs && t("logs.folder", { path: logs.dir })}
           </span>
-          <button type="button" className={plain} onClick={() => void api.sessionLogOpenFolder().catch((err) => setError(errorText(err)))}>
+          <button type="button" className={plain} onClick={() => void api.sessionLogOpenFolder((open?.file ?? group?.files[0])?.name ?? null).catch((err) => setError(errorText(err)))}>
             {t("logs.open_folder")}
           </button>
           <button type="button" className={plain} onClick={onClose}>
@@ -187,7 +206,7 @@ export default function SessionLogs({ host: first, tree, recording, onClose }: P
 }
 
 interface HostsProps {
-  groups: HostLogs[];
+  groups: DeviceLogs[];
   total: number;
   host: string | null;
   query: string;
@@ -197,7 +216,7 @@ interface HostsProps {
 
 function Hosts({ groups, total, host, query, onQuery, onChoose }: HostsProps) {
   const wanted = fold(useDeferredValue(query).trim());
-  const shown = groups.filter((g) => !wanted || fold(`${g.names.join(" ")} ${g.host}`).includes(wanted));
+  const shown = groups.filter((g) => !wanted || fold(`${g.names.join(" ")} ${g.address}`).includes(wanted));
   const row = (key: string | null, label: string, address: string | null, count: number) => (
     <li key={key ?? ""}>
       <button
@@ -220,7 +239,7 @@ function Hosts({ groups, total, host, query, onQuery, onChoose }: HostsProps) {
       <input type="search" className={`${input} py-1 text-xs`} placeholder={t("logs.find_host")} aria-label={t("logs.find_host")} value={query} onChange={(e) => onQuery(e.target.value)} />
       <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto" data-log-hosts>
         {!wanted && row(null, t("logs.all_hosts"), null, total)}
-        {shown.map((g) => row(g.host, g.names.join(", ") || g.host, g.names.length > 0 ? g.host : null, g.files.length))}
+        {shown.map((g) => row(g.key, g.names.join(", ") || g.address, g.names.length > 0 ? g.address : null, g.files.length))}
       </ul>
     </nav>
   );
@@ -257,8 +276,9 @@ function Results({ files, names, result, onOpen }: ResultsProps) {
           return (
             <li key={hit.name} className="border-b border-slate-800 py-1.5 [content-visibility:auto]">
               <p className="flex gap-3 px-3 pb-1 text-xs">
-                <span className="truncate font-semibold text-slate-200">{names.get(file.host) ?? file.host}</span>
+                <span className="truncate font-semibold text-slate-200">{names.get(file.name) ?? file.host}</span>
                 <span className="shrink-0 tabular-nums text-slate-500">{file.started}</span>
+                <Marks file={file} />
               </p>
               {hit.lines.map((line) => (
                 <button key={line.number} type="button" className="flex w-full gap-3 px-3 py-0.5 text-left font-mono text-xs text-slate-300 hover:bg-slate-800/60" onClick={() => onOpen(file, line.number)}>
@@ -376,6 +396,7 @@ function LogView({ file, title, start, query, round, field, recording, onBack }:
         </button>
         <span className="truncate font-semibold">{title}</span>
         <span className="shrink-0 tabular-nums text-slate-500">{file.started}</span>
+        <Marks file={file} />
         {recording && <span className="shrink-0 text-xs text-red-400">● {t("logs.recording")}</span>}
         <span className="ml-auto shrink-0 text-xs tabular-nums text-slate-500" role="status">
           {hits ? (hits.lines.length === 0 ? t("logs.no_match") : t("logs.hit", { at: at || "–", n: `${hits.lines.length}${hits.more ? "+" : ""}` })) : page && t("logs.lines", { n: page.total })}
