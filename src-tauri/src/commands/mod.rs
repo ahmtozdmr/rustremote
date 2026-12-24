@@ -20,6 +20,7 @@ pub mod sftp;
 pub mod smart_folder;
 pub mod smb;
 pub mod terminal;
+pub mod tool;
 pub mod tree;
 pub mod update;
 pub mod vault;

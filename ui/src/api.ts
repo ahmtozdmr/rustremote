@@ -85,6 +85,17 @@ export interface SmartFolder {
   query: string;
 }
 
+/** A program of the user in the menu of every host. */
+export interface ExternalTool {
+  id: string;
+  name: string;
+  program: string;
+  /** May contain the variables of `externalTools.ts`. */
+  args: string;
+  /** Runs in a command window that stays open. */
+  console: boolean;
+}
+
 /** Settings that can be changed on several hosts; a password is not one of them. */
 export type BulkField = Exclude<keyof Settings, "credential" | "reconnect" | "health_check" | "sftp_layout">;
 
@@ -795,6 +806,10 @@ export const api = {
   smartFolderList: () => invoke<SmartFolder[]>("smart_folder_list"),
   smartFolderSave: (folder: SmartFolder) => invoke<SmartFolder[]>("smart_folder_save", { folder }),
   smartFolderDelete: (id: string) => invoke<SmartFolder[]>("smart_folder_delete", { id }),
+  toolList: () => invoke<ExternalTool[]>("tool_list"),
+  toolSave: (tool: ExternalTool) => invoke<ExternalTool[]>("tool_save", { tool }),
+  toolDelete: (id: string) => invoke<ExternalTool[]>("tool_delete", { id }),
+  toolRun: (id: string, target: Target) => invoke<void>("tool_run", { id, target }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
   /** Write a UI error to the app log. */
@@ -1014,11 +1029,19 @@ const ERROR_TEXT: Record<string, string> = {
   command_file: "error.command_file",
   command_file_newer: "error.command_file_newer",
   login_cancelled: "error.login_cancelled",
+  tool_empty: "error.tool_empty",
+  tool_program: "error.tool_program",
+  tool_quote: "error.tool_quote",
+  tool_password: "error.tool_password",
+  tool_unknown: "error.tool_unknown",
+  tool_no_value: "error.tool_no_value",
+  tool_unsafe: "error.tool_unsafe",
+  program_not_found: "error.program_not_found",
   login_expired: "error.login_expired",
 };
 
-/** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$|^proxmox_(not|unreachable)$/;
+/** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

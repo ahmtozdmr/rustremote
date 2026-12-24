@@ -4,7 +4,9 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
-use rustremote_core::{CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, SmartFolder};
+use rustremote_core::{
+    CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool, SmartFolder,
+};
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -83,6 +85,9 @@ pub struct BackupPayload {
     /// Smart folders. Missing in old files.
     #[serde(default)]
     pub smart_folders: Vec<SmartFolder>,
+    /// External tools. Missing in old files.
+    #[serde(default)]
+    pub external_tools: Vec<ExternalTool>,
 }
 
 impl BackupPayload {
@@ -189,6 +194,7 @@ mod tests {
                 name: "Ceph".into(),
                 query: "#ceph".into(),
             }],
+            external_tools: Vec::new(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

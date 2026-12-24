@@ -16,6 +16,7 @@ mod device_import;
 mod dto;
 mod error;
 mod folder_export;
+mod launch;
 mod link;
 mod login;
 mod portable;
@@ -157,6 +158,10 @@ pub fn run() {
             commands::smart_folder::smart_folder_list,
             commands::smart_folder::smart_folder_save,
             commands::smart_folder::smart_folder_delete,
+            commands::tool::tool_list,
+            commands::tool::tool_save,
+            commands::tool::tool_delete,
+            commands::tool::tool_run,
             commands::command::command_list,
             commands::command::command_save,
             commands::command::command_delete,

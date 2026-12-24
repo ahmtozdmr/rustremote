@@ -3,6 +3,7 @@
 use rustremote_core::command::CommandError;
 use rustremote_core::device_passwords::DeviceLoginError;
 use rustremote_core::domain_credentials::DomainEntryError;
+use rustremote_core::external_tool::ToolError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
 use rustremote_proxmox::ProxmoxError;
@@ -100,6 +101,16 @@ pub enum AppError {
     /// A command of the command vault cannot be stored as typed.
     #[error(transparent)]
     Command(#[from] CommandError),
+    /// An external tool cannot be stored or started as it is.
+    #[error(transparent)]
+    Tool(#[from] ToolError),
+    /// The program of an external tool is not there.
+    #[error("{0}")]
+    ProgramNotFound(String),
+    /// The user said no to the administrator question of Windows.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    #[error("cancelled")]
+    Cancelled,
     /// The address of a management page cannot be used.
     #[error("not the address of a web page")]
     ManagementAddress,
@@ -227,6 +238,19 @@ impl AppError {
             Self::Command(CommandError::ControlCharacters) => "command_control",
             Self::Command(CommandError::NotACommandFile) => "command_file",
             Self::Command(CommandError::NewerFile) => "command_file_newer",
+            Self::Tool(err) => match err {
+                ToolError::Empty => "tool_empty",
+                ToolError::TooLong => "command_too_long",
+                ToolError::ControlCharacters => "command_control",
+                ToolError::BadProgram => "tool_program",
+                ToolError::OpenQuote => "tool_quote",
+                ToolError::Password(_) => "tool_password",
+                ToolError::UnknownVariable(_) => "tool_unknown",
+                ToolError::NoValue(_) => "tool_no_value",
+                ToolError::UnsafeValue(_) => "tool_unsafe",
+            },
+            Self::ProgramNotFound(_) => "program_not_found",
+            Self::Cancelled => "cancelled",
             Self::ManagementAddress => "management_address",
             Self::FileChanged => "file_changed",
             Self::BulkRunBusy => "bulk_run_busy",
