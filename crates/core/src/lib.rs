@@ -18,6 +18,7 @@ pub mod icons;
 pub mod id;
 pub mod inherit;
 pub mod management;
+pub mod net_tables;
 pub mod ports;
 pub mod protocol;
 pub mod serial;

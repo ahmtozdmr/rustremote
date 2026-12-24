@@ -1,0 +1,65 @@
+### display interface brief
+Brief information on interfaces in route mode:
+Link: ADM - administratively down; Stby - standby
+Protocol: (s) - spoofing
+Interface            Link Protocol Primary IP      Description
+MGE0/0/0             DOWN DOWN     --
+NULL0                UP   UP(s)    --
+Vlan10               UP   UP       10.0.10.1       yonetim agi
+
+Brief information on interfaces in bridge mode:
+Link: ADM - administratively down; Stby - standby
+Speed: (a) - auto
+Duplex: (a)/A - auto; H - half; F - full
+Type: A - access; T - trunk; H - hybrid
+Interface            Link Speed   Duplex Type PVID Description
+BAGG1                UP   2G(a)   F(a)   T    1    omurga
+GE1/0/1              UP   1G(a)   F(a)   A    10   kat 4 oda 2
+GE1/0/2              ADM  auto    A      A    1
+GE1/0/23             UP   1G(a)   F(a)   T    1
+### display counters inbound interface
+Interface         Total (pkts)   Broadcast (pkts)   Multicast (pkts)  Err (pkts)
+GE1/0/1                 104000                 10                 30           5
+GE1/0/2                      0                  0                  0           0
+Overflow: More than 14 digits (7 digits for column "Err").
+      --: Not supported.
+### display counters outbound interface
+Interface         Total (pkts)   Broadcast (pkts)   Multicast (pkts)  Err (pkts)
+GE1/0/1                 104000                 10                 30           0
+### display link-aggregation member-port
+Flags: A -- LACP_Activity, B -- LACP_Timeout, C -- Aggregation,
+       D -- Synchronization, E -- Collecting, F -- Distributing,
+       G -- Defaulted, H -- Expired
+
+GigabitEthernet1/0/23:
+Aggregate Interface: Bridge-Aggregation1
+Local:
+    Port Number: 23
+    Port Priority: 32768
+    Oper-Key: 1
+    Flag: {ACDEF}
+### display lldp neighbor-information verbose
+LLDP neighbor-information of port 23[GigabitEthernet1/0/23]:
+LLDP agent nearest-bridge:
+ LLDP neighbor index : 1
+ Update time         : 0 days, 0 hours, 1 minutes, 1 seconds
+ Chassis type        : MAC address
+ Chassis ID          : 00e0-fc00-0001
+ Port ID type        : Interface name
+ Port ID             : Ten-GigabitEthernet1/0/25
+ Time to live        : 120
+ Port description    : kat4
+ System name         : sw-omurga
+ System description  : H3C Comware Software
+ System capabilities supported : Bridge, Router
+ System capabilities enabled   : Bridge, Router
+ Management address type           : IPv4
+ Management address                : 10.0.0.1
+### display mac-address
+MAC Address      VLAN ID    State            Port/Nickname            Aging
+0011-2233-4455   10         Learned          GE1/0/1                  Y
+00e0-fc00-0001   10         Learned          BAGG1                    Y
+### display arp
+  Type: S-Static   D-Dynamic   O-Openflow   R-Rule   M-Multiport  I-Invalid
+IP address      MAC address    VLAN/VSI name Interface                Aging Type
+10.0.10.17      0011-2233-4455 10            GE1/0/1                  16    D

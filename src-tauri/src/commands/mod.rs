@@ -13,6 +13,7 @@ pub mod import;
 pub mod local;
 pub mod logs;
 pub mod native_rdp;
+pub mod net_read;
 pub mod node;
 pub mod port_test;
 pub mod proxmox;

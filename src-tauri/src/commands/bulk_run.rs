@@ -144,6 +144,12 @@ pub struct HostResult {
     pub(super) error: Option<AppError>,
     /// From connecting to the end.
     pub(super) ms: u64,
+    /// Output of each typed line, for callers that send several.
+    #[serde(skip)]
+    pub(super) parts: Vec<String>,
+    /// Name in the prompt of a device.
+    #[serde(skip)]
+    pub(super) device: Option<String>,
 }
 
 impl HostResult {
@@ -157,6 +163,8 @@ impl HostResult {
             question: None,
             error,
             ms: 0,
+            parts: Vec::new(),
+            device: None,
         }
     }
 }
@@ -177,6 +185,8 @@ impl From<RunOutput> for HostResult {
             truncated: output.truncated,
             shell: output.shell,
             question,
+            parts: output.parts,
+            device: output.device,
             ..Self::without_output(state, None)
         }
     }

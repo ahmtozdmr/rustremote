@@ -1,0 +1,88 @@
+### display interface brief
+PHY: Physical
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+(b): BFD down
+(d): Dampening Suppressed
+InUti/OutUti: input utility/output utility
+Interface                   PHY   Protocol  InUti OutUti   inErrors  outErrors
+Eth-Trunk1                  up    up        0.01%  0.02%          0          0
+  GigabitEthernet0/0/23     up    up        0.01%  0.01%          0          0
+  GigabitEthernet0/0/24     up    up        0.01%  0.01%          0          0
+GigabitEthernet0/0/1        up    up           0%     0%          0          0
+GigabitEthernet0/0/2        down  down         0%     0%          0          0
+GigabitEthernet0/0/3        *down down         0%     0%          0          0
+GigabitEthernet0/0/4        up    up        0.10%  0.10%       1532          2
+MEth0/0/1                   down  down         0%     0%          0          0
+NULL0                       up    up(s)        0%     0%          0          0
+Vlanif10                    up    up           --     --          0          0
+GigabitEthernet0/0/99       strange line of a newer version
+### display interface description
+PHY: Physical
+*down: administratively down
+Interface                     PHY     Protocol Description
+Eth-Trunk1                    up      up       omurga
+GE0/0/1                       up      up       kat 1  oda 12
+GE0/0/2                       down    down
+GE0/0/3                       *down   down     iptal
+### display lldp neighbor
+GigabitEthernet0/0/23  has 1 neighbor(s):
+
+Neighbor index :1
+Chassis type   :MAC Address
+Chassis ID     :00e0-fc00-0001
+Port ID type   :Interface name
+Port ID        :GigabitEthernet1/0/5
+Port description    :to kat3
+System name         :sw-omurga
+System description  :S12708
+Huawei Versatile Routing Platform Software
+VRP (R) software, Version 5.170 (S12700 V200R019C10SPC500)
+System capabilities supported   :bridge router
+System capabilities enabled     :bridge router
+Management address type  :ipv4
+Management address value :10.0.0.1
+OID  :0.6.15.43.6.1.4.1.2011.5.25.41.1.2.1.1.1.
+Expired time   :104s
+
+Port VLAN ID(PVID)  :1
+VLAN name of VLAN  1:VLAN 0001
+
+GigabitEthernet0/0/1  has 1 neighbor(s):
+
+Neighbor index :1
+Chassis type   :Network address
+Chassis ID     :10.0.20.7
+Port ID type   :MAC address
+Port ID        :0004-f2aa-bb01
+System name         :SIP-T46S
+System capabilities enabled     :bridge telephone
+Expired time   :60s
+
+GigabitEthernet0/0/2  has 0 neighbor(s)
+### display mac-address
+-------------------------------------------------------------------------------
+MAC Address    VLAN/VSI/BD                       Learned-From        Type
+-------------------------------------------------------------------------------
+0011-2233-4455 10/-/-                            GE0/0/4             dynamic
+0004-f2aa-bb01 20/-                              GE0/0/1             dynamic
+00e0-fc00-0001 10/-/-                            Eth-Trunk1          dynamic
+0100-5e00-0001 10/-/-                            GE0/0/4             static
+0011-2233-4466 1           -      -      GE0/0/4         dynamic   0/-
+
+-------------------------------------------------------------------------------
+Total items displayed = 5
+### display arp
+IP ADDRESS      MAC ADDRESS     EXPIRE(M) TYPE        INTERFACE   VPN-INSTANCE
+                                          VLAN/CEVLAN
+------------------------------------------------------------------------------
+10.0.10.1       00e0-fc12-3456            I -         Vlanif10
+10.0.10.17      0011-2233-4455  18        D-0         GE0/0/4
+                                          10/-
+10.0.10.18      Incomplete      1         D-0         GE0/0/4
+                                          10/-
+------------------------------------------------------------------------------
+Total:3         Dynamic:2       Static:0     Interface:1

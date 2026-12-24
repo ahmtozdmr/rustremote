@@ -20,9 +20,11 @@ export const kindTitle = (kind: ConfigKind): string => DEVICE_KINDS.find((k) => 
 const kindIn = (text: string): ConfigKind | null => CONFIG_KINDS.find((kind) => groupFits(DEVICE_KINDS.find((k) => k.id === kind)?.words ?? [], text)) ?? null;
 
 /** Kind of each host by its own name and tags, else by the nearest folder that names one. */
-export function guessKinds(tree: Tree, hosts: TreeNode[]): Map<string, ConfigKind> {
+export const guessKinds = (tree: Tree, hosts: TreeNode[]): Map<string, ConfigKind> => guessBy(tree, hosts, kindIn);
+
+export function guessBy<Kind>(tree: Tree, hosts: TreeNode[], kindIn: (text: string) => Kind | null): Map<string, Kind> {
   const byId = new Map(tree.nodes.map((n) => [n.id, n]));
-  const found = new Map<string, ConfigKind>();
+  const found = new Map<string, Kind>();
   for (const host of hosts) {
     let kind = kindIn([host.name, host.host ?? "", ...host.ownTags].join(" "));
     for (let up = byId.get(host.parent ?? ""); up && !kind; up = byId.get(up.parent ?? "")) kind = kindIn([up.name, ...up.ownTags].join(" "));

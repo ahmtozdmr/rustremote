@@ -64,6 +64,11 @@ pub struct RunOutput {
     pub end: RunEnd,
     /// The lines were typed on the command line of a device.
     pub shell: bool,
+    /// What the device wrote after each typed line, without echo and prompt.
+    /// Lines that were never sent have none; empty on a server.
+    pub parts: Vec<String>,
+    /// The name in the prompt of the device.
+    pub device: Option<String>,
 }
 
 /// Quiet time after which a line without an end counts as complete.
@@ -346,6 +351,8 @@ async fn run_exec(
         truncated: screen.truncated(),
         end,
         shell: false,
+        parts: Vec::new(),
+        device: None,
     }))
 }
 
@@ -372,6 +379,8 @@ async fn run_shell(
         truncated: cli.screen.truncated(),
         end,
         shell: true,
+        parts: Vec::new(),
+        device: None,
     };
     let mut prompt = match cli.until_prompt(None, Instant::now() + LOGIN_LIMIT).await {
         Ok(prompt) => prompt,
@@ -398,6 +407,8 @@ async fn run_shell(
     // One limit for the whole command, as with a server.
     let deadline = Instant::now() + limits.timeout;
     let mut end = RunEnd::Done(None);
+    let device = prompt_name(&prompt).to_owned();
+    let mut parts = Vec::with_capacity(lines.len());
     for line in &lines {
         // Checked right before sending: a stopped run must not send another line.
         if *cli.stop.borrow() {
@@ -405,6 +416,7 @@ async fn run_shell(
             break;
         }
         let ends = cli.screen.ends();
+        let first = cli.screen.lines().len();
         cli.last = Instant::now();
         if cli
             .channel
@@ -415,7 +427,9 @@ async fn run_shell(
             end = RunEnd::Closed;
             break;
         }
-        match cli.until_prompt(Some((&prompt, ends)), deadline).await {
+        let answer = cli.until_prompt(Some((&prompt, ends)), deadline).await;
+        parts.push(transcript(&cli.screen, first, Some(line)));
+        match answer {
             Ok(next) => prompt = next,
             Err(other) => {
                 end = other;
@@ -423,7 +437,11 @@ async fn run_shell(
             }
         }
     }
-    let result = output(&cli, from, only, end);
+    let result = RunOutput {
+        parts,
+        device: Some(device),
+        ..output(&cli, from, only, end)
+    };
     let _ = cli.channel.close().await;
     Ok(result)
 }

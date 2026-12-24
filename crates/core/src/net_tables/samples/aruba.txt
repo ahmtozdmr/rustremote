@@ -1,0 +1,49 @@
+### show interfaces brief
+
+ Status and Counters - Port Status
+
+                         | Intrusion                           MDI  Flow Bcast
+  Port         Type      | Alert     Enabled Status Mode       Mode Ctrl Limit
+  ------------ --------- + --------- ------- ------ ---------- ---- ---- -----
+  1            100/1000T | No        Yes     Up     1000FDx    MDIX off  0
+  2            100/1000T | No        No      Down   1000FDx    Auto off  0
+  25-Trk1      1000SX    | No        Yes     Up     1000FDx    NA   off  0
+### show name
+
+ Port Names
+
+  Port   Type           Name
+  ------ -------------- ----------------------------------------------------------------
+  1      100/1000T      kat 6 yazici
+  2      100/1000T
+### show interfaces
+
+ Status and Counters - Port Counters
+
+                                                                 Flow Bcast
+  Port         Total Bytes    Total Frames   Errors Rx Drops Tx  Ctrl Limit
+  ------------ -------------- -------------- --------- --------- ---- -----
+  1            1,234,567      8,900          14        0         off  0
+  25-Trk1      1,234,567      8,900          0         0         off  0
+### show lldp info remote-device
+
+ LLDP Remote Devices Information
+
+  LocalPort | ChassisId          PortId             PortDescr SysName
+  --------- + ------------------ ------------------ --------- ------------------
+  25        | 00 e0 fc 00 00 01  Gi1/0/9            kat6      sw-omurga
+### show mac-address
+
+ Status and Counters - Port Address Table
+
+  MAC Address   Port   VLAN
+  ------------- ------ ----
+  001122-334455 1      10
+  00e0fc-000001 Trk1   10
+### show arp
+
+ IP ARP table
+
+  IP Address       MAC Address       Type    Port
+  ---------------  ----------------- ------- ----
+  10.0.10.17       001122-334455     dynamic 1

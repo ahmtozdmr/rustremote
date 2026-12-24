@@ -1,0 +1,93 @@
+### show interface status
+
+--------------------------------------------------------------------------------
+Port          Name               Status    Vlan      Duplex  Speed   Type
+--------------------------------------------------------------------------------
+mgmt0         --                 connected routed    full    1000    --
+Eth1/1        sunucu 1           connected 10        full    10G     10Gbase-SR
+Eth1/2        --                 xcvrAbsen 1         full    auto    --
+Eth1/49       peer               connected trunk     full    100G    QSFP-100G-CR4
+Po10          vpc                connected trunk     full    100G    --
+### show interface description
+
+-------------------------------------------------------------------------------
+Port          Type   Speed   Description
+-------------------------------------------------------------------------------
+Eth1/1        eth    10G     sunucu 1 uzun aciklama
+Eth1/2        eth    10G     --
+
+-------------------------------------------------------------------------------
+Interface                Description
+-------------------------------------------------------------------------------
+Po10                     vpc peer link
+### show interface counters errors
+
+--------------------------------------------------------------------------------
+Port          Align-Err    FCS-Err   Xmit-Err    Rcv-Err  UnderSize OutDiscards
+--------------------------------------------------------------------------------
+mgmt0                --         --         --         --         --          --
+Eth1/1                0          7          0          7          0           0
+### show port-channel summary
+Flags:  D - Down        P - Up in port-channel (members)
+        I - Individual  H - Hot-standby (LACP only)
+        s - Suspended   r - Module-removed
+        b - BFD Session Wait
+        S - Switched    R - Routed
+        U - Up (port-channel)
+        p - Up in delay-lacp mode (member)
+        M - Not in use. Min-links not met
+--------------------------------------------------------------------------------
+Group Port-       Type     Protocol  Member Ports
+      Channel
+--------------------------------------------------------------------------------
+10    Po10(SU)    Eth      LACP      Eth1/49(P)
+### show cdp neighbors detail
+----------------------------------------
+Device ID:n9k-2(FDO12345678)
+System Name: n9k-2
+
+Interface address(es):
+    IPv4 Address: 10.0.0.12
+Platform: N9K-C93180YC-EX, Capabilities: Router Switch IGMP Filtering Supports-STP-Dispute
+Interface: Ethernet1/49, Port ID (outgoing port): Ethernet1/49
+Holdtime: 155 sec
+### show lldp neighbors detail
+Capability codes:
+  (R) Router, (B) Bridge, (T) Telephone, (C) DOCSIS Cable Device
+  (W) WLAN Access Point, (P) Repeater, (S) Station, (O) Other
+Device ID            Local Intf      Hold-time  Capability  Port ID
+
+Chassis id: 3c52.8211.2233
+Port id: 3c52.8211.2233
+Local Port id: Eth1/1
+Port Description: null
+System Name: esx-01
+System Description: VMware ESX
+Time remaining: 100 seconds
+System Capabilities: B
+Enabled Capabilities: B
+Management Address: 10.0.40.11
+Vlan ID: not advertised
+
+Total entries displayed: 1
+### show mac address-table
+Legend: 
+        * - primary entry, G - Gateway MAC, (R) - Routed MAC, O - Overlay MAC
+        age - seconds since last seen,+ - primary entry using vPC Peer-Link,
+        (T) - True, (F) - False, C - ControlPlane MAC, ~ - vsan
+   VLAN     MAC Address      Type      age     Secure NTFY Ports
+---------+-----------------+--------+---------+------+----+------------------
+*   10     3c52.8211.2233   dynamic  0         F      F    Eth1/1
++   10     0011.2233.4455   dynamic  0         F      F    vPC Peer-Link
+G    -     00aa.bbcc.0001   static   -         F      F    sup-eth1(R)
+### show ip arp vrf all
+
+Flags: * - Adjacencies learnt on non-active FHRP router
+       + - Adjacencies synced via CFSoE
+       # - Adjacencies Throttled for Glean
+       D - Static Adjacencies attached to down interface
+
+IP ARP Table for all contexts
+Total number of entries: 1
+Address         Age       MAC Address     Interface       Flags
+10.0.10.17      00:03:11  0011.2233.4455  Vlan10

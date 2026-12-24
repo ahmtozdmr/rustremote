@@ -4,6 +4,7 @@ import { ChromeIcon } from "../chromeIcons";
 import { t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
 import { useConfigRun } from "../configRunStore";
+import { useNet } from "../netRunStore";
 import { onNetwork, protocolTag } from "../serial";
 import type { TabStatus } from "./TerminalView";
 
@@ -50,6 +51,8 @@ interface Props {
   onBulkRun: () => void;
   /** Show the backup of device configurations. */
   onConfigRun: () => void;
+  /** Show the devices whose tables are being read. */
+  onNetRun: () => void;
   /** Session logs of the host in the active SSH tab; `on`: this tab is being logged. Null for other tabs. */
   logs: { on: boolean; onOpen: () => void } | null;
   /** Split of the active tab; null when it cannot be split. */
@@ -128,10 +131,11 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, logs, split, workspaces }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onNetRun, logs, split, workspaces }: Props) {
   useLang();
   const run = useBulkRun();
   const configs = useConfigRun();
+  const { run: net } = useNet();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.line ? `${tab.host} · ${tab.line}` : tab.port ? `${tab.host}:${tab.port}` : tab.host);
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
@@ -197,6 +201,12 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             onClick={onConfigRun}
           >
             {t("config.status_bar", { done: configs.rows.filter((r) => r.report).length, n: configs.rows.length })}
+          </button>
+        )}
+        {/* Only while it runs: the result waits in its window. The panel shows one device itself. */}
+        {net?.running && net.scope === "where" && (
+          <button type="button" data-net-run className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:brightness-125" title={t("where.status_bar_hint")} onClick={onNetRun}>
+            {t("where.reading", { done: net.rows.filter((r) => r.report).length, n: net.rows.length })}
           </button>
         )}
         <span>{t("status.tabs", { n: tabCount })}</span>
