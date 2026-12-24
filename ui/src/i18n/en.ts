@@ -110,6 +110,8 @@ const dict: Dict = {
   "settings.attempts": "Attempts",
   "settings.auto_lock": "Auto lock",
   "settings.auto_lock.hint": "Locks the vault after this many idle minutes (0 = off)",
+  "settings.startup_animation": "Start-up animation",
+  "settings.startup_animation.hint": "Neon logo that lights up while the app starts. Without it there is no sound either.",
   "settings.startup_sound": "Start-up sound",
   "settings.startup_sound.hint": "Quiet fluorescent lamp sound while the neon logo lights up",
   "settings.confirm_close": "Confirm on close",

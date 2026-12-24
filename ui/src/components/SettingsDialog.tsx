@@ -345,8 +345,11 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.tab_protocol")} hint={t("settings.tab_protocol.hint")}>
                   <Check checked={draft.general.tab_show_protocol} onChange={(v) => patch("general", { tab_show_protocol: v })} />
                 </Row>
+                <Row label={t("settings.startup_animation")} hint={t("settings.startup_animation.hint")}>
+                  <Check checked={draft.general.startup_animation} onChange={(v) => patch("general", { startup_animation: v })} />
+                </Row>
                 <Row label={t("settings.startup_sound")} hint={t("settings.startup_sound.hint")}>
-                  <Check checked={draft.general.startup_sound} onChange={(v) => patch("general", { startup_sound: v })} />
+                  <Check checked={draft.general.startup_sound && draft.general.startup_animation} disabled={!draft.general.startup_animation} onChange={(v) => patch("general", { startup_sound: v })} />
                 </Row>
                 <Row label={t("settings.restore")} hint={t("settings.restore.hint")}>
                   <Check checked={draft.general.restore_sessions} onChange={(v) => patch("general", { restore_sessions: v })} />

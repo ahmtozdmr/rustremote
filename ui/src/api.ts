@@ -180,7 +180,9 @@ export interface AppSettings {
     check_updates_on_startup: boolean;
     /** A second start brings the open window to the front. Read by Rust at startup. */
     single_instance: boolean;
-    /** Fluorescent sound of the start-up sign. */
+    /** Neon sign while the app starts. */
+    startup_animation: boolean;
+    /** Fluorescent sound of that sign. */
     startup_sound: boolean;
   };
   terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean };
@@ -208,6 +210,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     language: null,
     check_updates_on_startup: true,
     single_instance: true,
+    startup_animation: true,
     startup_sound: true,
   },
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true },

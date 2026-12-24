@@ -110,6 +110,8 @@ const dict: Dict = {
   "settings.attempts": "Deneme sayısı",
   "settings.auto_lock": "Otomatik kilit",
   "settings.auto_lock.hint": "Bu kadar dakika işlem yapılmazsa kasa kilitlenir (0 = kapalı)",
+  "settings.startup_animation": "Açılış animasyonu",
+  "settings.startup_animation.hint": "Uygulama açılırken yanan neon logo. Kapatılırsa sesi de çalmaz.",
   "settings.startup_sound": "Açılış sesi",
   "settings.startup_sound.hint": "Neon logo yanarken kısık floresan lamba sesi çalar",
   "settings.confirm_close": "Kapatırken onay iste",

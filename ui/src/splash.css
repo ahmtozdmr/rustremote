@@ -11,6 +11,10 @@
   background: #050b16;
   transition: opacity 320ms ease-out;
 }
+/* Switched off in the settings, see public/splash-off.js. */
+.no-splash #splash {
+  display: none;
+}
 #splash.leaving {
   opacity: 0;
   pointer-events: none;

@@ -21,7 +21,7 @@ import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
-import { endSplash, setSplashSound } from "./splash";
+import { endSplash, setSplashShown, setSplashSound } from "./splash";
 import { applyTheme, resolveTerminalTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
@@ -427,8 +427,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (settingsLoaded) setSplashSound(settings.general.startup_sound);
-  }, [settingsLoaded, settings.general.startup_sound]);
+    if (!settingsLoaded) return;
+    setSplashShown(settings.general.startup_animation);
+    setSplashSound(settings.general.startup_sound);
+  }, [settingsLoaded, settings.general.startup_animation, settings.general.startup_sound]);
 
   // Ask before closing the window while sessions are open.
   useEffect(() => {

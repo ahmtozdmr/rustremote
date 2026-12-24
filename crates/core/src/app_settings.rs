@@ -46,6 +46,9 @@ pub struct GeneralSettings {
     /// A second start with the same data brings the open window to the front.
     #[serde(default = "default_true")]
     pub single_instance: bool,
+    /// Show the neon sign while the app starts.
+    #[serde(default = "default_true")]
+    pub startup_animation: bool,
     /// Play the fluorescent sound with the start-up sign.
     #[serde(default = "default_true")]
     pub startup_sound: bool,
@@ -67,6 +70,7 @@ impl Default for GeneralSettings {
             language: None,
             check_updates_on_startup: true,
             single_instance: true,
+            startup_animation: true,
             startup_sound: true,
         }
     }
@@ -315,6 +319,7 @@ mod tests {
         assert!(!partial.general.tab_show_protocol);
         assert!(partial.general.check_updates_on_startup);
         assert!(partial.general.startup_sound);
+        assert!(partial.general.startup_animation);
         assert!(!partial.logging.ssh_auto_log);
         assert!(partial.logging.strip_ansi);
         assert!(!partial.backup.enabled);
