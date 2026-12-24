@@ -146,6 +146,15 @@ pub enum AppError {
     /// The folder for a new list already holds one.
     #[error("there is already a team list in this folder")]
     TeamInUse,
+    /// The folder for the server script is none that is only for the list.
+    #[error("the folder needs a full path below another folder")]
+    TeamServerFolder,
+    /// Not the name of an account on the server, for the server script.
+    #[error("{0}")]
+    TeamAccount(String),
+    /// The user name for a host of a list is that of a domain account.
+    #[error("the user name of a list cannot contain a domain")]
+    TeamUserName,
     /// A team host wants the person's account in a domain that has no entry.
     #[error("there is no login for the domain {0}")]
     TeamDomain(String),
@@ -285,6 +294,8 @@ impl AppError {
                 TeamError::NoList => "team_no_list",
                 TeamError::NotAdmin => "team_not_admin",
                 TeamError::LastAdmin => "team_last_admin",
+                TeamError::Changed(_) => "team_changed",
+                TeamError::Gone => "team_gone",
                 TeamError::Store(StoreError::NotFound(_)) => "team_store_missing",
                 TeamError::Store(StoreError::Denied(_)) => "team_store_denied",
                 TeamError::Store(StoreError::Login) => "team_store_login",
@@ -293,6 +304,9 @@ impl AppError {
                 _ => "team_unusable",
             },
             Self::TeamInUse => "team_store_in_use",
+            Self::TeamServerFolder => "team_server_folder",
+            Self::TeamAccount(_) => "team_account",
+            Self::TeamUserName => "team_user_name",
             Self::TeamDomain(_) => "team_domain",
             Self::TeamAddress { .. } => "team_address",
             Self::Io(_) => "io",

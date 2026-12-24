@@ -16,7 +16,7 @@ export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
 
 export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web",
   password: "opt.password", agent: "SSH agent", private_key: "opt.private_key",
   embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",

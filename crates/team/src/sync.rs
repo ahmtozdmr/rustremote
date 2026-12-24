@@ -11,10 +11,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::doc::{TeamDoc, FORMAT};
+use crate::doc::{Member, TeamDoc, FORMAT};
 use crate::error::{Result, TeamError};
 use crate::keys::{PublicKey, SecretKey, SigningSeed};
+use crate::merge::{merge, Side};
 use crate::record::{open, seal, Kind, RevId};
+use crate::request::Requests;
 use crate::roster::{Admin, Roster, RosterPin};
 use crate::store::{Place, Store};
 
@@ -60,6 +62,16 @@ pub struct Head {
     pub doc: TeamDoc,
 }
 
+/// Several newest revisions as one state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Joined {
+    /// The revisions.
+    of: Vec<RevId>,
+    /// Every common revision could be read.
+    complete: bool,
+    doc: TeamDoc,
+}
+
 /// Everything this computer keeps about a list. Belongs into the encrypted
 /// part of the vault.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,9 +92,15 @@ pub struct TeamList {
     min_rev: u64,
     /// The newest revisions; more than one after two saves at the same time.
     heads: Vec<Head>,
+    /// What several of them are together.
+    #[serde(default)]
+    joined: Option<Joined>,
     /// Files refused for good.
     #[serde(default)]
     refused: BTreeSet<RevId>,
+    /// Requests to the administrators.
+    #[serde(default)]
+    pub requests: Requests,
     /// When the store was last read without an error.
     pub synced_at: Option<i64>,
 }
@@ -122,7 +140,9 @@ impl TeamList {
             roster: roster.clone(),
             min_rev: 0,
             heads: Vec::new(),
+            joined: None,
             refused: BTreeSet::new(),
+            requests: Requests::default(),
             synced_at: Some(now),
         };
         let mut doc = TeamDoc {
@@ -147,14 +167,19 @@ impl TeamList {
             roster: Roster::default(),
             min_rev: invite.min_rev,
             heads: Vec::new(),
+            joined: None,
             refused: BTreeSet::new(),
+            requests: Requests::default(),
             synced_at: None,
         }
     }
 
     /// The content that counts, `None` before the first look at the store.
     pub fn doc(&self) -> Option<&TeamDoc> {
-        self.heads.iter().max_by_key(|head| head.id).map(|h| &h.doc)
+        match &self.joined {
+            Some(joined) => Some(&joined.doc),
+            None => self.heads.iter().max_by_key(|head| head.id).map(|h| &h.doc),
+        }
     }
 
     /// Name of the list.
@@ -182,6 +207,38 @@ impl TeamList {
         self.admins().iter().any(|admin| admin.key == key)
     }
 
+    /// Change the list as an administrator. Returns the name of the new file,
+    /// the file, the list as it is once the file is in the store, and what
+    /// `change` returned.
+    pub fn edit<T>(
+        &self,
+        signer: &SigningSeed,
+        now: i64,
+        change: impl FnOnce(&mut TeamDoc) -> Result<T>,
+    ) -> Result<(String, Vec<u8>, Self, T)> {
+        if !self.is_admin(signer.public()) {
+            return Err(TeamError::NotAdmin);
+        }
+        let mut doc = self.doc().cloned().ok_or(TeamError::NothingUsable)?;
+        // A revision made before the last change of the administrators.
+        if doc.roster.len() < self.roster.len() {
+            doc.roster = self.roster.clone();
+        }
+        let out = change(&mut doc)?;
+        doc.sweep(now);
+        let (name, file, head) = self.seal(doc, signer, now)?;
+        let mut list = self.clone();
+        list.roster = head.doc.roster.clone();
+        if !list.is_admin(signer.public()) {
+            // Nobody would accept the file: its signer is out already.
+            return Err(TeamError::LastAdmin);
+        }
+        list.heads = vec![head];
+        list.joined = None;
+        list.sweep_requests(now);
+        Ok((name, file, list, out))
+    }
+
     /// Sign and encrypt `doc` as the revision after everything known.
     fn seal(
         &self,
@@ -201,7 +258,7 @@ impl TeamList {
             .flat_map(|head| head.doc.merged.iter().copied().chain([head.id]))
             .filter(|id| id.rev + WINDOW >= rev)
             .collect();
-        doc.nodes.values_mut().for_each(crate::TeamNode::clean);
+        doc.clean();
         doc.check()?;
         let json = Zeroizing::new(serde_json::to_vec(&doc)?);
         let file = seal(Kind::List, self.id, rev, &self.key, signer, &json)?;
@@ -265,11 +322,11 @@ impl TeamList {
         }
         names.sort_unstable();
         let mut report = RefreshReport::default();
-        let before = self.heads.clone();
         let mut next = self.clone();
-        let mut found: BTreeMap<RevId, Head> =
-            before.iter().map(|head| (head.id, head.clone())).collect();
-        let mut contained: BTreeSet<RevId> = before
+        let known = self.heads.iter();
+        let mut found: BTreeMap<RevId, Head> = known.map(|head| (head.id, head.clone())).collect();
+        let mut contained: BTreeSet<RevId> = self
+            .heads
             .iter()
             .flat_map(|head| head.doc.merged.iter().copied())
             .collect();
@@ -327,18 +384,165 @@ impl TeamList {
                 None => TeamError::NothingUsable,
             });
         }
-        report.changed = next.heads != before;
+        next.join(store).await;
+        next.sweep_requests(now);
+        report.changed = next.doc() != self.doc();
         next.synced_at = Some(now);
         *self = next;
         Ok(report)
     }
+
+    /// Name of an administrator, also of a former one.
+    fn name_of(&self, key: PublicKey) -> String {
+        self.roster.name_of(key).unwrap_or_default().to_owned()
+    }
+
+    /// The revisions the newest ones contain, and these themselves.
+    fn past(&self) -> BTreeSet<RevId> {
+        let merged = self.heads.iter().flat_map(|head| &head.doc.merged);
+        merged
+            .copied()
+            .chain(self.heads.iter().map(|head| head.id))
+            .collect()
+    }
+
+    /// Make one state of several newest revisions.
+    async fn join<S: Store>(&mut self, store: &S) {
+        self.heads.sort_unstable_by_key(|head| head.id);
+        let of: Vec<RevId> = self.heads.iter().map(|head| head.id).collect();
+        let known = self.joined.as_ref();
+        if known.is_some_and(|joined| joined.of == of && joined.complete) {
+            return;
+        }
+        self.joined = None;
+        let [first, others @ ..] = self.heads.as_slice() else {
+            return;
+        };
+        if others.is_empty() {
+            return;
+        }
+        let with = |head: &Head| -> BTreeSet<RevId> {
+            head.doc.merged.iter().copied().chain([head.id]).collect()
+        };
+        let (mut doc, mut past) = (first.doc.clone(), with(first));
+        let (mut by, mut complete) = (self.name_of(first.signer), true);
+        for head in others {
+            let common = past.intersection(&head.doc.merged).max().copied();
+            let base = match common {
+                Some(id) => self.revision(store, id).await.ok(),
+                None => None,
+            };
+            complete &= base.is_some();
+            let name = self.name_of(head.signer);
+            let (low, high) = (
+                Side { doc: &doc, by: &by },
+                Side {
+                    doc: &head.doc,
+                    by: &name,
+                },
+            );
+            doc = merge(base.as_ref().map(|(_, doc)| doc), low, high);
+            past.extend(with(head));
+            by = name;
+        }
+        self.joined = Some(Joined { of, complete, doc });
+    }
+
+    /// An earlier revision with the name of who saved it. Only one the newest
+    /// revisions name: their signature covers the hash of the file.
+    pub async fn revision<S: Store>(&self, store: &S, id: RevId) -> Result<(String, TeamDoc)> {
+        if !self.past().contains(&id) {
+            return Err(TeamError::Gone);
+        }
+        let file = store.read(&Place::List, &id.file_name()).await?;
+        if RevId::of(id.rev, &file) != id {
+            return Err(TeamError::NotAFile);
+        }
+        let opened = open(Kind::List, self.id, &self.key, &file)?;
+        let doc = TeamDoc::from_json(&opened.content)?;
+        Ok((self.name_of(opened.signer), doc))
+    }
+
+    /// The last `count` revisions that are still in the store, the newest
+    /// first.
+    pub async fn history<S: Store>(&self, store: &S, count: usize) -> Result<Vec<Past>> {
+        let there = store.list(&Place::List).await?;
+        let there: BTreeSet<RevId> = there
+            .iter()
+            .filter_map(|entry| RevId::parse(&entry.name))
+            .collect();
+        let ids = self.past().into_iter().rev();
+        let ids = ids.filter(|id| there.contains(id));
+        let mut out: Vec<Past> = Vec::new();
+        for id in ids.take(count) {
+            // One damaged file must not hide the others.
+            if let Ok((by, doc)) = self.revision(store, id).await {
+                out.push(Past { id, by, doc });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Make an administrator a member. Nobody can do that to themselves: the
+    /// revision that does it would not count any more.
+    pub fn remove_admin(
+        &self,
+        signer: &SigningSeed,
+        key: PublicKey,
+        now: i64,
+    ) -> Result<(String, Vec<u8>, Self, ())> {
+        self.edit(signer, now, |doc| {
+            let name = self.roster.name_of(key).ok_or(TeamError::Gone)?;
+            let (name, since) = (name.to_owned(), now);
+            doc.members.entry(key).or_insert(Member { name, since });
+            doc.roster.remove(self.id, key, signer)
+        })
+    }
+
+    /// Remove somebody, whatever they were.
+    pub fn remove_person(
+        &self,
+        signer: &SigningSeed,
+        key: PublicKey,
+        now: i64,
+    ) -> Result<(String, Vec<u8>, Self, ())> {
+        self.edit(signer, now, |doc| {
+            doc.members.remove(&key);
+            doc.roster.remove(self.id, key, signer)
+        })
+    }
+
+    /// Make a member an administrator.
+    pub fn add_admin(
+        &self,
+        signer: &SigningSeed,
+        key: PublicKey,
+        now: i64,
+    ) -> Result<(String, Vec<u8>, Self, ())> {
+        self.edit(signer, now, |doc| {
+            let member = doc.members.get(&key).ok_or(TeamError::Gone)?;
+            let name = member.name.clone();
+            doc.roster.add(self.id, key, &name, signer)
+        })
+    }
+}
+
+/// An earlier revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Past {
+    /// Its name.
+    pub id: RevId,
+    /// Who saved it.
+    pub by: String,
+    /// Its content.
+    pub doc: TeamDoc,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::MemoryStore;
-    use crate::{Invite, TeamNode, TeamNodeKind};
+    use crate::{Edit, Invite, Received, TeamNode, TeamNodeKind, Wish};
     use rustremote_core::Settings;
 
     fn host(name: &str) -> TeamNode {
@@ -392,6 +596,32 @@ mod tests {
             self.list.heads = vec![head];
             id
         }
+    }
+
+    impl Team {
+        /// Save a change the way the program does.
+        async fn edit(&self, list: &mut TeamList, signer: &SigningSeed, name: &str) -> RevId {
+            let change = |doc: &mut TeamDoc| {
+                doc.nodes.insert(Uuid::new_v4(), host(name));
+                Ok(())
+            };
+            let (file_name, file, next, ()) = list.edit(signer, 5, change).unwrap();
+            let place = Place::List;
+            self.store.add(&place, &file_name, &file).await.unwrap();
+            *list = next;
+            list.heads[0].id
+        }
+    }
+
+    /// Put the file of a change into the store and return the list after it.
+    async fn stored<T>(
+        team: &Team,
+        made: Result<(String, Vec<u8>, TeamList, T)>,
+        place: Place,
+    ) -> TeamList {
+        let (name, file, list, _) = made.unwrap();
+        team.store.add(&place, &name, &file).await.unwrap();
+        list
     }
 
     fn names(list: &TeamList) -> Vec<String> {
@@ -556,5 +786,276 @@ mod tests {
         let back: TeamList = serde_json::from_str(&json).unwrap();
         assert_eq!((back.doc(), back.rev()), (member.doc(), 1));
         assert!(!format!("{back:?}").contains(&serde_json::to_string(&back.key).unwrap()));
+    }
+
+    /// A list with two administrators and a member who has read it.
+    async fn two_admins() -> (Team, SigningSeed, TeamList, TeamList) {
+        let mut team = Team::new().await;
+        let (id, admin, second) = (team.list.id, team.admin.clone(), SigningSeed::generate());
+        team.save(&admin, |doc| {
+            doc.roster.add(id, second.public(), "B", &admin).unwrap();
+        })
+        .await;
+        let (mut other, mut member) = (team.member(), team.member());
+        other.refresh(&team.store, 1).await.unwrap();
+        member.refresh(&team.store, 1).await.unwrap();
+        (team, second, other, member)
+    }
+
+    #[tokio::test]
+    async fn two_saves_at_the_same_time_become_one_list() {
+        let (team, second, mut two, mut member) = two_admins().await;
+        let (admin, mut one) = (team.admin.clone(), team.list.clone());
+        assert!(matches!(
+            member.edit(&SigningSeed::generate(), 5, |_| Ok(())),
+            Err(TeamError::NotAdmin)
+        ));
+        team.edit(&mut one, &admin, "from A").await;
+        team.edit(&mut two, &second, "from B").await;
+        assert_eq!(one.rev(), two.rev());
+
+        let all = ["from A", "from B", "one"];
+        assert!(member.refresh(&team.store, 6).await.unwrap().changed);
+        assert_eq!(names(&member), all);
+        assert!(!member.refresh(&team.store, 7).await.unwrap().changed);
+        for list in [&mut one, &mut two] {
+            list.refresh(&team.store, 6).await.unwrap();
+            assert_eq!(names(list), all);
+        }
+        assert_eq!(one.doc(), member.doc());
+        assert_eq!(two.doc(), member.doc());
+
+        // The next save contains both.
+        team.edit(&mut one, &admin, "later").await;
+        member.refresh(&team.store, 8).await.unwrap();
+        assert_eq!(member.heads.len(), 1);
+        assert_eq!(names(&member), ["from A", "from B", "later", "one"]);
+        let past = member.history(&team.store, 3).await.unwrap();
+        let by: Vec<&str> = past.iter().map(|past| past.by.as_str()).collect();
+        assert_eq!((past.len(), by[0]), (3, "A"));
+        assert!(by[1..].contains(&"B") && by[1..].contains(&"A"));
+        // A list goes through the vault with everything it knows.
+        two.refresh(&team.store, 8).await.unwrap();
+        let back: TeamList = serde_json::from_str(&serde_json::to_string(&two).unwrap()).unwrap();
+        assert_eq!(back.doc(), two.doc());
+    }
+
+    #[tokio::test]
+    async fn the_same_host_asks_and_the_common_revision_is_read_later() {
+        let (team, second, mut two, mut member) = two_admins().await;
+        let (admin, mut one) = (team.admin.clone(), team.list.clone());
+        let id = *one.doc().unwrap().nodes.keys().next().unwrap();
+        let rename = |name: &'static str| {
+            move |doc: &mut TeamDoc| {
+                doc.rename(id, name);
+                Ok(())
+            }
+        };
+        let common = one.heads[0].id.file_name();
+        let base = team.store.read(&Place::List, &common).await.unwrap();
+        one = stored(&team, one.edit(&admin, 5, rename("A")), Place::List).await;
+        // Moving counts as well as the other's new name.
+        let moved = two.edit(&second, 5, |doc| {
+            let folder = doc.folder("F", None);
+            doc.relocate(&[id], Some(folder), None)
+        });
+        stored(&team, moved, Place::List).await;
+        team.store.delete(&common);
+        member.refresh(&team.store, 6).await.unwrap();
+        assert!(member
+            .joined
+            .as_ref()
+            .is_some_and(|joined| !joined.complete));
+        assert_eq!(member.doc().unwrap().conflicts.len(), 1);
+        team.store.put(Place::List, &common, base);
+        member.refresh(&team.store, 6).await.unwrap();
+        let doc = member.doc().unwrap();
+        assert!(doc.conflicts.is_empty() && doc.nodes[&id].parent.is_some());
+        assert_eq!(doc.nodes[&id].name, "A");
+
+        one.refresh(&team.store, 6).await.unwrap();
+        two = one.clone();
+        one = stored(&team, one.edit(&admin, 7, rename("A2")), Place::List).await;
+        two = stored(&team, two.edit(&second, 7, rename("B2")), Place::List).await;
+        one.refresh(&team.store, 8).await.unwrap();
+        two.refresh(&team.store, 8).await.unwrap();
+        assert_eq!(one.doc(), two.doc());
+        let doc = one.doc().unwrap();
+        let conflict = &doc.conflicts[&id];
+        let mut both = [
+            &*doc.nodes[&id].name,
+            &*conflict.other.as_ref().unwrap().name,
+        ];
+        both.sort_unstable();
+        assert_eq!(both, ["A2", "B2"]);
+        // The question stays when something else is saved.
+        team.edit(&mut one, &admin, "x").await;
+        assert_eq!(one.doc().unwrap().conflicts.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn members_ask_and_administrators_answer() {
+        let (team, _, _, mut member) = two_admins().await;
+        let (admin, mut list) = (team.admin.clone(), team.list.clone());
+        let me = SigningSeed::generate();
+        let send = |member: &TeamList, wish: Wish, now: i64| {
+            let (name, file, next) = member.ask(&me, wish, now).unwrap();
+            team.store.put(Place::From("mehmet".into()), &name, file);
+            next
+        };
+        // Nobody knows them yet: only the request to join counts.
+        let id = *member.doc().unwrap().nodes.keys().next().unwrap();
+        let before = member.doc().unwrap().nodes[&id].clone();
+        let mut node = before.clone();
+        node.name = "proposed".into();
+        let edit = Edit {
+            id,
+            before: Some(before),
+            after: Some(node),
+        };
+        let propose = || Wish::Propose {
+            note: "why".into(),
+            edits: vec![edit.clone()],
+        };
+        let day = 24 * 60 * 60;
+        member = send(&member, propose(), 100 * day);
+        let join = Wish::Join {
+            name: " Mehmet\n".into(),
+        };
+        member = send(&member, join, 100 * day + 1);
+        // Garbage, somebody else's list, and a file under another name.
+        let from = || Place::From("mehmet".into());
+        let time = 100 * day as u64;
+        let bad = RevId::of(time, b"bad").request_name();
+        team.store.put(from(), &bad, b"bad".to_vec());
+        team.store
+            .put(from(), &RevId::of(time, b"x").request_name(), b"y".to_vec());
+        team.store.put(from(), "notes.txt", b"hello".to_vec());
+
+        list.read_requests(&team.store, 100 * day + 5)
+            .await
+            .unwrap();
+        assert_eq!(list.requests.inbox.len(), 2);
+        let (ask, received) = list.open_requests()[0];
+        assert_eq!(list.open_requests().len(), 1);
+        assert!(matches!(&received.request.wish, Wish::Join { name } if name == "Mehmet"));
+        assert_eq!(received.from, me.public());
+        let received = received.clone();
+        let answer = |list: &TeamList, ask, received: &Received, ok, now| {
+            list.edit(&admin, now, |doc| doc.answer(ask, received, ok, "A", now))
+        };
+        let made = answer(&list, ask, &received, true, 100 * day + 6);
+        list = stored(&team, made, Place::List).await;
+
+        // Now the proposal counts too.
+        let (ask, received) = list.open_requests()[0];
+        let received = received.clone();
+        let made = answer(&list, ask, &received, true, 100 * day + 7);
+        list = stored(&team, made, Place::List).await;
+        assert_eq!(names(&list), ["proposed"]);
+        assert!(list.open_requests().is_empty());
+        assert!(answer(&list, ask, &received, true, 100 * day + 7).is_err());
+        // The same request again under another name is no new one.
+        let again = RevId {
+            hash: [7; 16],
+            ..ask
+        };
+        let file = team.store.read(&from(), &ask.request_name()).await.unwrap();
+        team.store.put(from(), &again.request_name(), file);
+        // Still in the folder, but not asked again.
+        list.read_requests(&team.store, 100 * day + 8)
+            .await
+            .unwrap();
+        assert!(list.requests.inbox.is_empty());
+        member.refresh(&team.store, 100 * day + 8).await.unwrap();
+        let doc = member.doc().unwrap();
+        assert!(member.requests.sent.keys().all(|id| doc.decided[id].ok));
+        assert_eq!(doc.members[&me.public()].name, "Mehmet");
+
+        // Too old, or from the future.
+        for at in [10 * day, 200 * day] {
+            member = send(&member, propose(), at);
+        }
+        list.read_requests(&team.store, 101 * day).await.unwrap();
+        assert!(list.requests.inbox.is_empty());
+    }
+
+    #[tokio::test]
+    async fn members_become_administrators_and_back() {
+        let (team, second, mut two, mut member) = two_admins().await;
+        let (admin, list) = (team.admin.clone(), team.list.clone());
+        let me = SigningSeed::generate();
+        assert!(list.add_admin(&admin, me.public(), 5).is_err());
+        let made = list.edit(&admin, 5, |doc| {
+            let name = "Mehmet".into();
+            doc.members.insert(me.public(), Member { name, since: 5 });
+            Ok(())
+        });
+        let list = stored(&team, made, Place::List).await;
+        let mut list = stored(&team, list.add_admin(&admin, me.public(), 6), Place::List).await;
+        member.refresh(&team.store, 7).await.unwrap();
+        assert!(member.is_admin(me.public()));
+        team.edit(&mut member, &me, "by Mehmet").await;
+        list.refresh(&team.store, 8).await.unwrap();
+        assert_eq!(names(&list), ["by Mehmet", "one"]);
+
+        // What is known about the administrators does not get shorter.
+        let mut older = list.clone();
+        older.heads[0].doc.roster = team.list.roster.clone();
+        let (_, _, older, ()) = older.edit(&admin, 9, |_| Ok(())).unwrap();
+        assert_eq!(older.roster, list.roster);
+
+        // Nobody can take the right from themselves.
+        assert!(list.remove_admin(&admin, admin.public(), 9).is_err());
+        list = stored(
+            &team,
+            list.remove_admin(&admin, me.public(), 9),
+            Place::List,
+        )
+        .await;
+        assert!(member.is_admin(me.public()));
+        team.edit(&mut member, &me, "too late").await;
+        two.refresh(&team.store, 10).await.unwrap();
+        list.refresh(&team.store, 10).await.unwrap();
+        for list in [&list, &two] {
+            assert_eq!(names(list), ["by Mehmet", "one"]);
+            assert_eq!(list.admins().len(), 2);
+        }
+        member.refresh(&team.store, 11).await.unwrap();
+        assert!(!member.is_admin(me.public()));
+        assert_eq!(names(&member), ["by Mehmet", "one"]);
+        assert!(two.is_admin(second.public()));
+        // Still a member, until that is taken away too.
+        assert_eq!(list.doc().unwrap().members[&me.public()].since, 5);
+        let made = list.remove_admin(&admin, second.public(), 12);
+        list = stored(&team, made, Place::List).await;
+        assert_eq!(list.doc().unwrap().members[&second.public()].name, "B");
+        assert!(!list.is_admin(second.public()));
+        for key in [me.public(), second.public()] {
+            list = stored(&team, list.remove_person(&admin, key, 13), Place::List).await;
+        }
+        assert!(list.doc().unwrap().members.is_empty());
+        assert!(list.remove_person(&admin, admin.public(), 14).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_revisions_of_the_list_are_shown_as_its_past() {
+        let (team, _, _, member) = two_admins().await;
+        let thief = SigningSeed::generate();
+        let mut forged = member.clone();
+        let key = member.key.clone();
+        forged.roster = Roster::found(member.id, "A", &thief);
+        forged.heads[0].doc.roster = forged.roster.clone();
+        let doc = forged.heads[0].doc.clone();
+        let (name, file, head) = forged.seal(doc, &thief, 5).unwrap();
+        team.store.add(&Place::List, &name, &file).await.unwrap();
+        assert!(matches!(
+            member.revision(&team.store, head.id).await,
+            Err(TeamError::Gone)
+        ));
+        let past = member.history(&team.store, 10).await.unwrap();
+        assert_eq!(past.len(), 2);
+        assert!(past.iter().all(|past| past.id != head.id));
+        assert_eq!(member.key, key);
     }
 }

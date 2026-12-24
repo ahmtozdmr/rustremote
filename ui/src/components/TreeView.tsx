@@ -45,6 +45,8 @@ interface Props {
   flash: { id: string; n: number } | null;
   /** When a list of the team was last brought up to date, as text. */
   teamAge: (list: string) => string;
+  /** Lists this person may change: their hosts can be dragged within the list. */
+  teamEditable: ReadonlySet<string>;
 }
 
 /** Pixels drawn above and below the visible part, so that scrolling shows no gaps. */
@@ -292,7 +294,10 @@ export default function TreeView(props: Props) {
   }
 
   /** A selected row takes the whole selection along. */
-  const dragged = (id: string) => (picked.has(id) ? [...picked].filter((other) => !byId.get(other)?.team) : [id]);
+  const dragged = (id: string) => (picked.has(id) ? [...picked].filter((other) => byId.get(other)?.team === byId.get(id)?.team && !isList(other)) : [id]);
+  const isList = (id: string) => byId.get(id)?.team === id;
+  /** Nodes stay in their list, and personal ones out of all lists. */
+  const fits = (ids: string[], target: TreeNode) => ids.every((id) => byId.get(id)?.team === target.team);
   const dropped = (e: React.DragEvent) => dragging.current ?? e.dataTransfer.getData(DRAG_TYPE).split(",").filter(Boolean);
 
   function applyDrop(ids: string[], target: TreeNode, pos: DropPos) {
@@ -317,7 +322,7 @@ export default function TreeView(props: Props) {
     const ping = pings[id];
     return (
         <div
-          draggable={renaming !== id && !node.team}
+          draggable={renaming !== id && (!node.team || (!isList(id) && props.teamEditable.has(node.team)))}
           onDragStart={(e) => {
             const ids = dragged(id);
             dragging.current = ids;
@@ -333,15 +338,14 @@ export default function TreeView(props: Props) {
             setDrop(null);
           }}
           onDragOver={(e) => {
-            // Nothing can be put into a list of the team, nor below it.
-            if (node.team) {
+            if (dragging.current && !fits(dragging.current, node)) {
               e.stopPropagation();
               return;
             }
             if (!dragging.current || dragging.current.some((moved) => within(id, moved))) return;
             e.preventDefault();
             e.stopPropagation();
-            const pos = dropPosition(e, node.isFolder);
+            const pos = isList(id) ? "inside" : dropPosition(e, node.isFolder);
             if (drop?.id !== id || drop.pos !== pos) setDrop({ id, pos });
           }}
           onDragLeave={(e) => {
@@ -350,10 +354,10 @@ export default function TreeView(props: Props) {
           onDrop={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (node.team) return;
-            const pos = dropPosition(e, node.isFolder);
+            const pos = isList(id) ? "inside" : dropPosition(e, node.isFolder);
             setDrop(null);
-            applyDrop(dropped(e), node, pos);
+            const ids = dropped(e);
+            if (fits(ids, node)) applyDrop(ids, node, pos);
           }}
           // Shift+click would mark the text between the two rows.
           onMouseDown={(e) => e.shiftKey && e.preventDefault()}
@@ -473,7 +477,8 @@ export default function TreeView(props: Props) {
       onDrop={(e) => {
         const ids = dropped(e);
         setDrop(null);
-        if (ids.length > 0) onMove(ids, null, null);
+        // The empty space below belongs to the personal tree.
+        if (ids.length > 0 && !ids.some((id) => byId.get(id)?.team)) onMove(ids, null, null);
       }}
     >
       {/* Only the rows on the screen are in the page; the box is as high as all of them. */}

@@ -12,13 +12,17 @@ interface Props {
   /** Changes when the lists were read again. */
   revision: unknown;
   onState: (state: TeamState) => void;
+  /** What this person can do with it; null = nothing. */
+  right: "edit" | "propose" | null;
+  /** Open the editor; missing on the list itself. */
+  onEdit?: () => void;
 }
 
 const field = "w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 outline-none focus:border-sky-500";
 const button = "rounded-md border border-slate-700 px-2.5 py-1 hover:bg-slate-800 disabled:opacity-50";
 
-/** Properties of a host or folder of a team list: nothing of it can be changed here but one's own login. */
-export default function TeamPanel({ node, list, revision, onState }: Props) {
+/** Properties of a host or folder of a team list, and one's own login for it. */
+export default function TeamPanel({ node, list, revision, onState, right, onEdit }: Props) {
   const [host, setHost] = useState<TeamHost | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -90,6 +94,11 @@ export default function TeamPanel({ node, list, revision, onState }: Props) {
   return (
     <div data-team-panel={node.id} className="h-full space-y-3 overflow-y-auto p-3 text-xs">
       <p className="text-slate-400">{t(node.isFolder ? "team.managed_folder" : "team.managed", { name: list })}</p>
+      {right && onEdit && (
+        <button type="button" data-team-edit className={button} onClick={onEdit}>
+          {t(right === "edit" ? "team.edit" : "team.propose_edit")}
+        </button>
+      )}
       {!node.isFolder && (
         <p className="flex items-center gap-2 text-sm">
           <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{node.protocol}</span>

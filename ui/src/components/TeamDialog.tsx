@@ -3,11 +3,12 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, confirmDelete, errorText, isAppError, type AppError, type Tree } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
-import { t } from "../i18n";
+import { getLang, t } from "../i18n";
 import { folderChoices } from "../selection";
-import { age, type TeamList, type TeamLocation, type TeamPlace, type TeamState, type TeamStoreLogin } from "../team";
+import { age, todo, type TeamList, type TeamLocation, type TeamPlace, type TeamState, type TeamStoreLogin } from "../team";
 import CopyButton from "./CopyButton";
 import { input } from "./settingsForm";
+import TeamManage from "./TeamManage";
 
 interface Props {
   state: TeamState;
@@ -15,13 +16,15 @@ interface Props {
   own: Tree;
   /** Folder to start a new list with. */
   start: string | null;
+  /** List to manage at once. */
+  manage: string | null;
   refreshing: boolean;
   onRefresh: () => void;
   onState: (state: TeamState) => void;
   onClose: () => void;
 }
 
-type View = { kind: "lists" } | { kind: "create" } | { kind: "join" } | { kind: "place"; list: TeamList } | { kind: "invited"; code: string };
+type View = { kind: "lists" } | { kind: "manage"; id: string } | { kind: "create" } | { kind: "join" } | { kind: "place"; list: TeamList } | { kind: "invited"; code: string };
 
 const primary = "rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50";
 const plain = "rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50";
@@ -161,8 +164,8 @@ function PlaceFields({ form, onChange }: { form: PlaceForm; onChange: (form: Pla
 }
 
 /** Lists of the team: their state, joining one, founding one, inviting others. */
-export default function TeamDialog({ state, own, start, refreshing, onRefresh, onState, onClose }: Props) {
-  const [view, setView] = useState<View>(start ? { kind: "create" } : { kind: "lists" });
+export default function TeamDialog({ state, own, start, manage, refreshing, onRefresh, onState, onClose }: Props) {
+  const [view, setView] = useState<View>(start ? { kind: "create" } : manage ? { kind: "manage", id: manage } : { kind: "lists" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Key of an SFTP server the person has to decide about, and what to do afterwards. */
@@ -227,7 +230,16 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
       setInvite(found);
       setForm({ ...formOf(found.location, null), folder: found.folder ?? "" });
     });
-  const join = () => act(async () => finish(await api.teamJoin(file, code, form.kind === "folder" ? form.folder : null, form.kind === "sftp" ? form.login : null)));
+  const join = () =>
+    act(async () => {
+      const before = new Set(state.lists.map((list) => list.id));
+      const next = await api.teamJoin(file, code, form.kind === "folder" ? form.folder : null, form.kind === "sftp" ? form.login : null);
+      finish(next);
+      const joined = next.lists.find((list) => !before.has(list.id));
+      // The list is there; only the request to the administrators can still fail.
+      if (joined?.role === "reader" && (next.myName ?? myName).trim()) onState(await api.teamAskJoin(joined.id, myName));
+    });
+  const askJoin = (list: TeamList) => act(async () => onState(await api.teamAskJoin(list.id, myName)));
 
   async function makeInvite(list: TeamList) {
     const path = await save({ defaultPath: `${list.name.replace(/[\\/:*?"<>|]/g, "_")}.rrinvite`, filters: [{ name: t("team.invite_file"), extensions: ["rrinvite"] }] });
@@ -275,8 +287,9 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
             if (submit?.ready && !busy) submit.run();
           }}
         >
-          <h2 className="text-base font-semibold">{t(view.kind === "create" ? "team.create" : view.kind === "join" ? "team.join" : view.kind === "place" ? "team.change_place" : "team.title")}</h2>
-          <fieldset disabled={busy} className="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1">
+          <h2 className="text-base font-semibold">{t(view.kind === "create" ? "team.create" : view.kind === "join" ? "team.join" : view.kind === "place" ? "team.change_place" : "team.title")}
+            {view.kind === "manage" && ` · ${state.lists.find((list) => list.id === view.id)?.name ?? ""}`}</h2>
+          <fieldset disabled={busy} className="-ml-1 -mr-3 min-h-0 flex-1 space-y-3 overflow-y-auto pl-1 pr-3">
             {content}
             {messages}
           </fieldset>
@@ -295,7 +308,17 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
     );
   }
 
+  const nameField = (
+    <Field label={t("team.my_name")} hint={t("team.my_name_hint")}>
+      <input className={input} autoComplete="off" value={myName} onChange={(e) => setMyName(e.target.value)} />
+    </Field>
+  );
+
   switch (view.kind) {
+    case "manage": {
+      const list = state.lists.find((one) => one.id === view.id);
+      return frame(list ? <TeamManage list={list} revision={state} onState={onState} /> : <p className="text-slate-400">{t("team.none")}</p>);
+    }
     case "invited":
       return frame(
         <>
@@ -342,6 +365,7 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
               <FolderField value={form.folder} onChange={(folder) => setForm({ ...form, folder })} />
             </>
           )}
+          {!state.myName && nameField}
         </>,
         { label: t(busy ? "team.joining" : "team.join_button"), ready: form.kind === "sftp" ? loginComplete(form.login) : !!form.folder.trim(), run: () => void join() },
       );
@@ -402,7 +426,11 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
                 <span className="shrink-0 text-xs text-slate-500">
                   {t("team.hosts", { n: list.hosts })} · {t("team.rev", { n: list.rev })}
                 </span>
-                {list.isAdmin && <span className="ml-auto shrink-0 rounded bg-sky-900/60 px-1.5 text-xs text-sky-200">{t("team.you_admin")}</span>}
+                {list.role !== "reader" && (
+                  <span className={`ml-auto shrink-0 rounded px-1.5 text-xs ${list.isAdmin ? "bg-sky-900/60 text-sky-200" : "bg-slate-800 text-slate-300"}`}>
+                    {t(list.isAdmin ? "team.you_admin" : list.role === "member" ? "team.you_member" : "team.you_asked")}
+                  </span>
+                )}
               </div>
               <p className="break-all text-xs text-slate-500">
                 {placeText(list.location)}
@@ -410,7 +438,7 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
               </p>
               <p className="text-xs text-slate-400">
                 {t("team.synced", { age: ageText(list.syncedAt) })}
-                {list.savedAt !== null && ` · ${t("team.saved", { at: new Date(list.savedAt * 1000).toLocaleString() })}`}
+                {list.savedAt !== null && ` · ${t("team.saved", { at: new Date(list.savedAt * 1000).toLocaleString(getLang()) })}`}
               </p>
               {list.problem && <p className="whitespace-pre-line text-xs text-amber-400">{problemText(list.problem)}</p>}
               <p className="text-xs text-slate-400" title={t("team.code_hint")}>
@@ -422,7 +450,24 @@ export default function TeamDialog({ state, own, start, refreshing, onRefresh, o
                   </span>
                 ))}
               </p>
+              {list.role === "asked" && (
+                <p className="text-xs text-slate-300">
+                  {t("team.your_code")} <span data-my-code className="select-text font-mono text-slate-100">{list.myCode}</span>
+                </p>
+              )}
+              {list.role === "reader" && (
+                <div className="space-y-2">
+                  {!state.myName && nameField}
+                  <button type="button" data-ask-join className={small} disabled={!(state.myName ?? myName).trim()} onClick={() => void askJoin(list)}>
+                    {t("team.ask_join")}
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
+                <button type="button" data-manage className={`${small} ${todo(list) > 0 ? "border-amber-600 text-amber-200" : ""}`} onClick={() => show({ kind: "manage", id: list.id })}>
+                  {t(list.isAdmin ? "team.manage" : "team.look")}
+                  {todo(list) > 0 && ` (${todo(list)})`}
+                </button>
                 {list.isAdmin && (
                   <button type="button" className={small} onClick={() => void makeInvite(list)}>
                     {t("team.invite")}

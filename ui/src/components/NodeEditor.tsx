@@ -3,6 +3,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import {
   api,
   errorText,
+  isAppError,
   type Inh,
   type NodeDetail,
   type PasswordChange,
@@ -22,7 +23,9 @@ import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
 import { draftTags, type TagDraft } from "../tags";
+import { nodeDiff, type TeamLogin, type TeamNode, type TeamState } from "../team";
 import TagInput from "./TagInput";
+import { fieldNames, NoteField, TeamLoginField } from "./TeamChange";
 import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
@@ -35,10 +38,20 @@ export interface FolderOption {
   label: string;
 }
 
+/** The node belongs to a list of the team: no personal login, colour or key file. */
+export interface TeamEditing {
+  list: string;
+  /** Propose the change to the administrators instead of making it. */
+  propose: boolean;
+  /** `id` = the node; `sent` = it was only proposed. */
+  onState: (state: TeamState, id: string, sent: boolean) => void;
+}
+
 interface Props {
   target: EditorTarget;
   onClose: () => void;
   onSaved: (tree: Tree, id?: string) => void;
+  team?: TeamEditing;
   /** `modal` (default) is a dialog; `panel` renders inline under the tree. */
   variant?: "modal" | "panel";
   /** Folder choices for moving an edited node (panel only); omit to hide. */
@@ -119,7 +132,7 @@ function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
   );
 }
 
-export default function NodeEditor({ target, onClose, onSaved, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
+export default function NodeEditor({ target, onClose, onSaved, team, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
   useLang();
   const nativeRdp = useNativeRdp();
   const panel = variant === "panel";
@@ -146,6 +159,10 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
   const [password, setPassword] = useState<PasswordChange>({ action: "keep" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Of a node in a team list: what is not in the form of personal ones. */
+  const [shared, setShared] = useState<{ before: TeamNode | null; folderLogin: TeamLogin; domains: string[] } | null>(null);
+  const [login, setLogin] = useState<TeamLogin | null>(null);
+  const [note, setNote] = useState("");
 
   // Ctrl+S saves the inline panel.
   useEffect(() => {
@@ -163,8 +180,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
   // Runs again after a save (the tree changes), so the password state is always the stored one.
   useEffect(() => {
     let dropped = false;
-    const load =
-      target.mode === "edit" ? api.nodeGet(target.id) : api.nodeTemplate(target.parent, target.isFolder);
+    const load = team ? loadShared(team.list) : target.mode === "edit" ? api.nodeGet(target.id) : api.nodeTemplate(target.parent, target.isFolder);
     load
       .then((d) => {
         // Never throw away what the user has typed meanwhile.
@@ -186,6 +202,15 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
       dropped = true;
     };
   }, [target, revision]);
+
+  async function loadShared(list: string): Promise<NodeDetail> {
+    const got = target.mode === "edit" ? await api.teamNodeGet(list, target.id, null, false) : await api.teamNodeGet(list, null, target.parent, target.isFolder);
+    if (!dirtyRef.current) {
+      setShared(got);
+      setLogin(got.login);
+    }
+    return got.detail;
+  }
 
   if (!detail || !s) {
     if (panel) return <p className="p-3 text-xs text-slate-500">{error ?? t("app.loading")}</p>;
@@ -212,6 +237,32 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
     </Field>
   );
 
+  /** Save a node of a team list, or propose it. */
+  async function saveShared(at: TeamEditing, form: { name: string; port: number | null }) {
+    const id = target.mode === "edit" ? target.id : null;
+    try {
+      const saved = await api.teamNodeSave({
+        list: at.list,
+        id,
+        parent: folder,
+        isFolder: target.mode === "create" && target.isFolder,
+        before: shared?.before ?? null,
+        form: { ...form, host, description, settings: s!, icon, tags: draftTags(tags), login },
+        note: at.propose ? note : null,
+      });
+      at.onState(saved.state, saved.id, at.propose);
+      onClose();
+    } catch (err) {
+      if (!id || !isAppError(err) || err.code !== "team_changed") throw err;
+      // What somebody else has made of it counts as seen from now on.
+      const now = await api.teamNodeGet(at.list, id, null, false);
+      const where = { oldFolder: shared?.before?.parent ?? "", newFolder: now.before?.parent ?? "" };
+      const fields = nodeDiff({ old: shared?.before ?? null, new: now.before, ...where });
+      setShared(now);
+      throw new Error(`${errorText(err)}\n${t("team.changed_meanwhile", { fields: fieldNames(fields) })}`);
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!s) return;
@@ -222,6 +273,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
       if (parsedPort !== null && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
         throw new Error(t("editor.port_range"));
       }
+      if (team) return await saveShared(team, { name: name.trim() || host.trim(), port: parsedPort });
       if (!pwInherit && detail?.settings.credential === "inherit" && password.action === "keep") {
         throw new Error(t("editor.pw_missing"));
       }
@@ -280,7 +332,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             </button>
           </div>
         ) : (
-          <h2 className="mb-3 text-base font-semibold">{title}</h2>
+          <h2 className="mb-3 text-base font-semibold">{team ? `${title} · ${t(team.propose ? "team.proposal" : "team.badge")}` : title}</h2>
         )}
         <div className={panel ? "min-h-0 flex-1 space-y-2 overflow-y-auto p-2" : "space-y-3 overflow-y-auto pr-1"}>
           <label className="block space-y-1">
@@ -394,17 +446,21 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
               ))}
             </datalist>
 
-            <Field<string | null> label={t("color.label")} value={s.color ?? "inherit"} inherited={inh.color ?? null} fallback={null} onChange={set("color")}>
-              {(v, setV) => <ColorPicker value={v} onChange={setV} />}
-            </Field>
+            {team && shared && <TeamLoginField value={login} inherited={shared.folderLogin} domains={shared.domains} onChange={markDirty(setLogin)} />}
 
-            {show("ssh", "sftp", "telnet", "rdp", "vnc", "web") && (
+            {!team && (
+              <Field<string | null> label={t("color.label")} value={s.color ?? "inherit"} inherited={inh.color ?? null} fallback={null} onChange={set("color")}>
+                {(v, setV) => <ColorPicker value={v} onChange={setV} />}
+              </Field>
+            )}
+
+            {!team && show("ssh", "sftp", "telnet", "rdp", "vnc", "web") && (
               <Field<string | null> label={t("editor.username")} value={s.username} inherited={inh.username} fallback={""} onChange={set("username")}>
                 {(v, setV) => <input className={input} value={v ?? ""} placeholder={t("editor.empty")} onChange={(e) => setV(e.target.value || null)} />}
               </Field>
             )}
 
-            {show("ssh", "sftp", "rdp", "vnc", "web") && (
+            {!team && show("ssh", "sftp", "rdp", "vnc", "web") && (
               <Row
                 label={t("opt.password")}
                 status={t(
@@ -451,7 +507,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             )}
             {detail.login && (protocol === "rdp" || detail.login.source?.kind === "device" || detail.login.choices.length > 0) && <LoginNote login={detail.login} />}
 
-            {show("rdp") && (
+            {!team && show("rdp") && (
               <Field<string | null> label={t("editor.domain")} value={s.domain} inherited={inh.domain} fallback={""} onChange={set("domain")}>
                 {(v, setV) => <input className={input} value={v ?? ""} placeholder={t("editor.empty")} onChange={(e) => setV(e.target.value || null)} />}
               </Field>
@@ -459,9 +515,11 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
 
             {show("ssh", "sftp") && (
               <>
-                <Field<SshAuth> label={t("editor.ssh_auth")} value={s.ssh_auth} inherited={inh.ssh_auth} fallback="password" onChange={set("ssh_auth")}>
-                  {(v, setV) => <SshAuthInput value={v} onChange={setV} />}
-                </Field>
+                {!team && (
+                  <Field<SshAuth> label={t("editor.ssh_auth")} value={s.ssh_auth} inherited={inh.ssh_auth} fallback="password" onChange={set("ssh_auth")}>
+                    {(v, setV) => <SshAuthInput value={v} onChange={setV} />}
+                  </Field>
+                )}
                 {show("ssh") && (
                   <Field<SftpAccess> label="SFTP" value={s.sftp_access} inherited={inh.sftp_access} fallback="auto" onChange={set("sftp_access")}>
                     {(v, setV) => (
@@ -522,8 +580,9 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
               </>
             )}
           </div>
+          {team?.propose && <NoteField value={note} onChange={markDirty(setNote)} />}
         </div>
-        {error && <p className={panel ? "px-2 pb-1 text-red-400" : "mt-2 text-red-400"}>{error}</p>}
+        {error && <p className={panel ? "px-2 pb-1 text-red-400" : "mt-2 max-w-prose whitespace-pre-line text-red-400"}>{error}</p>}
         {!panel && (
         <div className="mt-3 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 hover:bg-slate-800">
@@ -534,7 +593,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             disabled={busy || (!isFolder && !host.trim()) || (isFolder && !name.trim())}
             className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
           >
-            {t("common.save")}
+            {t(team?.propose ? "team.send_proposal" : "common.save")}
           </button>
         </div>
         )}

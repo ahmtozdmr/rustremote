@@ -5,6 +5,7 @@
 //! accident, and the personal backup and export stay free of team data.
 //! Commands that only read or connect use [`full_tree`].
 
+pub mod script;
 pub mod store;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -154,7 +155,7 @@ pub fn save_sftp_login(vault: &Vault, list: Uuid, login: &SftpLogin) -> AppResul
 pub fn forget_list(vault: &Vault, list: &TeamList) -> AppResult<()> {
     let nodes: Vec<Uuid> = list
         .doc()
-        .map(|doc| doc.nodes.keys().copied().collect())
+        .map(|doc| doc.nodes.keys().chain(doc.trash.keys()).copied().collect())
         .unwrap_or_default();
     let mut prefs = Prefs::load(vault)?;
     for node in nodes {

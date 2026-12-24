@@ -12,7 +12,8 @@ use rustremote_proto_ssh::{HostKeyPolicy, ProtoSshError};
 use rustremote_team::invite::MAX_INVITE;
 use rustremote_team::sync::Location;
 use rustremote_team::{
-    Invite, Place, RefreshReport, RevId, Store, TeamDoc, TeamError, TeamList, TeamLogin,
+    Invite, Place, PublicKey, RefreshReport, RevId, Store, TeamDoc, TeamError, TeamList, TeamLogin,
+    Wish,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _, State};
@@ -66,8 +67,49 @@ pub struct TeamListDto {
     /// Unix seconds.
     synced_at: Option<i64>,
     is_admin: bool,
+    role: Role,
+    /// Code of this person's key, to compare on the telephone.
+    my_code: Option<String>,
     admins: Vec<AdminDto>,
+    /// Members may propose changes.
+    proposals: bool,
+    /// Requests this person has to answer.
+    requests: usize,
+    /// Hosts and folders with a second version, to be settled by an
+    /// administrator.
+    conflicts: usize,
     problem: Option<TeamProblem>,
+}
+
+/// What a person is in a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    /// May change it.
+    Admin,
+    /// Confirmed by an administrator.
+    Member,
+    /// Has asked to be confirmed.
+    Asked,
+    /// Only reads it.
+    Reader,
+}
+
+fn role_of(list: &TeamList, me: Option<PublicKey>) -> Role {
+    let Some(me) = me else { return Role::Reader };
+    let doc = list.doc();
+    if list.is_admin(me) {
+        Role::Admin
+    } else if doc.is_some_and(|doc| doc.members.contains_key(&me)) {
+        Role::Member
+    } else if list.requests.sent.iter().any(|(id, sent)| {
+        matches!(sent.wish, Wish::Join { .. })
+            && !doc.is_some_and(|doc| doc.decided.contains_key(id))
+    }) {
+        Role::Asked
+    } else {
+        Role::Reader
+    }
 }
 
 /// Everything the UI needs to know about teams.
@@ -83,11 +125,11 @@ pub struct TeamStateDto {
     own_logins: Vec<String>,
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-fn parse_list(raw: &str) -> AppResult<Uuid> {
+pub(crate) fn parse_list(raw: &str) -> AppResult<Uuid> {
     Uuid::parse_str(raw).map_err(|_| AppError::Invalid("bad list id".into()))
 }
 
@@ -124,10 +166,15 @@ fn complete(
     }
 }
 
-async fn state_of(state: &AppState) -> AppResult<TeamStateDto> {
+fn my_key(vault: &rustremote_storage::Vault) -> AppResult<Option<PublicKey>> {
+    Ok(identity(vault)?.map(|me| me.sign.public()))
+}
+
+pub(crate) async fn state_of(state: &AppState) -> AppResult<TeamStateDto> {
     let problems = state.team_problems().clone();
     with_vault(state.vault_slot(), move |vault| {
         let me = identity(vault)?;
+        let my_key = me.as_ref().map(|me| me.sign.public());
         let mut lists = Vec::new();
         for list in load_lists(vault)? {
             let account = match list.location {
@@ -145,10 +192,17 @@ async fn state_of(state: &AppState) -> AppResult<TeamStateDto> {
                 }),
                 saved_at: list.doc().map(|doc| doc.saved_at),
                 synced_at: list.synced_at,
-                is_admin: me
-                    .as_ref()
-                    .is_some_and(|me| list.is_admin(me.sign.public())),
+                is_admin: my_key.is_some_and(|me| list.is_admin(me)),
+                role: role_of(&list, my_key),
+                my_code: my_key.map(|me| me.code()),
                 admins: admins_of(&list),
+                proposals: list.doc().is_some_and(|doc| doc.policy.proposals),
+                requests: if my_key.is_some_and(|me| list.is_admin(me)) {
+                    list.open_requests().len()
+                } else {
+                    0
+                },
+                conflicts: list.doc().map_or(0, |doc| doc.conflicts.len()),
                 problem: problems.get(&list.id).cloned(),
             });
         }
@@ -168,10 +222,21 @@ pub async fn team_state(state: State<'_, AppState>) -> AppResult<TeamStateDto> {
     state_of(&state).await
 }
 
-/// Read the store of `list` once.
-async fn look(list: &mut TeamList, login: Option<SftpLogin>) -> Result<RefreshReport, TeamError> {
+/// Read the store of `list` once; for an administrator also the requests.
+async fn look(
+    list: &mut TeamList,
+    login: Option<SftpLogin>,
+    me: Option<PublicKey>,
+) -> Result<RefreshReport, TeamError> {
     let store = AnyStore::open(&list.location, login).await?;
-    let result = list.refresh(&store, now()).await;
+    let result = async {
+        let report = list.refresh(&store, now()).await?;
+        if me.is_some_and(|me| list.is_admin(me)) {
+            list.read_requests(&store, now()).await?;
+        }
+        Ok(report)
+    }
+    .await;
     store.close().await;
     result
 }
@@ -202,17 +267,18 @@ fn problem_of(result: Result<RefreshReport, TeamError>) -> Option<TeamProblem> {
 #[tauri::command]
 pub async fn team_refresh(state: State<'_, AppState>) -> AppResult<TeamStateDto> {
     let _one = state.team_guard().lock().await;
-    let lists = with_vault(state.vault_slot(), |vault| {
-        load_lists(vault)?
+    let (me, lists) = with_vault(state.vault_slot(), |vault| {
+        let lists = load_lists(vault)?
             .into_iter()
             .map(|list| Ok((sftp_login(vault, list.id)?, list)))
-            .collect::<AppResult<Vec<_>>>()
+            .collect::<AppResult<Vec<_>>>()?;
+        Ok((my_key(vault)?, lists))
     })
     .await?;
     let mut looks = JoinSet::new();
     for (login, mut list) in lists {
         looks.spawn(async move {
-            let result = look(&mut list, login).await;
+            let result = look(&mut list, login, me).await;
             (list, result)
         });
     }
@@ -362,6 +428,7 @@ pub async fn team_create(
             return Err(AppError::TeamInUse);
         }
         store.add(&Place::List, &file_name, &file).await?;
+        store.prepare(&Place::Requests).await?;
         // What the others will get.
         list.refresh(&store, now()).await?;
         Ok(())
@@ -374,7 +441,11 @@ pub async fn team_create(
 }
 
 /// Store a new or changed list with its server login.
-async fn keep(list: TeamList, login: Option<SftpLogin>, state: &AppState) -> AppResult<()> {
+pub(crate) async fn keep(
+    list: TeamList,
+    login: Option<SftpLogin>,
+    state: &AppState,
+) -> AppResult<()> {
     state.team_problems().remove(&list.id);
     with_vault(state.vault_slot(), move |vault| {
         if let Some(login) = &login {
@@ -529,7 +600,8 @@ pub async fn team_join(
     };
     let (location, login) = place(typed, key, &state).await?;
     let mut list = TeamList::invited(invite, location);
-    look(&mut list, login.clone()).await?;
+    let me = with_vault(state.vault_slot(), |vault| my_key(vault)).await?;
+    look(&mut list, login.clone(), me).await?;
     keep(list, login, &state).await?;
     state_of(&state).await
 }
@@ -546,7 +618,8 @@ pub async fn team_move(
     let (location, login) = place(to, None, &state).await?;
     let mut list = with_vault(state.vault_slot(), move |vault| load_list(vault, id)).await?;
     list.location = location;
-    look(&mut list, login.clone()).await?;
+    let me = with_vault(state.vault_slot(), |vault| my_key(vault)).await?;
+    look(&mut list, login.clone(), me).await?;
     keep(list, login, &state).await?;
     state_of(&state).await
 }

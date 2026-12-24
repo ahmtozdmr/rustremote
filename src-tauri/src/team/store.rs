@@ -37,10 +37,30 @@ pub struct SftpLogin {
     pub key_path: Option<String>,
 }
 
+const REQUESTS: &str = "istekler";
+
+/// Name of the folder a person puts requests into: their account at the
+/// server, which the server can protect, or the code of their key.
+pub fn request_folder(login: Option<&SftpLogin>, code: &str) -> String {
+    let name = login.map_or(code, |login| login.username.trim());
+    let safe = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '@' | '.');
+    let name: String = name
+        .chars()
+        .map(|c| if safe(c) { c } else { '_' })
+        .collect();
+    // Never the folder itself or the one above.
+    if name.chars().all(|c| c == '.') {
+        return code.to_owned();
+    }
+    name
+}
+
 /// Folder of a place below the folder of the list.
 fn folder_of(place: &Place) -> String {
     match place {
         Place::List => "liste".into(),
+        Place::Requests => REQUESTS.into(),
+        Place::From(name) => format!("{REQUESTS}/{name}"),
     }
 }
 
@@ -71,7 +91,7 @@ impl AnyStore {
         }
     }
 
-    /// Create the folder of `place` for a new list.
+    /// Create the folder of `place` if it is missing.
     pub async fn prepare(&self, place: &Place) -> Result<(), StoreError> {
         match self {
             Self::Folder(store) => store.prepare(place).await,
@@ -209,6 +229,14 @@ fn refused(err: ProtoSshError) -> StoreError {
         ProtoSshError::HostKeyRejected { .. } => StoreError::OtherKey,
         ProtoSshError::AuthFailed(_) => StoreError::Login,
         ProtoSshError::FileMissing => StoreError::NotFound("SFTP".into()),
+        // Not every call of the client tells the reason apart; these are the
+        // texts of the status codes, not of the server.
+        ProtoSshError::Sftp(text) if text.starts_with("Permission denied") => {
+            StoreError::Denied("SFTP".into())
+        }
+        ProtoSshError::Sftp(text) if text.starts_with("No such file") => {
+            StoreError::NotFound("SFTP".into())
+        }
         other => StoreError::Unreachable(other.to_string()),
     }
 }
@@ -302,6 +330,9 @@ impl SftpStore {
         if !self.root.is_empty() {
             in_time(self.sftp.ensure_dir(&self.root)).await?;
         }
+        if matches!(place, Place::From(_)) {
+            in_time(self.sftp.ensure_dir(&self.path(&Place::Requests))).await?;
+        }
         in_time(self.sftp.ensure_dir(&self.path(place))).await?;
         Ok(())
     }
@@ -354,6 +385,22 @@ impl Store for SftpStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_for_requests_stays_below_the_others() {
+        let folder = |name: &str| {
+            let mut login = SftpLogin::default();
+            login.username = name.into();
+            request_folder(Some(&login), "CODE")
+        };
+        assert_eq!(folder("ayse"), "ayse");
+        assert_eq!(folder("FIRMA\\ayse"), "FIRMA_ayse");
+        assert_eq!(folder("../liste"), ".._liste");
+        for none in ["", "..", "."] {
+            assert_eq!(folder(none), "CODE");
+        }
+        assert_eq!(request_folder(None, "CODE"), "CODE");
+    }
 
     #[tokio::test]
     async fn a_folder_only_grows() {

@@ -38,6 +38,8 @@ const MAX_CONTENT: u64 = 128 * 1024 * 1024;
 
 /// Ending of the files of a list.
 pub const LIST_EXT: &str = "rrteam";
+/// Ending of requests to the administrators.
+pub const REQUEST_EXT: &str = "rrask";
 
 /// What a file is for. Part of the signature: one cannot pass as another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,8 @@ pub const LIST_EXT: &str = "rrteam";
 pub enum Kind {
     /// A revision of the list, signed by an administrator.
     List = 1,
+    /// A request, signed by whoever makes it. Its number is the time.
+    Request = 2,
 }
 
 /// Name of a revision: its number and the start of the hash of its file.
@@ -67,17 +71,31 @@ impl RevId {
 
     /// File name in the store.
     pub fn file_name(&self) -> String {
-        format!("{self}.{LIST_EXT}")
+        self.with_ext(LIST_EXT)
+    }
+
+    /// File name of a request.
+    pub fn request_name(&self) -> String {
+        self.with_ext(REQUEST_EXT)
     }
 
     /// The revision a file name stands for; `None` for any other file.
     pub fn parse(name: &str) -> Option<Self> {
-        let id: Self = name
-            .strip_suffix(LIST_EXT)?
-            .strip_suffix('.')?
-            .parse()
-            .ok()?;
-        (id.file_name() == name).then_some(id)
+        Self::parse_as(name, LIST_EXT)
+    }
+
+    /// The request a file name stands for.
+    pub fn parse_request(name: &str) -> Option<Self> {
+        Self::parse_as(name, REQUEST_EXT)
+    }
+
+    fn with_ext(&self, ext: &str) -> String {
+        format!("{self}.{ext}")
+    }
+
+    fn parse_as(name: &str, ext: &str) -> Option<Self> {
+        let id: Self = name.strip_suffix(ext)?.strip_suffix('.')?.parse().ok()?;
+        (id.with_ext(ext) == name).then_some(id)
     }
 }
 

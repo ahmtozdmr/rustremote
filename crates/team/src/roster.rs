@@ -131,6 +131,12 @@ impl Roster {
         pin.len <= self.0.len() && self.hash_at(team, pin.len) == pin.hash
     }
 
+    /// Name somebody has or had as administrator.
+    pub fn name_of(&self, key: PublicKey) -> Option<&str> {
+        let entry = self.0.iter().rev().find(|entry| entry.key == key);
+        entry.map(|entry| entry.name.as_str())
+    }
+
     /// Number of entries.
     pub fn len(&self) -> usize {
         self.0.len()

@@ -10,6 +10,10 @@ use thiserror::Error;
 pub enum Place {
     /// The revisions of the list; only administrators may write here.
     List,
+    /// The folders of the people who ask for something.
+    Requests,
+    /// The folder of one of them; only they and the administrators may write.
+    From(String),
 }
 
 /// Something in a folder of the store.
@@ -96,15 +100,20 @@ impl MemoryStore {
 
 impl Store for MemoryStore {
     async fn list(&self, place: &Place) -> Result<Vec<StoreEntry>, StoreError> {
-        Ok(self
-            .files()
+        let files = self.files();
+        let mut names: Vec<StoreEntry> = files
             .iter()
-            .filter(|(at, _, _)| at == place)
-            .map(|(_, name, _)| StoreEntry {
-                name: name.clone(),
-                is_dir: false,
+            .filter_map(|(at, name, _)| match (place, at) {
+                (Place::Requests, Place::From(folder)) => Some((folder, true)),
+                _ => (at == place).then_some((name, false)),
             })
-            .collect())
+            .map(|(name, is_dir)| StoreEntry {
+                name: name.clone(),
+                is_dir,
+            })
+            .collect();
+        names.dedup();
+        Ok(names)
     }
 
     async fn read(&self, place: &Place, name: &str) -> Result<Vec<u8>, StoreError> {

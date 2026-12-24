@@ -104,7 +104,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Settings inherited from folders: user name, password, protocol and protocol options.
 - The search box below the tree shows the chosen host in its folder; `Ctrl+K` opens the command palette from anywhere.
 - Host counts in the tree and on folders.
-- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; only administrators can change it. [How it works and its limits](docs/team-list.md).
+- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; administrators change it, others can propose changes, and what was deleted can be restored. [How it works and its limits](docs/team-list.md).
 - Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.

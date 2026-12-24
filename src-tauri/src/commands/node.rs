@@ -158,7 +158,10 @@ pub struct Created {
     pub tree: TreeDto,
 }
 
-fn parent_resolved(tree: &ConnectionTree, parent: Option<NodeId>) -> AppResult<ResolvedSettings> {
+pub(crate) fn parent_resolved(
+    tree: &ConnectionTree,
+    parent: Option<NodeId>,
+) -> AppResult<ResolvedSettings> {
     Ok(match parent {
         Some(p) => tree.resolve_settings(p)?,
         None => {

@@ -1,5 +1,5 @@
 // Shared host lists beside the personal tree. Plain logic, also run by `npm --prefix ui test`.
-import type { Tree, TreeNode } from "./api";
+import type { Settings, Tree, TreeNode } from "./api";
 
 export type TeamLocation = { kind: "folder"; path: string } | { kind: "sftp"; host: string; port: number; path: string; fingerprint: string };
 
@@ -25,6 +25,16 @@ export interface TeamList {
   savedAt: number | null;
   syncedAt: number | null;
   isAdmin: boolean;
+  /** Confirmed by an administrator, has asked for it, or only reads. */
+  role: "admin" | "member" | "asked" | "reader";
+  /** Code of this person's key, to compare on the telephone. */
+  myCode: string | null;
+  /** Members may propose changes. */
+  proposals: boolean;
+  /** Requests this person has to answer. */
+  requests: number;
+  /** Folders and hosts with a second version. */
+  conflicts: number;
   admins: { name: string; code: string }[];
   /** Why the last look at the store failed. */
   problem: { code: string; message: string } | null;
@@ -52,6 +62,75 @@ export interface TeamHost {
   domainReady: boolean;
   /** The address the stored login was used for, if it is another one now. */
   oldAddress: string | null;
+}
+
+/** A folder or host as it is in the list. */
+export interface TeamNode {
+  parent?: string | null;
+  order: number;
+  name: string;
+  type: "folder" | "host";
+  host?: string;
+  port?: number | null;
+  description?: string | null;
+  settings: Settings;
+  /** Missing: that of the folder. */
+  login?: TeamLogin | null;
+  icon?: string | null;
+  tags?: string[];
+}
+
+/** One changed folder or host; `old` null = new, `new` null = deleted. */
+export interface TeamChange {
+  id: string;
+  old: TeamNode | null;
+  new: TeamNode | null;
+  /** Folders as text; empty = the list itself. */
+  oldFolder: string;
+  newFolder: string;
+  /** The list has changed since the proposal was made. */
+  stale: boolean;
+  /** Hosts that are deleted with it. */
+  hosts: number;
+}
+
+export interface TeamRequest {
+  id: string;
+  name: string;
+  code: string;
+  at: number;
+  /** Asks to be confirmed; otherwise it proposes changes. */
+  join: boolean;
+  note: string;
+  changes: TeamChange[];
+}
+
+export interface TeamPerson {
+  key: string;
+  name: string;
+  code: string;
+  admin: boolean;
+  me: boolean;
+}
+
+export interface TeamDetails {
+  conflicts: { keptBy: string; otherBy: string; change: TeamChange }[];
+  requests: TeamRequest[];
+  people: TeamPerson[];
+  trash: { id: string; name: string; isFolder: boolean; at: number; by: string }[];
+  /** This person's own requests; `accepted` null = not answered yet. */
+  sent: { id: string; at: number; join: boolean; note: string; names: string[]; accepted: boolean | null }[];
+}
+
+export interface TeamPast {
+  id: string;
+  rev: number;
+  at: number;
+  by: string;
+  hosts: number;
+  changes: { what: "added" | "changed" | "moved" | "deleted"; name: string }[];
+  /** All changes; `changes` has the first of them. */
+  count: number;
 }
 
 /** The personal tree with the lists below it. Team nodes carry the id of their list. */
@@ -85,10 +164,77 @@ export function age(seconds: number): { unit: "minutes" | "hours" | "days"; n: n
   return hours < 48 ? { unit: "hours", n: hours } : { unit: "days", n: Math.floor(hours / 24) };
 }
 
-/** The list that was brought up to date the longest time ago, and whether one has a problem. */
-export function teamSummary(lists: TeamList[]): { syncedAt: number | null; problem: boolean } | null {
+/** The list that was brought up to date the longest time ago, whether one has a problem, and what waits for this person. */
+export function teamSummary(lists: TeamList[]): { syncedAt: number | null; problem: boolean; todo: number } | null {
   if (lists.length === 0) return null;
   const times = lists.map((list) => list.syncedAt ?? 0);
   const oldest = Math.min(...times);
-  return { syncedAt: oldest || null, problem: lists.some((list) => list.problem) };
+  return { syncedAt: oldest || null, problem: lists.some((list) => list.problem), todo: lists.reduce((sum, list) => sum + todo(list), 0) };
+}
+
+/** Requests and double versions an administrator has to look at. */
+export const todo = (list: TeamList) => (list.isAdmin ? list.requests + list.conflicts : 0);
+
+/** What this person can do with the hosts of a list: change them, propose changes, or nothing. */
+export function rightIn(list: TeamList | undefined): "edit" | "propose" | null {
+  if (list?.isAdmin) return "edit";
+  return list?.role === "member" && list.proposals ? "propose" : null;
+}
+
+/** From this many hosts on, their number has to be typed to delete them. */
+export const MANY_HOSTS = 10;
+
+/** Hosts in these nodes, each counted once. */
+export function hostCount(tree: Tree, ids: readonly string[]): number {
+  const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
+  const seen = new Set<string>();
+  const walk = (id: string): number => {
+    const node = nodes.get(id);
+    if (!node || seen.has(id)) return 0;
+    seen.add(id);
+    return node.isFolder ? node.children.reduce((sum, child) => sum + walk(child), 0) : 1;
+  };
+  return ids.reduce((sum, id) => sum + walk(id), 0);
+}
+
+/** The neighbour in front of which nodes land that are dropped at `index` among `children`. */
+export function dropBefore(children: readonly string[], index: number | null, moved: readonly string[]): string | null {
+  if (index === null) return null;
+  return children.slice(index).find((id) => !moved.includes(id)) ?? null;
+}
+
+/** A field that differs, as plain values; null = nothing or taken from the folder. */
+export interface FieldDiff {
+  /** `name`, `host`, `folder`, `login`…, or the name of a setting. */
+  field: string;
+  old: unknown;
+  new: unknown;
+}
+
+/** Fields of a node in the order they are shown. */
+function fieldsOf(node: TeamNode | null, folder: string): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (!node) return out;
+  out.set("name", node.name);
+  if (node.type === "host") {
+    out.set("host", node.host);
+    out.set("port", node.port);
+  }
+  out.set("folder", folder);
+  out.set("login", node.login);
+  out.set("description", node.description);
+  out.set("tags", node.tags?.length ? node.tags : null);
+  out.set("icon", node.icon);
+  for (const [name, value] of Object.entries(node.settings)) out.set(name, value && typeof value === "object" && "value" in value ? value.value : null);
+  return out;
+}
+
+/** What is different between two versions. Of a new or deleted node: everything it says. */
+export function nodeDiff(change: Pick<TeamChange, "old" | "new" | "oldFolder" | "newFolder">): FieldDiff[] {
+  const before = fieldsOf(change.old, change.oldFolder);
+  const after = fieldsOf(change.new, change.newFolder);
+  const names = new Set([...before.keys(), ...after.keys()]);
+  return [...names]
+    .map((field) => ({ field, old: before.get(field) ?? null, new: after.get(field) ?? null }))
+    .filter((diff) => JSON.stringify(diff.old) !== JSON.stringify(diff.new) && !(diff.old === null && diff.new === "") && !(diff.new === null && diff.old === ""));
 }

@@ -40,6 +40,12 @@ pub enum TeamError {
     /// Only an administrator can do this.
     #[error("only an administrator of the list can do this")]
     NotAdmin,
+    /// Somebody else has changed the same folder or host in the meantime.
+    #[error("\"{0}\" was changed by somebody else in the meantime")]
+    Changed(String),
+    /// The folder or host is not in the list.
+    #[error("this is not in the list any more")]
+    Gone,
     /// The last administrator cannot be removed.
     #[error("a list needs at least one administrator")]
     LastAdmin,

@@ -9,19 +9,26 @@
 //! This crate knows neither the vault nor the network.
 
 pub mod doc;
+pub mod edit;
 pub mod error;
 pub mod invite;
 pub mod keys;
+pub mod merge;
 pub mod record;
+pub mod request;
 pub mod roster;
 pub mod store;
 pub mod sync;
 
-pub use doc::{TeamDoc, TeamLogin, TeamNode, TeamNodeKind};
+pub use doc::{
+    Conflict, Decision, Member, Policy, TeamDoc, TeamLogin, TeamNode, TeamNodeKind, Trashed,
+};
+pub use edit::{Edit, Happened};
 pub use error::{Result, TeamError};
 pub use invite::Invite;
 pub use keys::{PublicKey, SecretKey, SigningSeed};
 pub use record::RevId;
+pub use request::{Received, Request, Wish};
 pub use roster::{Admin, Roster, RosterPin};
 pub use store::{Place, Store, StoreEntry, StoreError};
-pub use sync::{Head, RefreshReport, TeamList};
+pub use sync::{Head, Past, RefreshReport, TeamList};

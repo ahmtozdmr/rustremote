@@ -104,7 +104,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
 - Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
 - Ağaçta ve klasörlerde host sayıları.
-- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yalnızca yöneticiler değiştirir. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
+- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yöneticiler değiştirir, diğerleri değişiklik önerebilir, silinenler geri alınabilir. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.

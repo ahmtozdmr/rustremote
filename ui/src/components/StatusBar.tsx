@@ -43,7 +43,7 @@ interface Props {
   /** Show the command running on several hosts. */
   onBulkRun: () => void;
   /** Age of the team lists; null without any. */
-  team: { syncedAt: number | null; problem: boolean } | null;
+  team: { syncedAt: number | null; problem: boolean; todo: number } | null;
   onTeam: () => void;
   /** Split of the active tab; null when it cannot be split. */
   split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
@@ -72,7 +72,7 @@ function Duration({ since }: { since: number }) {
 }
 
 /** How old the team lists are; opens them. */
-function TeamAge({ syncedAt, problem, onClick }: { syncedAt: number | null; problem: boolean; onClick: () => void }) {
+function TeamAge({ syncedAt, problem, todo, onClick }: { syncedAt: number | null; problem: boolean; todo: number; onClick: () => void }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => tick((n) => n + 1), 30_000);
@@ -81,6 +81,7 @@ function TeamAge({ syncedAt, problem, onClick }: { syncedAt: number | null; prob
   return (
     <button type="button" data-team-status className={`rounded px-1.5 leading-4 hover:bg-slate-800 ${problem ? "text-amber-400" : ""}`} title={t("team.status_hint")} onClick={onClick}>
       {t(problem ? "team.status_problem" : "team.status", { age: ageText(syncedAt) })}
+      {todo > 0 && <span className="ml-1.5 text-amber-300">{t("team.status_todo", { n: todo })}</span>}
     </button>
   );
 }

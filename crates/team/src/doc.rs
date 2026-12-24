@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{Result, TeamError};
+use crate::keys::PublicKey;
 use crate::record::RevId;
 use crate::roster::Roster;
 
@@ -20,10 +21,11 @@ use crate::roster::Roster;
 pub const FORMAT: u32 = 1;
 
 const MAX_NODES: usize = 50_000;
+const MAX_MEMBERS: usize = 10_000;
 const MAX_NAME: usize = 200;
 const MAX_HOST: usize = 2000;
 /// Distance between two neighbours, so that a move changes only the moved node.
-const ORDER_STEP: i64 = 1 << 20;
+pub(crate) const ORDER_STEP: i64 = 1 << 20;
 
 /// How a host of the list is logged in to. A host that says nothing takes the
 /// choice of its folder; without any the person logs in on their own.
@@ -105,6 +107,61 @@ impl TeamNode {
     }
 }
 
+/// A deleted folder or host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trashed {
+    /// When (Unix seconds).
+    pub at: i64,
+    /// Name of the administrator.
+    pub by: String,
+    /// What it was.
+    pub node: TeamNode,
+}
+
+/// The other version of a node that two administrators changed at the same
+/// time. The one in the list counts until somebody decides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conflict {
+    /// Who made the version in the list.
+    pub kept_by: String,
+    /// Who made the other one.
+    pub other_by: String,
+    /// The other version; `None` = deleted.
+    pub other: Option<TeamNode>,
+}
+
+/// Somebody who uses the list, confirmed by an administrator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    /// Name.
+    pub name: String,
+    /// When they were confirmed (Unix seconds).
+    pub since: i64,
+}
+
+/// Answer to a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    /// Accepted.
+    pub ok: bool,
+    /// When (Unix seconds).
+    pub at: i64,
+}
+
+/// Rules an administrator can change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Policy {
+    /// Members may propose changes.
+    pub proposals: bool,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self { proposals: true }
+    }
+}
+
 /// One revision of the list, complete.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamDoc {
@@ -122,6 +179,22 @@ pub struct TeamDoc {
     /// Folders and hosts.
     #[serde(default)]
     pub nodes: BTreeMap<Uuid, TeamNode>,
+    /// What was deleted lately.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trash: BTreeMap<Uuid, Trashed>,
+    /// Nodes with a second version nobody has decided about.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub conflicts: BTreeMap<Uuid, Conflict>,
+    /// The people who use the list, by their key. Administrators are in
+    /// `roster`, and need not be here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub members: BTreeMap<PublicKey, Member>,
+    /// Requests that were answered.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub decided: BTreeMap<RevId, Decision>,
+    /// Rules.
+    #[serde(default)]
+    pub policy: Policy,
 }
 
 #[derive(Deserialize)]
@@ -141,7 +214,8 @@ pub fn clean_settings(settings: &mut Settings) {
     }
 }
 
-fn short(text: &str, max: usize) -> String {
+/// One line without control characters.
+pub(crate) fn short(text: &str, max: usize) -> String {
     let line = text.chars().map(|c| if c.is_control() { ' ' } else { c });
     let line: String = line.take(max).collect();
     line.trim().to_owned()
@@ -192,18 +266,39 @@ impl TeamDoc {
             return Err(TeamError::Newer);
         }
         let mut doc: Self = serde_json::from_slice(json)?;
-        doc.name = short(&doc.name, MAX_NAME);
-        // Rules an administrator's program already kept; not taken on trust.
-        doc.nodes.values_mut().for_each(TeamNode::clean);
+        doc.clean();
         doc.check()?;
         Ok(doc)
+    }
+
+    /// Rules an administrator's program already kept; not taken on trust.
+    pub(crate) fn clean(&mut self) {
+        self.name = short(&self.name, MAX_NAME);
+        self.nodes.values_mut().for_each(TeamNode::clean);
+        for old in self.trash.values_mut() {
+            old.by = short(&old.by, MAX_NAME);
+            old.node.clean();
+        }
+        for conflict in self.conflicts.values_mut() {
+            conflict.kept_by = short(&conflict.kept_by, MAX_NAME);
+            conflict.other_by = short(&conflict.other_by, MAX_NAME);
+            if let Some(node) = &mut conflict.other {
+                node.clean();
+            }
+        }
+        for member in self.members.values_mut() {
+            member.name = short(&member.name, MAX_NAME);
+        }
     }
 
     /// The tree must hang together.
     pub fn check(&self) -> Result<()> {
         let bad = |what: &str| Err(TeamError::BadContent(what.into()));
-        if self.nodes.len() > MAX_NODES {
+        if self.nodes.len() > MAX_NODES || self.trash.len() > MAX_NODES {
             return bad("too many hosts");
+        }
+        if self.members.len() > MAX_MEMBERS {
+            return bad("too many people");
         }
         for (id, node) in &self.nodes {
             let mut up = node.parent;
@@ -351,7 +446,7 @@ impl TeamDoc {
         Ok(added.into_iter().map(|(_, copy)| copy).collect())
     }
 
-    fn last_order(&self, parent: Option<Uuid>) -> i64 {
+    pub(crate) fn last_order(&self, parent: Option<Uuid>) -> i64 {
         self.nodes
             .values()
             .filter(|node| node.parent == parent)
