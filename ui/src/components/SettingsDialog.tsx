@@ -12,6 +12,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
 import FontPicker from "./FontPicker";
+import HelloSection from "./HelloSection";
 import BackupSection from "./BackupSection";
 import DefaultLoginUpdate from "./DefaultLoginUpdate";
 import DevicePasswords from "./DevicePasswords";
@@ -141,6 +142,8 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   const [passwordless, setPasswordless] = useState(false);
   const [removePw, setRemovePw] = useState("");
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [recoveryPw, setRecoveryPw] = useState("");
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [backup, setBackup] = useState<AutoBackupStatus | null>(null);
 
@@ -169,6 +172,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   }, []);
 
   async function createRecovery() {
+    setRecoveryError(null);
     if (hasRecovery) {
       const ok = await ask(t("settings.recovery.renew_confirm"), {
         title: t("settings.recovery.title"),
@@ -179,10 +183,12 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       if (!ok) return;
     }
     try {
-      setRecoveryCode(await api.vaultRecoveryCreate());
+      setRecoveryCode(await api.vaultRecoveryCreate(recoveryPw));
+      setRecoveryPw("");
       setHasRecovery(true);
     } catch (err) {
-      setPwMsg({ ok: false, text: errorText(err) });
+      const code = (err as { code?: string }).code;
+      setRecoveryError(code === "wrong_password" ? t("settings.pw.wrong") : errorText(err));
     }
   }
 
@@ -706,6 +712,8 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 </div>
                 </>
                 )}
+                {/* A new master password turns Windows Hello off: look again. */}
+                <HelloSection key={pwMsg?.ok ? pwMsg.text : ""} onVault={onVault} />
                 <h3 className="mt-5 mb-1 font-semibold">{t("settings.recovery.title")}</h3>
                 <p className="mb-2 max-w-md text-xs text-slate-500">
                   {t("settings.recovery.info")}
@@ -714,13 +722,20 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   {t("settings.recovery.status")}{" "}
                   {hasRecovery ? <span className="text-emerald-400">{t("settings.recovery.created")}</span> : <span className="text-amber-400">{t("settings.recovery.missing")}</span>}
                 </p>
-                <button
-                  type="button"
-                  className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600"
-                  onClick={() => void createRecovery()}
-                >
-                  {hasRecovery ? t("settings.recovery.renew") : t("settings.recovery.create")}
-                </button>
+                <div className="flex max-w-md gap-2">
+                  {!passwordless && (
+                    <input className={`${input} flex-1`} type="password" autoComplete="off" placeholder={t("settings.pw.current")} value={recoveryPw} onChange={(e) => setRecoveryPw(e.target.value)} />
+                  )}
+                  <button
+                    type="button"
+                    className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50"
+                    disabled={!passwordless && !recoveryPw}
+                    onClick={() => void createRecovery()}
+                  >
+                    {hasRecovery ? t("settings.recovery.renew") : t("settings.recovery.create")}
+                  </button>
+                </div>
+                {recoveryError && <p className="mt-2 text-red-400">{recoveryError}</p>}
                 {recoveryCode && (
                   <div className="mt-3 max-w-md rounded-md border border-amber-700 bg-amber-950/30 p-3">
                     <p className="mb-2 text-xs text-amber-300">{t("settings.recovery.save_now")}</p>

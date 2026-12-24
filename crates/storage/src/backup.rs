@@ -310,6 +310,9 @@ mod tests {
             .put_credential(&team, &SecretString::new("team-private-key"))
             .unwrap();
         vault.set_value("config.daily", "own-mark").unwrap();
+        for key in [crate::hello::HELLO_KV, crate::hello::HELLO_KEY_KV] {
+            vault.set_value(key, "own-hello").unwrap();
+        }
         let payload = serde_json::to_value(vault.backup_payload().unwrap()).unwrap();
         let mut parts: Vec<_> = payload.as_object().unwrap().keys().cloned().collect();
         parts.sort();
@@ -331,7 +334,12 @@ mod tests {
             ]
         );
         let text = payload.to_string();
-        for own in [crate::vault::TEAM_IDENTITY, "team-private-key", "own-mark"] {
+        for own in [
+            crate::vault::TEAM_IDENTITY,
+            "team-private-key",
+            "own-mark",
+            "own-hello",
+        ] {
             assert!(!text.contains(own), "{own}");
         }
     }

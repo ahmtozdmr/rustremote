@@ -312,6 +312,9 @@ function isTyping(): boolean {
 export default function App() {
   useLang();
   const [status, setStatus] = useState<VaultStatus | null>(null);
+  /** The vault has not been open since the app was started. */
+  const justStarted = useRef(true);
+  if (status?.unlocked) justStarted.current = false;
   /** The personal tree, the only one that can be changed here. */
   const [ownTree, setTree] = useState<Tree>({ roots: [], nodes: [] });
   const [team, setTeam] = useState<TeamState | null>(null);
@@ -2818,7 +2821,19 @@ export default function App() {
     return <div className="flex h-full items-center justify-center text-slate-500">{error ?? t("app.loading")}</div>;
   }
   if (!status.unlocked)
-    return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
+    return (
+      <UnlockScreen
+        status={status}
+        justStarted={settingsLoaded && justStarted.current}
+        language={language}
+        onLanguage={saveLanguage}
+        onStatus={setStatus}
+        onUnlocked={(st) => {
+          setStatus(st);
+          if (st.hello === "broken") setNotice(t("hello.turn_on_again"));
+        }}
+      />
+    );
 
   /** Width the command vault or the ports take from every terminal. */
   const vaultWidth = commandsOpen || portsShown ? commandsWidth : 0;

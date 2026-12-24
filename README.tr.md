@@ -163,8 +163,8 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 <details>
 <summary><b>Kasa ve yedekleme</b></summary>
 
-- Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız, her cihazın en yeni yapılandırması ve uygulama ayarları da yedeğe girer. Ekip listeleri, liste yöneticisinin anahtarı ve envanter girmez. Geri yüklerken ayarları almak isteyip istemediğiniz sorulur. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
+- Tek seferlik kurtarma kodu, otomatik kilit, Windows Hello ile açma ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız, her cihazın en yeni yapılandırması ve uygulama ayarları da yedeğe girer. Ekip listeleri, liste yöneticisinin anahtarı, Windows Hello kaydı ve envanter girmez. Geri yüklerken ayarları almak isteyip istemediğiniz sorulur. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 
@@ -194,6 +194,11 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 - **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası, harici araçlar, cihaz yapılandırmaları, denetim kurallarınız ve envanter ile değişiklik öncesi/sonrası için cihazlardan okunanlar.
 - **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar ve SSH anahtar parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.
 - **Unutulan ana şifreyi** biz dahil kimse geri getiremez. İsteğe bağlı kurtarma kodu 120 rastgele bitten oluşur, bir kez gösterilir ve saklanmaz.
+- **Windows Hello** (varsayılan kapalı) kasayı ana şifre yerine açabilir. Bu durumda kasa anahtarının ikinci bir kopyası, Windows Hello'nun imzasından türetilen bir anahtarla şifrelenerek saklanır; onayınız olmadan dosyada okunacak bir şey yoktur. Bilinmesi gerekenler:
+  - **Windows PIN'inizi bilen kişi kasayı da açabilir**; Windows'a eklenen her parmak izi ve yüz de. Zayıf bir PIN, güçlü bir ana şifreyi boşa çıkarır.
+  - Windows hesabınızda çalışan başka bir program da aynı Windows Hello sorusunu gösterebilir. Onaylarsanız anahtarı alabilir. Yalnızca kendiniz istediğinizde onaylayın.
+  - Ana şifre her zaman geçerlidir, 14 günde bir sorulur; değiştirmek, kurtarma kodu oluşturmak ve Windows Hello'yu açmak için gerekir. Bunlar uygulamanın kurallarıdır: PIN'inizi bilen ve kendi programını kullanan birini bağlamaz.
+  - Kayıt hiçbir yedeğe girmez ve başka bilgisayarda işe yaramaz. Ana şifre değişince Windows Hello kapanır. TPM çipi olmayan bilgisayarda yalnızca kilitlendikten sonra kullanılabilir, program açılırken kullanılamaz.
 - **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Silinen şifrelerin dosyadaki yeri ezilir.
 - **Kopyalanan şifreler** Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.
 

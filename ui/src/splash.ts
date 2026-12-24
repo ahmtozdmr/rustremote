@@ -21,6 +21,9 @@ const SHOWN_KEY = "rustremote.splash.shown";
 let ready = false;
 let shown = false;
 let left = false;
+let gone: () => void;
+/** Resolves when the sign no longer covers the app. */
+export const splashGone = new Promise<void>((resolve) => (gone = resolve));
 let stopSound: (() => void) | undefined;
 
 const wait = (ms: number) => new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), ms));
@@ -33,7 +36,10 @@ function leave() {
   window.removeEventListener("pointerdown", skip, true);
   el.classList.add("leaving");
   stopSound?.();
-  window.setTimeout(() => el.remove(), FADE_MS + 80);
+  window.setTimeout(() => {
+    el.remove();
+    gone();
+  }, FADE_MS + 80);
 }
 
 /** A key or click cuts the show short. The key still reaches the app, so a password can be typed at once. */
@@ -102,8 +108,11 @@ export function setSplashShown(on: boolean) {
 /** Lights the sign of index.html, which has been on screen, still dark, since before the scripts loaded. */
 export function startSplash() {
   const el = document.getElementById("splash");
-  if (!el) return;
-  if (localStorage.getItem(SHOWN_KEY) === "0") return el.remove();
+  if (!el) return gone();
+  if (localStorage.getItem(SHOWN_KEY) === "0") {
+    el.remove();
+    return gone();
+  }
   window.addEventListener("keydown", skip, true);
   window.addEventListener("pointerdown", skip, true);
   window.setTimeout(leave, LIMIT_MS);

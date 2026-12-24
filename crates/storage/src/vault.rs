@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{Result, StorageError};
+use crate::hello::HELLO_KV;
 use crate::migrations::migrate;
 use crate::stored;
 
@@ -121,6 +122,8 @@ fn passwordless_secret() -> SecretString {
 pub struct Vault {
     pub(crate) conn: Connection,
     key: Option<MasterKey>,
+    /// The master password was typed since the app was started.
+    pub(crate) password_typed: bool,
 }
 
 impl fmt::Debug for Vault {
@@ -132,6 +135,14 @@ impl fmt::Debug for Vault {
 }
 
 impl Vault {
+    fn locked(conn: Connection) -> Self {
+        Self {
+            conn,
+            key: None,
+            password_typed: false,
+        }
+    }
+
     /// Open (or create) a file-backed vault database with WAL mode and run migrations.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut conn = Connection::open(path)?;
@@ -140,7 +151,7 @@ impl Vault {
         // Deleted and replaced secrets are overwritten, not only marked free.
         conn.pragma_update(None, "secure_delete", "ON")?;
         migrate(&mut conn)?;
-        Ok(Self { conn, key: None })
+        Ok(Self::locked(conn))
     }
 
     /// Open an isolated in-memory vault database (primarily for tests).
@@ -148,7 +159,7 @@ impl Vault {
         let mut conn = Connection::open_in_memory()?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrate(&mut conn)?;
-        Ok(Self { conn, key: None })
+        Ok(Self::locked(conn))
     }
 
     /// Returns `true` if a master password / verifier has been initialized.
@@ -187,19 +198,27 @@ impl Vault {
             params![params_json, verifier, created_at],
         )?;
         self.key = Some(key);
+        self.password_typed = true;
         Ok(())
     }
 
-    /// Unlock the vault by deriving the master key from `password`.
-    pub fn unlock(&mut self, password: &SecretString) -> Result<()> {
-        let (params_json, verifier): (String, Vec<u8>) =
-            self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+    /// The master key, if `password` is the master password.
+    pub fn check_password(&self, password: &SecretString) -> Result<MasterKey> {
+        let (params_json, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
         let params: KdfParams = serde_json::from_str(&params_json)?;
         let key = derive_master_key(password, &params)?;
         if !verify_key(&key, &verifier) {
             return Err(StorageError::WrongPassword);
         }
+        Ok(key)
+    }
+
+    /// Unlock the vault by deriving the master key from `password`.
+    pub fn unlock(&mut self, password: &SecretString) -> Result<()> {
+        let key = self.check_password(password)?;
+        self.hello_password_typed(&key);
         self.key = Some(key);
+        self.password_typed = true;
         Ok(())
     }
 
@@ -226,12 +245,7 @@ impl Vault {
         new: &SecretString,
         params: KdfParams,
     ) -> Result<()> {
-        let (params_json, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
-        let old_params: KdfParams = serde_json::from_str(&params_json)?;
-        let old_key = derive_master_key(old, &old_params)?;
-        if !verify_key(&old_key, &verifier) {
-            return Err(StorageError::WrongPassword);
-        }
+        let old_key = self.check_password(old)?;
         self.rekey(&old_key, new, params)
     }
 
@@ -285,8 +299,12 @@ impl Vault {
                 params![RECOVERY_KV, serde_json::to_string(&record)?],
             )?;
         }
+        // Turned on again by hand: a new password may be there because somebody
+        // knows the PIN of Windows.
+        tx.execute("DELETE FROM app_kv WHERE key = ?1", params![HELLO_KV])?;
         tx.commit()?;
         self.key = Some(new_key);
+        self.password_typed = true;
         // Copies encrypted with the old key may be left in free pages and in the
         // write-ahead log; that key is well known when it was the passwordless
         // one. The new key is in place already, so a failure here is no error.
@@ -423,6 +441,7 @@ impl Vault {
         let target = backup
             .to_str()
             .ok_or_else(|| StorageError::InvalidData("backup path is not UTF-8".into()))?;
+        self.disable_hello()?;
         self.conn.execute("VACUUM INTO ?1", params![target])?;
         let tx = self.conn.transaction()?;
         tx.execute_batch(
@@ -430,7 +449,8 @@ impl Vault {
              DELETE FROM snippets; DELETE FROM known_hosts; \
              DELETE FROM device_configs; DELETE FROM device_checks; \
              DELETE FROM device_readings; \
-             DELETE FROM app_kv WHERE key <> 'settings'; DELETE FROM vault_meta;",
+             DELETE FROM app_kv WHERE key NOT IN ('settings', 'hello.key'); \
+             DELETE FROM vault_meta;",
         )?;
         tx.commit()?;
         self.key = None;
@@ -536,7 +556,7 @@ impl Vault {
             return Ok(AppSettings::default());
         }
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Self { conn, key: None }.load_app_settings()
+        Self::locked(conn).load_app_settings()
     }
 
     /// Persist application preferences (normalized first); returns what was stored.

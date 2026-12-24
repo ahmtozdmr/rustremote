@@ -14,6 +14,7 @@ pub mod device_read;
 pub mod display;
 pub mod domain;
 pub mod firewall;
+pub mod hello;
 pub mod import;
 pub mod local;
 pub mod logs;

@@ -1,6 +1,7 @@
 //! Vault lifecycle commands: open, create master password, unlock, lock.
 
 use rustremote_crypto::SecretString;
+use rustremote_storage::hello::{HelloLevel, HelloState};
 use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -20,10 +21,17 @@ pub struct VaultStatus {
     pub recovery: bool,
     /// The vault opens without a master password.
     pub passwordless: bool,
+    /// Whether Windows Hello can open the vault now.
+    pub hello: HelloState,
+    /// When Windows Hello may open it; `None` when it is off.
+    pub hello_level: Option<HelloLevel>,
 }
 
-fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
+pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
+    let (hello, hello_level) = crate::hello::state(vault);
     Ok(VaultStatus {
+        hello,
+        hello_level,
         initialized: vault.is_initialized()?,
         unlocked: vault.is_unlocked(),
         recovery: vault.has_recovery_key()?,
@@ -110,14 +118,16 @@ pub async fn vault_remove_password(
     state: State<'_, AppState>,
 ) -> AppResult<VaultStatus> {
     let current = SecretString::new(password);
-    crate::state::with_vault(state.vault_slot(), move |vault| {
+    let done = crate::state::with_vault(state.vault_slot(), move |vault| {
         if !vault.is_unlocked() {
             return Err(AppError::VaultClosed);
         }
         vault.remove_password(&current)?;
         status_of(vault)
     })
-    .await
+    .await;
+    crate::hello::tidy(&state).await;
+    done
 }
 
 /// Leave passwordless mode by setting a new master password.
@@ -163,10 +173,18 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
 }
 
 /// Generate or replace the recovery key (vault must be unlocked). The code
-/// is returned once and never stored.
+/// is returned once and never stored. It sets a new master password, so it
+/// wants the old one: Windows Hello alone must not be enough for that.
 #[tauri::command]
-pub async fn vault_recovery_create(state: State<'_, AppState>) -> AppResult<String> {
-    crate::state::with_vault(state.vault_slot(), |vault| {
+pub async fn vault_recovery_create(
+    password: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    let password = SecretString::new(password);
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        if !vault.is_passwordless()? {
+            vault.check_password(&password)?;
+        }
         Ok(vault.create_recovery_key()?.expose().to_owned())
     })
     .await
@@ -186,11 +204,13 @@ pub async fn vault_recover(
             "master password must be at least 8 characters".into(),
         ));
     }
-    crate::state::with_vault(state.vault_slot(), move |vault| {
+    let done = crate::state::with_vault(state.vault_slot(), move |vault| {
         vault.recover_with_key(&code, &new)?;
         status_of(vault)
     })
-    .await
+    .await;
+    crate::hello::tidy(&state).await;
+    done
 }
 
 /// Result of a vault reset.
@@ -219,7 +239,7 @@ pub async fn vault_reset(
         .app_data_dir()
         .map_err(|err| AppError::Io(err.to_string()))?;
     state.close_all().await;
-    crate::state::with_vault(state.vault_slot(), move |vault| {
+    let done = crate::state::with_vault(state.vault_slot(), move |vault| {
         let mut backup = dir.join("rustremote.db.bak");
         if backup.exists() {
             let stamp = std::time::SystemTime::now()
@@ -234,5 +254,7 @@ pub async fn vault_reset(
             status: status_of(vault)?,
         })
     })
-    .await
+    .await;
+    crate::hello::tidy(&state).await;
+    done
 }
