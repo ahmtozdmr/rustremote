@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import type { RecentEntry, Tree, TreeNode } from "../api";
+import type { RecentEntry, Tree, TreeNode, Workspace } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { tone } from "../colors";
 import { hostSum, reachLevel, type HostState } from "../hostCheck";
 import { getLang, t, useLang } from "../i18n";
 import { NodeIcon } from "../icons";
 import { boardRows, timeAgo } from "../startPage";
+import WorkspaceButtons from "./WorkspaceButtons";
 
 /** Folders with more hosts get a bar instead of a lamp for each host. */
 const MAX_LAMPS = 40;
@@ -16,8 +17,10 @@ interface Props {
   tree: Tree;
   /** Newest first. */
   recent: RecentEntry[];
+  workspaces: Workspace[];
   hostStatus: Record<string, HostState>;
   onOpen: (node: TreeNode) => void;
+  onWorkspace: (workspace: Workspace) => void;
   /** Show a host's place in the tree. */
   onReveal: (id: string) => void;
   onSearch: () => void;
@@ -43,7 +46,7 @@ function Sign() {
 }
 
 /** Shown while no tab is in front: search, the last hosts, and how all hosts are doing. */
-export default function StartPage({ tree, recent, hostStatus, onOpen, onReveal, onSearch, onQuick, onNew, onImport }: Props) {
+export default function StartPage({ tree, recent, workspaces, hostStatus, onOpen, onWorkspace, onReveal, onSearch, onQuick, onNew, onImport }: Props) {
   useLang();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -107,6 +110,7 @@ export default function StartPage({ tree, recent, hostStatus, onOpen, onReveal, 
             <button type="button" className="mt-2 px-1 text-[13px] text-sky-400 hover:underline" onClick={onQuick}>{t("start.quick")}</button>
           </div>
         </div>
+        <WorkspaceButtons workspaces={workspaces} className="max-h-40" onOpen={onWorkspace} />
         <div className="grid gap-x-12 gap-y-8 @2xl:grid-cols-[1.25fr_1fr]">
           <section className="min-w-0">
             <h2 className="mb-2 text-[13px] font-semibold text-slate-300">{t("start.recent")}</h2>

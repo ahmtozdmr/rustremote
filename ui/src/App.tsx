@@ -42,6 +42,7 @@ import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
 import Rail from "./components/Rail";
 import StartPage from "./components/StartPage";
+import WorkspaceButtons from "./components/WorkspaceButtons";
 import TabBar from "./components/TabBar";
 import UpdateDialog from "./components/UpdateDialog";
 import PaneHeader from "./components/PaneHeader";
@@ -3085,8 +3086,10 @@ export default function App() {
             <StartPage
               tree={tree}
               recent={recent}
+              workspaces={workspaces}
               hostStatus={hostStatus}
               onOpen={(node) => void openNode(node)}
+              onWorkspace={(workspace) => void openWorkspace(workspace)}
               onReveal={revealInTree}
               onSearch={() => setOverlay("palette")}
               onQuick={() => setOverlay("quick")}
@@ -3098,22 +3101,7 @@ export default function App() {
             <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-600">
               <p>{t("app.empty_hint")}</p>
               <p className="text-sm">{t("app.empty_keys")}</p>
-              {workspaces.length > 0 && (
-                <div className="mt-6 flex max-h-[40%] max-w-xl flex-wrap justify-center gap-2 overflow-y-auto" role="group" aria-label={t("workspace.menu")}>
-                  {workspaces.map((workspace) => (
-                    <button
-                      key={workspace.id}
-                      type="button"
-                      className="flex items-center gap-2 rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:border-sky-600 hover:bg-slate-900"
-                      onClick={() => void openWorkspace(workspace)}
-                    >
-                      <ChromeIcon name="workspaces" size={14} />
-                      <span className="max-w-56 truncate">{workspace.name}</span>
-                      <span className="text-xs text-slate-500">{t("workspace.tabs", { n: workspace.layout.tabs.length })}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <WorkspaceButtons workspaces={workspaces} className="mt-6 max-h-[40%] max-w-xl justify-center" onOpen={(workspace) => void openWorkspace(workspace)} />
             </div>
           )}
           {sessions.map((tab) => {
