@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use rustremote_core::Protocol;
-use rustremote_proto_ssh::monitor::{watch, Answer, Method, Sample};
+use rustremote_proto_ssh::monitor::{watch, Answer, Method, Packet, Sample, MAX_SIZE};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::State;
@@ -29,6 +29,14 @@ pub struct MonitorHost {
     port: Option<u16>,
 }
 
+/// What a ping carries.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorPacket {
+    size: u16,
+    dont_fragment: bool,
+}
+
 /// One answer, or none.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,13 +53,15 @@ pub struct MonitorSample {
     by: &'static str,
     /// The name has no address.
     no_name: bool,
+    /// The ping does not fit through a line on the way.
+    too_big: bool,
 }
 
 impl MonitorSample {
     fn new(id: String, sample: Sample) -> Self {
         let time = match sample.answer {
             Answer::Yes(time) => time,
-            Answer::No | Answer::NameNotFound => None,
+            Answer::No | Answer::TooBig | Answer::NameNotFound => None,
         };
         Self {
             id,
@@ -63,20 +73,29 @@ impl MonitorSample {
                 Method::Port => "port",
             },
             no_name: sample.answer == Answer::NameNotFound,
+            too_big: sample.answer == Answer::TooBig,
         }
     }
 }
 
 /// Watch these hosts until [`monitor_stop`]. One that is watched already starts
-/// again with the new pace.
+/// again with the new pace and packet.
 #[tauri::command]
 pub async fn monitor_start(
     hosts: Vec<MonitorHost>,
     every_secs: u64,
+    packet: MonitorPacket,
     on_sample: Channel<MonitorSample>,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
     let every = Duration::from_secs(every_secs);
+    if packet.size > MAX_SIZE {
+        return Err(AppError::Invalid(format!("at most {MAX_SIZE} bytes")));
+    }
+    let packet = Packet {
+        size: packet.size,
+        dont_fragment: packet.dont_fragment,
+    };
     let mut targets = Vec::with_capacity(hosts.len());
     for MonitorHost {
         id,
@@ -108,7 +127,7 @@ pub async fn monitor_start(
             tokio::time::sleep(STAGGER * u32::try_from(n).unwrap_or(0)).await;
             // Ends by itself when the window is gone.
             let send = |s| on_sample.send(MonitorSample::new(own.clone(), s)).is_ok();
-            watch(&host, port, every, send).await;
+            watch(&host, port, every, packet, send).await;
         });
         if let Some(old) = running.insert(id, task.abort_handle()) {
             old.abort();
@@ -147,10 +166,11 @@ mod tests {
         };
         assert_eq!(
             sample(Answer::Yes(Some(Duration::from_micros(1900)))),
-            serde_json::json!({"id": "n", "at": 5, "ok": true, "ms": 1, "by": "port", "noName": false})
+            serde_json::json!({"id": "n", "at": 5, "ok": true, "ms": 1, "by": "port", "noName": false, "tooBig": false})
         );
         assert_eq!(sample(Answer::Yes(None))["ms"], serde_json::Value::Null);
         assert_eq!(sample(Answer::NameNotFound)["noName"], true);
         assert_eq!(sample(Answer::No)["ok"], false);
+        assert_eq!(sample(Answer::TooBig)["tooBig"], true);
     }
 }

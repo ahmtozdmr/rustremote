@@ -1,11 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { TreeNode } from "../api";
+import { ask } from "@tauri-apps/plugin-dialog";
+import type { MonitorPacket, TreeNode } from "../api";
 import { getLang, t, useLang } from "../i18n";
 import { searchNodes } from "../search";
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
-import { allGone, average, downTime, durationText, eventLog, EVERY_SECS, looksLikeAddress, lossText, parseAddresses, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow, type MonitorTarget, type RowState } from "../monitor";
-import { clearMonitor, dropFromMonitor, setAlerts, setMonitorPace, startMonitor, stopMonitor, useAlerts, useMonitor } from "../monitorStore";
+import { allGone, average, downTime, durationText, eventLog, EVERY_SECS, isUsual, looksLikeAddress, lossText, parseAddresses, PING_HEADERS, PING_SIZES, pingSize, MAX_PING_SIZE, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow, type MonitorTarget, type RowState } from "../monitor";
+import { clearMonitor, dropFromMonitor, monitorRecord, restartMonitor, setAlerts, setMonitorPace, setMonitorPacket, stopMonitor, useAlerts, useMonitor } from "../monitorStore";
 import { danger, Frame, plain, primary, quiet } from "./BulkCommand";
 import { Check } from "./settingsForm";
 
@@ -52,6 +53,7 @@ const Row = memo(function Row({ row, now }: { row: MonitorRow; now: number }) {
   const mean = average(row);
   let answer = "";
   if (last?.noName) answer = t("monitor.no_name");
+  else if (last?.tooBig) answer = t("monitor.too_big");
   else if (state === "down" || state === "shaky") answer = t("monitor.no_answer");
   else if (last?.ok) answer = last.ms === null ? t("monitor.refused") : ms(last.ms);
   const color = { up: "text-slate-200", shaky: "text-amber-400", down: "text-red-400", waiting: "text-slate-500" }[state];
@@ -62,7 +64,7 @@ const Row = memo(function Row({ row, now }: { row: MonitorRow; now: number }) {
         <span className="block truncate" title={target.name}>{target.name}</span>
         {target.host !== target.name && <span className="block truncate font-mono text-[11px] text-slate-500">{target.host}</span>}
       </span>
-      <span className={`truncate tabular-nums ${color}`} title={last?.by === "port" ? t("monitor.by_port_hint") : undefined}>
+      <span className={`truncate tabular-nums ${color}`} title={last?.tooBig ? t("monitor.too_big_hint") : last?.by === "port" ? t("monitor.by_port_hint") : undefined}>
         {answer || "…"}
         {last?.by === "port" && <span className="block text-[10px] text-slate-500">{t("monitor.by_port")}</span>}
       </span>
@@ -167,6 +169,44 @@ function AddHost({ nodes, targetsOf, watched, onAdd }: { nodes: TreeNode[]; targ
   );
 }
 
+/** Size of the ping and whether routers may split it. */
+function PacketChoice({ packet, disabled }: { packet: MonitorPacket; disabled: boolean }) {
+  const [text, setText] = useState(String(packet.size));
+  const size = pingSize(text);
+  async function change(patch: Partial<MonitorPacket>) {
+    const next = { ...packet, ...(size === null ? {} : { size }), ...patch };
+    if (next.size === packet.size && next.dontFragment === packet.dontFragment) return setText(String(packet.size));
+    if (monitorRecord() && !(await ask(t("monitor.packet_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("monitor.packet_restart"), cancelLabel: t("common.cancel") }))) return setText(String(packet.size));
+    setMonitorPacket(next);
+  }
+  return (
+    <>
+      <label className="flex items-center gap-2" title={t("monitor.size_hint", { max: MAX_PING_SIZE })}>
+        {t("monitor.size")}
+        <input
+          data-monitor-size
+          inputMode="numeric"
+          list="monitor-sizes"
+          className={`w-20 rounded-md border bg-slate-950 px-2 py-0.5 tabular-nums outline-none focus:border-sky-500 disabled:opacity-50 ${size === null ? "border-red-500" : "border-slate-700"}`}
+          value={text}
+          disabled={disabled}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => void change({})}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        <datalist id="monitor-sizes">
+          {PING_SIZES.map((n) => <option key={n} value={n} />)}
+        </datalist>
+        {t("monitor.bytes")}
+      </label>
+      <label className="flex items-center gap-1.5" title={t("monitor.df_hint")}>
+        <Check checked={packet.dontFragment} disabled={disabled} onChange={(on) => void change({ dontFragment: on })} />
+        {t("monitor.df")}
+      </label>
+    </>
+  );
+}
+
 interface Props {
   /** Saved hosts and folders, for the search. */
   nodes: TreeNode[];
@@ -222,14 +262,9 @@ export default function LiveMonitor({ nodes, targetsOf, onAdd, onClose }: Props)
   const shown = onlyBad ? rows.filter((r) => rowState(r) !== "up" || r.outages.length > 0) : rows;
   const copy = () =>
     void navigator.clipboard
-      .writeText(reportText(rows, monitor.startedAt, monitor.stoppedAt ?? Date.now(), monitor.everySecs, t, getLang()))
+      .writeText(reportText(rows, monitor.startedAt, monitor.stoppedAt ?? Date.now(), monitor.everySecs, monitor.packet, t, getLang()))
       .then(() => setCopied(true))
       .catch(() => undefined);
-  const again = () => {
-    const targets = rows.map((r) => r.target);
-    clearMonitor();
-    startMonitor(targets);
-  };
 
   return (
     <Frame
@@ -252,7 +287,7 @@ export default function LiveMonitor({ nodes, targetsOf, onAdd, onClose }: Props)
           ) : (
             <>
               <button type="button" className={quiet} onClick={() => { clearMonitor(); onClose(); }}>{t("monitor.clear")}</button>
-              <button type="button" className={plain} onClick={again}>{t("monitor.again")}</button>
+              <button type="button" className={plain} onClick={restartMonitor}>{t("monitor.again")}</button>
             </>
           )}
           <button type="button" className={primary} onClick={onClose}>{t("common.close")}</button>
@@ -269,11 +304,13 @@ export default function LiveMonitor({ nodes, targetsOf, onAdd, onClose }: Props)
             ))}
           </select>
         </label>
+        <PacketChoice key={`${monitor.packet.size} ${monitor.packet.dontFragment}`} packet={monitor.packet} disabled={!running} />
         <label className="flex items-center gap-1.5"><Check checked={alerts.up} onChange={(on) => setAlerts({ up: on })} />{t("monitor.tell_up")}</label>
         <label className="flex items-center gap-1.5"><Check checked={alerts.down} onChange={(on) => setAlerts({ down: on })} />{t("monitor.tell_down")}</label>
         <label className="flex items-center gap-1.5"><Check checked={alerts.sound} disabled={!alerts.up && !alerts.down} onChange={(on) => setAlerts({ sound: on })} />{t("monitor.sound")}</label>
         <label className="ml-auto flex items-center gap-1.5"><Check checked={onlyBad} onChange={setOnlyBad} />{t("monitor.only_bad")}</label>
       </div>
+      {!isUsual(monitor.packet) && <p className="text-xs text-slate-400" data-monitor-packet-note>{t(monitor.packet.dontFragment ? "monitor.packet_note_df" : "monitor.packet_note", { size: monitor.packet.size, total: monitor.packet.size + PING_HEADERS })}</p>}
       {monitor.error && <p role="alert" className="select-text text-red-400">{monitor.error}</p>}
       {running && allGone(rows) && <p role="alert" className="rounded-md bg-amber-900 px-3 py-1.5 text-amber-200">{t("monitor.all_gone")}</p>}
       <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-slate-800 text-xs">

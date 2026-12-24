@@ -21,6 +21,7 @@ zeroize = { workspace = true }
 windows = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
 socket2 = { workspace = true }
 
 [dev-dependencies]

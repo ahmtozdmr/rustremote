@@ -87,6 +87,15 @@ export interface MonitorSample {
   ms: number | null;
   by: "ping" | "port";
   noName: boolean;
+  /** The ping does not fit through a line on the way in one piece. */
+  tooBig: boolean;
+}
+
+/** What a ping of the live monitoring carries. */
+export interface MonitorPacket {
+  /** Bytes of data, without the 28 of the headers. */
+  size: number;
+  dontFragment: boolean;
 }
 
 export interface TftpServer {
@@ -1467,10 +1476,10 @@ export const api = {
   /** One new `.txt` file each; returns the names as written. */
   templateSaveFiles: (folder: string, files: { name: string; text: string }[]) => invoke<string[]>("template_save_files", { folder, files }),
   /** Ask these hosts again and again until `monitorStop`. */
-  monitorStart: (hosts: { id: string; protocol: Protocol; host: string; port: number | null }[], everySecs: number, onSample: (sample: MonitorSample) => void) => {
+  monitorStart: (hosts: { id: string; protocol: Protocol; host: string; port: number | null }[], everySecs: number, packet: MonitorPacket, onSample: (sample: MonitorSample) => void) => {
     const channel = new Channel<MonitorSample>();
     channel.onmessage = onSample;
-    return invoke<void>("monitor_start", { hosts, everySecs, onSample: channel });
+    return invoke<void>("monitor_start", { hosts, everySecs, packet, onSample: channel });
   },
   /** Null = all. */
   monitorStop: (ids: string[] | null) => invoke<void>("monitor_stop", { ids }),
