@@ -6,6 +6,7 @@ import type { Address } from "./address";
 import type { KeyExchange, Target } from "./api";
 import type { SendResult, TabStatus, TerminalPrefs } from "./components/TerminalView";
 import type { WatchState } from "./deviceWatch";
+import type { Look } from "./looks";
 import type { PasteState } from "./safePaste";
 import type { ThemeDef } from "./themes";
 
@@ -31,6 +32,7 @@ export interface WindowTab {
   unsavedWarning: boolean;
   lang: string;
   theme: ThemeDef;
+  look: Look;
   /** Title bar; null follows the system. */
   windowTheme: "dark" | "light" | null;
   prefs: TerminalPrefs;

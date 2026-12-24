@@ -3,7 +3,7 @@ import { t } from "../i18n";
 
 export interface RailItem {
   /** Also the end of the label's key. */
-  id: "servers" | "tools" | "commands" | "settings" | "lock";
+  id: "servers" | "tools" | "commands" | "logs" | "team" | "settings" | "lock";
   icon: ChromeIconName;
   /** Its place is on the screen; leave out for an action. */
   open?: boolean;

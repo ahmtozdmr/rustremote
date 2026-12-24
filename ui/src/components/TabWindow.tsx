@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorText, type TreeNode } from "../api";
 import { ChromeIcon, IconButton } from "../chromeIcons";
-import { markText, markTint, STATUS_DOT } from "../colors";
+import { lineTone, markText, markTint, STATUS_DOT } from "../colors";
 import { logError } from "../errorLog";
 import { macForms, type Address } from "../address";
 import type { WatchState } from "../deviceWatch";
@@ -11,6 +11,7 @@ import { setLang, t, useLang } from "../i18n";
 import { listenHere, onOrder, PROPS_EVENT, report, type TerminalReports, type WindowTab } from "../tabWindows";
 import type { PasteState } from "../safePaste";
 import { applyTheme } from "../themes";
+import { applyLook } from "../useLook";
 import type { MenuItem } from "./ContextMenu";
 import IpCalcDialog from "./IpCalc";
 import TerminalStatus, { maySend, RollbackDialog } from "./TerminalStatus";
@@ -128,6 +129,10 @@ export default function TabWindow() {
   useEffect(() => {
     if (theme) applyTheme(theme);
   }, [theme]);
+  const look = useSame(tab?.look);
+  useLayoutEffect(() => {
+    if (look) applyLook(look);
+  }, [look]);
   const windowTheme = tab?.windowTheme ?? null;
   useEffect(() => {
     if (key) getCurrentWindow().setTheme(windowTheme).catch(() => undefined);
@@ -146,6 +151,7 @@ export default function TabWindow() {
     (value: TerminalReports[K]) =>
       report({ key, type, value } as Parameters<typeof report>[0]);
   const { title, address, color } = tab;
+  const { fresh } = tab.look;
   const { rollback, unsaved } = watch ?? tab.watch;
   const copyText = (text: string) =>
     navigator.clipboard
@@ -169,10 +175,14 @@ export default function TabWindow() {
   }
   return (
     <div className="flex h-full flex-col">
-      <header className="relative flex h-9 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 pl-3 pr-1.5 text-[13px]" style={markTint(color)}>
-        <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[tab.status]}`} />
-        <span className="truncate font-semibold text-slate-100" style={markText(color)}>
-          {title}
+      <header className="relative flex h-9 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 pr-1.5 text-[13px]" style={fresh ? undefined : markTint(color)}>
+        {/* In the new looks the title is the tab in front, as in the main window. */}
+        <span data-on data-status={tab.status} className={`relative flex h-full min-w-0 items-center gap-2 pl-3 ${fresh ? "look-tab bg-slate-950 pr-3" : ""}`} style={fresh ? lineTone(color) : undefined}>
+          {fresh && <span className="tab-line pointer-events-none" />}
+          {(!fresh || tab.status === "error") && <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[tab.status]}`} />}
+          <span className="truncate font-semibold text-slate-100" style={fresh ? undefined : markText(color)}>
+            {title}
+          </span>
         </span>
         {address && address !== title && <span className="min-w-0 truncate text-slate-500">{address}</span>}
         {tab.logPath && (

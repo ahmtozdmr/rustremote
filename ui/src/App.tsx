@@ -98,7 +98,7 @@ import { moveInGroup, stableOrder } from "./tabOrder";
 import { filterLayout, layoutOf, openTabFor } from "./workspaces";
 import { dropBefore, hostCount, rightIn, teamSummary, withExpanded, withTeam, type TeamState } from "./team";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
-import { COLOR_NAMES, markText, markTint, STATUS_DOT, tone } from "./colors";
+import { COLOR_NAMES, lineTone, markText, markTint, STATUS_DOT, tone } from "./colors";
 import { NodeIcon } from "./icons";
 import { detectLang, getLang, setLang, t, useLang } from "./i18n";
 
@@ -1558,6 +1558,7 @@ export default function App() {
       unsavedWarning: settings.terminal.unsaved_warning,
       lang: getLang(),
       theme: themeDef,
+      look,
       windowTheme,
       prefs: termPrefs,
     };
@@ -2722,11 +2723,6 @@ export default function App() {
   if (!status.unlocked)
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
-  /** Colour of the tab's line, for looks.css. */
-  const tabTone = (tab: Tab) => {
-    const color = tone(tabColor(tab));
-    return color ? ({ "--tone": color } as React.CSSProperties) : undefined;
-  };
   /** Width the command vault or the ports take from every terminal. */
   const vaultWidth = commandsOpen || portsOpen ? commandsWidth : 0;
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
@@ -2762,6 +2758,8 @@ export default function App() {
             { id: "servers", icon: "servers", open: sidebarOpen && sidebarView === "servers", run: () => showSidebar("servers") },
             { id: "tools", icon: "bolt", open: sidebarOpen && sidebarView === "tools", run: () => showSidebar("tools") },
             { id: "commands", icon: "commands", open: commandsOpen && !!activeTerminal, disabled: !activeTerminal, run: () => setCommandsOpen((o) => !o) },
+            { id: "logs", icon: "log", run: () => setSessionLogs({ host: null }) },
+            { id: "team", icon: "team", run: () => setTeamOpen({ start: null }) },
           ]}
           actions={[
             { id: "settings", icon: "sliders", run: () => setOverlay("settings") },
@@ -2963,7 +2961,7 @@ export default function App() {
                             ? "bg-slate-950/50 text-slate-300 hover:bg-slate-800"
                             : "text-slate-400 hover:bg-slate-800"
                       } ${tabDrag?.key === tab.key ? `cursor-grabbing ring-1 ring-inset ${tabDrag.out ? "bg-sky-500/30 ring-sky-300" : "opacity-60 ring-sky-500"}` : "cursor-pointer"}`}
-                      style={fresh ? tabTone(tab) : markTint(tabColor(tab))}
+                      style={fresh ? lineTone(tabColor(tab)) : markTint(tabColor(tab))}
                     >
                       {fresh && <span className="tab-line pointer-events-none" />}
                       {!fresh && tabColor(tab) && <span className="pointer-events-none absolute inset-x-1 top-0 h-[3px] rounded-b" style={{ backgroundColor: tone(tabColor(tab)) ?? undefined }} />}

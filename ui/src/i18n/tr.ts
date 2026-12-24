@@ -2393,6 +2393,8 @@ const dict: Dict = {
   "rail.servers": "Hostlar",
   "rail.tools": "Araçlar",
   "rail.commands": "Komutlar",
+  "rail.logs": "Kayıtlar",
+  "rail.team": "Ekip",
   "rail.settings": "Ayarlar",
   "rail.lock": "Kilitle",
   "status.trace": "Son {n} gecikme ölçümü",

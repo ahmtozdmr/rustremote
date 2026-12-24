@@ -43,3 +43,9 @@ export function markTint(name: string | null | undefined): CSSProperties | undef
   const tint = `color-mix(in oklab, ${color} 16%, transparent)`;
   return { backgroundImage: `linear-gradient(${tint}, ${tint})` };
 }
+
+/** Colour of a tab's line (`--tone` in looks.css). */
+export function lineTone(name: string | null | undefined): CSSProperties | undefined {
+  const color = tone(name);
+  return color ? ({ "--tone": color } as CSSProperties) : undefined;
+}
