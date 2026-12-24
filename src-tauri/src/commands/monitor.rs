@@ -79,9 +79,10 @@ impl MonitorSample {
 }
 
 /// Watch these hosts until [`monitor_stop`]. One that is watched already starts
-/// again with the new pace and packet.
+/// again with the new pace and packet. Not async, so that starts and stops take
+/// effect in their order.
 #[tauri::command]
-pub async fn monitor_start(
+pub fn monitor_start(
     hosts: Vec<MonitorHost>,
     every_secs: u64,
     packet: MonitorPacket,
@@ -123,13 +124,13 @@ pub async fn monitor_start(
     for (n, (id, host, port)) in targets.into_iter().enumerate() {
         let on_sample = on_sample.clone();
         let own = id.clone();
-        let task = tokio::spawn(async move {
+        let task = tauri::async_runtime::spawn(async move {
             tokio::time::sleep(STAGGER * u32::try_from(n).unwrap_or(0)).await;
             // Ends by itself when the window is gone.
             let send = |s| on_sample.send(MonitorSample::new(own.clone(), s)).is_ok();
             watch(&host, port, every, packet, send).await;
         });
-        if let Some(old) = running.insert(id, task.abort_handle()) {
+        if let Some(old) = running.insert(id, task.inner().abort_handle()) {
             old.abort();
         }
     }
