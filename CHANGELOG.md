@@ -2,6 +2,57 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.1
+
+### Before you update
+- Save a backup first (Settings > Backup).
+- This is the first version that 0.3.0 can install by itself: click the new version in the status bar. If that does not work, run the setup.exe or unpack the portable zip as before, and please report it.
+- The online status of hosts is no longer checked automatically, also in existing installations. Settings > General switches it on again.
+
+### New: Linux (beta)
+- A `.deb` package for Ubuntu 22.04 and 24.04. It was tried on a virtual screen only, with Linux test servers; RDP to Windows, serial ports and real desktops still need tests. [How to install it, and what is different from Windows](https://github.com/ahmtozdmr/rustremote#linux-beta).
+
+### New: vault and backup
+- The vault can be opened with Windows Hello (face, fingerprint or PIN). Off by default, Settings > Security. Whoever knows your Windows PIN can then open the vault too; the master password is asked for every 14 days.
+- The encrypted backup now holds the app settings too, such as look, theme and terminal. When you restore it, you choose whether to take them over. Older backups work as before.
+- Creating a recovery code now asks for the master password.
+
+### New: network devices
+- Configuration backup has a list like the ping window: add switches, firewalls or whole folders by search, press **Back up** and see the last result of each device. The list stays.
+- With one switch, the list is also read once a day while RustRemote is open. Changed lines are listed by day, and the status bar says how many devices changed. Off by default.
+- Tracert runs inside RustRemote instead of a command window: hops appear as they answer, with address, name and times, also for an address that is not saved. The result can be copied. IPv4 only.
+- Ping window: a host can be paused without taking it out of the list, one by one or all at once. The pause counts neither as an outage nor as loss.
+
+### New: command vault
+- Ready-made commands can be run and copied without adding them first. Every command has a copy button, for a remote desktop or any other window.
+- 50 commands for Windows Server instead of 17; they come first when a remote desktop is in front. 617 ready-made commands in all.
+- The window for a command on several hosts has a list of commands that can be searched.
+
+### New: files and session logs
+- Files copied in an embedded RDP session (IronRDP) are no longer downloaded right away. Paste them in another IronRDP tab and they go straight to that server, without the disk of this computer. For a paste on this computer, press **Download to this PC** in the status bar first.
+- The status bar shows RDP and SFTP file copies from every tab, and when files are ready to paste.
+- Session logs: every device has a folder of its own, and a log begins with the name, IP address, port, user and start time.
+- Logs that start by themselves have limits (Settings > SSH / Logging): a full file goes on in a new one after 10 MB or 100,000 lines, and beyond 1000 MB altogether the oldest are deleted. Logs you started by hand and logs of earlier versions are never deleted.
+
+### New: import
+- Virtual machines and hosts from VMware (vCenter or a single ESXi host) and Nutanix (Prism Central or Prism Element), in the same window as Proxmox. A login that may only read is enough.
+- RAW hosts from mRemoteNG and CSV rows without a protocol: the port decides (22 is SSH, 3389 is RDP). For other ports you choose in the import window, for all at once or port by port.
+
+### New: teams
+- A spare key for the administrator of a team list: a file and a code that make a new computer administrator of the list when the old one is lost. The window says when a list has only one administrator and no spare key.
+
+### Changes
+- Large host lists: a host is checked when you select it, folders and the start page check all their hosts on request, and networks that do not answer, such as those behind a closed VPN, are left alone after a few hosts. "Collapse all" is fast with thousands of hosts.
+- Every window inside the app can be moved by its title, for example to see the terminal behind it.
+- Clone is back in the right-click menu of a host. Web hosts no longer offer Windows shares.
+- The password window opens with the password hidden; an eye button shows it, and it can be copied without showing it.
+- `Ctrl+K` no longer shows the description of a host, but still finds hosts by it.
+
+### Good to know
+- The import from VMware was tried with a simulator and the one from Nutanix with a stand-in, not yet with real servers. Both only read.
+- The tools for network devices were tried with simulated devices. On real hardware only the configuration backup was tried so far, on one Huawei switch. Start the daily backup with one device.
+- If you go back to 0.3.0, it does not know the limits for logs and does not list the logs in the new device folders. The files stay.
+
 ## 0.3.0
 
 ### Before you update

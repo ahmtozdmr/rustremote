@@ -8,6 +8,7 @@
 SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one click away, with an encrypted vault behind them.
 
 [![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+[![Beta for Ubuntu 22.04 and 24.04](https://img.shields.io/badge/beta-Ubuntu_22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux-beta)
 [![Total downloads](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
 [![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#license)
@@ -22,7 +23,7 @@ English | [Türkçe](README.tr.md)
 
 <sub>Sample servers with documentation addresses and sample output. The screenshots were captured on Linux, so fonts look slightly different on Windows.</sub>
 
-RustRemote is an open source remote connection manager for Windows. It keeps connections and passwords in an encrypted vault and is written in Rust and Tauri 2 as a replacement for mRemoteNG.
+RustRemote is an open source remote connection manager for Windows, with a [beta for Ubuntu](#linux-beta). It keeps connections and passwords in an encrypted vault and is written in Rust and Tauri 2 as a replacement for mRemoteNG.
 
 | Everything in tabs | Your passwords stay yours | Easy to move in |
 |---|---|---|
@@ -82,7 +83,7 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 
 ### Find a host in two keys
 
-`Ctrl+K` searches connections and commands. The dots show which hosts are reachable: green is online, amber means the device is on but its service does not answer, red means no reply.
+`Ctrl+K` searches connections and commands. Once a host was checked, its dot shows whether it is reachable: green is online, amber means the device is on but its service does not answer, red means no reply.
 
 [![Command palette listing hosts with their protocol, address and status](docs/readme/search.png)](docs/readme/search.png)
 
@@ -100,7 +101,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 <summary><b>Organization and search</b></summary>
 
 - Connection tree with folders: drag and drop, favorites, recent connections.
-- Online dots: green for online, amber when the device is on but the port of its service is closed or silent, red for no reply or an unknown name. A closed folder shows how many of its hosts are online.
+- Online dots: green for online, amber when the device is on but the port of its service is closed or silent, red for no reply or an unknown name, grey for not checked yet. A host is checked when you click it, a folder with **Check status** in its right-click menu; the automatic check is off until you switch it on under Settings > General. A closed folder shows how many of its hosts are online.
 - Tags for hosts and folders; the tag of a folder counts for every host in it. `#tag` in the search box finds them.
 - Smart folders show the hosts that match a rule such as `ssh + #proxmox + 10.20.*`; `|` means or, `-` means not.
 - Colours: right-click a folder or host and choose **Name, colour, tags, type > Colour**. Hosts take the colour of their folder, and their tabs show it.
@@ -253,8 +254,31 @@ Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already inst
 |---|---|
 | Installer (English and Turkish) | `RustRemote_<version>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
+| Ubuntu 22.04 and 24.04, beta | `RustRemote_<version>_amd64.deb` |
 
-From the version after 0.3.0 on, the app updates itself: click the new version in the status bar. By hand, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
+From 0.3.0 on, the app updates itself on Windows: click the new version in the status bar. By hand, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
+
+### Linux (beta)
+
+For Ubuntu 22.04 and 24.04 on 64-bit Intel or AMD. Download the `.deb` file and run this in its folder:
+
+```bash
+sudo apt install ./RustRemote_<version>_amd64.deb
+```
+
+It is a beta because it was only tried on a virtual screen so far. On Ubuntu 24.04, SSH, SFTP, VNC and RDP connected to Linux test servers. RDP to Windows, serial ports and real desktops still need tests. Please report what does not work in an [issue](https://github.com/ahmtozdmr/rustremote/issues), with the file `~/.local/share/org.rustremote.app/logs/app.log`.
+
+What is different from Windows:
+
+- The app does not update itself. Install the new `.deb` over the old one; the vault stays.
+- RDP runs only in the embedded viewer: without sound, and not to old systems such as Windows 7 and Server 2012.
+- Windows Hello and shares in File Explorer are not available.
+- Web pages with a self-signed certificate, such as iDRAC, do not open in a tab. Choose the separate Chrome window for them.
+- Serial ports need a right: `sudo usermod -aG dialout $USER`, then log in again.
+- With the automatic lock on, the vault may lock while you work in a web tab.
+- The temporary TFTP server does not start, because Linux keeps its port for administrators.
+
+Ubuntu 20.04 cannot run it.
 
 ### If Windows shows a warning
 
@@ -269,6 +293,7 @@ To compare a file with the release, run `Get-FileHash <file>` in PowerShell and 
 
 - **Installed version:** `%APPDATA%\org.rustremote.app\rustremote.db`
 - **Microsoft Store version:** `%LOCALAPPDATA%\Packages\OzdemirLabs.RustRemote_b2njq6qgeznrg\LocalState\rustremote.db`
+- **Linux:** `~/.local/share/org.rustremote.app/rustremote.db`
 - **Portable version:** the `data\` folder next to `rustremote.exe`. The update inside the app replaces only `rustremote.exe`. When updating by hand, copy this folder next to the new version.
 
 Each of them has its own vault. To move from one to another, make an encrypted backup (`.rustbackup`) in the old one and restore it in the new one.

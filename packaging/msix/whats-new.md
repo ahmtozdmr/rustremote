@@ -4,6 +4,42 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
+## 0.3.1
+
+### en-us
+
+- Open the vault with Windows Hello: face, fingerprint or PIN. Off by default, Settings > Security.
+- Configuration backup of switches and firewalls with a list of devices, once a day by itself if you like.
+- Import virtual machines from VMware and Nutanix, and RAW hosts from mRemoteNG.
+- Tracert inside the app, and a pause button in the ping window.
+- Command vault: a copy button on every command and 50 commands for Windows Server.
+- Embedded RDP (IronRDP): copied files go from one RDP tab straight to another. They are downloaded to this PC only when you ask for it.
+- Session logs in a folder per device, with a size limit for automatic logs.
+- Windows inside the app can be moved.
+- Backups now hold the app settings too. You choose whether to restore them.
+- Team lists: a spare key for the administrator.
+
+The online status of hosts is no longer checked automatically. Settings > General switches it on again.
+
+Save a backup before you update (Settings > Backup).
+
+### tr-tr
+
+- Kasa Windows Hello ile açılabilir: yüz, parmak izi veya PIN. Varsayılan olarak kapalıdır, Ayarlar > Güvenlik.
+- Switch ve firewall'ların yapılandırma yedeği için cihaz listesi; isterseniz her gün kendiliğinden alınır.
+- VMware ve Nutanix'ten sanal makineleri, mRemoteNG'den RAW hostları içe aktarma.
+- Uygulama içinde Tracert ve ping penceresinde duraklatma düğmesi.
+- Komut kasası: her komutta kopyalama düğmesi ve Windows Server için 50 komut.
+- Gömülü RDP (IronRDP): kopyalanan dosyalar bir RDP sekmesinden diğerine doğrudan gider. Bu bilgisayara yalnızca siz isteyince indirilir.
+- Oturum kayıtları cihaz başına ayrı klasörde, otomatik kayıtlarda boyut sınırı var.
+- Uygulama içindeki pencereler taşınabilir.
+- Yedekler artık uygulama ayarlarını da içerir. Geri yükleyip yüklememeyi siz seçersiniz.
+- Ekip listeleri: yönetici için yedek anahtar.
+
+Hostların çevrimiçi durumu artık kendiliğinden kontrol edilmez. Ayarlar > Genel bölümünden açabilirsiniz.
+
+Güncellemeden önce yedek alın (Ayarlar > Yedekleme).
+
 ## 0.3.0
 
 ### en-us

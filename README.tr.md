@@ -8,6 +8,7 @@
 SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşımları bir tık uzağınızda, arkalarında şifreli bir kasa.
 
 [![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+[![Ubuntu 22.04 ve 24.04 için beta](https://img.shields.io/badge/beta-Ubuntu_22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux-beta)
 [![Toplam indirme](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
 [![MIT veya Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#lisans)
@@ -22,7 +23,7 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 
 <sub>Belgeleme adresleri ve örnek çıktılar kullanan örnek sunucular. Ekran görüntüleri Linux'ta, İngilizce arayüzle alındı; Windows'ta yazı tipleri biraz farklı görünür.</sub>
 
-RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. Bağlantıları ve şifreleri şifreli bir kasada saklar; mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
+RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [Ubuntu için beta sürümü](#linux-beta) de vardır. Bağlantıları ve şifreleri şifreli bir kasada saklar; mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
 
 | Hepsi sekmelerde | Şifreleriniz sizde kalır | Geçişi kolay |
 |---|---|---|
@@ -82,7 +83,7 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 
 ### Host iki tuşla bulunur
 
-`Ctrl+K` bağlantılarda ve komutlarda arar. Noktalar hangi hostlara ulaşılabildiğini gösterir: yeşil çevrimiçi, turuncu cihaz açık ama servisi yanıt vermiyor, kırmızı yanıt yok demektir.
+`Ctrl+K` bağlantılarda ve komutlarda arar. Denetlenen hostun noktası ona ulaşılıp ulaşılamadığını gösterir: yeşil çevrimiçi, turuncu cihaz açık ama servisi yanıt vermiyor, kırmızı yanıt yok demektir.
 
 [![Hostları protokol, adres ve durumla listeleyen komut paleti](docs/readme/search.png)](docs/readme/search.png)
 
@@ -100,7 +101,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 <summary><b>Düzen ve arama</b></summary>
 
 - Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar.
-- Durum noktaları: çevrimiçi host yeşil; cihaz açık ama servis portu kapalı veya sessizse turuncu; yanıt yoksa veya ad bulunamıyorsa kırmızı. Kapalı bir klasör, kaç hostunun çevrimiçi olduğunu gösterir.
+- Durum noktaları: çevrimiçi host yeşil; cihaz açık ama servis portu kapalı veya sessizse turuncu; yanıt yoksa veya ad bulunamıyorsa kırmızı; henüz denetlenmediyse gri. Host tıklayınca, klasör sağ tık menüsündeki **Durumu kontrol et** ile denetlenir; otomatik denetim Ayarlar > Genel bölümünden açılana kadar kapalıdır. Kapalı bir klasör, kaç hostunun çevrimiçi olduğunu gösterir.
 - Host ve klasör etiketleri; klasörün etiketi içindeki bütün hostlarda geçerlidir. Arama kutusunda `#etiket` ile bulunur.
 - Akıllı klasörler `ssh + #proxmox + 10.20.*` gibi bir kurala uyan hostları gösterir; `|` veya, `-` değil demektir.
 - Renkler: bir klasöre veya hosta sağ tıklayıp **Ad, renk, etiket, tür > Renk**'i seçin. Hostlar klasörünün rengini alır, sekmelerinde de görünür.
@@ -253,8 +254,31 @@ Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklü
 |---|---|
 | Kurulum (Türkçe ve İngilizce) | `RustRemote_<sürüm>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
+| Ubuntu 22.04 ve 24.04, beta | `RustRemote_<sürüm>_amd64.deb` |
 
-0.3.0'dan sonraki sürümden itibaren uygulama kendini günceller: durum çubuğundaki yeni sürüme tıklayın. Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
+0.3.0'dan itibaren uygulama Windows'ta kendini günceller: durum çubuğundaki yeni sürüme tıklayın. Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
+
+### Linux (beta)
+
+64 bit Intel veya AMD işlemcili Ubuntu 22.04 ve 24.04 içindir. `.deb` dosyasını indirin ve bulunduğu klasörde şunu çalıştırın:
+
+```bash
+sudo apt install ./RustRemote_<sürüm>_amd64.deb
+```
+
+Beta olmasının nedeni, şimdiye kadar yalnızca sanal ekranda denenmiş olması. Ubuntu 24.04'te SSH, SFTP, VNC ve RDP ile Linux deneme sunucularına bağlanıldı. Windows'a RDP, seri port ve gerçek masaüstü henüz denenmedi. Çalışmayan bir şey olursa `~/.local/share/org.rustremote.app/logs/app.log` dosyasıyla birlikte bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın.
+
+Windows'takinden farkları:
+
+- Uygulama kendini güncellemez. Yeni `.deb` dosyasını eskisinin üzerine kurun, kasa yerinde kalır.
+- RDP yalnızca gömülü görüntüleyiciyle çalışır: ses yoktur, Windows 7 ve Server 2012 gibi eski sistemlere bağlanmaz.
+- Windows Hello ve Dosya Gezgini'nde paylaşımlar yoktur.
+- iDRAC gibi kendinden imzalı sertifika kullanan web sayfaları sekmede açılmaz. Bunlar için ayrı Chrome penceresini seçin.
+- Seri port için yetki gerekir: `sudo usermod -aG dialout $USER`, ardından yeniden oturum açın.
+- Otomatik kilit açıksa kasa, siz bir web sekmesinde çalışırken kilitlenebilir.
+- Geçici TFTP sunucusu açılmaz, çünkü Linux onun portunu yöneticilere ayırır.
+
+Ubuntu 20.04'te çalışmaz.
 
 ### Windows uyarı gösterirse
 
@@ -269,6 +293,7 @@ Dosyayı yayımlananla karşılaştırmak için PowerShell'de `Get-FileHash <dos
 
 - **Kurulu sürüm:** `%APPDATA%\org.rustremote.app\rustremote.db`
 - **Microsoft Store sürümü:** `%LOCALAPPDATA%\Packages\OzdemirLabs.RustRemote_b2njq6qgeznrg\LocalState\rustremote.db`
+- **Linux:** `~/.local/share/org.rustremote.app/rustremote.db`
 - **Portable sürüm:** `rustremote.exe` yanındaki `data\` klasörü. Uygulama içinden güncelleme yalnızca `rustremote.exe` dosyasını değiştirir. Elle güncellerken bu klasörü yeni sürümün yanına kopyalayın.
 
 Her birinin kasası ayrıdır. Birinden diğerine geçmek için eskisinde şifreli yedek (`.rustbackup`) alın ve yenisinde geri yükleyin.

@@ -15,7 +15,8 @@
    ```
 
 3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installers and the portable package and creates a **draft** release. Only people with write access see a draft.
-4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
+4. Attach [the Ubuntu package](#the-ubuntu-package-beta). The workflow does not build it, but the release text names it.
+5. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
 
 The app installs updates by itself, so these things must stay as they are:
 
@@ -49,7 +50,7 @@ Install and open `target/release/bundle/deb/RustRemote_X.Y.Z_amd64.deb` on Ubunt
 
 `npm run build`, then `scripts\build-portable.ps1 -SkipBuild`, as described in the [README](../README.md#building-from-source).
 
-Publish the release on GitHub with the tag `X.Y.Z`, `setup.exe` and the portable zip. The workflow starts on the new tag, sees that the release exists and ends without building anything.
+Publish the release on GitHub with the tag `X.Y.Z`, `setup.exe`, the portable zip and the `.deb` file. The workflow starts on the new tag, sees that the release exists and ends without building anything.
 
 ## Code signing
 
