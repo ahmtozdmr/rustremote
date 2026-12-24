@@ -2,6 +2,58 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.0
+
+### Before you update
+- Save a backup first (Settings > Backup).
+- There is one installer now, the setup.exe in English and Turkish. The MSI files are gone. The setup file installs over the old version, removes an MSI installation by itself (Windows asks for the permission of an administrator once) and keeps the vault and the settings. It installs for the current user only; if several people use the computer, each of them installs it.
+- Going back to 0.2.5 works, but as soon as 0.2.5 saves the connection tree, serial hosts turn into Telnet hosts, and the choice of a management page and of the RDP sound is lost. When 0.2.5 saves its settings, the look, the questions before pasting and closing, and the time on every log line go back to their defaults.
+
+### What's new: look and tabs
+- Five looks under Settings > Theme and look: Classic, Plain, Neon, Cabin and Neon cabin, each with every colour theme. Your look stays Classic until you choose another; new installations start with Neon. All but Classic have a start page with your last hosts and the state of all hosts.
+- Two SSH terminals side by side or one above the other. Ctrl+Shift+E goes to the other one.
+- An SSH tab in its own window, for example on a second monitor. The connection and the running program go on.
+- Workspaces: save the open tabs under a name and open them together later, with split terminals and SFTP panels.
+- Tags for hosts and folders, and smart folders that show the hosts matching a rule such as `ssh + #proxmox`.
+- An SSH tab keeps its output when it is reconnected.
+- The neon sign at startup can be turned off, not only its sound.
+
+### What's new: connections and files
+- Serial ports: the console cable of a switch in a terminal tab, with BREAK, colours and the command vault.
+- SSH login with the keys of an agent (OpenSSH agent of Windows or Pageant). The status bar shows whether the key exchange is post-quantum.
+- SFTP: select several items, download whole folders, show your own computer or another server in a second pane, copy from server to server, and save in the editor with sudo.
+- The built-in RDP client plays the sound of the remote computer.
+- Management pages: right-click an SSH host to open its Proxmox, iDRAC/iLO, ESXi, Nutanix, FortiGate or Palo Alto page in a tab.
+- External tools: your own programs, such as WinBox or Wireshark, in the right-click menu of a host.
+- Proxmox import: nodes, virtual machines and containers. You see what is new or changed and pick what to take over.
+
+### What's new: working with many devices
+- A command on several hosts without opening tabs. You confirm the list first; the table puts equal outputs together.
+- Configuration backup of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, encrypted, with the changed lines. The backups can be searched and checked against simple rules.
+- Before and after a change: reads the state of a device twice and shows only the differences.
+- Device inventory with model, serial number, software version and uptime.
+- "Where is this device plugged in?" finds the switch, port and VLAN of an IP or MAC address. A panel beside the terminal lists ports and neighbours.
+- Ask a FortiGate, Palo Alto or Juniper SRX which rule applies to a connection, and capture packets on a FortiGate for Wireshark.
+- Pasting several lines asks first and can send them line by line, stopping at an error or a question of the device.
+- A countdown in the status bar for `commit confirmed` and similar commands, and a warning when a change on a device was not saved.
+- Live monitoring with ping, configurations from a template and an Excel or CSV table, a temporary TFTP server for one address, an IP calculator, and the maker of a selected MAC address.
+- 584 ready-made commands for 34 device types that only read, switched on or off by type. Command groups can be passed on as a file.
+- Session logs inside the app, with a search in all of them and, if you like, the time on every line.
+
+### What's new: teams
+- Team lists: a shared host list in a synced SharePoint library, a network folder or on an SFTP server, encrypted and signed. Administrators change it, others can propose changes. Passwords of devices can be shared with chosen members; the program does not show them to those members.
+
+### Security
+- Every automatic backup is opened again after it is written. One that does not open never replaces an older one.
+- Device configurations, inventories and templates are stored encrypted in the vault.
+- No independent audit has looked at the encryption of team lists. Read [how it works and its limits](https://github.com/ahmtozdmr/rustremote/blob/main/docs/team-list.md) before you put real passwords into one.
+
+### Good to know
+- The tools for network devices were tried with simulated devices, not yet with real ones of every maker. They show their commands before they send them. Try them on a test device first and please report what does not fit.
+- Configuration backup, and managing a team list or using its shared passwords, need a master password; they do not work in passwordless mode.
+- The Microsoft Store copy now looks for updates in the Store and installs them from inside the app. This works from the version after 0.3.0 on.
+- Team lists and the device configurations of their hosts are not part of a vault backup. After restoring one, join again with the invitation.
+
 ## 0.2.5
 
 ### Before you update
