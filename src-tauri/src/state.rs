@@ -135,6 +135,7 @@ pub struct AppState {
     team: AsyncMutex<()>,
     team_problems: Mutex<HashMap<Uuid, TeamProblem>>,
     monitors: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+    trace: Mutex<Option<tokio::task::AbortHandle>>,
     tftp: Mutex<Option<watch::Sender<Stop>>>,
 }
 
@@ -260,6 +261,17 @@ impl AppState {
         self.monitors
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Make this the running route trace; an earlier one is stopped.
+    pub fn set_trace(&self, new: Option<tokio::task::AbortHandle>) {
+        let mut running = self
+            .trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(old) = std::mem::replace(&mut *running, new) {
+            old.abort();
+        }
     }
 
     fn lock_tftp(&self) -> MutexGuard<'_, Option<watch::Sender<Stop>>> {

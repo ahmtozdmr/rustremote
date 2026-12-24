@@ -1,7 +1,7 @@
 //! Ping (ICMP echo) without administrator rights: through the helper library of
 //! Windows, on Linux through ping sockets, which most distributions allow.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 /// How long a host check waits; fits into the time that is left when it pings.
@@ -66,20 +66,46 @@ pub(crate) async fn ping(ip: IpAddr, packet: Packet, limit: Duration) -> Result<
 }
 
 #[cfg(windows)]
-fn windows_ping(
-    ip: std::net::Ipv4Addr,
+fn windows_ping(ip: Ipv4Addr, packet: Packet, limit: Duration) -> Result<Duration, Silence> {
+    use windows::Win32::NetworkManagement::IpHelper::{IP_PACKET_TOO_BIG, IP_SUCCESS};
+
+    let answer = windows_echo(ip, packet, 128, limit).map_err(|_| Silence::NoAnswer)?;
+    // A router's "host unreachable" is a reply too, with another status.
+    match answer.status {
+        IP_SUCCESS => Ok(answer.time),
+        IP_PACKET_TOO_BIG => Err(Silence::TooBig),
+        _ => Err(Silence::NoAnswer),
+    }
+}
+
+/// What Windows says about one echo request.
+#[cfg(windows)]
+struct WindowsAnswer {
+    /// `IP_SUCCESS`, another status of a reply, or the error without one.
+    status: u32,
+    /// Who sent the reply.
+    from: Option<Ipv4Addr>,
+    time: Duration,
+}
+
+/// Send one echo request that at most `hops` routers pass on. An error means
+/// that this computer cannot ping at all.
+#[cfg(windows)]
+fn windows_echo(
+    ip: Ipv4Addr,
     packet: Packet,
+    hops: u8,
     limit: Duration,
-) -> Result<Duration, Silence> {
+) -> std::io::Result<WindowsAnswer> {
     use windows::Win32::Foundation::GetLastError;
     use windows::Win32::NetworkManagement::IpHelper::{
         IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY, IP_FLAG_DF,
-        IP_OPTION_INFORMATION, IP_PACKET_TOO_BIG, IP_SUCCESS,
+        IP_OPTION_INFORMATION,
     };
 
     let data = vec![0u8; packet.size.min(MAX_SIZE).into()];
     let options = IP_OPTION_INFORMATION {
-        Ttl: 128,
+        Ttl: hops,
         Flags: if packet.dont_fragment {
             IP_FLAG_DF as u8
         } else {
@@ -96,7 +122,8 @@ fn windows_ping(
     // aligned for it and filled with zeros, which is a valid reply; the handle
     // is closed exactly once.
     unsafe {
-        let handle = IcmpCreateFile().map_err(|_| Silence::NoAnswer)?;
+        let handle = IcmpCreateFile()?;
+        let start = std::time::Instant::now();
         let replies = IcmpSendEcho(
             handle,
             u32::from_ne_bytes(ip.octets()),
@@ -109,61 +136,222 @@ fn windows_ping(
         );
         // Without a reply the reason is the last error, with the same numbers.
         let error = GetLastError().0;
+        let elapsed = start.elapsed();
         let _ = IcmpCloseHandle(handle);
-        let reply = buffer.as_ptr().cast::<ICMP_ECHO_REPLY>().read();
-        // A router's "host unreachable" is a reply too, with another status.
-        match if replies > 0 { reply.Status } else { error } {
-            IP_SUCCESS if replies > 0 => Ok(Duration::from_millis(reply.RoundTripTime.into())),
-            IP_PACKET_TOO_BIG => Err(Silence::TooBig),
-            _ => Err(Silence::NoAnswer),
+        if replies == 0 {
+            return Ok(WindowsAnswer {
+                status: error,
+                from: None,
+                time: elapsed,
+            });
         }
+        let reply = buffer.as_ptr().cast::<ICMP_ECHO_REPLY>().read();
+        Ok(WindowsAnswer {
+            status: reply.Status,
+            from: Some(reply.Address.to_ne_bytes().into()),
+            time: match reply.RoundTripTime {
+                // Windows may leave it out when a router answers.
+                0 => elapsed,
+                ms => Duration::from_millis(ms.into()),
+            },
+        })
     }
 }
 
-/// The kernel fills in identifier and checksum, and hands over only answers to
-/// this socket.
 #[cfg(target_os = "linux")]
-async fn linux_ping(ip: std::net::Ipv4Addr, packet: Packet) -> std::io::Result<Duration> {
-    use socket2::{Domain, Protocol, Socket, Type};
-    use std::os::fd::AsRawFd;
+const ECHO_REQUEST: u8 = 8;
+#[cfg(target_os = "linux")]
+const ECHO_REPLY: u8 = 0;
 
-    const ECHO_REQUEST: u8 = 8;
-    const ECHO_REPLY: u8 = 0;
-    const HEADER: usize = 8;
+/// A socket for echo requests. The kernel fills in identifier and checksum, and
+/// hands over only answers to this socket.
+#[cfg(target_os = "linux")]
+fn ping_socket() -> std::io::Result<socket2::Socket> {
+    use socket2::{Domain, Protocol, Socket, Type};
 
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::ICMPV4))?;
     socket.set_nonblocking(true)?;
+    Ok(socket)
+}
+
+#[cfg(target_os = "linux")]
+fn echo_request(packet: Packet) -> Vec<u8> {
+    const HEADER: usize = 8;
+    let mut data = vec![0u8; HEADER + usize::from(packet.size.min(MAX_SIZE))];
+    data[0] = ECHO_REQUEST;
+    data
+}
+
+/// Set an option of the IP layer to a number.
+#[cfg(target_os = "linux")]
+fn set_ip_option(
+    socket: &socket2::Socket,
+    option: libc::c_int,
+    value: libc::c_int,
+) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: the socket is open and `value` lives through the call, which
+    // gets its size.
+    let done = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::IPPROTO_IP,
+            option,
+            (&raw const value).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if done == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn linux_ping(ip: Ipv4Addr, packet: Packet) -> std::io::Result<Duration> {
+    let socket = ping_socket()?;
     if packet.dont_fragment {
-        let how: libc::c_int = libc::IP_PMTUDISC_DO;
-        // SAFETY: the socket is open and `how` lives through the call, which
-        // gets its size.
-        let done = unsafe {
-            libc::setsockopt(
-                socket.as_raw_fd(),
-                libc::IPPROTO_IP,
-                libc::IP_MTU_DISCOVER,
-                (&raw const how).cast(),
-                size_of::<libc::c_int>() as libc::socklen_t,
-            )
-        };
-        if done != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        set_ip_option(&socket, libc::IP_MTU_DISCOVER, libc::IP_PMTUDISC_DO)?;
     }
     let socket = tokio::net::UdpSocket::from_std(socket.into())?;
     socket.connect((ip, 0)).await?;
-    let mut data = vec![0u8; HEADER + usize::from(packet.size.min(MAX_SIZE))];
-    data[0] = ECHO_REQUEST;
     let start = tokio::time::Instant::now();
-    socket.send(&data).await?;
+    socket.send(&echo_request(packet)).await?;
+    wait_for_reply(&socket).await?;
+    Ok(start.elapsed())
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_for_reply(socket: &tokio::net::UdpSocket) -> std::io::Result<()> {
     loop {
         // The rest of a longer answer is dropped.
         let mut answer = [0u8; 128];
         let len = socket.recv(&mut answer).await?;
         if len > 0 && answer[0] == ECHO_REPLY {
-            return Ok(start.elapsed());
+            return Ok(());
         }
     }
+}
+
+/// Who answered an echo request that only some routers pass on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hop {
+    /// The router where the request ran out.
+    Router(Ipv4Addr, Duration),
+    /// The address itself.
+    Target(Duration),
+    /// There is no way on from here; without an address this computer says so.
+    Blocked(Option<Ipv4Addr>, Duration),
+    /// Nothing came.
+    Silent,
+}
+
+/// Send an echo request that at most `hops` routers pass on. An error means that
+/// this computer cannot ping at all.
+pub(crate) async fn probe(ip: Ipv4Addr, hops: u8, limit: Duration) -> std::io::Result<Hop> {
+    #[cfg(windows)]
+    return tokio::task::spawn_blocking(move || windows_probe(ip, hops, limit)).await?;
+    #[cfg(target_os = "linux")]
+    return linux_probe(ip, hops, limit).await;
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (ip, hops, limit);
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(windows)]
+fn windows_probe(ip: Ipv4Addr, hops: u8, limit: Duration) -> std::io::Result<Hop> {
+    use windows::Win32::NetworkManagement::IpHelper::{
+        IP_DEST_HOST_UNREACHABLE, IP_DEST_NET_UNREACHABLE, IP_DEST_PORT_UNREACHABLE,
+        IP_DEST_PROT_UNREACHABLE, IP_REQ_TIMED_OUT, IP_SUCCESS, IP_TTL_EXPIRED_TRANSIT,
+    };
+
+    let answer = windows_echo(ip, Packet::default(), hops, limit)?;
+    Ok(match (answer.status, answer.from) {
+        (IP_SUCCESS, _) => Hop::Target(answer.time),
+        (IP_TTL_EXPIRED_TRANSIT, Some(router)) => Hop::Router(router, answer.time),
+        (
+            IP_DEST_NET_UNREACHABLE
+            | IP_DEST_HOST_UNREACHABLE
+            | IP_DEST_PROT_UNREACHABLE
+            | IP_DEST_PORT_UNREACHABLE,
+            from,
+        ) => Hop::Blocked(from, answer.time),
+        // Without a reply only a time-out means silence; else nothing was sent.
+        (error, None) if error != IP_REQ_TIMED_OUT => Hop::Blocked(None, answer.time),
+        _ => Hop::Silent,
+    })
+}
+
+#[cfg(target_os = "linux")]
+async fn linux_probe(ip: Ipv4Addr, hops: u8, limit: Duration) -> std::io::Result<Hop> {
+    let no_way = |err: &std::io::Error| {
+        matches!(
+            err.raw_os_error(),
+            Some(libc::ENETUNREACH | libc::EHOSTUNREACH)
+        )
+    };
+    let socket = ping_socket()?;
+    set_ip_option(&socket, libc::IP_TTL, hops.into())?;
+    // The message of a router is kept with its address.
+    set_ip_option(&socket, libc::IP_RECVERR, 1)?;
+    let socket = tokio::net::UdpSocket::from_std(socket.into())?;
+    let start = tokio::time::Instant::now();
+    let sent = async {
+        socket.connect((ip, 0)).await?;
+        socket.send(&echo_request(Packet::default())).await
+    };
+    match sent.await {
+        Err(err) if no_way(&err) => return Ok(Hop::Blocked(None, start.elapsed())),
+        sent => sent?,
+    };
+    match tokio::time::timeout(limit, wait_for_reply(&socket)).await {
+        Err(_) => Ok(Hop::Silent),
+        Ok(Ok(())) => Ok(Hop::Target(start.elapsed())),
+        Ok(Err(_)) => Ok(router_message(&socket, start.elapsed())),
+    }
+}
+
+/// The ICMP error that ended the wait on this socket.
+#[cfg(target_os = "linux")]
+fn router_message(socket: &tokio::net::UdpSocket, time: Duration) -> Hop {
+    use std::os::fd::AsRawFd;
+
+    const UNREACHABLE: u8 = 3;
+    const TIME_EXCEEDED: u8 = 11;
+    let mut control = [0u64; 32];
+    // SAFETY: all fields are numbers or pointers, for which zeros are valid.
+    let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+    message.msg_control = control.as_mut_ptr().cast();
+    message.msg_controllen = size_of_val(&control) as _;
+    // SAFETY: `message` points to `control` with its size, both live through the
+    // block; the kernel writes whole headers, the macros stay inside of them, and
+    // an IP_RECVERR record is an error followed by the address of its sender.
+    unsafe {
+        let flags = libc::MSG_ERRQUEUE | libc::MSG_DONTWAIT;
+        if libc::recvmsg(socket.as_raw_fd(), &raw mut message, flags) < 0 {
+            return Hop::Silent;
+        }
+        let mut header = libc::CMSG_FIRSTHDR(&raw const message);
+        while !header.is_null() {
+            if (*header).cmsg_level == libc::IPPROTO_IP && (*header).cmsg_type == libc::IP_RECVERR {
+                let data = libc::CMSG_DATA(header).cast::<libc::sock_extended_err>();
+                let error = data.read_unaligned();
+                let sender = data.add(1).cast::<libc::sockaddr_in>().read_unaligned();
+                let router = Ipv4Addr::from(sender.sin_addr.s_addr.to_ne_bytes());
+                return match (error.ee_origin, error.ee_type) {
+                    (libc::SO_EE_ORIGIN_ICMP, TIME_EXCEEDED) => Hop::Router(router, time),
+                    (libc::SO_EE_ORIGIN_ICMP, UNREACHABLE) => Hop::Blocked(Some(router), time),
+                    (libc::SO_EE_ORIGIN_LOCAL, _) => Hop::Blocked(None, time),
+                    _ => Hop::Silent,
+                };
+            }
+            header = libc::CMSG_NXTHDR(&raw const message, header);
+        }
+    }
+    Hop::Silent
 }
 
 #[cfg(all(test, windows))]
@@ -174,6 +362,12 @@ mod tests {
     async fn this_computer_answers_ping() {
         assert!(answers_ping([127, 0, 0, 1].into()).await);
         assert!(!answers_ping([203, 0, 113, 77].into()).await);
+    }
+
+    #[tokio::test]
+    async fn this_computer_is_the_first_hop_to_itself() {
+        let hop = probe(Ipv4Addr::LOCALHOST, 1, CHECK_TIMEOUT).await;
+        assert!(matches!(hop, Ok(Hop::Target(_))), "{hop:?}");
     }
 
     #[tokio::test]

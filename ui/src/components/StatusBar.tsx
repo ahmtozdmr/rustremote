@@ -177,7 +177,7 @@ const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-
 function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
   const monitor = useMonitor();
   const server = useFileServer();
-  const { up, down, total } = sumUp(monitor?.rows ?? []);
+  const { up, down, total, paused } = sumUp(monitor?.rows ?? []);
   const button = "rounded px-1.5 leading-4 tabular-nums hover:brightness-125";
   return (
     <>
@@ -185,11 +185,11 @@ function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
         <button
           type="button"
           data-status-monitor
-          className={`${button} ${!monitor.running ? "bg-slate-800 text-slate-300" : down > 0 ? "bg-red-900 text-red-300" : "bg-sky-900/60 text-sky-200"}`}
+          className={`${button} ${!monitor.running || total === 0 ? "bg-slate-800 text-slate-300" : down > 0 ? "bg-red-900 text-red-300" : "bg-sky-900/60 text-sky-200"}`}
           title={t(monitor.running ? "monitor.status_bar_hint" : "monitor.status_bar_ended")}
           onClick={() => onNetTool("monitor")}
         >
-          {t("monitor.status_bar", { up, n: total })}
+          {total === 0 && paused > 0 ? t("monitor.status_bar_paused") : t("monitor.status_bar", { up, n: total })}
         </button>
       )}
       {server && server.state !== "closed" && (

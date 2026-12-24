@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, pingSize, reportText, rowState, STRIP_LENGTH, sumUp, USUAL_PACKET, type MonitorRow } from "../src/monitor.ts";
+import { addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, pauseRow, pingSize, reportText, resumeRow, rowState, STRIP_LENGTH, sumUp, USUAL_PACKET, type MonitorRow } from "../src/monitor.ts";
 
 const target = (name: string, host = "10.0.0.1") => ({ id: name, name, protocol: "ssh" as const, host, port: null });
 type Answer = number | null | "refused";
@@ -52,7 +52,7 @@ test("everything gone is only said when something answered before", () => {
   assert.equal(allGone([gone, gone, never]), true);
   assert.equal(allGone([never, never, never]), false);
   assert.equal(allGone([gone, gone]), false);
-  assert.deepEqual(sumUp([gone, newRow(target("c"))]), { total: 2, up: 0, down: 1 });
+  assert.deepEqual(sumUp([gone, newRow(target("c"))]), { total: 2, up: 0, down: 1, paused: 0 });
 });
 
 test("the log holds both ends of an outage, the newest first", () => {
@@ -102,4 +102,36 @@ test("the report names an unusual packet", () => {
   const report = (packet: typeof USUAL_PACKET) => reportText([row], 0, 1000, 1, packet, t, "tr");
   assert.doesNotMatch(report(USUAL_PACKET), /report_packet/);
   assert.match(report({ size: 1472, dontFragment: true }), /\nreport_packet_df 1472\n/);
+});
+
+test("a pause is neither an outage nor a loss, and leaves the sum", () => {
+  const up = play(newRow(target("a")), [5, 5]).row;
+  const paused = pauseRow(up, 2000);
+  assert.equal(rowState(paused), "paused");
+  assert.deepEqual(sumUp([paused, up]), { total: 1, up: 1, down: 0, paused: 1 });
+  const again = resumeRow(paused);
+  assert.equal(rowState(again), "waiting");
+  const { row, changes } = play(again, [5], 60000);
+  assert.deepEqual([changes, row.asked, row.lost, row.outages], [[], 3, 0, []]);
+});
+
+test("a host paused while it was gone did not come back", () => {
+  const paused = pauseRow(play(newRow(target("a")), [5, null, null, null]).row, 9000);
+  assert.deepEqual(paused.outages, [{ from: 1000, to: 9000, cut: true }]);
+  assert.deepEqual(eventLog([paused]).map((entry) => entry.kind), ["cut", "down"]);
+  assert.equal(downTime(paused, 99000), 8000);
+  const text = reportText([paused], 0, 99000, 1, USUAL_PACKET, t, "tr");
+  assert.match(text, /report_paused a/);
+  assert.match(text, /report_cut/);
+  // Two lost pings after the pause are no outage yet, whatever was before it.
+  assert.deepEqual(play(resumeRow(paused), [null, null], 20000).changes, []);
+  const back = play(resumeRow(paused), [5], 20000);
+  assert.deepEqual([back.changes, back.row.outages.length], [[], 1]);
+});
+
+test("hosts in pause do not decide whether everything is gone", () => {
+  const gone = ["a", "b", "c"].map((name) => play(newRow(target(name)), [5, null, null, null]).row);
+  const paused = pauseRow(play(newRow(target("d")), [5]).row, 0);
+  assert.equal(allGone([...gone, paused]), true);
+  assert.equal(allGone(gone.map((row) => pauseRow(row, 0))), false);
 });

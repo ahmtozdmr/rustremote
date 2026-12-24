@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { api, errorText, type MonitorPacket, type MonitorSample } from "./api";
 import { t } from "./i18n";
-import { addSample, durationText, newRow, USUAL_PACKET, type MonitorRow, type MonitorTarget } from "./monitor";
+import { addSample, durationText, newRow, pauseRow, resumeRow, USUAL_PACKET, type MonitorRow, type MonitorTarget } from "./monitor";
 
 export interface Monitor {
   rows: MonitorRow[];
@@ -115,8 +115,8 @@ function tell(change: "up" | "down", row: MonitorRow) {
 
 function receive(sample: MonitorSample) {
   const row = rows.get(sample.id);
-  // A late answer after stopping, or of a host that was taken out.
-  if (!monitor?.running || !row) return;
+  // A late answer after stopping, or of a host that was paused or taken out.
+  if (!monitor?.running || !row || row.paused) return;
   const { row: next, change } = addSample(row, sample);
   rows.set(sample.id, next);
   // A host that was silent from the start did not "go down".
@@ -124,36 +124,65 @@ function receive(sample: MonitorSample) {
   if (!drawTimer) drawTimer = window.setTimeout(draw, DRAW_MS);
 }
 
-async function ask(targets: MonitorTarget[]) {
+/** `resumed`: they were in the list before, and pause again if it fails. */
+async function ask(targets: MonitorTarget[], resumed = false) {
+  if (targets.length === 0) return;
   const turn = packetTurn;
   try {
     const hosts = targets.map(({ id, protocol, host, port }) => ({ id, protocol, host, port }));
     await api.monitorStart(hosts, everySecs, packet, (sample) => turn === packetTurn && receive(sample));
     if (monitor) set({ ...monitor, error: null });
   } catch (err) {
-    const rest = new Set(targets.filter((target) => rows.get(target.id)?.asked === 0).map((target) => target.id));
+    if (resumed) for (const { id } of targets) if (rows.has(id)) rows.set(id, pauseRow(rows.get(id)!, Date.now()));
+    const rest = new Set(resumed ? [] : targets.filter((target) => rows.get(target.id)?.asked === 0).map((target) => target.id));
     rows = new Map([...rows].filter(([id]) => !rest.has(id)));
     if (monitor) set({ ...monitor, rows: [...rows.values()], running: monitor.running && rows.size > 0, error: errorText(err) });
   }
 }
 
-/** Watch these hosts, together with those that are watched already. */
+const active = () => [...rows.values()].filter((row) => !row.paused).map((row) => row.target);
+
+/** Watch these hosts, together with those that are watched already. One in pause goes on. */
 export function startMonitor(targets: MonitorTarget[]) {
+  // An ended list that starts again keeps its pauses.
+  const paused = new Set(monitor?.running ? [] : monitor?.rows.filter((row) => row.paused).map((row) => row.target.id));
   if (!monitor?.running) {
     rows = new Map();
     monitor = { rows: [], running: true, everySecs, packet, startedAt: Date.now(), stoppedAt: null, error: null };
   }
   const added = targets.filter((target) => !rows.has(target.id));
-  for (const target of added) rows.set(target.id, newRow(target));
+  for (const target of added) rows.set(target.id, { ...newRow(target), paused: paused.has(target.id) });
+  const again = targets.filter((target) => !added.includes(target)).map((target) => target.id);
   draw();
-  if (added.length > 0) void ask(added);
+  void ask(added.filter((target) => !paused.has(target.id)));
+  resumeMonitor(again);
+}
+
+/** Leave these hosts in the list without asking them. */
+export function pauseMonitor(ids: string[]) {
+  if (!monitor?.running) return;
+  const now = Date.now();
+  const hosts = ids.filter((id) => rows.get(id)?.paused === false);
+  for (const id of hosts) rows.set(id, pauseRow(rows.get(id)!, now));
+  if (hosts.length === 0) return;
+  void api.monitorStop(hosts).catch(() => undefined);
+  draw();
+}
+
+export function resumeMonitor(ids: string[]) {
+  if (!monitor?.running) return;
+  const hosts = ids.flatMap((id) => rows.get(id) ?? []).filter((row) => row.paused);
+  for (const row of hosts) rows.set(row.target.id, resumeRow(row));
+  if (hosts.length === 0) return;
+  draw();
+  void ask(hosts.map((row) => row.target), true);
 }
 
 export function setMonitorPace(secs: number) {
   everySecs = secs;
   if (!monitor) return;
   set({ ...monitor, everySecs: secs });
-  if (monitor.running) void ask([...rows.values()].map((row) => row.target));
+  if (monitor.running) void ask(active());
 }
 
 /** Ping with another packet. The figures start again: those of two sizes do not add up. */
@@ -161,10 +190,9 @@ export function setMonitorPacket(next: MonitorPacket) {
   if (!monitor?.running) return;
   packet = next;
   packetTurn++;
-  const targets = [...rows.values()].map((row) => row.target);
-  rows = new Map(targets.map((target) => [target.id, newRow(target)]));
+  rows = new Map([...rows].map(([id, row]) => [id, { ...newRow(row.target), paused: row.paused }]));
   set({ ...monitor, packet, rows: [...rows.values()], startedAt: Date.now() });
-  void ask(targets);
+  void ask(active());
 }
 
 /** Start an ended monitoring again, with the same hosts and packet. */

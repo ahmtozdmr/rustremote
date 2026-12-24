@@ -92,6 +92,15 @@ export interface MonitorSample {
   tooBig: boolean;
 }
 
+/** News of a route trace. */
+export type TraceNews =
+  | { kind: "address"; host: string; address: string }
+  /** `hop` counts from 1, `question` from 0; `last`: the way ends here. */
+  | { kind: "answer"; hop: number; question: number; from: string | null; ms: number | null; last: boolean }
+  | { kind: "name"; address: string; name: string }
+  | { kind: "end"; how: "reached" | "blocked" | "lost" }
+  | { kind: "failed"; why: "no_name" | "only_ipv6" | "cannot_ping" };
+
 /** What a ping of the live monitoring carries. */
 export interface MonitorPacket {
   /** Bytes of data, without the 28 of the headers. */
@@ -1561,6 +1570,13 @@ export const api = {
   },
   /** Null = all. */
   monitorStop: (ids: string[] | null) => invoke<void>("monitor_stop", { ids }),
+  /** Trace the way to a host; a new trace ends the one before. */
+  traceStart: (protocol: Protocol, host: string, onNews: (news: TraceNews) => void) => {
+    const channel = new Channel<TraceNews>();
+    channel.onmessage = onNews;
+    return invoke<void>("trace_start", { protocol, host, onNews: channel });
+  },
+  traceStop: () => invoke<void>("trace_stop"),
   tftpFolder: (folder: string) => invoke<SharedFolder>("tftp_folder", { folder }),
   tftpStart: (folder: string, device: string, minutes: number, onEvent: (event: TftpEvent) => void) => {
     const channel = new Channel<TftpEvent>();
@@ -1572,7 +1588,6 @@ export const api = {
   toolSave: (tool: ExternalTool) => invoke<ExternalTool[]>("tool_save", { tool }),
   toolDelete: (id: string) => invoke<ExternalTool[]>("tool_delete", { id }),
   toolRun: (id: string, target: Target) => invoke<void>("tool_run", { id, target }),
-  toolTracert: (target: Target) => invoke<void>("tool_tracert", { target }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
   /** Write a UI error to the app log. */

@@ -39,6 +39,7 @@ pub mod team_spare;
 pub mod terminal;
 pub mod tftp;
 pub mod tool;
+pub mod trace;
 pub mod tree;
 pub mod update;
 pub mod vault;
