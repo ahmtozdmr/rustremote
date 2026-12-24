@@ -134,6 +134,10 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Broadcast: send a command or your typing to several SSH tabs. Tabs can be left out one by one, in the Tools panel or the tab menu; the tabs it goes to are marked.
 - A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
 - Configuration backup of network devices: read the configuration of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, one of them or a whole folder. One reading command per vendor is sent and shown before the start; no setting of the device is changed. Configurations are stored encrypted, a new version is added only when something changed (10 per device at most), and the changed lines are shown with their section. Needs a master password.
+- Search and audit in the backed up configurations, without connecting to any device: "VLAN 120" also finds ranges such as `100 to 130`. The audit checks simple rules (a line must be there, or must not be there): Telnet, web management without encryption, the SNMP names `public` and `private`, NTP, syslog, and rules of your own. Every result shows the date of the backup it was read from.
+- Before and after a change: reads the interfaces, neighbours, BGP and OSPF state, and the route and MAC counts of a device or folder, reads them again after the change, and shows only the differences. Lines the program does not know are shown as the device wrote them. The last 20 changes are kept, encrypted.
+- Device inventory: model, serial number, software version and uptime in one list, for stacks and clusters with every unit. Finds devices older than a given version, saves as CSV.
+- Ports and neighbours: "Where is this device plugged in?" finds the switch, port and VLAN of an IP or MAC address from the tables of your switches, and a panel beside the SSH terminal lists the ports of a device with their neighbours, errors and descriptions. Huawei, Juniper, Cisco IOS and NX-OS, Arista, HPE Comware, Aruba, FortiGate and Palo Alto. Only reading commands are sent and they are shown before the start; what was read stays in memory only. Not yet tried on real devices of every maker.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 584 ready-made commands that only read, for 34 device types in three categories: network and firewall (Huawei, Juniper, Cisco, FortiGate, Palo Alto, HPE, Aruba, Arista, Extreme, MikroTik and others), systems (Proxmox/Ceph, Docker, Kubernetes, Linux, Windows Server, ESXi, Nutanix, iDRAC) and databases (PostgreSQL, MySQL/MariaDB, SQL Server, Redis, MongoDB). Settings > Command vault switches each type or a whole category on or off. Search for a command of one maker, such as `show ip arp`, to see it for the others.
 - When a terminal asks for a password (`sudo`, `su`), a button types the stored password of the host. It does not show in the terminal or the session log.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
@@ -148,7 +152,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <summary><b>Vault and backup</b></summary>
 
 - One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords and the newest configuration of each device. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, your audit rules and the newest configuration of each device. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
 
@@ -174,7 +178,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 
 - **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)). The one exception is a team list, if you found one: it holds hosts and, if its administrators enter them, shared passwords for devices, never your own. It is encrypted and signed before it is written, and shared passwords are encrypted again for the people who may use them ([design and limits](docs/team-list.md)).
 - **Encrypted with AES-256-GCM.** Every password has its own random nonce and is bound to its entry, so changed or swapped data is refused. The key is derived from your master password with Argon2id (64 MiB memory, 3 passes, 4 lanes, random salt). The master password itself is never stored.
-- **Encrypted as a whole:** the device password list with its addresses and users, the command vault, the external tools, and device configurations.
+- **Encrypted as a whole:** the device password list with its addresses and users, the command vault, the external tools, device configurations, your audit rules, and what was read from devices for the inventory and before or after a change.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.
 - **Forgotten master password:** nobody can recover it, us included. The optional recovery code has 120 random bits, is shown once and is not stored.
 - **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. Deleted passwords are overwritten in the file.
@@ -204,7 +208,7 @@ See also the [privacy policy](PRIVACY.md).
 ### Files that leave the vault
 
 - `.rustbackup` files are encrypted with a password of their own, also with Argon2id and AES-256-GCM.
-- CSV exports with passwords, device configurations you save to a file and SSH session logs are plain text. Session logs hold the output of the server and are off by default.
+- CSV exports with passwords, device configurations, audit results and inventories you save to a file and SSH session logs are plain text. Session logs hold the output of the server and are off by default.
 - Web tabs keep cookies in browser profiles in the data folder. Files copied out of an embedded RDP session pass through the `%TEMP%` folder and are deleted when the session ends.
 - The app log leaves out passwords and clipboard contents. It can contain host names and addresses, so look through it before you share it.
 
@@ -276,6 +280,8 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Only terminals can be shown side by side, two at a time, and only SSH tabs can move to a window of their own.
 - A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
 - For a configuration backup the user must be allowed to read the whole configuration; the `enable` password of Cisco is not entered. FortiGate writes encrypted passwords differently on every read, so a change of nothing but a password is not shown as a difference. Vault backups (`.rustbackup`) hold only the newest complete configuration of each device.
+- Search and audit see the state of the last backup, not of the device now. Devices often do not write default settings, so "passed" only means that the lines match the rule; it is no proof of security.
+- Before/after and inventory read the answers of Huawei, Juniper, Cisco, FortiGate and Palo Alto. The formats differ between models and versions: what is not recognised is shown as the device wrote it and compared line by line. The readings are not part of vault backups (`.rustbackup`).
 
 ## Under the hood
 

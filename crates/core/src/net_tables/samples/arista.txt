@@ -1,0 +1,52 @@
+### show interfaces status
+Port       Name           Status       Vlan     Duplex Speed  Type            Flags Encapsulation
+Et1        kat 5          connected    10       full   10G    10GBASE-SR
+Et2                       notconnect   1        auto   auto   Not Present
+Et49/1     omurga         connected    in Po1   full   100G   100GBASE-CR4
+Ma1                       connected    routed   a-full a-1G   10/100/1000
+Po1                       connected    trunk    full   100G   N/A
+### show interfaces description
+Interface                      Status         Protocol           Description
+Et1                            up             up                 kat 5 sag
+Et2                            admin down     down               bos
+### show interfaces counters errors
+Port                  FCS  Align  Symbol  Rx     Runts   Giants  Tx
+Et1                     0      0       3   3         0        0   0
+### show lldp neighbors detail
+Interface Ethernet1 detected 0 LLDP neighbors:
+
+Interface Ethernet49/1 detected 1 LLDP neighbors:
+
+  Neighbor 00e0.fc00.0001/"Ethernet6/25", age 8 seconds
+  Discovered 5 days, 2:59:58 ago; Last changed 5 days, 2:58:37 ago
+  - Chassis ID type: MAC address (4)
+    Chassis ID     : 00e0.fc00.0001
+  - Port ID type: Interface name(5)
+    Port ID     : "Ethernet6/25"
+  - Time To Live: 120 seconds
+  - System Name: "sw-omurga.ornek.local"
+  - System Description: "Arista Networks EOS version 4.10.1"
+  - System Capabilities : Bridge, Router
+    Enabled Capabilities: Bridge
+  - Management Address Subtype: IPv4
+    Management Address        : 10.0.0.1
+### show mac address-table
+          Mac Address Table
+------------------------------------------------------------------
+
+Vlan    Mac Address       Type        Ports      Moves   Last Move
+----    -----------       ----        -----      -----   ---------
+  10    0011.2233.4455    DYNAMIC     Et1        1       0:02:11 ago
+  10    00e0.fc00.0001    DYNAMIC     Po1        1       5 days, 2:00:00 ago
+Total Mac Addresses for this criterion: 2
+
+          Multicast Mac Address Table
+------------------------------------------------------------------
+
+Vlan    Mac Address       Type        Ports
+----    -----------       ----        -----
+Total Mac Addresses for this criterion: 0
+### show ip arp vrf all
+VRF: default
+Address         Age (sec)  Hardware Addr   Interface
+10.0.10.17        0:01:11  0011.2233.4455  Vlan10, Ethernet1

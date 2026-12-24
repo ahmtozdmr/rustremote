@@ -4,6 +4,8 @@
 //! so nothing but the one reading command of that kind can be sent. The text
 //! goes into the vault and not to the UI, which asks for one when it shows it.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rustremote_core::device_config::{diff_configs, ConfigDiff, ConfigKind, ConfigState};
@@ -32,11 +34,25 @@ const ANSWER_LINES: usize = 8;
 /// A device the person has confirmed.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ConfirmedDevice {
-    id: String,
-    host: String,
+    pub(super) id: String,
+    pub(super) host: String,
     port: u16,
     username: String,
-    kind: ConfigKind,
+    pub(super) kind: ConfigKind,
+}
+
+impl ConfirmedDevice {
+    /// The device as a host of a run that types `command`.
+    pub(super) fn with(&self, command: String) -> ConfirmedHost {
+        ConfirmedHost {
+            id: self.id.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            username: self.username.clone(),
+            command,
+            mode: ModeDto::Shell,
+        }
+    }
 }
 
 /// What came of one device.
@@ -79,7 +95,16 @@ pub enum ConfigBackupEvent {
     },
 }
 
-fn first_lines(text: &str) -> String {
+/// To find a device again when its host is finished.
+pub(super) fn by_id(devices: Vec<ConfirmedDevice>) -> Arc<HashMap<String, ConfirmedDevice>> {
+    let pairs = devices
+        .into_iter()
+        .map(|device| (device.id.clone(), device));
+    Arc::new(pairs.collect())
+}
+
+/// The beginning of an answer, to see what the device said.
+pub(super) fn first_lines(text: &str) -> String {
     let lines: Vec<&str> = text.lines().take(ANSWER_LINES).collect();
     lines.join("\n").chars().take(600).collect()
 }
@@ -188,38 +213,19 @@ pub async fn config_backup_start(
     .await?;
     let hosts = devices
         .iter()
-        .map(|device| ConfirmedHost {
-            id: device.id.clone(),
-            host: device.host.clone(),
-            port: device.port,
-            username: device.username.clone(),
-            command: device.kind.command().to_owned(),
-            mode: ModeDto::Shell,
-        })
+        .map(|device| device.with(device.kind.command().to_owned()))
         .collect();
     tracing::info!("backing up the configuration of {} devices", devices.len());
-    let kinds: std::collections::HashMap<String, ConfigKind> = devices
-        .into_iter()
-        .map(|device| (device.id, device.kind))
-        .collect();
-    let kinds = std::sync::Arc::new(kinds);
+    let devices = by_id(devices);
     let starts = on_event.clone();
     let started = move |id| starts.send(ConfigBackupEvent::Started { id }).is_ok();
     let for_results = app.clone();
     let finished = move |host: ConfirmedHost, result: HostResult| {
-        let (app, on_event, kinds) = (for_results.clone(), on_event.clone(), kinds.clone());
+        let (app, on_event) = (for_results.clone(), on_event.clone());
+        let device = devices.get(&host.id).cloned();
         async move {
-            let Some(kind) = kinds.get(&host.id).copied() else {
-                return;
-            };
-            let id = host.id.clone();
-            let device = ConfirmedDevice {
-                id: host.id,
-                host: host.host,
-                port: host.port,
-                username: host.username,
-                kind,
-            };
+            let Some(device) = device else { return };
+            let id = device.id.clone();
             let result = Box::new(report(device, result, &app.state::<AppState>()).await);
             let _ = on_event.send(ConfigBackupEvent::Finished { id, result });
         }
@@ -233,7 +239,7 @@ pub async fn config_backup_list(state: State<'_, AppState>) -> AppResult<Vec<Con
     with_vault(state.vault_slot(), |vault| Ok(vault.device_configs()?)).await
 }
 
-fn text_of(vault: &Vault, id: Uuid) -> AppResult<zeroize::Zeroizing<String>> {
+pub(super) fn text_of(vault: &Vault, id: Uuid) -> AppResult<zeroize::Zeroizing<String>> {
     vault
         .device_config_text(id)?
         .ok_or_else(|| AppError::Invalid("this configuration was deleted".into()))

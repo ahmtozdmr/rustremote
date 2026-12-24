@@ -1,0 +1,55 @@
+### show interfaces terse | no-more
+Interface               Admin Link Proto    Local                 Remote
+ge-0/0/0                up    up
+ge-0/0/0.0              up    up   eth-switch
+ge-0/0/1                up    down
+ge-0/0/1.0              up    down eth-switch
+ge-0/0/2                down  down
+ge-0/0/22               up    up
+ge-0/0/22.0             up    up   aenet    --> ae0.0
+ae0                     up    up
+ae0.0                   up    up   eth-switch
+bme0                    up    up
+irb                     up    up
+irb.10                  up    up   inet     10.0.10.2/24
+                                   multiservice
+{master:0}
+### show interfaces descriptions | no-more
+Interface       Admin Link Description
+ge-0/0/0        up    up   kat 2 yazici
+ge-0/0/22       up    up   omurga  2
+### show interfaces extensive | match "Physical interface|Speed|errors" | no-more
+Physical interface: ge-0/0/0, Enabled, Physical link is Up
+  Link-level type: Ethernet, MTU: 1514, LAN-PHY mode, Speed: 1000mbps, BPDU Error: None, Loop Detect PDU Error: None,
+  Input errors:
+    Errors: 12, Drops: 0, Framing errors: 12, Runts: 0, Bucket drops: 0, Policed discards: 0, L3 incompletes: 0, L2 channel errors: 0,
+  Output errors:
+    Carrier transitions: 9, Errors: 0, Drops: 0, Collisions: 0, Aged packets: 0, FIFO errors: 0, HS link CRC errors: 0,
+    CRC/Align errors                        12                0
+Physical interface: ge-0/0/1, Enabled, Physical link is Down
+  Link-level type: Ethernet, MTU: 1514, LAN-PHY mode, Speed: Auto, BPDU Error: None,
+  Input errors:
+    Errors: 0, Drops: 0, Framing errors: 0, Runts: 0,
+### show lldp neighbors | no-more
+Local Interface    Parent Interface    Chassis Id          Port info          System Name
+ge-0/0/22          ae0                 00:e0:fc:00:00:01   to kat2 sw         sw-omurga
+ge-0/0/0           -                   3c:52:82:11:22:33                      NPI112233
+### show ethernet-switching table | no-more
+
+MAC flags (S - static MAC, D - dynamic MAC, L - locally learned, P - Persistent static
+           SE - statistics enabled, NM - non configured MAC, R - remote PE MAC, O - ovsdb MAC)
+
+
+Ethernet switching table : 3 entries, 3 learned
+Routing instance : default-switch
+   Vlan                MAC                 MAC      Age    Logical                NH        RTR
+   name                address             flags           interface              Index     ID
+   v10                 00:e0:fc:00:00:01   D             -   ae0.0                  0         0
+   v10                 3c:52:82:11:22:33   D             -   ge-0/0/0.0             0         0
+  lan20             *                 Flood          - All-members
+  lan20             3c:52:82:11:22:44 Learn          0 ge-0/0/1.0
+  lan20             3c:52:82:11:22:55 Static         - Router
+### show arp no-resolve | no-more
+MAC Address       Address         Interface         Flags
+00:e0:fc:00:00:01 10.0.10.1       irb.10 [ae0.0]            none
+Total entries: 1

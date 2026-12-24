@@ -457,6 +457,7 @@ pub(crate) fn restore_backup(
     super::command::restore(vault, &payload.commands)?;
     super::smart_folder::restore(vault, &payload.smart_folders)?;
     super::tool::restore(vault, &payload.external_tools)?;
+    super::config_audit::restore(vault, &payload.audit_rules)?;
     let mut restored = payload.tree.clone();
     let mut own_logins = Vec::new();
     let to_hosts = plan == BackupDefaults::Folder && !defaults_fit_a_folder(payload)?;

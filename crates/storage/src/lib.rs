@@ -6,6 +6,7 @@
 
 pub mod backup;
 pub mod device_configs;
+pub mod device_readings;
 pub mod error;
 pub mod migrations;
 mod stored;

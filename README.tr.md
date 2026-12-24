@@ -134,6 +134,10 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme. Sekmeler Araçlar panelinden veya sekme menüsünden tek tek dışarıda bırakılabilir; komutun gittiği sekmeler işaretlidir.
 - Sekme açmadan birden çok hostta komut: hostları seçim, klasör, akıllı klasör veya kuralla belirleyin, adres, kullanıcı ve komut listesine bakıp onaylayın. Onaydan önce hiçbir hosta bağlanılmaz. Riskli komutta host sayısı yazılır ve önce tek hostta denenebilir. Tablo her hostun sonucunu gösterir, aynı çıktıları birleştirir ve CSV olarak kaydedilebilir.
 - Ağ cihazlarının yapılandırma yedeği: Huawei, Juniper, Cisco, FortiGate ve Palo Alto cihazlarının yapılandırmasını tek seçimle veya bütün bir klasör için okuyun. Her marka için tek bir okuma komutu gönderilir ve bu komut başlamadan önce gösterilir; cihazda hiçbir ayar değişmez. Yapılandırmalar şifreli saklanır, yalnızca değişiklik olunca yeni sürüm eklenir (cihaz başına en çok 10) ve değişen satırlar bölümleriyle birlikte gösterilir. Ana şifre gerektirir.
+- Yedeklenen yapılandırmalarda arama ve denetim, hiçbir cihaza bağlanmadan: "VLAN 120" araması `100 to 130` gibi aralıkları da bulur. Denetim basit kurallara bakar (satır bulunmalı veya bulunmamalı): Telnet, şifresiz web yönetimi, SNMP'de `public` ve `private` adları, NTP, syslog ve kendi kurallarınız. Her sonuçta hangi tarihli yedeğe bakıldığı yazar.
+- Değişiklik öncesi ve sonrası: bir cihazın veya klasörün arayüzlerini, komşularını, BGP ve OSPF durumunu, rota ve MAC sayılarını okur, değişiklikten sonra yeniden okur ve yalnızca farkları gösterir. Programın tanımadığı satırlar cihazın yazdığı gibi görünür. Son 20 değişiklik şifreli saklanır.
+- Cihaz envanteri: model, seri numarası, yazılım sürümü ve çalışma süresi tek listede, yığın ve kümelerde her ünite için. Verilen sürümden eski cihazları bulur, CSV olarak kaydeder.
+- Portlar ve komşular: "Bu cihaz nereye takılı?" bir IP veya MAC adresinin takılı olduğu switch, port ve VLAN bilgisini switchlerinizin tablolarından bulur; SSH terminalinin yanındaki panel cihazın portlarını komşuları, hataları ve açıklamalarıyla listeler. Huawei, Juniper, Cisco IOS ve NX-OS, Arista, HPE Comware, Aruba, FortiGate ve Palo Alto. Yalnızca okuma komutları gönderilir ve bunlar başlamadan önce gösterilir; okunanlar yalnızca bellekte durur. Henüz her markanın gerçek cihazında denenmedi.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir, silinebilir ve dosya olarak başkasına verilebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Üç kategoride 34 cihaz türü için yalnızca bilgi okuyan 584 hazır komut: ağ ve güvenlik duvarı (Huawei, Juniper, Cisco, FortiGate, Palo Alto, HPE, Aruba, Arista, Extreme, MikroTik ve diğerleri), sistem (Proxmox/Ceph, Docker, Kubernetes, Linux, Windows Server, ESXi, Nutanix, iDRAC) ve veritabanı (PostgreSQL, MySQL/MariaDB, SQL Server, Redis, MongoDB). Her tür veya bütün bir kategori Ayarlar > Komut kasası bölümünden açılıp kapatılır. Bir üreticinin komutunu aramaya yazınca, örneğin `show ip arp`, diğerlerindeki karşılığı da görünür.
 - Terminal şifre sorunca (`sudo`, `su`) bir düğme hostun kayıtlı şifresini yazar. Şifre terminalde ve oturum kaydında görünmez.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
@@ -148,7 +152,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 <summary><b>Kasa ve yedekleme</b></summary>
 
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri ve her cihazın en yeni yapılandırması da yedeğe girer. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, denetim kurallarınız ve her cihazın en yeni yapılandırması da yedeğe girer. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 
@@ -174,7 +178,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 - **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)). Tek istisna, oluşturursanız, ekip listesidir: içinde hostlar ve yöneticileri yazarsa cihazların ortak şifreleri vardır, sizin şifreleriniz hiçbir zaman yoktur. Liste yazılmadan önce şifrelenip imzalanır, ortak şifreler ayrıca yalnızca onları kullanabilecek kişiler için şifrelenir ([tasarım ve sınırlar](docs/team-list.md)).
 - **AES-256-GCM ile şifreli.** Her şifrenin kendi rastgele nonce değeri vardır ve şifre kendi kaydına bağlıdır; değiştirilen veya yeri değiştirilen veri reddedilir. Anahtar, ana şifrenizden Argon2id ile türetilir (64 MiB bellek, 3 geçiş, 4 hat, rastgele salt). Ana şifrenin kendisi hiçbir yere yazılmaz.
-- **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası, harici araçlar ve cihaz yapılandırmaları.
+- **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası, harici araçlar, cihaz yapılandırmaları, denetim kurallarınız ve envanter ile değişiklik öncesi/sonrası için cihazlardan okunanlar.
 - **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar ve SSH anahtar parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.
 - **Unutulan ana şifreyi** biz dahil kimse geri getiremez. İsteğe bağlı kurtarma kodu 120 rastgele bitten oluşur, bir kez gösterilir ve saklanmaz.
 - **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Silinen şifrelerin dosyadaki yeri ezilir.
@@ -204,7 +208,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 ### Kasanın dışına çıkan dosyalar
 
 - `.rustbackup` dosyaları kendi parolasıyla, yine Argon2id ve AES-256-GCM kullanılarak şifrelenir.
-- Şifreli değil, düz metin olanlar: şifreleri içeren CSV dışa aktarımları, dosyaya kaydettiğiniz cihaz yapılandırmaları ve SSH oturum kayıtları. Oturum kaydı sunucunun çıktısını içerir ve varsayılan olarak kapalıdır.
+- Şifreli değil, düz metin olanlar: şifreleri içeren CSV dışa aktarımları, dosyaya kaydettiğiniz cihaz yapılandırmaları, denetim sonuçları ve envanterler ile SSH oturum kayıtları. Oturum kaydı sunucunun çıktısını içerir ve varsayılan olarak kapalıdır.
 - Web sekmeleri çerezleri veri klasöründeki tarayıcı profillerinde tutar. Gömülü RDP oturumundan kopyalanan dosyalar `%TEMP%` klasöründen geçer ve oturum bitince silinir.
 - Uygulama günlüğüne şifre ve pano içeriği yazılmaz. Host adları ve adresler bulunabilir, paylaşmadan önce göz atın.
 
@@ -276,6 +280,8 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane. Kendi penceresine yalnızca SSH sekmeleri alınabilir.
 - Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
 - Yapılandırma yedeği için kullanıcının yapılandırmanın tamamını okuma yetkisi olmalıdır; Cisco'da `enable` parolası girilmez. FortiGate şifreli parolaları her okumada farklı yazdığı için yalnızca bir parolanın değişmesi fark olarak görünmez. Kasa yedeğine (`.rustbackup`) her cihazın yalnızca en yeni tam yapılandırması girer.
+- Arama ve denetim cihazın şu anki halini değil, son yedekteki halini görür. Cihazlar varsayılan ayarları çoğu zaman yazmaz; bu yüzden "uygun" yalnızca satırların kurala uyduğu anlamına gelir, güvenlik kanıtı değildir.
+- Değişiklik öncesi/sonrası ve envanter Huawei, Juniper, Cisco, FortiGate ve Palo Alto cevaplarını okur. Biçimler modele ve sürüme göre değişir: tanınmayan satır cihazın yazdığı gibi gösterilir ve satır satır karşılaştırılır. Okunanlar kasa yedeğine (`.rustbackup`) girmez.
 
 ## Teknik ayrıntılar
 

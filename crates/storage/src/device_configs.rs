@@ -15,7 +15,7 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use rusqlite::{params, Connection, OptionalExtension};
 use rustremote_core::device_config::{diff_configs, same_config, ConfigKind, ConfigState};
-use rustremote_core::NodeId;
+use rustremote_core::{ConnectionTree, NodeId};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
 use rustremote_crypto::{decrypt, encrypt, MasterKey, SecretString};
 use serde::{Deserialize, Serialize};
@@ -127,13 +127,13 @@ fn broken(what: impl std::fmt::Display) -> StorageError {
     StorageError::InvalidData(format!("device configuration: {what}"))
 }
 
-fn pack(text: &str) -> Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn pack(text: &str) -> Result<Zeroizing<Vec<u8>>> {
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
     encoder.write_all(text.as_bytes()).map_err(broken)?;
     Ok(Zeroizing::new(encoder.finish().map_err(broken)?))
 }
 
-fn unpack(data: &[u8]) -> Result<Zeroizing<String>> {
+pub(crate) fn unpack(data: &[u8]) -> Result<Zeroizing<String>> {
     let mut text = Zeroizing::new(String::new());
     let read = ZlibDecoder::new(data)
         .take(MAX_TEXT + 1)
@@ -145,28 +145,34 @@ fn unpack(data: &[u8]) -> Result<Zeroizing<String>> {
     Ok(text)
 }
 
-fn data_key(conn: &Connection, master: &MasterKey) -> Result<Option<MasterKey>> {
+/// The key stored as the credential `name`.
+pub(crate) fn data_key(
+    conn: &Connection,
+    master: &MasterKey,
+    name: &str,
+) -> Result<Option<MasterKey>> {
     let blob: Option<Vec<u8>> = conn
         .query_row(
             "SELECT secret FROM credentials WHERE id = ?1",
-            params![KEY_REF],
+            params![name],
             |row| row.get(0),
         )
         .optional()?;
     let Some(blob) = blob else { return Ok(None) };
-    let text = decrypt_secret(master, &blob, &credential_aad(KEY_REF))?;
+    let text = decrypt_secret(master, &blob, &credential_aad(name))?;
     let bytes = Zeroizing::new(BASE64.decode(text.expose()).map_err(broken)?);
     Ok(Some(MasterKey::from_slice(&bytes)?))
 }
 
-fn new_data_key(conn: &Connection, master: &MasterKey) -> Result<MasterKey> {
+/// Make a key and store it as the credential `name`.
+pub(crate) fn new_data_key(conn: &Connection, master: &MasterKey, name: &str) -> Result<MasterKey> {
     let key = MasterKey::generate();
     let text = SecretString::new(BASE64.encode(key.as_bytes()));
-    let blob = encrypt_secret(master, &text, &credential_aad(KEY_REF))?;
+    let blob = encrypt_secret(master, &text, &credential_aad(name))?;
     conn.execute(
         "INSERT INTO credentials (id, secret, updated_at) VALUES (?1, ?2, ?3) \
          ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, updated_at = excluded.updated_at",
-        params![KEY_REF, blob, unix_timestamp_secs()],
+        params![name, blob, unix_timestamp_secs()],
     )?;
     Ok(key)
 }
@@ -175,10 +181,10 @@ fn new_data_key(conn: &Connection, master: &MasterKey) -> Result<MasterKey> {
 /// knew the old one must not be able to read later configurations. The key
 /// credential itself is encrypted with `master` already.
 pub(crate) fn change_key(conn: &Connection, master: &MasterKey) -> Result<()> {
-    let Some(old) = data_key(conn, master)? else {
+    let Some(old) = data_key(conn, master, KEY_REF)? else {
         return Ok(());
     };
-    let new = new_data_key(conn, master)?;
+    let new = new_data_key(conn, master, KEY_REF)?;
     let ids: Vec<String> = conn
         .prepare("SELECT id FROM device_configs")?
         .query_map([], |row| row.get(0))?
@@ -205,7 +211,7 @@ pub(crate) fn change_key(conn: &Connection, master: &MasterKey) -> Result<()> {
 
 impl Vault {
     fn config_key(&self) -> Result<Option<MasterKey>> {
-        data_key(&self.conn, self.key()?)
+        data_key(&self.conn, self.key()?, KEY_REF)
     }
 
     /// Whether there are device configurations (works while locked).
@@ -318,7 +324,7 @@ impl Vault {
         }
         // Whatever is there without a key can never be read again.
         self.conn.execute("DELETE FROM device_configs", [])?;
-        new_data_key(&self.conn, self.key()?)
+        new_data_key(&self.conn, self.key()?, KEY_REF)
     }
 
     /// Store a configuration that was read `now`, unless nothing changed since
@@ -422,20 +428,23 @@ impl Vault {
         Ok(())
     }
 
-    /// The newest whole configuration of every device in the tree, for a backup.
-    /// The older ones stay out: every backup file would carry them again.
-    pub(crate) fn latest_device_configs(&self) -> Result<Vec<BackupDeviceConfig>> {
-        let nodes: HashSet<NodeId> = self.load_tree()?.nodes().map(|node| node.id).collect();
+    /// The newest whole configuration of every device in `tree`, which may hold
+    /// more than the vault does; half a one only if there is no other.
+    pub fn newest_device_configs(&self, tree: &ConnectionTree) -> Result<Vec<ConfigVersion>> {
         let mut versions = self.device_configs()?;
-        versions.retain(|version| nodes.contains(&version.node_id));
         // Stable: the newest whole one comes first.
         versions.sort_by_key(|version| !version.meta.complete);
         let mut seen = HashSet::new();
+        versions
+            .retain(|version| tree.get(version.node_id).is_some() && seen.insert(version.node_id));
+        Ok(versions)
+    }
+
+    /// [`Vault::newest_device_configs`] for a backup. The older ones stay out:
+    /// every backup file would carry them again.
+    pub(crate) fn latest_device_configs(&self) -> Result<Vec<BackupDeviceConfig>> {
         let mut latest = Vec::new();
-        for version in versions {
-            if !seen.insert(version.node_id) {
-                continue;
-            }
+        for version in self.newest_device_configs(&self.load_tree()?)? {
             if let Some(data) = self.packed_config(version.id)? {
                 latest.push(BackupDeviceConfig {
                     node: version.node_id,
