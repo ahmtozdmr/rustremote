@@ -9,8 +9,8 @@ use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
 use rustremote_proto_serial::SerialError;
 use rustremote_proto_tftp::TftpError;
-use rustremote_proxmox::ProxmoxError;
 use rustremote_team::{StoreError, TeamError};
+use rustremote_virtualization::VirtualError;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -87,9 +87,9 @@ pub enum AppError {
         /// Presented SHA-256 fingerprint.
         fingerprint: String,
     },
-    /// The Proxmox VE API could not be read.
+    /// Proxmox VE, vSphere or Nutanix could not be read.
     #[error(transparent)]
-    Proxmox(#[from] ProxmoxError),
+    Virtual(#[from] VirtualError),
     /// mRemoteNG import failure.
     #[error(transparent)]
     Import(#[from] rustremote_importer::ImportError),
@@ -320,18 +320,18 @@ impl AppError {
             Self::HostKeyChanged { .. } => "host_key_changed",
             Self::CertificateUnknown { .. } => "certificate_unknown",
             Self::CertificateChanged { .. } => "certificate_changed",
-            Self::Proxmox(err) => match err {
-                ProxmoxError::BadAddress => "device_bad_address",
-                ProxmoxError::LoginRefused => "proxmox_login",
-                ProxmoxError::SecondFactor => "proxmox_second_factor",
-                ProxmoxError::Denied => "proxmox_denied",
-                ProxmoxError::NotProxmox(_) => "proxmox_not",
-                ProxmoxError::NoFolder => "proxmox_no_folder",
-                ProxmoxError::Cancelled => "cancelled",
-                ProxmoxError::UntrustedCertificate { .. } | ProxmoxError::Unreachable(_) => {
-                    "proxmox_unreachable"
+            Self::Virtual(err) => match err {
+                VirtualError::BadAddress => "device_bad_address",
+                VirtualError::LoginRefused => "virtual_login",
+                VirtualError::SecondFactor => "virtual_second_factor",
+                VirtualError::Denied => "virtual_denied",
+                VirtualError::WrongServer(_) => "virtual_wrong_server",
+                VirtualError::NoFolder => "virtual_no_folder",
+                VirtualError::Cancelled => "cancelled",
+                VirtualError::UntrustedCertificate { .. } | VirtualError::Unreachable(_) => {
+                    "virtual_unreachable"
                 }
-                ProxmoxError::Tree(_) => "core",
+                VirtualError::Tree(_) => "core",
             },
             Self::VaultClosed => "vault_closed",
             Self::SessionNotFound => "session_not_found",

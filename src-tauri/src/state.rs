@@ -10,8 +10,8 @@ use rustremote_proto_serial::SerialTerminal;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_tftp::Stop;
 use rustremote_proto_vnc::VncSession;
-use rustremote_proxmox::Inventory;
 use rustremote_storage::Vault;
+use rustremote_virtualization::Inventory;
 use tokio::sync::{oneshot, watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -310,7 +310,7 @@ impl AppState {
             .clone()
     }
 
-    /// Keep the Proxmox inventory shown in the import window.
+    /// Keep the inventory shown in the import window.
     pub fn set_inventory(&self, inventory: Option<(Uuid, Inventory)>) {
         *self
             .inventory

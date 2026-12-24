@@ -5137,9 +5137,9 @@ dependencies = [
  "rustremote-proto-ssh",
  "rustremote-proto-tftp",
  "rustremote-proto-vnc",
- "rustremote-proxmox",
  "rustremote-storage",
  "rustremote-team",
+ "rustremote-virtualization",
  "serde",
  "serde_json",
  "sha2",
@@ -5271,23 +5271,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustremote-proxmox"
-version = "0.3.0"
-dependencies = [
- "reqwest",
- "rustls",
- "rustls-platform-verifier",
- "rustremote-core",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "zeroize",
-]
-
-[[package]]
 name = "rustremote-storage"
 version = "0.3.0"
 dependencies = [
@@ -5319,6 +5302,24 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "rustremote-virtualization"
+version = "0.3.0"
+dependencies = [
+ "reqwest",
+ "roxmltree",
+ "rustls",
+ "rustls-platform-verifier",
+ "rustremote-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
  "zeroize",
 ]
 

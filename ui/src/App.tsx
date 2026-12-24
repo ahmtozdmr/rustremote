@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
@@ -78,7 +78,8 @@ import type { PasteState } from "./safePaste";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
 import DeviceKindDialog from "./components/DeviceKindDialog";
 import ManagementDialog from "./components/ManagementDialog";
-import ProxmoxImport from "./components/ProxmoxImport";
+import VirtualImport from "./components/VirtualImport";
+import { sourceOfPage } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
 import FileServer from "./components/FileServer";
@@ -377,8 +378,8 @@ export default function App() {
   const [kindFor, setKindFor] = useState<string | null>(null);
   /** SSH host whose management page gets an address of its own. */
   const [pageOf, setPageOf] = useState<TreeNode | null>(null);
-  /** The Proxmox import is open, with this address to start with. */
-  const [proxmoxAt, setProxmoxAt] = useState<string | null>(null);
+  /** The import from Proxmox, VMware or Nutanix is open, with this address to start with. */
+  const [importAt, setImportAt] = useState<{ source: VirtualSource; address: string } | null>(null);
   const [tools, setTools] = useState<ExternalTool[]>([]);
   /** Window with the list of external tools. */
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -2063,7 +2064,8 @@ export default function App() {
     }
     // The page of a team host comes from its list.
     if (node.team) return first[0] ? { item: first[0], likely: true } : null;
-    if (likely === "proxmox") first.push({ label: t("proxmox.menu"), run: () => setProxmoxAt(node.host) });
+    const source = sourceOfPage(likely);
+    if (source) first.push({ label: t(`virtual.menu.${source}`), run: () => setImportAt({ source, address: node.host ?? "" }) });
     const rest: (MenuItem | "separator")[] = [
       ...first,
       ...(first.length > 0 ? ["separator" as const] : []),
@@ -2605,7 +2607,7 @@ export default function App() {
     // Nobody watches the open port any more; a file on its way still arrives.
     closeFileServer(false);
     setPageOf(null);
-    setProxmoxAt(null);
+    setImportAt(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
 
@@ -2614,7 +2616,7 @@ export default function App() {
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -2739,7 +2741,7 @@ export default function App() {
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
       ["import", t("palette.import"), () => openImport(null)],
-      ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
+      ["virtual", t("virtual.title"), () => setImportAt({ source: "proxmox", address: "" })],
       ["team", t("team.title"), () => setTeamOpen({ start: null })],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
       ["lock", t("palette.lock"), lock],
@@ -2765,7 +2767,7 @@ export default function App() {
           submenu(t("workspace.menu"), workspaceItems()),
           submenu(t("menu.import_export"), [
             { label: t("menu.files"), run: () => openImport(null) },
-            { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
+            { label: t("virtual.menu"), run: () => setImportAt({ source: "proxmox", address: "" }) },
           ]),
           "separator",
           ...(hasNetwork ? [submenu(t("net.menu"), networkItems([]))] : []),
@@ -3547,7 +3549,7 @@ export default function App() {
           onClose={() => setTeamDelete(null)}
         />
       )}
-      {proxmoxAt !== null && <ProxmoxImport address={proxmoxAt} tree={ownTree} onImported={setTree} onClose={() => setProxmoxAt(null)} />}
+      {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {calc !== null && <IpCalcDialog start={calc} onClose={() => setCalc(null)} />}
       {rollbackShown?.watch.rollback && (
