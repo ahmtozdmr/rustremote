@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rustremote_core::{ConnectionTree, Protocol};
+use rustremote_core::Protocol;
 use rustremote_proto_ssh::{
     ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig,
 };
@@ -22,6 +22,7 @@ use super::terminal::{connect_unattended, unattended};
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
 use crate::target::{resolve_node, Endpoint};
+use crate::team::{full_tree, FullTree};
 
 /// Hosts worked on at the same time, at most.
 const PARALLEL_MAX: usize = 20;
@@ -52,9 +53,13 @@ pub struct PlannedHost {
     pub problem: Option<&'static str>,
 }
 
-fn planned(vault: &Vault, tree: &ConnectionTree, id: String) -> AppResult<PlannedHost> {
+fn planned(vault: &Vault, tree: &FullTree, id: String) -> AppResult<PlannedHost> {
     let endpoint = match resolve_node(vault, tree, id.clone()) {
-        Err(err @ AppError::DeviceChoice { .. }) => {
+        Err(
+            err @ (AppError::DeviceChoice { .. }
+            | AppError::TeamDomain(_)
+            | AppError::TeamAddress { .. }),
+        ) => {
             return Ok(PlannedHost {
                 id,
                 host: String::new(),
@@ -84,7 +89,7 @@ pub async fn bulk_run_plan(
     state: State<'_, AppState>,
 ) -> AppResult<Vec<PlannedHost>> {
     with_vault(state.vault_slot(), move |vault| {
-        let tree = vault.load_tree()?;
+        let tree = full_tree(vault)?;
         ids.into_iter()
             .map(|id| planned(vault, &tree, id))
             .collect()
@@ -203,7 +208,7 @@ pub enum BulkRunEvent {
 /// the rest, and passwords are not kept for hosts that wait.
 async fn config_for(
     host: &ConfirmedHost,
-    tree: &Arc<ConnectionTree>,
+    tree: &Arc<FullTree>,
     state: &AppState,
 ) -> AppResult<SshConnectConfig> {
     let (host, tree) = (host.clone(), Arc::clone(tree));
@@ -222,7 +227,7 @@ async fn config_for(
 
 async fn run_one(
     host: &ConfirmedHost,
-    tree: &Arc<ConnectionTree>,
+    tree: &Arc<FullTree>,
     limits: RunLimits,
     mut stop: watch::Receiver<bool>,
     state: &AppState,
@@ -287,7 +292,7 @@ pub async fn bulk_run_start(
 ) -> AppResult<()> {
     check(&hosts)?;
     let (_running, stop) = state.start_bulk_run().ok_or(AppError::BulkRunBusy)?;
-    let tree = with_vault(state.vault_slot(), |vault| Ok(vault.load_tree()?)).await?;
+    let tree = with_vault(state.vault_slot(), |vault| full_tree(vault)).await?;
     let tree = Arc::new(tree);
     let limits = RunLimits {
         timeout: Duration::from_secs(timeout_secs.clamp(1, TIMEOUT_MAX)),
@@ -356,6 +361,7 @@ mod tests {
     use rustremote_crypto::SecretString;
 
     use super::*;
+    use crate::team::{combine, Prefs};
 
     #[test]
     fn the_plan_says_where_it_goes_and_what_is_missing() {
@@ -365,7 +371,7 @@ mod tests {
         vault
             .put_credential(&cref, &SecretString::new("pw"))
             .unwrap();
-        let mut tree = ConnectionTree::new();
+        let mut tree = rustremote_core::ConnectionTree::new();
         let mut add = |name: &str, protocol, credential: Option<CredentialRef>| {
             let settings = Settings {
                 protocol: Inheritable::Value(protocol),
@@ -386,6 +392,7 @@ mod tests {
         let locked_out = add("b", Protocol::Ssh, None);
         let other = add("c", Protocol::Rdp, Some(cref));
 
+        let tree = combine(tree, &[], &Prefs::default()).unwrap();
         let a = planned(&vault, &tree, ready.clone()).unwrap();
         assert_eq!(
             (a.host.as_str(), a.port, a.username.as_str(), a.problem),

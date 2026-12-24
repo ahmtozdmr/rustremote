@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
-use crate::login::page_login;
+use crate::login::{node_login, page_login};
 use crate::state::{with_vault, AppState};
 
 /// `app_kv` key of [`Links`].
@@ -95,7 +95,13 @@ fn host_login(vault: &Vault, host: &str) -> AppResult<Option<Login>> {
         {
             continue;
         }
-        let found = page_login(vault, &tree, node.id, host)?;
+        let found = page_login(
+            vault,
+            &tree,
+            node.id,
+            node_login(vault, &tree, node.id)?,
+            host,
+        )?;
         let username = found.resolved.username.filter(|name| !name.is_empty());
         if let (Some(username), Some(secret)) = (username, found.password) {
             return Ok(Some(Login { username, secret }));

@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
+import type { TeamHost, TeamLocation, TeamPlace, TeamState, TeamStoreLogin } from "./team";
 
 /** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
 export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web";
@@ -76,6 +77,8 @@ export interface TreeNode {
   tags: string[];
   /** Tags set on this node itself. */
   ownTags: string[];
+  /** List of the team this node is from; missing on personal ones. */
+  team?: string;
 }
 
 /** A saved rule that lists the matching hosts, see smartFolder.ts. */
@@ -628,6 +631,11 @@ export interface AppError {
   /** With `device_choice`. */
   choices?: DeviceLogin[];
   noUsername?: boolean;
+  /** With `team_address`. */
+  oldAddress?: string;
+  newAddress?: string;
+  /** With `team_domain`. */
+  domain?: string;
 }
 
 export function isAppError(err: unknown): err is AppError {
@@ -726,6 +734,31 @@ export const api = {
   vaultRecoveryCreate: () => invoke<string>("vault_recovery_create"),
   vaultRecover: (code: string, newPassword: string) => invoke<VaultStatus>("vault_recover", { code, newPassword }),
   vaultReset: (confirm: string) => invoke<{ backup: string; status: VaultStatus }>("vault_reset", { confirm }),
+
+  /** Lists of the team as known on this computer. */
+  teamState: () => invoke<TeamState>("team_state"),
+  /** Look for newer versions of all lists; a list that fails says why in `problem`. */
+  teamRefresh: () => invoke<TeamState>("team_refresh"),
+  /** Found a list with copies of these personal folders and hosts. */
+  teamCreate: (name: string, myName: string, to: TeamPlace, nodes: string[]) => invoke<TeamState>("team_create", { name, myName, to, nodes }),
+  /** Write an invitation; returns the code that opens it. */
+  teamInvite: (id: string, path: string) => invoke<string>("team_invite", { id, path }),
+  teamInviteOpen: (path: string, code: string) =>
+    invoke<{ name: string; location: TeamLocation; folder: string | null; known: boolean }>("team_invite_open", { path, code }),
+  teamJoin: (path: string, code: string, folder: string | null, login: TeamStoreLogin | null) => invoke<TeamState>("team_join", { path, code, folder, login }),
+  /** The list is somewhere else, or the login at its server has changed. */
+  teamMove: (id: string, to: TeamPlace) => invoke<TeamState>("team_move", { id, to }),
+  /** Forget a list on this computer. */
+  teamLeave: (id: string) => invoke<TeamState>("team_leave", { id }),
+  teamHostGet: (id: string) => invoke<TeamHost>("team_host_get", { id }),
+  /** `password` null keeps the stored one. */
+  teamSetLogin: (id: string, username: string, password: string | null, keyPath: string | null) =>
+    invoke<TeamState>("team_set_login", { id, username, password, keyPath }),
+  teamClearLogin: (id: string) => invoke<TeamState>("team_clear_login", { id }),
+  /** Use the stored login at the address the host has now. */
+  teamAcceptAddress: (id: string) => invoke<void>("team_accept_address", { id }),
+  /** Personal look of a team host or folder; an empty colour removes it. */
+  teamSetPrefs: (id: string, prefs: { favorite?: boolean; color?: string; expanded?: boolean }) => invoke<TeamState>("team_set_prefs", { id, ...prefs }),
 
   treeLoad: () => invoke<Tree>("tree_load"),
   addFolder: (parent: string | null, name: string) =>
@@ -1015,10 +1048,26 @@ const ERROR_TEXT: Record<string, string> = {
   command_file_newer: "error.command_file_newer",
   login_cancelled: "error.login_cancelled",
   login_expired: "error.login_expired",
+  team_not_a_file: "error.team_not_a_file",
+  team_wrong_code: "error.team_wrong_code",
+  team_newer: "error.team_newer",
+  team_other_admins: "error.team_other_admins",
+  team_no_list: "error.team_no_list",
+  team_not_admin: "error.team_not_admin",
+  team_last_admin: "error.team_last_admin",
+  team_store_missing: "error.team_store_missing",
+  team_store_denied: "error.team_store_denied",
+  team_store_login: "error.team_store_login",
+  team_store_key: "error.team_store_key",
+  team_store_unreachable: "error.team_store_unreachable",
+  team_unusable: "error.team_unusable",
+  team_store_in_use: "error.team_store_in_use",
+  team_master_password: "error.team_master_password",
+  team_refused: "error.team_refused",
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$|^proxmox_(not|unreachable)$/;
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$|^proxmox_(not|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {
@@ -1037,6 +1086,8 @@ export function missingLogin(err: unknown): MissingLogin | null {
 
 export function errorText(err: unknown): string {
   if (isAppError(err)) {
+    if (err.code === "team_domain") return t("error.team_domain", { domain: err.domain ?? "" });
+    if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
     const text = ERROR_TEXT[err.code];
     if (!text) return err.message;
     return DETAILED.test(err.code) ? `${t(text)}\n${err.message}` : t(text);

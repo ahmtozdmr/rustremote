@@ -43,6 +43,8 @@ interface Props {
   onSmartContextMenu: (view: SmartView, x: number, y: number) => void;
   /** Row to scroll to and flash; `n` changes on every request. */
   flash: { id: string; n: number } | null;
+  /** When a list of the team was last brought up to date, as text. */
+  teamAge: (list: string) => string;
 }
 
 /** Pixels drawn above and below the visible part, so that scrolling shows no gaps. */
@@ -290,7 +292,7 @@ export default function TreeView(props: Props) {
   }
 
   /** A selected row takes the whole selection along. */
-  const dragged = (id: string) => (picked.has(id) ? [...picked] : [id]);
+  const dragged = (id: string) => (picked.has(id) ? [...picked].filter((other) => !byId.get(other)?.team) : [id]);
   const dropped = (e: React.DragEvent) => dragging.current ?? e.dataTransfer.getData(DRAG_TYPE).split(",").filter(Boolean);
 
   function applyDrop(ids: string[], target: TreeNode, pos: DropPos) {
@@ -315,7 +317,7 @@ export default function TreeView(props: Props) {
     const ping = pings[id];
     return (
         <div
-          draggable={renaming !== id}
+          draggable={renaming !== id && !node.team}
           onDragStart={(e) => {
             const ids = dragged(id);
             dragging.current = ids;
@@ -331,6 +333,11 @@ export default function TreeView(props: Props) {
             setDrop(null);
           }}
           onDragOver={(e) => {
+            // Nothing can be put into a list of the team, nor below it.
+            if (node.team) {
+              e.stopPropagation();
+              return;
+            }
             if (!dragging.current || dragging.current.some((moved) => within(id, moved))) return;
             e.preventDefault();
             e.stopPropagation();
@@ -343,6 +350,7 @@ export default function TreeView(props: Props) {
           onDrop={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (node.team) return;
             const pos = dropPosition(e, node.isFolder);
             setDrop(null);
             applyDrop(dropped(e), node, pos);
@@ -393,6 +401,11 @@ export default function TreeView(props: Props) {
             <RenameInput initial={node.name} onDone={(v) => props.onRename(id, v)} onCancel={props.onRenameCancel} />
           ) : (
             <span className="truncate">{node.name}</span>
+          )}
+          {node.team === id && (
+            <span className="shrink-0 rounded bg-sky-900/60 px-1 text-[9px] text-sky-200" title={t("team.badge_hint", { age: props.teamAge(id) })}>
+              {t("team.badge")}
+            </span>
           )}
           {ping && (
             <span

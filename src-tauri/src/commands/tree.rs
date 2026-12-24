@@ -5,6 +5,7 @@ use rustremote_core::protocol::RdpMode;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{Inheritable, NodeId, NodeKind, Protocol};
 use rustremote_proto_ssh::{check_host, Reach};
+use rustremote_storage::vault::MAX_RECENT;
 use rustremote_storage::Vault;
 use tauri::ipc::Channel;
 use tauri::State;
@@ -13,7 +14,7 @@ use uuid::Uuid;
 
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
 use crate::commands::web::web_url;
-use crate::target::{resolve, TargetDto};
+use crate::team::{full_tree, Prefs};
 
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
@@ -291,20 +292,32 @@ pub struct RecentEntry {
     pub connected_at: i64,
 }
 
+/// Personal and team hosts, newest first.
+fn recent(vault: &Vault) -> AppResult<Vec<RecentEntry>> {
+    let mut found: Vec<(NodeId, i64)> = vault.recent_connections()?;
+    let tree = full_tree(vault)?;
+    let of_team = Prefs::load(vault)?.recent;
+    found.extend(
+        of_team
+            .into_iter()
+            .map(|(id, at)| (NodeId(id), at))
+            .filter(|(id, _)| tree.team_host(*id).is_some()),
+    );
+    found.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    found.truncate(MAX_RECENT);
+    Ok(found
+        .into_iter()
+        .map(|(id, at)| RecentEntry {
+            node_id: id.to_string(),
+            connected_at: at,
+        })
+        .collect())
+}
+
 /// Recently connected nodes, newest first (at most 10, deleted ones left out).
 #[tauri::command]
 pub async fn recent_list(state: State<'_, AppState>) -> AppResult<Vec<RecentEntry>> {
-    with_vault(state.vault_slot(), |vault| {
-        Ok(vault
-            .recent_connections()?
-            .into_iter()
-            .map(|(id, at)| RecentEntry {
-                node_id: id.to_string(),
-                connected_at: at,
-            })
-            .collect())
-    })
-    .await
+    with_vault(state.vault_slot(), |vault| recent(vault)).await
 }
 
 /// Record a successful connection; returns the updated list.
@@ -312,15 +325,12 @@ pub async fn recent_list(state: State<'_, AppState>) -> AppResult<Vec<RecentEntr
 pub async fn recent_record(id: String, state: State<'_, AppState>) -> AppResult<Vec<RecentEntry>> {
     let id = parse_id(&id)?;
     with_vault(state.vault_slot(), move |vault| {
-        vault.record_recent(id)?;
-        Ok(vault
-            .recent_connections()?
-            .into_iter()
-            .map(|(id, at)| RecentEntry {
-                node_id: id.to_string(),
-                connected_at: at,
-            })
-            .collect())
+        if full_tree(vault)?.team_host(id).is_some() {
+            Prefs::connected(vault, id, chrono::Utc::now().timestamp_millis())?;
+        } else {
+            vault.record_recent(id)?;
+        }
+        recent(vault)
     })
     .await
 }
@@ -368,11 +378,17 @@ pub struct PingResult {
 /// Check of one connection's service port on request.
 #[tauri::command]
 pub async fn node_ping(id: String, state: State<'_, AppState>) -> AppResult<PingResult> {
-    let ep = with_vault(state.vault_slot(), move |vault| {
-        resolve(vault, TargetDto::node(id))
+    let id = parse_id(&id)?;
+    // No login is looked up: one that is missing is no reason not to check.
+    let (host, port) = with_vault(state.vault_slot(), move |vault| {
+        let tree = full_tree(vault)?;
+        let Some(NodeKind::Connection(conn)) = tree.get(id).map(|node| &node.kind) else {
+            return Err(AppError::Invalid("node not found".into()));
+        };
+        let protocol = tree.resolve_settings(id)?.protocol;
+        probe_address(protocol, &conn.host, conn.effective_port(protocol))
     })
     .await?;
-    let (host, port) = probe_address(ep.protocol, &ep.host, ep.port)?;
     let (state, latency_ms) = reach_state(check_host(&host, port).await);
     Ok(PingResult {
         host,
@@ -459,7 +475,7 @@ pub async fn probe_nodes_batch(
         if !vault.is_unlocked() {
             return Err(AppError::Invalid("vault is locked".into()));
         }
-        let tree = vault.load_tree()?;
+        let tree = full_tree(vault)?;
         let mut targets = Vec::new();
         for raw in ids.iter().take(BATCH_MAX) {
             let Ok(id) = parse_id(raw) else { continue };

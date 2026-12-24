@@ -9,6 +9,7 @@ members = [
     "crates/proto-rdp",
     "crates/proto-vnc",
     "crates/proxmox",
+    "crates/team",
     "src-tauri",
 ]
 # Exclude src-tauri by default so headless WSL Debian 13 builds/tests target core crates only.
@@ -22,6 +23,7 @@ default-members = [
     "crates/proto-rdp",
     "crates/proto-vnc",
     "crates/proxmox",
+    "crates/team",
 ]
 
 [workspace.package]
@@ -40,6 +42,7 @@ rustremote-proto-ssh = { path = "crates/proto-ssh" }
 rustremote-proto-rdp = { path = "crates/proto-rdp" }
 rustremote-proto-vnc = { path = "crates/proto-vnc" }
 rustremote-proxmox = { path = "crates/proxmox" }
+rustremote-team = { path = "crates/team" }
 rustremote-importer = { path = "crates/importer" }
 
 # Core dependencies (Phase 1)
@@ -125,6 +128,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # the versions reqwest and russh already use.
 rustls-platform-verifier = "0.7"
 sha2 = "0.11"
+
+# Team list: signatures (the version russh already uses) and compression.
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "zeroize"] }
+flate2 = "1"
 
 [profile.release]
 codegen-units = 1

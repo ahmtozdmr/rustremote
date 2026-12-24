@@ -3,6 +3,7 @@ import { api, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
+import { ageText } from "./TeamDialog";
 import type { TabStatus } from "./TerminalView";
 
 /** Seconds between latency checks; each one is a TCP connect the server can log. */
@@ -41,6 +42,9 @@ interface Props {
   onSftp: () => void;
   /** Show the command running on several hosts. */
   onBulkRun: () => void;
+  /** Age of the team lists; null without any. */
+  team: { syncedAt: number | null; problem: boolean } | null;
+  onTeam: () => void;
   /** Split of the active tab; null when it cannot be split. */
   split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
 }
@@ -64,6 +68,20 @@ function Duration({ since }: { since: number }) {
     <span className="tabular-nums" title={t("status.duration")}>
       {duration(now - since)}
     </span>
+  );
+}
+
+/** How old the team lists are; opens them. */
+function TeamAge({ syncedAt, problem, onClick }: { syncedAt: number | null; problem: boolean; onClick: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <button type="button" data-team-status className={`rounded px-1.5 leading-4 hover:bg-slate-800 ${problem ? "text-amber-400" : ""}`} title={t("team.status_hint")} onClick={onClick}>
+      {t(problem ? "team.status_problem" : "team.status", { age: ageText(syncedAt) })}
+    </button>
   );
 }
 
@@ -115,7 +133,7 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, split }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, team, onTeam, split }: Props) {
   useLang();
   const run = useBulkRun();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
@@ -163,6 +181,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             {t("run.status_bar", { done: run.rows.filter((r) => r.result).length, n: run.rows.length })}
           </button>
         )}
+        {team && <TeamAge {...team} onClick={onTeam} />}
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
         {update && (

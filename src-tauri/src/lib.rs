@@ -28,6 +28,7 @@ mod smb;
 mod state;
 mod store_package;
 mod target;
+mod team;
 mod web_popup;
 
 use state::AppState;
@@ -190,6 +191,19 @@ pub fn run() {
             commands::backup::auto_backup_set_password,
             commands::backup::auto_backup_now,
             commands::sftp::sftp_write_chunk,
+            commands::team::team_state,
+            commands::team::team_refresh,
+            commands::team::team_create,
+            commands::team::team_invite,
+            commands::team::team_invite_open,
+            commands::team::team_join,
+            commands::team::team_move,
+            commands::team::team_leave,
+            commands::team::team_host_get,
+            commands::team::team_set_login,
+            commands::team::team_clear_login,
+            commands::team::team_accept_address,
+            commands::team::team_set_prefs,
             commands::settings::get_settings,
             commands::settings::app_info,
             commands::logs::log_frontend_error,
