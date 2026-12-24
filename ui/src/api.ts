@@ -275,6 +275,132 @@ export interface ConfigDiff {
   cut: boolean;
 }
 
+/** A line of a stored configuration. */
+export interface ConfigHit {
+  line: number;
+  text: string;
+  /** Lines it is inside of, the outermost first. */
+  section: string[];
+}
+
+/** What a search found in the newest configuration of a device. */
+export interface ConfigFound {
+  nodeId: string;
+  version: string;
+  /** The first ones; `total` counts all. */
+  hits: ConfigHit[];
+  total: number;
+  /** The VLAN is only part of ranges that let (nearly) every VLAN through. */
+  wide: boolean;
+}
+
+export interface AuditPart {
+  must: string[];
+  must_not: string[];
+}
+
+export interface AuditRule {
+  /** A word for the rules that come with the app. */
+  id: string;
+  /** Empty for those; their names are translated. */
+  name: string;
+  parts: Partial<Record<ConfigKind, AuditPart>>;
+}
+
+export interface AuditRules {
+  /** Rules that come with the app and are switched off. */
+  off: string[];
+  own: AuditRule[];
+}
+
+export interface AuditVerdict {
+  ok: boolean;
+  /** Half a configuration: nothing certain can be said. */
+  unsure: boolean;
+  findings: ({ type: "present"; hit: ConfigHit } | { type: "missing"; pattern: string })[];
+}
+
+export interface ConfigAudit {
+  rules: AuditRule[];
+  /** `verdicts` in the order of `rules`; null if a rule is not for this maker. */
+  devices: { nodeId: string; version: string; verdicts: (AuditVerdict | null)[] }[];
+}
+
+/** What devices are read for. */
+export type ReadPurpose = { type: "before"; name: string; /** Read again for this one instead of starting a new check. */ check: string | null } | { type: "after"; check: string } | { type: "inventory" };
+
+export interface ReadReport {
+  /** `partly`: some commands were answered; `not_understood`: nothing was stored; the others say why there is nothing. */
+  state: "read" | "partly" | "not_understood" | "too_long" | "not_stored" | Exclude<HostResult["state"], "done">;
+  /** Why it ended early. */
+  ended: "too_long" | Exclude<HostResult["state"], "done"> | null;
+  answered: number;
+  understood: number;
+  asked: number;
+  /** The beginning of what was not understood, or what the device asked. */
+  answer: string | null;
+  error: AppError | null;
+  ms: number;
+}
+
+export type ReadEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: ReadReport };
+
+/** A device as it was read. Times are Unix seconds. */
+export interface ReadDevice {
+  nodeId: string;
+  phase: "before" | "after";
+  takenAt: number;
+  kind: ConfigKind;
+  name: string;
+  host: string;
+}
+
+export interface DeviceCheck {
+  id: string;
+  name: string;
+  createdAt: number;
+  devices: ReadDevice[];
+}
+
+export type CheckTopic = "interfaces" | "neighbours" | "bgp" | "ospf" | "routes" | "macs";
+
+export interface TopicDiff {
+  topic: CheckTopic;
+  command: string;
+  /** `lines`: nothing was understood, the lines are compared as they are. */
+  compared: "read" | "lines" | "missing";
+  /** How many things were understood, before and after. */
+  rows: [number, number];
+  changes: { key: string; before: string | null; after: string | null; worse: boolean }[];
+  /** Lines that were not understood and are only in one of the readings. */
+  gone: string[];
+  new: string[];
+}
+
+export interface ComparedDevice {
+  nodeId: string;
+  name: string;
+  host: string;
+  kind: ConfigKind;
+  before: number | null;
+  after: number | null;
+  topics: TopicDiff[];
+}
+
+/** A command and what the device wrote. */
+export type DeviceAnswer = [command: string, text: string];
+
+export interface InventoryDevice extends ReadDevice {
+  /** Its own name for itself. */
+  hostname: string | null;
+  version: string | null;
+  patch: string | null;
+  /** Seconds since it was started, when it was read. */
+  uptime: number | null;
+  /** More than one for a stack or a cluster. */
+  units: { name: string | null; model: string | null; serial: string | null }[];
+}
+
 export interface RecentEntry {
   nodeId: string;
   /** Unix time in milliseconds. */
@@ -902,6 +1028,27 @@ export const api = {
   configBackupText: (id: string) => invoke<string>("config_backup_text", { id }),
   configBackupDiff: (old: string, now: string) => invoke<ConfigDiff>("config_backup_diff", { old, new: now }),
   configBackupDelete: (ids: string[]) => invoke<void>("config_backup_delete", { ids }),
+  /** Look into the newest stored configuration of every device; nothing connects. */
+  configSearch: (text: string) => invoke<ConfigFound[]>("config_search", { text }),
+  configAudit: () => invoke<ConfigAudit>("config_audit"),
+  auditRules: () => invoke<{ builtIn: AuditRule[]; rules: AuditRules }>("audit_rules_get"),
+  auditRulesSave: (rules: AuditRules) => invoke<void>("audit_rules_save", { rules }),
+  /** The kind each device was read as the last time. */
+  deviceKinds: () => invoke<Record<string, ConfigKind>>("device_kinds"),
+  /** Read devices; ends when every one is finished and gives the check. `bulkRunStop` stops it. */
+  deviceReadStart: (purpose: ReadPurpose, devices: ConfirmedDevice[], parallel: number, onEvent: (event: ReadEvent) => void) => {
+    const channel = new Channel<ReadEvent>();
+    channel.onmessage = onEvent;
+    return invoke<string | null>("device_read_start", { purpose, devices, parallel, onEvent: channel });
+  },
+  /** The newest first. */
+  deviceCheckList: () => invoke<DeviceCheck[]>("device_check_list"),
+  deviceCheckCompare: (id: string) => invoke<ComparedDevice[]>("device_check_compare", { id }),
+  deviceCheckOutput: (id: string, node: string) => invoke<{ before: DeviceAnswer[]; after: DeviceAnswer[] }>("device_check_output", { id, node }),
+  deviceCheckDelete: (id: string) => invoke<void>("device_check_delete", { id }),
+  inventoryList: () => invoke<InventoryDevice[]>("inventory_list"),
+  inventoryOutput: (node: string) => invoke<DeviceAnswer[]>("inventory_output", { node }),
+  inventoryDelete: (nodes: string[]) => invoke<void>("inventory_delete", { nodes }),
   /** Take the last change to several hosts back; what was edited since then stays. */
   bulkUndo: () => invoke<{ tree: Tree; restored: number }>("bulk_undo"),
   /** Own or inherited password of a connection (`null` = none). Show briefly, never store. */

@@ -10,6 +10,8 @@ import SessionLogs from "./components/SessionLogs";
 import { logHost, logName } from "./sessionLogs";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import ConfigBackup, { type ConfigBackupStart } from "./components/ConfigBackup";
+import DeviceCheck from "./components/DeviceCheck";
+import Inventory from "./components/Inventory";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import FileEditor, { type Draft, type Sudo } from "./components/FileEditor";
@@ -42,6 +44,7 @@ import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { configRunning } from "./configRunStore";
+import { readRunning } from "./deviceReadStore";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
@@ -117,7 +120,7 @@ interface EditedFile {
 }
 
 /** Menus of the top bar and (`split`, `workspaces`) the status bar; `anchor` is the button they hang from. */
-type Popover = { kind: "main" | "new" | "tabs" | "theme" | "split" | "workspaces"; anchor: HTMLElement; x: number; y: number };
+type Popover = { kind: "main" | "new" | "tabs" | "theme" | "split" | "workspaces" | "network"; anchor: HTMLElement; x: number; y: number };
 
 type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
@@ -270,6 +273,7 @@ export default function App() {
   /** Window for a command on several hosts. */
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
   const [configBackup, setConfigBackup] = useState<ConfigBackupStart | null>(null);
+  const [deviceRead, setDeviceRead] = useState<{ show: "check" | "inventory"; ids: string[]; results?: boolean } | null>(null);
   /** Window with the session logs; `host: null` = of every host. */
   const [sessionLogs, setSessionLogs] = useState<{ host: string | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -479,7 +483,7 @@ export default function App() {
             return;
           }
         }
-        if (bulkRunning() || configRunning()) {
+        if (bulkRunning() || configRunning() || readRunning()) {
           const quit = await ask(t("run.quit_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
           if (!quit) {
             event.preventDefault();
@@ -564,7 +568,7 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      if (bulkRunning() || configRunning()) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning() || readRunning()) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -1669,6 +1673,26 @@ export default function App() {
     };
   }
 
+  /** Tools for switches and firewalls; folders stand for the hosts in them, none for every device. */
+  function networkItems(ids: string[]): (MenuItem | "separator")[] {
+    const one = ids.length === 1 && !nodesById.get(ids[0]!)?.isFolder;
+    const reading: MenuItem[] = [
+      { label: t("check.menu"), run: () => setDeviceRead({ show: "check", ids }) },
+      { label: t("inv.menu"), run: () => setDeviceRead({ show: "inventory", ids }) },
+    ];
+    if (ids.length > 0) return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading];
+    return [
+      { label: t("config.main_menu"), run: () => setConfigBackup({ ids, stored: true }) },
+      { label: t("config.menu_search"), run: () => setConfigBackup({ ids, stored: true, tab: "search" }) },
+      { label: t("config.menu_audit"), run: () => setConfigBackup({ ids, stored: true, tab: "audit" }) },
+      "separator",
+      ...reading,
+    ];
+  }
+
+  const networkItem = (ids: string[], hosts: TreeNode[]): MenuItem =>
+    hosts.some(canRun) ? { label: t("net.menu"), run: () => undefined, submenu: networkItems(ids) } : { label: t("net.menu"), disabled: true, run: () => undefined };
+
   function smartMenuItems({ folder, hosts }: SmartView): (MenuItem | "separator")[] {
     const remove = async () => {
       if (!(await confirmDelete(t("smart.delete_confirm", { name: folder.name })))) return;
@@ -1677,7 +1701,7 @@ export default function App() {
     return [
       { label: t("menu.open_all"), disabled: hosts.length === 0, run: () => void openAll(hosts, folder.name) },
       { label: t("run.menu"), disabled: !hosts.some(canRun), run: () => setBulkCommand({ ids: hosts.map((h) => h.id) }) },
-      { label: t("config.menu_many"), disabled: !hosts.some(canRun), run: () => setConfigBackup({ ids: hosts.map((h) => h.id) }) },
+      networkItem(hosts.map((h) => h.id), hosts),
       {
         label: t("smart.select_all"),
         disabled: hosts.length === 0,
@@ -1779,7 +1803,7 @@ export default function App() {
       return [
         { label: t("bulk.edit"), hint: "F2", run: () => setBulkOpen(true) },
         { label: t("run.menu"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
-        { label: t("config.menu_many"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setConfigBackup({ ids: pickedIds }) },
+        networkItem(pickedIds, hostsOf(tree, picked)),
         { label: t("bulk.clear"), hint: "Esc", run: clearPicked },
       ];
     }
@@ -1806,7 +1830,7 @@ export default function App() {
       if (node.protocol === "serial") {
         items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logName(node.protocol, node.host, node.name) }) });
       }
-      if (canRun(node)) items.push({ label: t("config.menu"), run: () => setConfigBackup({ ids: [node.id], stored: true }) });
+      if (canRun(node)) items.push(networkItem([node.id], [node]));
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
         if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
@@ -1817,7 +1841,7 @@ export default function App() {
       items.push({ label: t("menu.open_all"), disabled: connectionsIn(node).length === 0, run: () => void openAll(connectionsIn(node), node.name) });
       items.push(
         { label: t("run.menu"), disabled: !connectionsIn(node).some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
-        { label: t("config.menu_many"), disabled: !connectionsIn(node).some(canRun), run: () => setConfigBackup({ ids: [node.id] }) },
+        networkItem([node.id], connectionsIn(node)),
         "separator",
       );
     }
@@ -1865,6 +1889,7 @@ export default function App() {
     setBulkOpen(false);
     setBulkCommand(null);
     setConfigBackup(null);
+    setDeviceRead(null);
     setSessionLogs(null);
     dropHeld();
     setBulkDone(null);
@@ -1887,7 +1912,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || deviceRead || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1927,13 +1952,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !sessionLogs) {
         e.preventDefault();
         if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
@@ -1953,7 +1978,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, deviceRead, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
@@ -1988,6 +2013,10 @@ export default function App() {
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
       ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
+      ["config-search", t("config.search_all"), () => setConfigBackup({ ids: [], stored: true, tab: "search" })],
+      ["config-audit", t("config.audit_all"), () => setConfigBackup({ ids: [], stored: true, tab: "audit" })],
+      ["check", t("check.title"), () => setDeviceRead({ show: "check", ids: [] })],
+      ["inventory", t("inv.title"), () => setDeviceRead({ show: "inventory", ids: [] })],
       ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["import", t("palette.import"), () => openImport(null)],
@@ -2017,7 +2046,7 @@ export default function App() {
           { label: t("workspace.menu"), run: () => undefined, submenu: workspaceItems() },
           { label: t("menu.import_export"), run: () => openImport(null) },
           { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
-          { label: t("config.main_menu"), run: () => setConfigBackup({ ids: [], stored: true }) },
+          { label: t("net.menu"), run: () => undefined, submenu: networkItems([]) },
           { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
           { label: t("tools.menu"), run: () => setToolsOpen(true) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
@@ -2026,6 +2055,8 @@ export default function App() {
         ];
       case "workspaces":
         return workspaceItems();
+      case "network":
+        return networkItems(pickedIds);
       case "split":
         return active && canSplit(active) ? splitItems(active) : [];
       case "tabs":
@@ -2169,7 +2200,7 @@ export default function App() {
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
             {picked.size > 0 ? (
-              <SelectionPanel tree={tree} ids={pickedIds} onEdit={() => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onConfigs={() => setConfigBackup({ ids: pickedIds })} onClear={clearPicked} />
+              <SelectionPanel tree={tree} ids={pickedIds} onEdit={() => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onNetwork={(anchor) => togglePopover("network", anchor)} onClear={clearPicked} />
             ) : panelTarget && selectedNode ? (
               <NodeEditor
                 key={`${selectedNode.id}:${selectedNode.name}:${selectedNode.host}:${selectedNode.port}:${selectedNode.protocol}:${selectedNode.parent}`}
@@ -2180,7 +2211,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -2515,6 +2546,7 @@ export default function App() {
         onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
+        onReadRun={(purpose) => setDeviceRead({ show: purpose === "inventory" ? "inventory" : "check", ids: [], results: true })}
         logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
         workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
@@ -2547,6 +2579,8 @@ export default function App() {
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}
       {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
+      {deviceRead?.show === "check" && <DeviceCheck ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
+      {deviceRead?.show === "inventory" && <Inventory ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {sessionLogs && <SessionLogs host={sessionLogs.host} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />

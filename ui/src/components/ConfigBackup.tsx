@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ask, save } from "@tauri-apps/plugin-dialog";
-import { api, confirmDelete, errorText, type ConfigDiff, type ConfigKind, type ConfigVersion, type PlannedHost, type Tree, type TreeNode } from "../api";
-import { canRun, repeated } from "../bulkRun";
-import { baseOf, CONFIG_COMMANDS, CONFIG_KINDS, configFileName, groupOfReport, guessKinds, histories, kindTitle, REPORT_GROUPS, type DeviceHistory, type ReportGroup } from "../configBackup";
+import { api, confirmDelete, errorText, type ConfigDiff, type ConfigKind, type ConfigVersion, type Tree } from "../api";
+import { baseOf, CONFIG_COMMANDS, CONFIG_KINDS, configFileName, groupOfReport, histories, kindTitle, REPORT_GROUPS, type DeviceHistory, type ReportGroup } from "../configBackup";
 import { clearConfigRun, startConfigRun, stopConfigRun, useConfigRun, type ConfigRow, type ConfigRun } from "../configRunStore";
-import { getLang, t, useLang } from "../i18n";
-import { hostsOf } from "../selection";
-import { danger, Frame, plain, primary, PROBLEMS, quiet } from "./BulkCommand";
+import { t, useLang } from "../i18n";
+import { danger, Frame, plain, primary, quiet } from "./BulkCommand";
+import ConfigAudit from "./ConfigAudit";
+import ConfigSearch, { type SearchState } from "./ConfigSearch";
 import CopyButton from "./CopyButton";
+import DevicePlan from "./DevicePlan";
+import { box, Chip, small, when } from "./deviceParts";
 import { input } from "./nodeFields";
 
 /** What the window starts with. */
@@ -18,6 +20,8 @@ export interface ConfigBackupStart {
   stored?: boolean;
   /** Show the run that is there. */
   results?: boolean;
+  /** Start with the search or the rules. */
+  tab?: "search" | "audit";
 }
 
 interface Props {
@@ -26,20 +30,17 @@ interface Props {
   onClose: () => void;
 }
 
-type View = { name: "stored"; node?: string; version?: string } | { name: "plan"; ids: string[] } | { name: "results" };
+type View = { name: "stored"; node?: string; version?: string; line?: number } | { name: "plan"; ids: string[] } | { name: "results" } | { name: "search" | "audit" };
 
 const PARALLEL = 5;
+const COMMANDS = Object.fromEntries(CONFIG_KINDS.map((kind) => [kind, [CONFIG_COMMANDS[kind]]])) as Record<ConfigKind, string[]>;
 const DAY = 24 * 3600;
-const chip = "rounded-full border px-2 py-0.5 text-xs";
-const chipOn = "border-sky-500 bg-sky-900/60 text-sky-200";
 /** Colours and signs of the lines of a difference. */
 const MARK = {
   same: { sign: " ", row: "text-slate-400" },
   added: { sign: "+", row: "bg-emerald-900/40 text-emerald-300" },
   removed: { sign: "−", row: "bg-red-900/40 text-red-300" },
 };
-
-const when = (secs: number) => new Date(secs * 1000).toLocaleString(getLang(), { dateStyle: "medium", timeStyle: "short" });
 
 function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -60,7 +61,9 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
   const run = useConfigRun();
   const [versions, setVersions] = useState<ConfigVersion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View | null>(start.results || run?.running ? { name: "results" } : null);
+  const [view, setView] = useState<View | null>(start.results || run?.running ? { name: "results" } : start.tab ? { name: start.tab } : null);
+  // Kept while a line of it is looked at.
+  const [search, setSearch] = useState<SearchState>({ text: "", asked: "", found: null });
   const load = useCallback(
     () =>
       api
@@ -81,7 +84,9 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
   // One host shows its history if there is one; everything else its list.
   const only = start.ids.length === 1 ? start.ids[0] : undefined;
   const first: View = start.stored && (!only || devices.some((d) => d.nodeId === only)) ? { name: "stored", node: only } : { name: "plan", ids: start.ids };
-  const shown = view ?? (versions ? first : null);
+  const looking = view?.name === "search" || view?.name === "audit";
+  // Nothing to look into: the list says what to do.
+  const shown: View | null = looking ? (versions ? (devices.length > 0 ? view : ({ name: "stored" } as const)) : null) : (view ?? (versions ? first : null));
 
   if (!shown)
     return (
@@ -101,18 +106,38 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
     );
   if (shown.name === "plan")
     return (
-      <Plan
+      <DevicePlan
         key={shown.ids.join()}
+        title={t("config.plan_title")}
         ids={shown.ids}
         tree={tree}
-        devices={devices}
+        commands={COMMANDS}
+        note={t("config.read_only")}
+        go={(n) => t("config.go", { n })}
+        side={devices.length > 0 && <button type="button" className={plain} onClick={() => setView({ name: "stored" })}>{t("config.stored_button", { n: devices.length })}</button>}
         onClose={onClose}
-        onStored={() => setView({ name: "stored" })}
-        onStarted={() => setView({ name: "results" })}
+        onGo={(list, names) => {
+          void startConfigRun(list, names, PARALLEL);
+          setView({ name: "results" });
+        }}
       />
     );
+  const tabs = devices.length > 0 && (
+    <div className="flex shrink-0 gap-1 border-b border-slate-800 text-xs" role="tablist">
+      {(["stored", "search", "audit"] as const).map((name) => (
+        <button key={name} type="button" role="tab" aria-selected={shown.name === name} className={`-mb-px border-b-2 px-3 py-1.5 ${shown.name === name ? "border-sky-500 text-slate-100" : "border-transparent text-slate-400 hover:text-slate-200"}`} onClick={() => setView(name === "stored" ? { name } : { name })}>
+          {t(`config.tab_${name}`)}
+        </button>
+      ))}
+    </div>
+  );
+  const onLine = (node: string, version: string, line?: number) => setView({ name: "stored", node, version, line });
+  if (shown.name === "search") return <ConfigSearch tabs={tabs} devices={devices} state={search} onState={setSearch} onLine={onLine} onClose={onClose} />;
+  if (shown.name === "audit") return <ConfigAudit tabs={tabs} devices={devices} onLine={onLine} onClose={onClose} />;
   return (
     <Stored
+      key={shown.name === "stored" ? `${shown.node} ${shown.version} ${shown.line}` : ""}
+      tabs={tabs}
       devices={devices}
       loading={!versions}
       error={error}
@@ -122,162 +147,6 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
       onResults={run ? () => setView({ name: "results" }) : null}
       onPlan={(ids) => setView({ name: "plan", ids })}
     />
-  );
-}
-
-/** The devices and their kind, before anything is sent. */
-function Plan({ ids, tree, devices, onClose, onStored, onStarted }: { ids: string[]; tree: Tree; devices: DeviceHistory[]; onClose: () => void; onStored: () => void; onStarted: () => void }) {
-  const hosts = useMemo(() => (ids.length > 0 ? hostsOf(tree, ids) : tree.nodes).filter(canRun), [tree, ids]);
-  // What worked the last time is right; the name is only a guess.
-  const guessed = useMemo(() => {
-    const kinds = guessKinds(tree, hosts);
-    for (const device of devices) if (hosts.some((h) => h.id === device.nodeId)) kinds.set(device.nodeId, device.kind);
-    return kinds;
-  }, [tree, hosts, devices]);
-  const [chosenKinds, setChosenKinds] = useState<ReadonlyMap<string, ConfigKind>>(new Map());
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
-  const [on, setOn] = useState<ReadonlySet<string>>(new Set());
-  const [plans, setPlans] = useState<ReadonlyMap<string, PlannedHost>>(new Map());
-  const [error, setError] = useState<string | null>(null);
-  const [unknownOpen, setUnknownOpen] = useState(false);
-  const kindOf = (id: string) => chosenKinds.get(id) ?? guessed.get(id);
-
-  // Rows keep their place when a kind is chosen.
-  const known = hosts.filter((h) => guessed.has(h.id));
-  const unknown = hosts.filter((h) => !guessed.has(h.id));
-  const openUnknown = unknownOpen || (known.length === 0 && unknown.length > 0 && ids.length > 0);
-
-  // Address and user are looked up for hosts that can be chosen, not for all.
-  const wanted = hosts.filter((h) => kindOf(h.id) && !plans.has(h.id)).map((h) => h.id);
-  const wantedKey = wanted.join();
-  useEffect(() => {
-    if (wanted.length === 0) return;
-    let gone = false;
-    api
-      .bulkRunPlan(wanted)
-      .then((list) => !gone && setPlans((prev) => new Map([...prev, ...list.map((p) => [p.id, p] as const)])))
-      .catch((err) => !gone && setError(errorText(err)));
-    return () => {
-      gone = true;
-    };
-    // The key stands for the list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantedKey]);
-
-  const ready = hosts.filter((h) => kindOf(h.id) && plans.get(h.id) && !plans.get(h.id)!.problem);
-  const again = repeated(ready.map((h) => plans.get(h.id)!));
-  const isOn = (id: string) => on.has(id) || (!off.has(id) && !again.has(id));
-  const chosen = ready.filter((h) => isOn(h.id));
-  const toggle = (id: string) => {
-    const next = !isOn(id);
-    const change = (add: boolean) => (prev: ReadonlySet<string>) => {
-      const set = new Set(prev);
-      if (add) set.add(id);
-      else set.delete(id);
-      return set;
-    };
-    setOn(change(next));
-    setOff(change(!next));
-  };
-  const setKind = (list: TreeNode[], kind: string) =>
-    setChosenKinds((prev) => {
-      const next = new Map(prev);
-      for (const host of list) {
-        if (kind) next.set(host.id, kind as ConfigKind);
-        else next.delete(host.id);
-      }
-      return next;
-    });
-  const commands = [...new Set(chosen.map((h) => kindOf(h.id)!))];
-
-  function go() {
-    void startConfigRun(
-      chosen.map((h) => {
-        const { id, host, port, username } = plans.get(h.id)!;
-        return { id, host, port, username, kind: kindOf(id)! };
-      }),
-      new Map(hosts.map((h) => [h.id, h.name])),
-      PARALLEL,
-    );
-    onStarted();
-  }
-
-  const kindSelect = (value: string, label: string, onChange: (kind: string) => void, empty: string) => (
-    <select className={`${input} shrink-0 text-xs`} style={{ width: "10rem", paddingBlock: "0.125rem" }} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      {(!value || empty) && <option value="">{empty || t("config.choose_kind")}</option>}
-      {CONFIG_KINDS.map((kind) => (
-        <option key={kind} value={kind}>
-          {kindTitle(kind)}
-        </option>
-      ))}
-    </select>
-  );
-  const row = (host: TreeNode) => {
-    const kind = kindOf(host.id);
-    const plan = plans.get(host.id);
-    const usable = !!kind && !!plan && !plan.problem;
-    return (
-      <li key={host.id} className="flex items-center gap-2 px-3 py-1 hover:bg-slate-800/60 [content-visibility:auto]">
-        <label className="flex min-w-0 flex-1 items-center gap-2">
-          <input type="checkbox" disabled={!usable} checked={usable && isOn(host.id)} onChange={() => toggle(host.id)} />
-          <span className="w-48 shrink-0 truncate" title={host.name}>{host.name}</span>
-          <span className="w-52 shrink-0 truncate font-mono text-slate-400">
-            {plan?.username && `${plan.username}@`}
-            {plan?.host || host.host}
-          </span>
-          {plan?.problem && <span className="truncate text-amber-400">{t(PROBLEMS.has(plan.problem) ? `run.problem_${plan.problem}` : "run.problem_other")}</span>}
-          {again.has(host.id) && <span className="truncate text-amber-400">{t("run.repeated")}</span>}
-        </label>
-        {kindSelect(kind ?? "", t("config.kind_of", { name: host.name }), (next) => setKind([host], next), guessed.has(host.id) ? "" : t("config.choose_kind"))}
-      </li>
-    );
-  };
-
-  return (
-    <Frame
-      title={t("config.plan_title")}
-      onClose={onClose}
-      side={devices.length > 0 && <button type="button" className={plain} onClick={onStored}>{t("config.stored_button", { n: devices.length })}</button>}
-      footer={
-        <>
-          <p className={`mr-auto text-xs ${error ? "select-text text-red-400" : "text-slate-500"}`}>{error ?? t("config.read_only")}</p>
-          <button type="button" className={quiet} onClick={onClose}>{t("common.cancel_btn")}</button>
-          <button type="button" data-config-go className={primary} disabled={chosen.length === 0 || wanted.length > 0} onClick={(e) => e.detail <= 1 && go()}>
-            {t("config.go", { n: chosen.length })}
-          </button>
-        </>
-      }
-    >
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-lg border border-slate-800 text-xs" data-config-plan>
-        {known.length > 0 && <ul className="py-1">{known.map(row)}</ul>}
-        {hosts.length === 0 && <p className="p-3 text-slate-500">{t("config.no_hosts")}</p>}
-        {known.length === 0 && ids.length === 0 && hosts.length > 0 && <p className="p-3 text-slate-500">{t("config.none_known")}</p>}
-        {unknown.length > 0 && (
-          <>
-            <div className="flex items-center gap-2 border-y border-slate-800 bg-slate-900 px-3 py-1.5 text-slate-400">
-              <span className="mr-auto">{t("config.unknown", { n: unknown.length })}</span>
-              {openUnknown ? (
-                kindSelect("", t("config.kind_for_all"), (kind) => kind && setKind(unknown, kind), t("config.kind_for_all"))
-              ) : (
-                <button type="button" className="rounded border border-slate-700 px-2 py-0.5 hover:bg-slate-800" onClick={() => setUnknownOpen(true)}>{t("config.unknown_show")}</button>
-              )}
-            </div>
-            {openUnknown && <ul className="py-1">{unknown.map(row)}</ul>}
-          </>
-        )}
-      </div>
-      {commands.length > 0 && (
-        <p className="shrink-0 text-xs leading-relaxed text-slate-500" data-config-commands>
-          {t("config.sent")}{" "}
-          {commands.map((kind, n) => (
-            <span key={kind}>
-              {n > 0 && ", "}
-              {kindTitle(kind)} <code className="rounded bg-slate-800 px-1 text-slate-300">{CONFIG_COMMANDS[kind]}</code>
-            </span>
-          ))}
-        </p>
-      )}
-    </Frame>
   );
 }
 
@@ -360,14 +229,9 @@ function Results({ run, onClose, onShow, onStored, onAgain }: {
       </div>
       {run.error && <p className="shrink-0 select-text text-red-400">{run.error}</p>}
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        <button type="button" aria-pressed={!filter} className={`${chip} ${!filter ? chipOn : "border-slate-700"}`} onClick={() => setFilter(null)}>
-          {t("run.filter_all")} {rows.length}
-        </button>
+        <Chip on={!filter} label={t("run.filter_all")} n={rows.length} onClick={() => setFilter(null)} />
         {REPORT_GROUPS.map((group) => (
-          <button key={group} type="button" aria-pressed={filter === group} className={`${chip} ${filter === group ? chipOn : "border-slate-700"} ${count(group) === 0 ? "opacity-50" : ""}`} onClick={() => setFilter(filter === group ? null : group)}>
-            <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${DOT[group]}`} />
-            {t(`config.group_${group}`)} {count(group)}
-          </button>
+          <Chip key={group} on={filter === group} label={t(`config.group_${group}`)} n={count(group)} dot={DOT[group]} onClick={() => setFilter(filter === group ? null : group)} />
         ))}
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-slate-800 text-xs" data-config-results>
@@ -406,11 +270,12 @@ function Results({ run, onClose, onShow, onStored, onAgain }: {
 const AGES = [0, 1, 7, 30];
 
 /** Everything that is stored: devices on the left, the versions of one on the right. */
-function Stored({ devices, loading, error, start, onClose, onChanged, onResults, onPlan }: {
+function Stored({ tabs, devices, loading, error, start, onClose, onChanged, onResults, onPlan }: {
+  tabs: ReactNode;
   devices: DeviceHistory[];
   loading: boolean;
   error: string | null;
-  start: { node?: string; version?: string };
+  start: { node?: string; version?: string; line?: number };
   onClose: () => void;
   onChanged: () => Promise<void>;
   onResults: (() => void) | null;
@@ -446,6 +311,7 @@ function Stored({ devices, loading, error, start, onClose, onChanged, onResults,
         </>
       }
     >
+      {tabs}
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="flex w-72 shrink-0 flex-col gap-2">
           <input className={`${input} py-1 text-xs`} type="search" placeholder={t("config.search")} aria-label={t("config.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -483,17 +349,17 @@ function Stored({ devices, loading, error, start, onClose, onChanged, onResults,
             {shown.length === 0 && !loading && <li className="p-3 leading-relaxed text-slate-500">{t(devices.length === 0 ? "config.empty" : "run.no_match")}</li>}
           </ul>
         </div>
-        {device && <Device key={device.nodeId} device={device} version={device.nodeId === node ? version : undefined} onPlan={() => onPlan([device.nodeId])} onChanged={onChanged} />}
+        {device && <Device key={device.nodeId} device={device} version={device.nodeId === node ? version : undefined} line={device.nodeId === start.node ? start.line : undefined} onPlan={() => onPlan([device.nodeId])} onChanged={onChanged} />}
       </div>
     </Frame>
   );
 }
 
-function Device({ device, version, onPlan, onChanged }: { device: DeviceHistory; version?: string; onPlan: () => void; onChanged: () => Promise<void> }) {
+function Device({ device, version, line, onPlan, onChanged }: { device: DeviceHistory; version?: string; /** Line of that version to show. */ line?: number; onPlan: () => void; onChanged: () => Promise<void> }) {
   const { versions } = device;
   const [id, setId] = useState(version);
   const [base, setBase] = useState<string | null>(null);
-  const [whole, setWhole] = useState(false);
+  const [whole, setWhole] = useState(line !== undefined);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const current = versions.find((v) => v.id === id) ?? versions[0]!;
   const before = versions.find((v) => v.id === base && v.id !== current.id) ?? baseOf(versions, current.id);
@@ -528,7 +394,6 @@ function Device({ device, version, onPlan, onChanged }: { device: DeviceHistory;
   }
 
   const label = (v: ConfigVersion) => `${when(v.takenAt)}${v.complete ? "" : ` (${t("config.half")})`}`;
-  const small = "rounded border border-slate-700 px-2 py-0.5 hover:bg-slate-800 disabled:opacity-40";
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2 text-xs" data-config-device>
       <div className="flex items-center gap-2">
@@ -580,12 +445,10 @@ function Device({ device, version, onPlan, onChanged }: { device: DeviceHistory;
       {!current.complete && <p className="text-amber-400">{t("config.no_end")}</p>}
       {current.kind === "fortigate" && diffing && <p className="text-slate-500">{t("config.fortigate_secrets")}</p>}
       {note && <p role="status" className={`select-text ${note.ok ? "text-slate-400" : "text-red-400"}`}>{note.text}</p>}
-      {diffing ? <Difference key={`${before.id} ${current.id}`} old={before.id} now={current.id} /> : <WholeText key={current.id} version={current} />}
+      {diffing ? <Difference key={`${before.id} ${current.id}`} old={before.id} now={current.id} /> : <WholeText key={current.id} version={current} line={current.id === version ? line : undefined} />}
     </div>
   );
 }
-
-const box = "min-h-0 flex-1 select-text overflow-auto rounded-lg border border-slate-800 bg-slate-950 font-mono text-[11px] leading-[1.5]";
 
 function Difference({ old, now }: { old: string; now: string }) {
   const [diff, setDiff] = useState<ConfigDiff | null>(null);
@@ -632,7 +495,7 @@ function Difference({ old, now }: { old: string; now: string }) {
   );
 }
 
-function WholeText({ version }: { version: ConfigVersion }) {
+function WholeText({ version, line }: { version: ConfigVersion; line?: number }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -645,6 +508,16 @@ function WholeText({ version }: { version: ConfigVersion }) {
       gone = true;
     };
   }, [version.id]);
+  const marked = useRef<HTMLElement>(null);
+  useEffect(() => {
+    marked.current?.scrollIntoView({ block: "center" });
+  }, [text]);
+  // The line that was found, between what is above and below it.
+  const parts = useMemo(() => {
+    if (!text || !line) return null;
+    const lines = text.split("\n");
+    return { above: lines.slice(0, line - 1).join("\n"), line: lines[line - 1] ?? "", below: lines.slice(line).join("\n") };
+  }, [text, line]);
   if (error) return <p className="flex-1 select-text text-red-400">{error}</p>;
   return (
     <>
@@ -652,7 +525,18 @@ function WholeText({ version }: { version: ConfigVersion }) {
         {t("config.lines", { n: version.lines, size: size(version.bytes), stored: size(version.stored) })}
         {text && <CopyButton text={text} />}
       </div>
-      <pre className={`${box} p-3 text-slate-200`} data-config-text>{text ?? t("config.loading")}</pre>
+      <pre className={`${box} p-3 text-slate-200`} data-config-text>
+        {parts ? (
+          <>
+            {parts.above}
+            {parts.above && "\n"}
+            <mark ref={marked} className="block bg-sky-900 text-sky-200">{parts.line || " "}</mark>
+            {parts.below}
+          </>
+        ) : (
+          text ?? t("config.loading")
+        )}
+      </pre>
     </>
   );
 }

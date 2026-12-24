@@ -58,6 +58,9 @@ pub enum RunEnd {
 pub struct RunOutput {
     /// Standard and error output as readable text.
     pub text: String,
+    /// What each typed line wrote, without its echo and the prompt. Ends at the
+    /// first line that was not answered as a whole. Empty for a direct command.
+    pub parts: Vec<String>,
     /// The output was longer than the limit.
     pub truncated: bool,
     /// How it ended.
@@ -343,6 +346,7 @@ async fn run_exec(
     lines.push(screen.current());
     Ok(Some(RunOutput {
         text: joined(&lines),
+        parts: Vec::new(),
         truncated: screen.truncated(),
         end,
         shell: false,
@@ -369,6 +373,7 @@ async fn run_shell(
     };
     let output = |cli: &Cli, from: usize, only: Option<&str>, end| RunOutput {
         text: transcript(&cli.screen, from, only),
+        parts: Vec::new(),
         truncated: cli.screen.truncated(),
         end,
         shell: true,
@@ -398,6 +403,7 @@ async fn run_shell(
     // One limit for the whole command, as with a server.
     let deadline = Instant::now() + limits.timeout;
     let mut end = RunEnd::Done(None);
+    let mut parts = Vec::new();
     for line in &lines {
         // Checked right before sending: a stopped run must not send another line.
         if *cli.stop.borrow() {
@@ -405,6 +411,8 @@ async fn run_shell(
             break;
         }
         let ends = cli.screen.ends();
+        // The line with the prompt, where the echo will be.
+        let echo = cli.screen.lines().len();
         cli.last = Instant::now();
         if cli
             .channel
@@ -422,8 +430,17 @@ async fn run_shell(
                 break;
             }
         }
+        // Once the limit is reached, nothing more is kept.
+        if !cli.screen.truncated() {
+            parts.push(joined(
+                cli.screen.lines().get(echo + 1..).unwrap_or_default(),
+            ));
+        }
     }
-    let result = output(&cli, from, only, end);
+    let result = RunOutput {
+        parts,
+        ..output(&cli, from, only, end)
+    };
     let _ = cli.channel.close().await;
     Ok(result)
 }
@@ -726,6 +743,7 @@ mod tests {
             output.text,
             "sw1#show long\none\ntwo\nsw1#configure\nsw1(config)#show version\nVersion 1.2\nUptime 3 days"
         );
+        assert_eq!(output.parts, ["one\ntwo", "", "Version 1.2\nUptime 3 days"]);
     }
 
     #[tokio::test]
@@ -737,6 +755,11 @@ mod tests {
             RunEnd::Question("Proceed with reload? [confirm]".into())
         );
         assert_eq!(got, ["reload"], "the next line must not become the answer");
+        assert!(output.parts.is_empty());
+        let (result, _) = run_on(false, LOGIN, "show version\nhang\nx", RunMode::Shell).await;
+        let output = result.unwrap();
+        assert_eq!(output.end, RunEnd::Timeout);
+        assert_eq!(output.parts, ["Version 1.2\nUptime 3 days"]);
         let greeting = "The password needs to be changed. Change now? [Y/N]:";
         let (result, got) = run_on(false, greeting, "show version", RunMode::Shell).await;
         assert!(matches!(result.unwrap().end, RunEnd::Question(_)) && got.is_empty());

@@ -136,6 +136,9 @@ pub struct HostResult {
     /// Exit code; network devices give none.
     code: Option<u32>,
     pub(super) text: String,
+    /// What each typed line wrote; for the parts of the app that read it.
+    #[serde(skip)]
+    pub(super) parts: Vec<String>,
     pub(super) truncated: bool,
     /// Typed on the command line of a device.
     shell: bool,
@@ -152,6 +155,7 @@ impl HostResult {
             state,
             code: None,
             text: String::new(),
+            parts: Vec::new(),
             truncated: false,
             shell: false,
             question: None,
@@ -174,6 +178,7 @@ impl From<RunOutput> for HostResult {
         Self {
             code,
             text: output.text,
+            parts: output.parts,
             truncated: output.truncated,
             shell: output.shell,
             question,

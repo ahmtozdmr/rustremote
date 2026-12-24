@@ -4,6 +4,7 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
+use rustremote_core::config_search::AuditRules;
 use rustremote_core::{
     CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool, NodeId,
     SmartFolder, Workspace,
@@ -125,6 +126,9 @@ pub struct BackupPayload {
     /// External tools. Missing in old files.
     #[serde(default)]
     pub external_tools: Vec<ExternalTool>,
+    /// Rules for configurations. Missing in old files.
+    #[serde(default)]
+    pub audit_rules: AuditRules,
 }
 
 /// How much a backup holds, to compare a written file with what went into it.
@@ -148,6 +152,8 @@ pub struct BackupCounts {
     pub workspaces: usize,
     /// External tools.
     pub external_tools: usize,
+    /// The person's own rules for configurations.
+    pub audit_rules: usize,
 }
 
 impl BackupPayload {
@@ -164,6 +170,7 @@ impl BackupPayload {
             device_configs: self.device_configs.len(),
             workspaces: self.workspaces.len(),
             external_tools: self.external_tools.len(),
+            audit_rules: self.audit_rules.own.len(),
         }
     }
 
@@ -282,6 +289,7 @@ mod tests {
             device_configs: Vec::new(),
             workspaces: Vec::new(),
             external_tools: Vec::new(),
+            audit_rules: AuditRules::default(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

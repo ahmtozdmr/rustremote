@@ -327,7 +327,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 }
 
 /** Under the tree while several rows are selected. */
-export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onConfigs: () => void; onClear: () => void }) {
+export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onNetwork: (anchor: HTMLElement) => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
   const kinds = tally(hosts.map((h) => protocolTag(h.protocol)));
   return (
@@ -344,8 +344,8 @@ export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }:
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>
           {t("run.menu")}
         </button>
-        <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onConfigs}>
-          {t("config.menu_many")}
+        <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} aria-haspopup="menu" onClick={(e) => onNetwork(e.currentTarget)}>
+          {t("net.menu")} ▾
         </button>
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800" title="Esc" onClick={onClear}>
           {t("bulk.clear")}

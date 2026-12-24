@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use rustremote_core::command::OldSnippet;
+use rustremote_core::config_search::AuditRules;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::tag_key;
 use rustremote_core::{
@@ -72,6 +73,11 @@ fn command_ref(id: Uuid) -> CredentialRef {
 /// Credential holding the words of all command groups.
 fn command_groups_ref() -> CredentialRef {
     CredentialRef("command-groups".into())
+}
+
+/// Credential holding the rules for configurations.
+fn audit_rules_ref() -> CredentialRef {
+    CredentialRef("audit-rules".into())
 }
 
 /// Credential holding the external tools. Encrypted, so that nobody without the
@@ -256,6 +262,7 @@ impl Vault {
             )?;
         }
         crate::device_configs::change_key(&tx, &new_key)?;
+        crate::device_readings::change_key(&tx, &new_key)?;
         tx.execute(
             "UPDATE vault_meta SET kdf_params = ?1, key_verifier = ?2 WHERE id = 1",
             params![new_params_json, new_verifier],
@@ -407,7 +414,8 @@ impl Vault {
         tx.execute_batch(
             "DELETE FROM credentials; DELETE FROM nodes; DELETE FROM tree_defaults; \
              DELETE FROM snippets; DELETE FROM known_hosts; \
-             DELETE FROM device_configs; \
+             DELETE FROM device_configs; DELETE FROM device_checks; \
+             DELETE FROM device_readings; \
              DELETE FROM app_kv WHERE key <> 'settings'; DELETE FROM vault_meta;",
         )?;
         tx.commit()?;
@@ -427,6 +435,7 @@ impl Vault {
         payload.device_configs = self.latest_device_configs()?;
         payload.workspaces = self.workspaces()?;
         payload.external_tools = self.external_tools()?;
+        payload.audit_rules = self.audit_rules()?;
         Ok(payload)
     }
 
@@ -483,6 +492,7 @@ impl Vault {
             device_configs: Vec::new(),
             workspaces: Vec::new(),
             external_tools: Vec::new(),
+            audit_rules: AuditRules::default(),
         })
     }
 
@@ -838,6 +848,21 @@ impl Vault {
         list.sort_by_cached_key(|tool| (tag_key(&tool.name), tool.id));
         let json = SecretString::new(serde_json::to_string(&list)?);
         self.put_credential(&external_tools_ref(), &json)
+    }
+
+    /// Rules for stored configurations (requires unlocked vault). Encrypted: a
+    /// line that must not be there may name a password or a community.
+    pub fn audit_rules(&self) -> Result<AuditRules> {
+        Ok(match self.get_credential(&audit_rules_ref())? {
+            Some(json) => serde_json::from_str(json.expose())?,
+            None => AuditRules::default(),
+        })
+    }
+
+    /// Store the rules for configurations.
+    pub fn set_audit_rules(&self, rules: &AuditRules) -> Result<()> {
+        let json = SecretString::new(serde_json::to_string(rules)?);
+        self.put_credential(&audit_rules_ref(), &json)
     }
 
     /// Domain logins in the order they were added, without their passwords.

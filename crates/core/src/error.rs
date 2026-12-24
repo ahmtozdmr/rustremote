@@ -39,6 +39,10 @@ pub enum CoreError {
     /// A workspace needs a name of limited length and at least one tab.
     #[error("a workspace needs a name and at least one saved host")]
     InvalidWorkspace,
+
+    /// A rule for configurations needs a name and a line to look for.
+    #[error("a rule needs a name and at least one line")]
+    InvalidAuditRule,
 }
 
 /// Convenience result alias for `rustremote-core`.

@@ -86,6 +86,24 @@ CREATE TABLE IF NOT EXISTS device_configs (
 CREATE INDEX IF NOT EXISTS idx_device_configs_node ON device_configs(node_id, taken_at);
 "#;
 
+/// What devices were doing and what they are, see `device_readings`. As above.
+const DEVICE_READINGS: &str = r#"
+CREATE TABLE IF NOT EXISTS device_checks (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    name BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_readings (
+    set_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    phase INTEGER NOT NULL,
+    taken_at INTEGER NOT NULL,
+    meta BLOB NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (set_id, node_id, phase)
+);
+"#;
+
 /// Latest schema version supported by this build.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -104,6 +122,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         tx.commit()?;
     }
     conn.execute_batch(DEVICE_CONFIGS)?;
+    conn.execute_batch(DEVICE_READINGS)?;
 
     Ok(())
 }

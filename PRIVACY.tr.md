@@ -10,6 +10,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. H
 
 - Oluşturduğunuz veya içe aktardığınız bağlantılar: adlar, adresler, kullanıcı adları, ayarlar ve parolalar.
 - Yedeklediğiniz ağ cihazı yapılandırmaları, şifreli olarak. Bunun için ana parola gerekir.
+- Envanter ve değişiklik öncesi/sonrası için ağ cihazlarından okuduklarınız ile kendi denetim kurallarınız, şifreli olarak.
 - Komutlarınız, son bağlantılar, SSH sunucu anahtarı parmak izleri ve uygulama ayarları.
 - Sorun giderme için uygulama günlüğü. Sunucu adları ve adresler içerebilir, parola içermez. Uygulama bunu hiçbir yere göndermez.
 - Sekmelerde açtığınız web sayfalarının çerezlerini tutan tarayıcı profilleri ve uzak masaüstü oturumlarının geçici dosyaları.

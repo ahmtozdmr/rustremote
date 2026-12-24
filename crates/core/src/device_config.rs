@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use similar::{capture_diff_slices_deadline, Algorithm, DiffTag};
 
 /// Device families whose configuration can be backed up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConfigKind {
     /// Huawei VRP.
@@ -351,7 +351,7 @@ fn indent(line: &str) -> usize {
 }
 
 /// The lines that `at` is inside of, by how far they are indented.
-fn parents(lines: &[&str], at: usize) -> Vec<String> {
+pub(crate) fn parents(lines: &[&str], at: usize) -> Vec<String> {
     let mut found = Vec::new();
     let mut level = lines.get(at).map_or(0, |line| indent(line));
     for line in lines[..at.min(lines.len())].iter().rev() {
