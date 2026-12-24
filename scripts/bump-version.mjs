@@ -20,7 +20,7 @@ if (next) {
 } else {
   const m = semver.exec(current);
   if (!m) throw new Error(`cannot bump "${current}"`);
-  // MSI allows at most 65535 for the third field.
+  // Windows allows at most 65535 in a version field.
   if (Number(m[3]) >= 65535) throw new Error("patch number exhausted; pass a new X.Y.0 version");
   next = `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
 }

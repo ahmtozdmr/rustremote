@@ -234,7 +234,6 @@ Derlenmiş sürümler [Releases](https://github.com/ahmtozdmr/rustremote/release
 | Paket | Dosya |
 |---|---|
 | Kurulum (Türkçe ve İngilizce) | `RustRemote_<sürüm>_x64-setup.exe` |
-| MSI, bilgisayarın tüm kullanıcıları için | `RustRemote_<sürüm>_x64_en-US.msi` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
 
 Güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
@@ -301,7 +300,7 @@ Gereksinimler: Rust 1.94+ (MSVC araç zinciri, "Desktop development with C++" bi
 ```powershell
 npm run setup     # bir kez: bağımlılıklar
 npm run dev       # geliştirme modu
-npm run build     # MSI ve NSIS paketleri
+npm run build     # kurulum dosyası (setup.exe)
 powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1 -SkipBuild   # portable zip
 powershell -ExecutionPolicy Bypass -File scripts\build-msix.ps1 -SkipBuild       # Microsoft Store için MSIX
 ```

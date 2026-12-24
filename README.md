@@ -234,7 +234,6 @@ Prebuilt versions are on the [Releases](https://github.com/ahmtozdmr/rustremote/
 | Package | File |
 |---|---|
 | Installer (English and Turkish) | `RustRemote_<version>_x64-setup.exe` |
-| MSI, for all users of a computer | `RustRemote_<version>_x64_en-US.msi` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
 
 To update, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
@@ -301,7 +300,7 @@ Requirements: Rust 1.94+ (MSVC toolchain, "Desktop development with C++" compone
 ```powershell
 npm run setup     # once: dependencies
 npm run dev       # development mode
-npm run build     # MSI and NSIS packages
+npm run build     # installer (setup.exe)
 powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1 -SkipBuild   # portable zip
 powershell -ExecutionPolicy Bypass -File scripts\build-msix.ps1 -SkipBuild       # MSIX for the Microsoft Store
 ```

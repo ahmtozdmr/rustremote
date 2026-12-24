@@ -32,7 +32,7 @@ if (-not $SkipBuild) {
 $exe = Join-Path $root 'target\release\rustremote.exe'
 if (-not (Test-Path $exe)) { throw "Bulunamadı: $exe (önce derleyin veya -SkipBuild olmadan çalıştırın)" }
 
-# Next to the installers (target\release\bundle\msi, \nsis).
+# Next to the installer (target\release\bundle\nsis).
 $ver = (Get-Content (Join-Path $root 'src-tauri\tauri.conf.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 $out = Join-Path $root 'target\release\bundle\portable'
 $pkg = Join-Path $out "RustRemote-Portable-$ver"
