@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
@@ -44,7 +44,9 @@ import Rail from "./components/Rail";
 import StartPage from "./components/StartPage";
 import WorkspaceButtons from "./components/WorkspaceButtons";
 import TabBar from "./components/TabBar";
+import StoreUpdateDialog from "./components/StoreUpdateDialog";
 import UpdateDialog from "./components/UpdateDialog";
+import { begin, finish, type StorePhase } from "./storeUpdate";
 import PaneHeader from "./components/PaneHeader";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
@@ -232,6 +234,16 @@ function groupTabs(tabs: Tab[], nodes: Map<string, TreeNode>): TabGroup[] {
 const OPEN_ALL_DELAY_MS = 300;
 /** How often the team lists are looked for again. */
 const TEAM_REFRESH_MS = 10 * 60_000;
+/** Notice in the status bar: the new version, or how far its download from the Store is. */
+function updateNotice(update: UpdateInfo | null, phase: StorePhase): { label: string; title: string } | null {
+  if (!update) return null;
+  if (update.store && phase.step === "downloading") return { label: `${Math.round(phase.share * 100)}%`, title: t("update.store_downloading") };
+  if (update.store && phase.step === "ready") return { label: t("update.store_badge_ready"), title: t("update.store_ready") };
+  if (update.dismissed) return null;
+  if (!update.latestVersion) return { label: t("update.store_badge_new"), title: t("update.available_unknown") };
+  return { label: `v${update.latestVersion}`, title: t("update.badge", { version: update.latestVersion }) };
+}
+
 /** Pause between the start and the automatic update check. */
 const UPDATE_CHECK_DELAY_MS = 4000;
 
@@ -422,6 +434,13 @@ export default function App() {
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  /** Update from the Microsoft Store; goes on while its dialog is closed. */
+  const [storePhase, setStorePhase] = useState<StorePhase>({ step: "offered" });
+  const storePhaseRef = useRef(storePhase);
+  const moveStorePhase = useCallback((next: StorePhase) => {
+    storePhaseRef.current = next;
+    setStorePhase(next);
+  }, []);
   const nativeRdp = useNativeRdp();
   const smbShares = useSmbShares();
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -600,56 +619,57 @@ export default function App() {
     return lines.length > 0 ? lines.join("\n\n") : null;
   }
 
+  /**
+   * Ask about everything that ends with the app; false = keep it open.
+   * `tabsToo`: also when nothing but tabs would be lost.
+   */
+  async function mayLeave(tabsToo: boolean): Promise<boolean> {
+    const keys = tabsRef.current.map((tb) => tb.key);
+    const quit = (text: string) => ask(text, { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
+    if (editedDraft.current?.() && !(await quit(t("fileedit.quit_confirm")))) return false;
+    if ((bulkRunning() || configRunning() || readRunning() || captureRunning()) && !(await quit(t("run.quit_confirm")))) return false;
+    const server = monitorRunning() || fileServerOpen() ? t("nettools.quit_confirm") : null;
+    const open = [openTexts(tabsRef.current), server].filter(Boolean).join("\n\n");
+    if (open && !(await quit(open))) return false;
+    // Asked even without "confirm on close": files would be cut off.
+    if (hasTransfers(keys, "quit")) return mayStop(keys, "quit");
+    if (open || !tabsToo || keys.length === 0) return true;
+    return quit(t("app.quit_confirm", { n: keys.length }));
+  }
+
   // Ask before closing the window while sessions are open.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
-        const keys = tabsRef.current.map((tb) => tb.key);
-        if (editedDraft.current?.()) {
-          const discard = await ask(t("fileedit.quit_confirm"), {
-            title: "RustRemote",
-            kind: "warning",
-            okLabel: t("app.quit"),
-            cancelLabel: t("common.cancel"),
-          });
-          if (!discard) {
-            event.preventDefault();
-            return;
-          }
-        }
-        if (bulkRunning() || configRunning() || readRunning() || captureRunning()) {
-          const quit = await ask(t("run.quit_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
-          if (!quit) {
-            event.preventDefault();
-            return;
-          }
-        }
-        const server = monitorRunning() || fileServerOpen() ? t("nettools.quit_confirm") : null;
-        const open = [openTexts(tabsRef.current), server].filter(Boolean).join("\n\n");
-        if (open) {
-          const quit = await ask(open, { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
-          if (!quit) event.preventDefault();
-          if (!quit || !hasTransfers(keys, "quit")) return;
-        }
-        // Asked even without "confirm on close": files would be cut off.
-        if (hasTransfers(keys, "quit")) {
-          if (!(await mayStop(keys, "quit"))) event.preventDefault();
-          return;
-        }
-        if (tabsRef.current.length === 0 || !settingsRef.current.general.confirm_on_close) return;
-        const n = tabsRef.current.length;
-        const ok = await ask(t("app.quit_confirm", { n }), {
-          title: "RustRemote",
-          kind: "warning",
-          okLabel: t("app.quit"),
-          cancelLabel: t("common.cancel"),
-        });
-        if (!ok) event.preventDefault();
+        // Windows closes the app to replace it; the user has already agreed.
+        if (storePhaseRef.current.step === "installing") return;
+        if (!(await mayLeave(settingsRef.current.general.confirm_on_close))) event.preventDefault();
       })
       .then((fn) => (unlisten = fn));
     return () => unlisten?.();
   }, []);
+
+  /** Next step of an update from the Microsoft Store: the download, then the installation. */
+  async function continueStoreUpdate() {
+    const phase = storePhaseRef.current;
+    if (begin(phase) === phase) return;
+    // The dialog has told the number of open tabs.
+    if (phase.step === "ready" && !(await mayLeave(false))) return;
+    if (storePhaseRef.current !== phase) return;
+    moveStorePhase(begin(phase));
+    let outcome: StoreOutcome = "failed";
+    try {
+      outcome = await (phase.step === "ready"
+        ? api.storeUpdateInstall()
+        : api.storeUpdateDownload((share) => {
+            if (storePhaseRef.current.step === "downloading") moveStorePhase({ step: "downloading", share });
+          }));
+    } catch {
+      // The log has the details, the dialog offers the Store's page.
+    }
+    moveStorePhase(finish(storePhaseRef.current, outcome));
+  }
 
   useEffect(() => {
     if (!status?.unlocked) {
@@ -3259,7 +3279,7 @@ export default function App() {
         tabCount={tabs.length}
         broadcast={broadcast.on ? broadcastTargets.length : null}
         passwordless={status.passwordless}
-        update={update && !update.dismissed ? update.latestVersion : null}
+        update={updateNotice(update, storePhase)}
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}
         onBreak={() => active && void sendBreak(active)}
@@ -3346,7 +3366,17 @@ export default function App() {
       {overlay === "settings" && (
         <SettingsDialog settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
       )}
-      {update && updateOpen && (
+      {update?.store && updateOpen && (
+        <StoreUpdateDialog
+          update={update}
+          phase={storePhase}
+          sessions={tabs.length}
+          onStart={() => void continueStoreUpdate()}
+          onDismissed={() => setUpdate({ ...update, dismissed: true })}
+          onClose={() => setUpdateOpen(false)}
+        />
+      )}
+      {update && !update.store && updateOpen && (
         <UpdateDialog
           update={update}
           onDismissed={() => setUpdate({ ...update, dismissed: true })}

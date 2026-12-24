@@ -36,7 +36,7 @@ export default function UpdateCheck({ onUpdate }: { onUpdate: (update: UpdateInf
       {typeof state === "object" && state.status === "up_to_date" && <span className="text-emerald-400">{t("update.up_to_date")}</span>}
       {typeof state === "object" && state.status === "update_available" && (
         <button type="button" className="text-sky-400 hover:underline" onClick={() => onUpdate(state.update)}>
-          {t("update.available", { version: state.update.latestVersion })}
+          {state.update.latestVersion ? t("update.available", { version: state.update.latestVersion }) : t("update.available_unknown")}
         </button>
       )}
       {typeof state === "object" && state.status === "error" && <span className="text-amber-400">{t(`update.error_${state.reason}`)}</span>}

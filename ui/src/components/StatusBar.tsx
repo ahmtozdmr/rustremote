@@ -51,7 +51,8 @@ interface Props {
   broadcast: number | null;
   passwordless: boolean;
   /** Newer version to announce. */
-  update: string | null;
+  /** Label of the notice about a newer version; null = none. */
+  update: { label: string; title: string } | null;
   onUpdate: () => void;
   /** Open or close the SFTP panel of the active tab. */
   onSftp: () => void;
@@ -321,8 +322,8 @@ export default function StatusBar({ tab, terminal, tabCount, broadcast, password
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
         {update && (
-          <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={t("update.badge", { version: update })} onClick={onUpdate}>
-            ↑ v{update}
+          <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={update.title} onClick={onUpdate}>
+            ↑ {update.label}
           </button>
         )}
         {logs && (

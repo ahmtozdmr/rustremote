@@ -708,7 +708,7 @@ export interface AutoBackupStatus extends BackupRun {
 
 export interface AppInfo {
   portable: boolean;
-  /** Installed from the Microsoft Store, which also updates it. */
+  /** Installed from the Microsoft Store; updates come from there too. */
   store: boolean;
   dataDir: string;
   version: string;
@@ -728,21 +728,27 @@ export type SmbOpened =
 /** A release newer than the running app. */
 export interface UpdateInfo {
   currentVersion: string;
-  latestVersion: string;
+  /** null: the Microsoft Store has a newer version but does not say which. */
+  latestVersion: string | null;
   publishedAt: string | null;
   /** Markdown; show it as text only. */
   notes: string;
   releaseUrl: string;
   portable: boolean;
+  /** Downloaded and installed by the app through the Microsoft Store. */
+  store: boolean;
   packages: { name: string; url: string; size: number }[];
   /** The user chose to skip this version. */
   dismissed: boolean;
 }
 
+/** How a download or an installation by the Microsoft Store ended. */
+export type StoreOutcome = "done" | "cancelled" | "no_update" | "low_battery" | "wifi_needed" | "failed";
+
 export type UpdateCheckResult =
   | { status: "up_to_date" }
   | { status: "update_available"; update: UpdateInfo }
-  | { status: "error"; reason: "no_release" | "refused" | "unreachable" | "bad_answer" }
+  | { status: "error"; reason: "no_release" | "refused" | "unreachable" | "bad_answer" | "store" }
   /** Automatic checks only: not done or failed. */
   | { status: "skipped" };
 
@@ -1481,6 +1487,15 @@ export const api = {
   logOpenFolder: () => invoke<void>("log_open_folder"),
   appInfo: () => invoke<AppInfo>("app_info"),
   checkForUpdates: (manual: boolean) => invoke<UpdateCheckResult>("check_for_updates", { manual }),
+  /** Ends when the package is downloaded; the app stays usable. */
+  storeUpdateDownload: (onProgress: (share: number) => void) => {
+    const channel = new Channel<number>();
+    channel.onmessage = onProgress;
+    return invoke<StoreOutcome>("store_update_download", { onProgress: channel });
+  },
+  /** Windows closes the app during this. */
+  storeUpdateInstall: () => invoke<StoreOutcome>("store_update_install"),
+  storeUpdatePage: () => invoke<void>("store_update_page"),
   dismissUpdate: (version: string) => invoke<void>("update_dismiss", { version }),
   /** Opens the default browser; refused for anything but the GitHub pages of this project and its developer. */
   openProjectLink: (url: string) => invoke<void>("update_open_link", { url }),
