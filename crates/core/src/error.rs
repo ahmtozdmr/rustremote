@@ -35,6 +35,10 @@ pub enum CoreError {
     /// A smart folder needs a name and a rule of limited length.
     #[error("a smart folder needs a name and a rule")]
     InvalidSmartFolder,
+
+    /// A workspace needs a name of limited length and at least one tab.
+    #[error("a workspace needs a name and at least one saved host")]
+    InvalidWorkspace,
 }
 
 /// Convenience result alias for `rustremote-core`.

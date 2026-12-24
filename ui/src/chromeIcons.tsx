@@ -55,6 +55,12 @@ const DRAW = {
       <path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11" />
     </>
   ),
+  workspaces: (
+    <>
+      <rect x="7.5" y="4" width="13.5" height="11" rx="2" />
+      <path d="M16.5 19.5H5.5a2.5 2.5 0 0 1-2.5-2.5V9" />
+    </>
+  ),
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   commands: (
     <>

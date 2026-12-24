@@ -43,9 +43,9 @@ export function withoutTabs(splits: Split[], keys: Iterable<string>): Split[] {
 }
 
 /** Show two tabs together; splits they were in before end. */
-export function joinTabs(splits: Split[], first: string, second: string, direction: SplitDirection): Split[] {
+export function joinTabs(splits: Split[], first: string, second: string, direction: SplitDirection, ratio = 0.5): Split[] {
   if (first === second) return splits;
-  return [...withoutTabs(splits, [first, second]), { first, second, direction, ratio: 0.5 }];
+  return [...withoutTabs(splits, [first, second]), { first, second, direction, ratio }];
 }
 
 /** Change the split this tab is in. */

@@ -47,6 +47,8 @@ interface Props {
   onConfigRun: () => void;
   /** Split of the active tab; null when it cannot be split. */
   split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
+  /** Menu of the workspaces. */
+  workspaces: { open: boolean; onMenu: (anchor: HTMLElement) => void };
 }
 
 type Latency = { online: boolean; latencyMs: number | null };
@@ -119,7 +121,7 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, onConfigRun, split }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, onConfigRun, split, workspaces }: Props) {
   useLang();
   const run = useBulkRun();
   const configs = useConfigRun();
@@ -197,6 +199,17 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             ↑ v{update}
           </button>
         )}
+        <button
+          type="button"
+          aria-label={t("workspace.menu")}
+          aria-haspopup="menu"
+          aria-expanded={workspaces.open}
+          className={`rounded px-1 leading-4 text-slate-400 hover:bg-slate-800 hover:text-slate-200 ${workspaces.open ? "bg-slate-800" : ""}`}
+          title={t("workspace.menu")}
+          onClick={(e) => workspaces.onMenu(e.currentTarget)}
+        >
+          <ChromeIcon name="workspaces" size={14} />
+        </button>
         {split && (
           <button
             type="button"

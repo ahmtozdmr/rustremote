@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use rustremote_core::command::OldSnippet;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::tag_key;
-use rustremote_core::{AppSettings, DeviceLogin, DomainCredential, SmartFolder};
+use rustremote_core::{AppSettings, DeviceLogin, DomainCredential, SmartFolder, Workspace};
 use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
@@ -44,6 +44,8 @@ const NODE_TAGS_KV: &str = "node_tags";
 
 /// `app_kv` key of the smart folders.
 const SMART_FOLDERS_KV: &str = "smart_folders";
+/// `app_kv` key of the workspaces.
+const WORKSPACES_KV: &str = "workspaces";
 
 /// Credential holding the password of a domain login.
 pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
@@ -414,6 +416,7 @@ impl Vault {
         )?;
         payload.smart_folders = self.smart_folders()?;
         payload.device_configs = self.latest_device_configs()?;
+        payload.workspaces = self.workspaces()?;
         Ok(payload)
     }
 
@@ -468,6 +471,7 @@ impl Vault {
             commands,
             smart_folders: Vec::new(),
             device_configs: Vec::new(),
+            workspaces: Vec::new(),
         })
     }
 
@@ -796,6 +800,20 @@ impl Vault {
     pub fn set_smart_folders(&self, mut list: Vec<SmartFolder>) -> Result<()> {
         list.sort_by_cached_key(|folder| (tag_key(&folder.name), folder.id));
         self.set_value(SMART_FOLDERS_KV, &serde_json::to_string(&list)?)
+    }
+
+    /// Workspaces in alphabetical order.
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
+        Ok(match self.get_value(WORKSPACES_KV)? {
+            Some(json) => serde_json::from_str(&json)?,
+            None => Vec::new(),
+        })
+    }
+
+    /// Store the whole list of workspaces.
+    pub fn set_workspaces(&self, mut list: Vec<Workspace>) -> Result<()> {
+        list.sort_by_cached_key(|workspace| (tag_key(&workspace.name), workspace.id));
+        self.set_value(WORKSPACES_KV, &serde_json::to_string(&list)?)
     }
 
     /// Domain logins in the order they were added, without their passwords.

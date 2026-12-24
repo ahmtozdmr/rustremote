@@ -515,6 +515,7 @@ pub(crate) fn restore_backup(
             report.connection_ids.get(&id).copied()
         })?;
     }
+    super::workspace::restore(vault, &payload.workspaces, &restored, &tree, root)?;
     Ok(report)
 }
 
@@ -930,5 +931,75 @@ mod tests {
         let report = restore_backup(&mut open_to_all, &payload, "backup".into()).unwrap();
         assert_eq!(report.warnings.len(), 1);
         assert!(!open_to_all.has_device_configs().unwrap());
+    }
+
+    #[test]
+    fn a_restored_workspace_opens_the_restored_hosts() {
+        use rustremote_core::workspace::{LayoutSplit, LayoutTab, SplitDirection};
+        use rustremote_core::{Layout, Workspace};
+        let open = || {
+            let mut vault = rustremote_storage::Vault::open_in_memory().unwrap();
+            vault.initialize(&SecretString::new("master")).unwrap();
+            vault
+        };
+        let mut from = open();
+        let mut tree = ConnectionTree::new();
+        let site = tree.add_folder(None, "site").unwrap();
+        let mut host = |parent, name: &str| {
+            tree.add_connection(parent, name, Connection::default())
+                .unwrap()
+        };
+        let hosts = [
+            host(None, "a"),
+            host(Some(site), "b"),
+            host(Some(site), "c"),
+        ];
+        from.save_tree(&tree).unwrap();
+        let workspace = |name: &str, nodes: &[NodeId]| Workspace {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            layout: Layout {
+                tabs: nodes
+                    .iter()
+                    .map(|node| LayoutTab {
+                        node: *node,
+                        management: false,
+                        sftp: false,
+                    })
+                    .collect(),
+                splits: vec![LayoutSplit {
+                    first: 1,
+                    second: 2,
+                    direction: SplitDirection::Column,
+                    ratio: 0.3,
+                }],
+                active: Some(2),
+            },
+        };
+        let deleted = NodeId::new();
+        from.set_workspaces(vec![
+            workspace("morning", &[deleted, hosts[2], hosts[0]]),
+            workspace("old", &[deleted]),
+        ])
+        .unwrap();
+
+        let mut to = open();
+        let payload = from.backup_payload().unwrap();
+        for name in ["first", "second"] {
+            restore_backup(&mut to, &payload, name.into()).unwrap();
+        }
+        let list = to.workspaces().unwrap();
+        assert_eq!(list.len(), 1, "once, and none without hosts");
+        let tree = to.load_tree().unwrap();
+        let layout = &list[0].layout;
+        let names: Vec<_> = layout
+            .tabs
+            .iter()
+            .map(|tab| tree.get(tab.node).unwrap().name.as_str())
+            .collect();
+        assert_eq!(names, ["c", "a"]);
+        assert_eq!((layout.splits[0].first, layout.splits[0].second), (0, 1));
+        assert_eq!(layout.active, Some(1));
+        assert!(folder_payload(&from, site).unwrap().workspaces.is_empty());
     }
 }
