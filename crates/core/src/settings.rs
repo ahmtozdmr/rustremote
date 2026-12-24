@@ -80,6 +80,8 @@ pub struct Settings {
     pub web_auto_login: Inheritable<bool>,
     /// Management page of an SSH host, see [`crate::management`]; `None` = it has none.
     pub management: Inheritable<Option<String>>,
+    /// What kind of device it is, see [`crate::device_kind`]; decides which tools are offered.
+    pub device_kind: Inheritable<Option<String>>,
     /// Speed and format of a serial port.
     pub serial_line: Inheritable<SerialLine>,
     /// Tab panel (group) name; `None` leaves the tab ungrouped.
@@ -129,6 +131,8 @@ pub struct ResolvedSettings {
     pub web_auto_login: bool,
     /// Effective management page.
     pub management: Option<String>,
+    /// Effective kind of device; `None` = nobody said.
+    pub device_kind: Option<String>,
     /// Effective speed and format of a serial port.
     pub serial_line: SerialLine,
     /// Effective tab panel name.
@@ -162,6 +166,7 @@ impl ResolvedSettings {
             .apply_to(&mut self.web_ignore_cert_errors);
         layer.web_auto_login.apply_to(&mut self.web_auto_login);
         layer.management.apply_to(&mut self.management);
+        layer.device_kind.apply_to(&mut self.device_kind);
         layer.serial_line.apply_to(&mut self.serial_line);
         layer.panel.apply_to(&mut self.panel);
         layer.color.apply_to(&mut self.color);
@@ -183,5 +188,6 @@ mod tests {
         assert!(settings.panel.is_inherit());
         assert!(settings.color.is_inherit());
         assert!(settings.management.is_inherit());
+        assert!(settings.device_kind.is_inherit());
     }
 }

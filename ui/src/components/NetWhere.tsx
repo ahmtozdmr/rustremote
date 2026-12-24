@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, errorText, type NetCommands, type Tree, type TreeNode } from "../api";
 import { canRun } from "../bulkRun";
+import { learnKinds, netKind } from "../deviceKind";
 import { getLang, t, useLang } from "../i18n";
 import { lastDevices, rememberedKinds, startNetRun, stopNetRun, useNet, type NetRun } from "../netRunStore";
 import { findPlaces, gaps, macText, NET_KINDS, netKinds, readQuery, type Answer, type DeviceRead, type Place, type Query, type Sighting } from "../netTables";
 import { hostsOf } from "../selection";
+import { chosenFor, firstScope, keepScope, lastScope, scopeHosts, scopesOf, type Scope } from "../siteScope";
 import { danger, Frame, plain, primary, quiet } from "./BulkCommand";
 import CopyButton from "./CopyButton";
 import NetPlan from "./NetPlan";
 import NetAnswers from "./NetAnswers";
 import { input } from "./nodeFields";
 import { readProblem } from "./PortTable";
+import ScopeSelect from "./ScopeSelect";
 
 /** What the window starts with. */
 export interface NetWhereStart {
@@ -18,6 +21,8 @@ export interface NetWhereStart {
   query?: string;
   /** Devices to read, folders stand for the hosts in them. */
   ids?: string[];
+  /** Host it was opened from: only the devices of its place are asked. */
+  near?: string | null;
 }
 
 interface Props {
@@ -37,12 +42,22 @@ export default function NetWhere({ start, tree, onOpen, onPorts, onClose }: Prop
   const { run, where } = useNet();
   const [query, setQuery] = useState(start.query ?? "");
   const running = !!run?.running;
-  const [plan, setPlan] = useState<string[] | null>(running ? null : (start.ids ?? (start.query && where.size === 0 ? [] : null)));
+  const near = start.near ?? null;
+  const folder = tree.nodes.find((n) => n.id === near)?.parent;
+  const scopes = useMemo(() => scopesOf(tree, netKinds(tree, tree.nodes.filter(canRun), rememberedKinds()).keys(), near), [tree, near]);
+  const [scope, setScope] = useState<Scope>(() => (start.ids ? null : firstScope(scopes, near, lastScope(), chosenFor(folder))));
+  const changeScope = (next: string | null) => {
+    setScope(next);
+    keepScope(next, folder);
+  };
+  // Two sites can use the same addresses: what was read elsewhere does not answer here.
+  const inside = useMemo(() => new Set((start.ids ? hostsOf(tree, start.ids) : scopeHosts(tree, scope)).map((h) => h.id)), [tree, scope, start.ids]);
+  const reads = useMemo(() => [...where.values()].filter((r) => inside.has(r.id)).sort((a, b) => a.name.localeCompare(b.name, getLang())), [where, inside]);
+  const [plan, setPlan] = useState<string[] | null>(running ? null : (start.ids ?? (start.query && reads.length === 0 ? [] : null)));
   const [devices, setDevices] = useState(false);
   const wanted = useMemo(() => readQuery(query, tree.nodes), [query, tree]);
-  const reads = useMemo(() => [...where.values()].sort((a, b) => a.name.localeCompare(b.name, getLang())), [where]);
   const answer = useMemo(() => (wanted && reads.length > 0 ? findPlaces(wanted, reads) : null), [wanted, reads]);
-  if (plan) return <Plan ids={plan} tree={tree} onClose={() => (start.ids || (start.query && reads.length === 0) ? onClose() : setPlan(null))} onStarted={() => setPlan(null)} />;
+  if (plan) return <Plan key={String(scope)} ids={plan} tree={tree} scope={scope} picker={start.ids ? null : <ScopeSelect scopes={scopes} value={scope} onChange={changeScope} />} onClose={() => (start.ids || (start.query && reads.length === 0) ? onClose() : setPlan(null))} onStarted={() => setPlan(null)} />;
 
   const mine = run?.scope === "where" ? run : null;
   const failed = mine?.rows.filter((r) => r.report && !r.report.tables && r.report.state !== "skipped").length ?? 0;
@@ -59,6 +74,7 @@ export default function NetWhere({ start, tree, onOpen, onPorts, onClose }: Prop
         </>
       }
     >
+      {!start.ids && <ScopeSelect scopes={scopes} value={scope} onChange={changeScope} />}
       <div className="flex gap-2">
         <input autoFocus className={input} type="search" data-where-query placeholder={t("where.placeholder")} aria-label={t("where.placeholder")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button type="button" data-where-read className={reads.length > 0 || running ? plain : primary} disabled={running} onClick={() => setPlan([])}>{t(reads.length > 0 ? "where.read_again" : "where.read")}</button>
@@ -83,23 +99,26 @@ export default function NetWhere({ start, tree, onOpen, onPorts, onClose }: Prop
   );
 }
 
-function Plan({ ids, tree, onClose, onStarted }: { ids: string[]; tree: Tree; onClose: () => void; onStarted: () => void }) {
+function Plan({ ids, tree, scope, picker, onClose, onStarted }: { ids: string[]; tree: Tree; scope: Scope; picker: ReactNode; onClose: () => void; onStarted: () => void }) {
   const [commands, setCommands] = useState<NetCommands[]>([]);
   const { run } = useNet();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => void api.netReadCommands().then(setCommands).catch((err) => setError(errorText(err))), []);
-  const hosts = useMemo(() => (ids.length > 0 ? hostsOf(tree, ids) : tree.nodes).filter(canRun), [tree, ids]);
+  const hosts = useMemo(() => (ids.length > 0 ? hostsOf(tree, ids) : scopeHosts(tree, scope)).filter(canRun), [tree, ids, scope]);
   const guessed = useMemo(() => netKinds(tree, hosts, rememberedKinds()), [tree, hosts]);
   const without = useMemo(() => {
     const last = new Set(lastDevices());
     const known = ids.length === 0 && hosts.some((h) => last.has(h.id));
-    return new Set(known ? hosts.filter((h) => !last.has(h.id)).map((h) => h.id) : []);
-  }, [hosts, ids]);
+    // Of the whole list nothing is chosen by itself.
+    return new Set(known || (ids.length === 0 && scope === null) ? hosts.filter((h) => !last.has(h.id)).map((h) => h.id) : []);
+  }, [hosts, ids, scope]);
   return (
     <NetPlan
       title={t("where.plan_title")}
       hosts={hosts}
       all={ids.length === 0}
+      picker={picker}
+      empty={ids.length === 0 && scope === undefined ? t("scope.none_around") : null}
       guessed={guessed}
       kinds={NET_KINDS}
       commandsOf={(kind) => commands.find((c) => c.kind === kind)?.where ?? []}
@@ -109,6 +128,7 @@ function Plan({ ids, tree, onClose, onStarted }: { ids: string[]; tree: Tree; on
       onClose={onClose}
       onGo={(chosen, names) => {
         if (run?.running || commands.length === 0) return;
+        learnKinds(tree, chosen, netKind);
         void startNetRun(chosen, names, "where", PARALLEL);
         onStarted();
       }}

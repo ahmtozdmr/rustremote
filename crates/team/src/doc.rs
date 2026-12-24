@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rustremote_core::device_kind::clean_device_kind;
 use rustremote_core::icons::normalize_icon;
 use rustremote_core::management::clean_management;
 use rustremote_core::tags::clean_tags;
@@ -239,6 +240,7 @@ pub fn clean_settings(settings: &mut Settings) {
     if !clean_management(&mut settings.management) {
         settings.management = Inheritable::Inherit;
     }
+    clean_device_kind(&mut settings.device_kind);
 }
 
 /// One line without control characters.
@@ -560,6 +562,7 @@ fn flatten(layers: &[&Settings]) -> Settings {
         web_ignore_cert_errors,
         web_auto_login,
         management,
+        device_kind,
         panel,
         health_check
     );

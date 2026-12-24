@@ -1,6 +1,6 @@
 // Which ready-made packs are shown, and one command in the words of other makers.
 // Plain logic, also run by `npm --prefix ui test`.
-import { DEVICE_KINDS, groupFits, type DeviceKind } from "./commands.ts";
+import { DEVICE_KINDS, type DeviceKind } from "./commands.ts";
 import { fold } from "./search.ts";
 
 /** Order in the lists. */
@@ -15,9 +15,9 @@ export function packIsOn(choices: PackChoices, kind: DeviceKind): boolean {
 }
 
 /** Packs that are off only because nobody chose still show up for a host they are made for. */
-export function packShown(choices: PackChoices, kind: DeviceKind, hostText: string): boolean {
+export function packShown(choices: PackChoices, kind: DeviceKind, fits: boolean): boolean {
   const chosen = choices[kind.id] ?? choices[kind.category];
-  return chosen ?? (!kind.off || groupFits(kind.words, hostText));
+  return chosen ?? (!kind.off || fits);
 }
 
 export const withPack = (choices: PackChoices, id: string, on: boolean): PackChoices => ({ ...choices, [id]: on });

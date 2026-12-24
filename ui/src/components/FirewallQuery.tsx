@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, type FirewallKind, type PlannedHost, type PolicyQuery, type QueryResult, type Transport, type Tree } from "../api";
+import { api, errorText, type FirewallKind, type PlannedHost, type PolicyQuery, type QueryResult, type Transport, type Tree, type TreeNode } from "../api";
 import { kindTitle } from "../configBackup";
 import { FIREWALL_KINDS, firewallsOf, outcomeOfQuery, queryReport, type Outcome } from "../firewall";
 import { getLang, t, useLang } from "../i18n";
+import { firstScope, pathOf, scopeHosts, scopesOf } from "../siteScope";
 import { Frame, plain, primary, PROBLEMS, quiet } from "./BulkCommand";
 import CopyButton from "./CopyButton";
 import { input } from "./nodeFields";
@@ -14,6 +15,8 @@ export interface FirewallQueryStart {
   /** Where the traffic goes, from a port test. */
   destination?: string;
   port?: number;
+  /** Host the question is about: the firewalls of its place come first. */
+  near?: string | null;
 }
 
 const EMPTY: PolicyQuery = { source: "", sourcePort: 50000, destination: "", destinationPort: 443, protocol: "tcp", from: "", to: "", vdom: "" };
@@ -22,14 +25,29 @@ const lastQuery = new Map<string, PolicyQuery>();
 const lastKind = new Map<string, FirewallKind>();
 
 /** Choose the firewall and see where the command would go, as whom. */
-export function useFirewall(tree: Tree, start: string | null, only?: FirewallKind) {
+export function useFirewall(tree: Tree, start: string | null, only?: FirewallKind, near: string | null = null) {
   const choice = useMemo(() => {
     const all = firewallsOf(tree);
     if (!only) return all;
     const other = all.known.filter((k) => k.kind !== only).map((k) => k.node);
     return { known: all.known.filter((k) => k.kind === only), others: [...other, ...all.others] };
   }, [tree, only]);
-  const [id, setId] = useState(() => start ?? (choice.known.length === 1 ? choice.known[0]!.node.id : ""));
+  /** Firewalls in the nearest folder around the host that has any. */
+  const close = useMemo(() => {
+    const ids = choice.known.map((k) => k.node.id);
+    const scope = near ? firstScope(scopesOf(tree, ids, near), near, null) : undefined;
+    const inside = new Set(scopeHosts(tree, scope).map((h) => h.id));
+    return choice.known.filter((k) => inside.has(k.node.id));
+  }, [tree, choice, near]);
+  const far = choice.known.filter((k) => !close.includes(k));
+  const [id, setId] = useState(() => {
+    if (start) return start;
+    const likely = near ? close : choice.known;
+    return likely.length === 1 ? likely[0]!.node.id : "";
+  });
+  const option = (n: TreeNode) => (
+    <option key={n.id} value={n.id}>{`${n.name} (${n.host})${n.parent ? ` · ${pathOf(tree, n.parent)}` : ""}`}</option>
+  );
   const [plan, setPlan] = useState<PlannedHost | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -51,17 +69,11 @@ export function useFirewall(tree: Tree, start: string | null, only?: FirewallKin
     <Field label={t("fw.device")} wide>
       <select className={input} value={id} onChange={(e) => setId(e.target.value)} aria-label={t("fw.device")}>
         <option value="">{t("fw.choose")}</option>
-        {choice.known.length > 0 && (
-          <optgroup label={t("fw.known")}>
-            {choice.known.map(({ node: n }) => (
-              <option key={n.id} value={n.id}>{`${n.name} (${n.host})`}</option>
-            ))}
-          </optgroup>
-        )}
+        {close.length > 0 && <optgroup label={t("fw.close")}>{close.map((k) => option(k.node))}</optgroup>}
+        {far.length > 0 && <optgroup label={t("fw.known")}>{far.map((k) => option(k.node))}</optgroup>}
         <optgroup label={t("fw.others")}>
-          {choice.others.map((n) => (
-            <option key={n.id} value={n.id}>{`${n.name} (${n.host})`}</option>
-          ))}
+          {/* The one it was opened for is always in the list. */}
+          {[...tree.nodes.filter((n) => n.id === start && ![...choice.known.map((k) => k.node), ...choice.others].includes(n)), ...choice.others].map(option)}
         </optgroup>
       </select>
       {problem && <span className="text-xs text-amber-400">{problem}</span>}
@@ -169,7 +181,7 @@ function Answer({ result, kind, host, command }: { result: QueryResult; kind: Fi
 /** Ask a firewall which of its rules some traffic would hit. */
 export default function FirewallQuery({ start, tree, onClose }: { start: FirewallQueryStart; tree: Tree; onClose: () => void }) {
   useLang();
-  const firewall = useFirewall(tree, start.id);
+  const firewall = useFirewall(tree, start.id, undefined, start.near);
   const { id, target, guessed } = firewall;
   const [chosenKind, setChosenKind] = useState<FirewallKind | null>(null);
   const kind = chosenKind ?? lastKind.get(id) ?? guessed ?? null;

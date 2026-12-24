@@ -2,31 +2,31 @@
 // a look for, and where a computer is plugged in. Plain logic, also run by
 // `npm --prefix ui test`.
 import type { NetKind, NetNeighbour, NetPort, NetReport, NetScope, Tree, TreeNode } from "./api";
-import { groupFits } from "./commands.ts";
-import { guessBy } from "./configBackup.ts";
+import { deviceKinds, netKind } from "./deviceKind.ts";
 
 /** In the order they are offered. Makers' names are not translated. */
-export const NET_KINDS: { id: NetKind; title: string; words: string[] }[] = [
-  { id: "huawei", title: "Huawei", words: ["huawei", "vrp", "cloudengine"] },
-  { id: "juniper", title: "Juniper", words: ["juniper", "junos", "srx"] },
-  { id: "nexus", title: "Cisco NX-OS", words: ["nexus", "nxos", "n9k", "n7k", "n5k", "n3k"] },
-  { id: "cisco", title: "Cisco IOS", words: ["cisco", "catalyst"] },
-  { id: "fortigate", title: "FortiGate", words: ["fortigate", "fortinet", "forti", "fgt", "fortios"] },
-  { id: "paloalto", title: "Palo Alto", words: ["paloalto", "palo", "panos"] },
-  { id: "arista", title: "Arista", words: ["arista", "eos"] },
-  { id: "comware", title: "HPE Comware / H3C", words: ["comware", "h3c", "flexfabric", "hpe"] },
-  { id: "arubacx", title: "Aruba AOS-CX", words: ["arubacx", "aoscx", "aruba-cx", "aos-cx"] },
-  { id: "aruba", title: "ArubaOS-Switch / ProCurve", words: ["aruba", "procurve", "provision"] },
+export const NET_KINDS: { id: NetKind; title: string }[] = [
+  { id: "huawei", title: "Huawei" },
+  { id: "juniper", title: "Juniper" },
+  { id: "nexus", title: "Cisco NX-OS" },
+  { id: "cisco", title: "Cisco IOS" },
+  { id: "fortigate", title: "FortiGate" },
+  { id: "paloalto", title: "Palo Alto" },
+  { id: "arista", title: "Arista" },
+  { id: "comware", title: "HPE Comware / H3C" },
+  { id: "arubacx", title: "Aruba AOS-CX" },
+  { id: "aruba", title: "ArubaOS-Switch / ProCurve" },
 ];
 
-const kindIn = (text: string): NetKind | null => NET_KINDS.find((kind) => groupFits(kind.words, text))?.id ?? null;
-
-/** Kind of each host: what was chosen for it before, else by its name, tags and folders. */
+/** Kind of each host: what was set, else what was chosen for it before, else what it was recognised as. */
 export function netKinds(tree: Tree, hosts: TreeNode[], remembered: ReadonlyMap<string, NetKind>): Map<string, NetKind> {
-  const kinds = guessBy(tree, hosts, kindIn);
+  const all = deviceKinds(tree);
+  const kinds = new Map<string, NetKind>();
   for (const host of hosts) {
-    const kind = remembered.get(host.id);
-    if (kind) kinds.set(host.id, kind);
+    const found = all.get(host.id);
+    const kind = netKind(found?.id);
+    const chosen = found?.from === "set" ? null : remembered.get(host.id);
+    if (chosen ?? kind) kinds.set(host.id, (chosen ?? kind)!);
   }
   return kinds;
 }

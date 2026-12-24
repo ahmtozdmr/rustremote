@@ -3,13 +3,14 @@
 import type { FirewallKind, PolicyAnswer, QueryResult, StoredRule, Tree, TreeNode } from "./api";
 import { canRun } from "./bulkRun.ts";
 import { configFileName, guessKinds } from "./configBackup.ts";
+import { deviceKinds } from "./deviceKind.ts";
 
 export const FIREWALL_KINDS: FirewallKind[] = ["fortigate", "paloalto", "juniper"];
 
 export interface FirewallChoice {
   /** Hosts whose name, folder or tag says so. A Juniper switch is among them. */
   known: { node: TreeNode; kind: FirewallKind }[];
-  /** Every other SSH host. */
+  /** SSH hosts of which nobody has said what they are. */
   others: TreeNode[];
 }
 
@@ -17,11 +18,13 @@ export interface FirewallChoice {
 export function firewallsOf(tree: Tree): FirewallChoice {
   const hosts = tree.nodes.filter(canRun).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const kinds = guessKinds(tree, hosts);
+  const all = deviceKinds(tree);
   const choice: FirewallChoice = { known: [], others: [] };
   for (const node of hosts) {
     const kind = FIREWALL_KINDS.find((k) => k === kinds.get(node.id));
     if (kind) choice.known.push({ node, kind });
-    else choice.others.push(node);
+    // A server that is known as one has no rules to ask for.
+    else if (!["set", "seen"].includes(all.get(node.id)?.from ?? "")) choice.others.push(node);
   }
   return choice;
 }

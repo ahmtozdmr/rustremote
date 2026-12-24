@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
@@ -66,7 +66,7 @@ import { readRunning } from "./deviceReadStore";
 import { forgetNet, netRunning } from "./netRunStore";
 import { isIp } from "./netTables";
 import { captureRunning, dropCapture } from "./captureStore";
-import { guessKinds } from "./configBackup";
+import { configKind, deviceKinds, kindsVersion, nameKind, netKind, onKinds, pageKind, rememberKinds, serverKind, type FoundKind } from "./deviceKind";
 import { FIREWALL_KINDS } from "./firewall";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
@@ -76,6 +76,7 @@ import { calcNetwork, calcRows } from "./ipCalc";
 import { openMatters, type WatchState } from "./deviceWatch";
 import type { PasteState } from "./safePaste";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
+import DeviceKindDialog from "./components/DeviceKindDialog";
 import ManagementDialog from "./components/ManagementDialog";
 import ProxmoxImport from "./components/ProxmoxImport";
 import ExternalTools from "./components/ExternalTools";
@@ -372,6 +373,8 @@ export default function App() {
   const closeSmartMenu = useCallback(() => setSmartMenu(null), []);
   /** Smart folder being changed; `folder: null` = a new one. */
   const [smartEdit, setSmartEdit] = useState<{ folder: SmartFolder | null } | null>(null);
+  /** Host or folder whose device type is being chosen. */
+  const [kindFor, setKindFor] = useState<string | null>(null);
   /** SSH host whose management page gets an address of its own. */
   const [pageOf, setPageOf] = useState<TreeNode | null>(null);
   /** The Proxmox import is open, with this address to start with. */
@@ -389,7 +392,7 @@ export default function App() {
   const [calc, setCalc] = useState<string | null>(null);
   /** Tab whose countdown is being looked at. */
   const [rollbackOf, setRollbackOf] = useState<string | null>(null);
-  const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
+  const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null; near: string | null } | null>(null);
   /** Window asking for a share name. */
   const [shareName, setShareName] = useState<ShareHost | null>(null);
   /** Window asking for the login of a share. */
@@ -412,7 +415,7 @@ export default function App() {
   // Shown password (cleared when the dialog closes or the vault locks).
   const [reveal, setReveal] = useState<({ nodeId: string; nodeName: string } & RevealedPassword) | null>(null);
   const closeReveal = useCallback(() => setReveal(null), []);
-  const [pings, setPings] = useState<Record<string, PingResult>>({});
+  const [pings] = useState<Record<string, PingResult>>({});
   const [hostStatus, setHostStatus] = useState<Record<string, HostState>>({});
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [treeFlash, setTreeFlash] = useState<{ id: string; n: number } | null>(null);
@@ -830,16 +833,6 @@ export default function App() {
     setSelected(null);
   }
 
-  async function copyPassword(node: TreeNode) {
-    try {
-      const inherited = await api.copyNodePassword(node.id);
-      if (inherited === null) setNotice(t("app.no_password", { name: node.name }));
-      else setNotice(t(inherited ? "app.password_copied_inherited" : "app.password_copied", { name: node.name }));
-    } catch (err) {
-      setError(errorText(err));
-    }
-  }
-
   async function showPassword(node: TreeNode) {
     try {
       const revealed = await api.revealNodePassword(node.id);
@@ -856,33 +849,6 @@ export default function App() {
       .writeText(node.host)
       .then(() => setNotice(t("app.copied", { text: node.host ?? "" })))
       .catch((err) => setError(errorText(err)));
-  }
-
-  async function pingNode(node: TreeNode) {
-    setNotice(t("app.ping_checking", { name: node.name }));
-    try {
-      const res = await api.ping(node.id);
-      setPings((prev) => ({ ...prev, [node.id]: res }));
-      setHostStatus((prev) => ({ ...prev, [node.id]: { state: res.state, latencyMs: res.latencyMs } }));
-      setNotice(
-        res.state === "online"
-          ? t("app.ping_open", { name: node.name, addr: `${res.host}:${res.port}`, ms: res.latencyMs ?? 0 })
-          : t("app.ping_closed", { name: node.name, addr: `${res.host}:${res.port}`, reason: t(`reach.${res.state}`) }),
-      );
-      window.setTimeout(
-        () =>
-          setPings((prev) => {
-            if (prev[node.id] !== res) return prev;
-            const next = { ...prev };
-            delete next[node.id];
-            return next;
-          }),
-        15000,
-      );
-    } catch (err) {
-      setNotice(null);
-      setError(errorText(err));
-    }
   }
 
   // Properties panel under the tree: open/closed and height persist locally.
@@ -1237,8 +1203,26 @@ export default function App() {
   // New hosts go into the personal tree, never into a list of the team.
   const targetFolder = selectedNode && !selectedNode.team ? (selectedNode.isFolder ? selectedNode.id : selectedNode.parent) : null;
   const active = tabs.find((t) => t.key === activeTab) ?? null;
+  /** Host of the tab in front: where a question about an address starts. */
+  const nodeOfActive = active?.target.kind === "node" ? active.target.id : null;
   const activeTerminal =
     active && TERMINAL_PROTOCOLS.includes(active.protocol) && active.sessionId && active.status === "connected" ? active : null;
+
+  // What the devices are decides which tools the menus and buttons offer.
+  const kindsSeen = useSyncExternalStore(onKinds, kindsVersion);
+  // Recognised hosts change the answer for the same tree.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const kinds = useMemo((): ReadonlyMap<string, FoundKind> => (tree ? deviceKinds(tree) : new Map()), [tree, kindsSeen]);
+  const kindOfNode = (node: TreeNode) => kinds.get(node.id)?.id ?? null;
+  /** Without a single switch or firewall in the list their tools are only in the way. */
+  const hasNetwork = useMemo(() => !!tree && tree.nodes.some((n) => canRun(n) && !!netKind(kinds.get(n.id)?.id)), [tree, kinds]);
+  const kindOfTab = (tab: Tab): string | null =>
+    tab.target.kind === "node" ? (kinds.get(tab.target.id)?.id ?? null) : (serverKind(tab.serverId) ?? nameKind(tab.title));
+  /** A switch or firewall whose configuration or tables can be read. */
+  const isReadable = (node: TreeNode) => canRun(node) && !!(configKind(kindOfNode(node)) ?? netKind(kindOfNode(node)));
+  // Only where it can show something: not beside the terminal of a server.
+  const portsFit = active?.protocol === "ssh" && active.target.kind === "node" && netKind(kindOfTab(active)) !== null;
+  const portsShown = portsOpen && portsFit;
 
   // Where the command vault sends to, and what finds the matching commands.
   const commandTarget = useMemo<CommandTarget | null>(() => {
@@ -1253,8 +1237,10 @@ export default function App() {
       title,
       host: { host: own?.host ?? "", user: own?.username ?? "", port: String(own?.port ?? DEFAULT_PORT[protocol] ?? "") },
       text: names.join(" "),
+      kind: kindOfTab(activeTerminal),
     };
-  }, [activeTerminal, nodesById]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTerminal, nodesById, kinds]);
 
   // Live SSH tabs the broadcast can go to; closed or failed tabs drop out on their own.
   const broadcastTabs = useMemo(() => {
@@ -1606,7 +1592,13 @@ export default function App() {
     onSession: (sessionId) => patchTab(key, sessionId ? { sessionId } : { sessionId, logPath: null }),
     onInput: (data) => mirrorInput(key, data),
     onSftpSupport: (sftpSupported) => patchTab(key, { sftpSupported }),
-    onServerId: (serverId) => patchTab(key, { serverId }),
+    onServerId: (serverId) => {
+      patchTab(key, { serverId });
+      const target = tabsRef.current.find((tb) => tb.key === key)?.target;
+      const node = target?.kind === "node" ? nodesById.get(target.id) : undefined;
+      const kind = serverKind(serverId);
+      if (node && kind) rememberKinds([{ id: node.id, host: node.host ?? "", kind }]);
+    },
     onWeakCrypto: (weakCrypto) => patchTab(key, { weakCrypto }),
     onKeyExchange: (keyExchange) => patchTab(key, { keyExchange }),
     onLog: (logPath) => patchTab(key, { logPath }),
@@ -1823,7 +1815,7 @@ export default function App() {
     const area = e.currentTarget.parentElement?.getBoundingClientRect();
     if (e.button !== 0 || !area) return;
     e.preventDefault();
-    const right = commandsOpen || portsOpen ? commandsWidth : 0;
+    const right = commandsOpen || portsShown ? commandsWidth : 0;
     const move = (ev: PointerEvent) => {
       const ratio = split.direction === "row" ? ratioAt(ev.clientX - area.left, area.width - right) : ratioAt(ev.clientY - area.top, area.height);
       setSplits((prev) => changeSplit(prev, split.first, (now) => ({ ...now, ratio })));
@@ -1981,14 +1973,14 @@ export default function App() {
     return { label: t("monitor.menu"), disabled: targets.length === 0, run: () => void watch(targets) };
   }
 
-  function openPortTest(title: string, host: string, port: number | null, protocol: Protocol) {
-    setPortTest({ title, ...servicePort(host, port, protocol) });
+  function openPortTest(title: string, host: string, port: number | null, protocol: Protocol, near: string | null) {
+    setPortTest({ title, ...servicePort(host, port, protocol), near });
   }
 
   /** After a port test that timed out: ask a firewall about that port. */
   function askFirewall(destination: string, port: number) {
     setPortTest(null);
-    setFirewallQuery({ id: null, destination, port });
+    setFirewallQuery({ id: null, destination, port, near: portTest?.near });
   }
 
   const sharePath = (host: string, share: string) => `\\\\${host}${share && `\\${share}`}`;
@@ -2056,30 +2048,33 @@ export default function App() {
     ];
   }
 
-  /** Management page of an SSH host: the remembered or likely one directly, all others in a submenu. */
-  function pageItems(node: TreeNode): MenuItem[] {
-    if (!SSH_PROTOCOLS.includes(node.protocol) || !node.host) return [];
+  /** Management page of an SSH host, the remembered or likely one first. `likely`: this host probably has one. */
+  function pageItem(node: TreeNode): { item: MenuItem; likely: boolean } | null {
+    if (!SSH_PROTOCOLS.includes(node.protocol) || !node.host) return null;
     const open = (page: string) => () => void openPage(node, page).catch((err) => setError(errorText(err)));
-    const likely = node.management ?? (node.team ? null : guessPage(node));
-    const items: MenuItem[] = [];
+    const likely = node.management ?? (node.team ? null : (pageKind(kindOfNode(node)) ?? guessPage(node)));
+    const first: MenuItem[] = [];
     if (likely) {
       const known = pageText(likely);
-      items.push({ label: t("management.open", { name: known?.label ?? likely }), hint: known?.at, run: open(likely) });
+      first.push({ label: t("management.open", { name: known?.label ?? likely }), hint: known?.at, run: open(likely) });
     }
     // The page of a team host comes from its list.
-    if (node.team) return items;
+    if (node.team) return first[0] ? { item: first[0], likely: true } : null;
+    if (likely === "proxmox") first.push({ label: t("proxmox.menu"), run: () => setProxmoxAt(node.host) });
     const rest: (MenuItem | "separator")[] = [
-      ...PAGES.map((page): MenuItem => ({ label: page.label, hint: page.at, checked: node.management === page.id, run: open(page.id) })),
+      ...first,
+      ...(first.length > 0 ? ["separator" as const] : []),
+      ...PAGES.filter((page) => page.id !== likely).map((page): MenuItem => ({ label: page.label, hint: page.at, run: open(page.id) })),
       { label: t("management.other"), checked: !!node.management && !isKnownPage(node.management), run: () => setPageOf(node) },
     ];
     if (node.ownManagement) {
       const forget = () => void api.setManagement(node.id, "inherit").then(setTree).catch((err) => setError(errorText(err)));
       rest.push("separator", { label: t("management.forget"), run: forget });
     }
-    items.push({ label: t("management.menu"), run: () => undefined, submenu: rest });
-    if (likely === "proxmox") items.push({ label: t("proxmox.menu"), run: () => setProxmoxAt(node.host) });
-    return items;
+    return { item: submenu(t("management.menu"), rest), likely: !!likely };
   }
+
+  const submenu = (label: string, items: (MenuItem | "separator")[]): MenuItem => ({ label, run: () => undefined, submenu: items });
 
   async function runTool(name: string, start: () => Promise<void>) {
     try {
@@ -2091,19 +2086,33 @@ export default function App() {
     }
   }
 
-  /** "External tools" with its submenu: tracert and the user's own programs for this host. */
-  function toolItem(target: Target, address: string | null | undefined): MenuItem {
-    const entry = (label: string, start: () => Promise<void>): MenuItem => ({ label, disabled: !address, run: () => void runTool(label, start) });
-    return {
-      label: t("tools.title"),
-      run: () => undefined,
-      submenu: [
-        entry("Tracert", () => api.toolTracert(target)),
-        ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
-        "separator",
-        { label: t(tools.length > 0 ? "tools.edit" : "tools.add_first"), run: () => setToolsOpen(true) },
-      ],
-    };
+  /** "Tools" with its submenu: port test, tracert, the user's own programs and what else helps with this host. */
+  function toolItem(at: { target: Target; title: string; host: string | null | undefined; port: number | null; protocol: Protocol; node?: TreeNode }): MenuItem {
+    const { target, title, host, port, protocol, node } = at;
+    const entry = (label: string, start: () => Promise<void>): MenuItem => ({ label, disabled: !host, run: () => void runTool(label, start) });
+    const page = node && pageItem(node);
+    return submenu(t("menu.tools"), [
+      { label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(title, host, port, protocol, node?.id ?? null) },
+      entry("Tracert", () => api.toolTracert(target)),
+      ...whereItems(host, node?.id ?? null),
+      ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(protocol, host, node?.name)] : []),
+      ...(page && !page.likely ? [page.item] : []),
+      "separator",
+      ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
+      { label: t(tools.length > 0 ? "tools.edit" : "tools.add_first"), run: () => setToolsOpen(true) },
+    ]);
+  }
+
+  const logsItem = (protocol: Protocol, host: string | null | undefined, name: string | undefined): MenuItem => ({
+    label: t("logs.menu"),
+    disabled: !host,
+    run: () => host && setSessionLogs({ host: protocol === "sftp" ? logHost(host) : logName(protocol, host, name) }),
+  });
+
+  /** "Where is it plugged in?", as long as there are switches to ask. `near`: only the devices of its place are asked. */
+  function whereItems(address: string | null | undefined, near: string | null): MenuItem[] {
+    if (!address || !isIp(address) || !hasNetwork) return [];
+    return [{ label: t("where.menu"), run: () => setNetWhere({ query: address, near }) }];
   }
 
   /** Connections in a folder and its subfolders, in tree order. */
@@ -2160,29 +2169,44 @@ export default function App() {
     };
   }
 
-  /** Tools for switches and firewalls; folders stand for the hosts in them, none for every device. */
+  /** Tools for all switches and firewalls. Searching and auditing the backups are pages of the backup window. */
   function networkItems(ids: string[]): (MenuItem | "separator")[] {
-    const one = ids.length === 1 && !nodesById.get(ids[0]!)?.isFolder;
-    const reading: MenuItem[] = [
-      { label: t("check.menu"), run: () => setDeviceRead({ show: "check", ids }) },
-      { label: t("inv.menu"), run: () => setDeviceRead({ show: "inventory", ids }) },
-    ];
-    if (ids.length > 0) {
-      const ports: MenuItem = one ? { label: t("ports.menu"), run: () => setPortsOf(ids[0]!) } : { label: t("where.menu_many"), run: () => setNetWhere({ ids }) };
-      return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading, ports, ...(one ? firewallItems(nodesById.get(ids[0]!)!) : [])];
-    }
+    if (ids.length > 0) return manyItems(ids);
     return [
       { label: t("where.main_menu"), run: () => setNetWhere({}) },
       { label: t("config.main_menu"), run: () => setConfigBackup({ ids, stored: true }) },
-      { label: t("config.menu_search"), run: () => setConfigBackup({ ids, stored: true, tab: "search" }) },
-      { label: t("config.menu_audit"), run: () => setConfigBackup({ ids, stored: true, tab: "audit" }) },
-      "separator",
-      ...reading,
+      ...readingItems(ids),
     ];
   }
 
-  const networkItem = (ids: string[], hosts: TreeNode[]): MenuItem =>
-    hosts.some(canRun) ? { label: t("net.menu"), run: () => undefined, submenu: networkItems(ids) } : { label: t("net.menu"), disabled: true, run: () => undefined };
+  const readingItems = (ids: string[]): MenuItem[] => [
+    { label: t("check.menu"), run: () => setDeviceRead({ show: "check", ids }) },
+    { label: t("inv.menu"), run: () => setDeviceRead({ show: "inventory", ids }) },
+  ];
+
+  /** Folders stand for the hosts in them. */
+  const manyItems = (ids: string[]): MenuItem[] => [
+    { label: t("config.menu_many"), run: () => setConfigBackup({ ids, stored: false }) },
+    ...readingItems(ids),
+    { label: t("where.menu_many"), run: () => setNetWhere({ ids }) },
+  ];
+
+  /** What this one device can do; nothing for a server or a host nobody knows. */
+  function deviceItems(node: TreeNode): MenuItem[] {
+    if (!canRun(node)) return [];
+    const ids = [node.id];
+    return [
+      ...(netKind(kindOfNode(node)) ? [{ label: t("ports.menu"), run: () => setPortsOf(node.id) }] : []),
+      ...(configKind(kindOfNode(node)) ? [{ label: t("config.menu"), run: () => setConfigBackup({ ids, stored: true }) }, ...readingItems(ids)] : []),
+      ...firewallItems(node),
+    ];
+  }
+
+  const oneNetworkItem = (node: TreeNode): MenuItem[] => {
+    const items = deviceItems(node);
+    return items.length > 0 ? [submenu(t("net.menu_one"), items)] : [];
+  };
+  const networkItem = (ids: string[], hosts: TreeNode[]): MenuItem[] => (hosts.some(isReadable) ? [submenu(t("net.menu"), manyItems(ids))] : []);
 
   function smartMenuItems({ folder, hosts }: SmartView): (MenuItem | "separator")[] {
     const remove = async () => {
@@ -2192,7 +2216,7 @@ export default function App() {
     return [
       { label: t("menu.open_all"), disabled: hosts.length === 0, run: () => void openAll(hosts, folder.name) },
       { label: t("run.menu"), disabled: !hosts.some(canRun), run: () => setBulkCommand({ ids: hosts.map((h) => h.id) }) },
-      networkItem(hosts.map((h) => h.id), hosts),
+      ...networkItem(hosts.map((h) => h.id), hosts),
       watchItem(hosts),
       {
         label: t("smart.select_all"),
@@ -2220,10 +2244,9 @@ export default function App() {
     }
   }
 
-  /** Only on hosts that look like a firewall; for the others there is Ctrl+K. */
+  /** Only on firewalls; for the others there is Ctrl+K. */
   function firewallItems(node: TreeNode): MenuItem[] {
-    if (!tree || !canRun(node)) return [];
-    const kind = guessKinds(tree, [node]).get(node.id);
+    const kind = configKind(kindOfNode(node));
     const items: MenuItem[] = [];
     if (FIREWALL_KINDS.some((k) => k === kind)) items.push({ label: t("fw.menu"), run: () => setFirewallQuery({ id: node.id }) });
     if (kind === "fortigate") items.push({ label: t("cap.menu"), run: () => setPacketCapture({ id: node.id }) });
@@ -2240,13 +2263,11 @@ export default function App() {
     const items: (MenuItem | "separator")[] = [{ label: t("tabmenu.reconnect"), run: () => void reconnectTab(tab) }];
     if (tab.protocol === "rdp" && !node?.sharedLogin) items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = page ? null : place?.port;
-    if (onNetwork(tab.protocol)) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
     if (host && onNetwork(tab.protocol)) {
       const target = { id: tab.target.kind === "node" && !page ? tab.target.id : `tab ${tab.protocol} ${host} ${port ?? ""}`, name: tab.title, protocol: tab.protocol, host, port: port ?? null };
       items.push({ label: t("monitor.menu"), run: () => void watch([target]) });
     }
     if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
-    if (!page && onNetwork(tab.protocol)) items.push(toolItem(tab.target, host));
     if (tab.protocol === "serial") {
       items.push({ label: t("serial.break"), disabled: tab.status !== "connected" || !tab.sessionId, run: () => void sendBreak(tab) });
     }
@@ -2267,25 +2288,33 @@ export default function App() {
         disabled: tab.status !== "connected" || !tab.sessionId,
         run: () => void toggleLog(tab),
       });
-      items.push({ label: t("logs.menu"), disabled: !host, run: () => host && setSessionLogs({ host: logName(tab.protocol, host, node?.name) }) });
     }
     if (broadcastTabs.includes(tab)) {
       items.push({ label: t(isPicked(picks, tab.key) ? "broadcast.leave_out" : "broadcast.take_in"), run: () => setPicks((prev) => togglePick(prev, tab.key, sshKeys)) });
     }
     items.push(...windowItems(tab));
     if (canSplit(tab)) {
-      const split = splitItems(tab);
-      if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
-      else items.push(...split);
+      items.push(submenu(t("split.menu"), splitItems(tab)));
     }
-    if (node && !page) items.push(...pageItems(node), ...firewallItems(node));
+    if (node && !page) {
+      items.push(...oneNetworkItem(node));
+      const management = pageItem(node);
+      if (management?.likely) items.push(management.item);
+    }
+    if (onNetwork(tab.protocol)) {
+      // The page of a host has an address of its own, for the port test only.
+      if (page) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, null, tab.protocol, node?.id ?? null) });
+      else items.push(toolItem({ target: tab.target, title: tab.title, host, port: port ?? null, protocol: tab.protocol, node }));
+    } else if (tab.protocol === "serial") items.push(logsItem(tab.protocol, host, node?.name));
     if (node) items.push(colorItem(node));
     items.push(
       "separator",
       { label: t("tabmenu.close"), hint: tab.key === activeTab ? "Ctrl+Shift+W" : undefined, run: () => closeTab(tab.key) },
-      { label: t("tabmenu.close_others"), disabled: keys.length < 2, run: () => void closeTabs(keys.filter((k) => k !== tab.key), tab.key) },
-      { label: t("tabmenu.close_right"), disabled: at === keys.length - 1, run: () => void closeTabs(keys.slice(at + 1), tab.key) },
-      { label: t("tabmenu.close_left"), disabled: at <= 0, run: () => void closeTabs(keys.slice(0, at), tab.key) },
+      submenu(t("tabmenu.close_more"), [
+        { label: t("tabmenu.close_others"), disabled: keys.length < 2, run: () => void closeTabs(keys.filter((k) => k !== tab.key), tab.key) },
+        { label: t("tabmenu.close_right"), disabled: at === keys.length - 1, run: () => void closeTabs(keys.slice(at + 1), tab.key) },
+        { label: t("tabmenu.close_left"), disabled: at <= 0, run: () => void closeTabs(keys.slice(0, at), tab.key) },
+      ]),
     );
     return items;
   }
@@ -2305,14 +2334,14 @@ export default function App() {
   function addressItems(address: Address): (MenuItem | "separator")[] {
     const copy = (text: string): MenuItem => ({ label: text, hint: t("common.copy"), run: () => void copyText(text) });
     /** Port of the switch it is plugged in at. */
-    const where = (query: string): MenuItem => ({ label: t("where.menu"), run: () => setNetWhere({ query }) });
-    if (address.kind === "mac") return [...macForms(address.mac).map(copy), "separator", where(macForms(address.mac)[0]!)];
+    const where = (query: string): MenuItem[] => (hasNetwork ? [{ label: t("where.menu"), run: () => setNetWhere({ query, near: nodeOfActive }) }] : []);
+    if (address.kind === "mac") return [...macForms(address.mac).map(copy), ...(hasNetwork ? ["separator" as const] : []), ...where(macForms(address.mac)[0]!)];
     const { ip, port, network } = address;
     const items: (MenuItem | "separator")[] = hostsAt(tree.nodes, ip)
       .slice(0, 5)
       .map((node) => ({ label: t("ip.connect", { name: node.name }), hint: protocolTag(node.protocol), run: () => void openNode(node) }));
     if (items.length > 0) items.push("separator");
-    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port }) }, { label: t("calc.title"), run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) }, where(ip));
+    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port, near: nodeOfActive }) }, { label: t("calc.title"), run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) }, ...where(ip));
     return items;
   }
 
@@ -2438,91 +2467,95 @@ export default function App() {
       return [
         { label: t("bulk.edit"), hint: "F2", disabled: pickedTeam, run: () => setBulkOpen(true) },
         { label: t("run.menu"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
-        networkItem(pickedIds, hostsOf(tree, picked)),
+        ...networkItem(pickedIds, hostsOf(tree, picked)),
         watchItem(hostsOf(tree, picked)),
         ...pickedTeamItems(),
         { label: t("bulk.clear"), hint: "Esc", run: clearPicked },
       ];
     }
-    // The domain list may have one for an RDP host.
-    const mayHavePassword = node.hasCredential || node.protocol === "rdp" || !!node.team;
-    const items: (MenuItem | "separator")[] = [];
-    if (!node.isFolder) {
-      items.push({ label: t("menu.connect"), run: () => void openNode(node) });
-      if (node.protocol === "ssh") items.push({ label: t("menu.open_another"), run: () => void openNode(node, { another: true }) });
-      if (node.protocol === "ssh" && active && canSplit(active)) {
-        const open = (label: string, direction: SplitDirection): MenuItem => ({ label, run: () => void openBeside(node, active, direction) });
-        items.push({ label: t("split.open_beside"), run: () => undefined, submenu: [open(t("split.row"), "row"), open(t("split.column"), "column")] });
-      }
-      items.push({ label: node.isFavorite ? t("tree.unfavorite") : t("tree.favorite"), run: () => toggleFavorite(node) });
-      items.push({ label: t("palette.reveal"), run: () => revealInTree(node.id) });
-      if (node.protocol === "ssh" || node.protocol === "sftp") {
-        items.push({
-          label: t("menu.open_sftp"),
-          run: () => void openNode(node, { sftp: true }),
-        });
-        items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logHost(node.host) }) });
-      }
-      items.push(...pageItems(node));
-      if (node.protocol === "serial") {
-        items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logName(node.protocol, node.host, node.name) }) });
-      }
-      if (canRun(node)) items.push(networkItem([node.id], [node]));
-      if (node.host && isIp(node.host)) items.push({ label: t("where.menu"), run: () => setNetWhere({ query: node.host ?? undefined }) });
-      if (node.protocol === "rdp") {
-        items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
-        if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
-        if (!node.sharedLogin) items.push({ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") });
-      }
-      items.push("separator");
-    } else {
-      items.push({ label: t("menu.open_all"), disabled: connectionsIn(node).length === 0, run: () => void openAll(connectionsIn(node), node.name) });
-      items.push(
-        { label: t("run.menu"), disabled: !connectionsIn(node).some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
-        networkItem([node.id], connectionsIn(node)),
-        watchItem(connectionsIn(node)),
-        "separator",
-      );
-    }
-    if (node.team) items.push(colorItem(node));
-    else
-      items.push(
-        { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
-        { label: t("menu.rename"), run: () => setRenaming(node.id) },
-        { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
-        colorItem(node),
-        tagItem(node),
-      );
-    if (!node.isFolder) {
-      items.push(
-        "separator",
-        { label: t("menu.copy_host"), disabled: !node.host, run: () => copyHost(node) },
-        ...(mayShowPassword(node)
-          ? [
-              { label: t("menu.copy_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void copyPassword(node) },
-              { label: t("menu.show_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) },
-            ]
-          : []),
-      );
-      if (onNetwork(node.protocol)) {
-        items.push(
-          { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
-          { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
-          watchItem([node]),
-        );
-      }
-      items.push(
-        ...shareItems({ kind: "node", id: node.id }, node.name, node.host, node.protocol),
-        ...(onNetwork(node.protocol) ? [toolItem({ kind: "node", id: node.id }, node.host)] : []),
-      );
-    } else if (node.team) {
-      if (!node.parent) items.push("separator", { label: t("team.manage"), run: () => setTeamOpen({ start: null, manage: node.id }) }, { label: t("team.menu"), run: () => setTeamOpen({ start: null }) });
-    } else {
-      items.push({ label: t("team.from_folder"), disabled: connectionsIn(node).length === 0, run: () => setTeamOpen({ start: node.id }) });
-      items.push("separator", { label: t("menu.export"), disabled: connectionsIn(node).length === 0, run: () => openImport(node.id) });
-    }
+    const items = node.isFolder ? folderItems(node) : hostItems(node);
     if (node.team) items.push(...teamItems(node));
-    else items.push(...copyToTeam(node), "separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
+    else items.push("separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
+    return items;
+  }
+
+  /** What is seldom needed about the entry itself: name, colour, tags, device type, place. */
+  function moreItem(node: TreeNode): MenuItem {
+    const place: MenuItem[] = node.isFolder
+      ? []
+      : [
+          { label: node.isFavorite ? t("tree.unfavorite") : t("tree.favorite"), run: () => toggleFavorite(node) },
+          { label: t("palette.reveal"), run: () => revealInTree(node.id) },
+        ];
+    if (node.team) return submenu(t("menu.more_team"), [colorItem(node), ...place]);
+    return submenu(t("menu.more"), [
+      { label: t("menu.rename"), run: () => setRenaming(node.id) },
+      { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
+      "separator",
+      colorItem(node),
+      tagItem(node),
+      ...(node.isFolder || SSH_PROTOCOLS.includes(node.protocol) ? [{ label: t("kind.menu"), run: () => setKindFor(node.id) }] : []),
+      ...(place.length > 0 ? ["separator" as const, ...place] : []),
+      ...copyToTeam(node),
+    ]);
+  }
+
+  function hostItems(node: TreeNode): (MenuItem | "separator")[] {
+    const { protocol, host } = node;
+    const items: (MenuItem | "separator")[] = [{ label: t("menu.connect"), run: () => void openNode(node) }];
+    if (protocol === "ssh" || protocol === "sftp") items.push({ label: t("menu.open_sftp"), run: () => void openNode(node, { sftp: true }) });
+    if (protocol === "ssh") {
+      const beside = (label: string, direction: SplitDirection): MenuItem => ({ label, run: () => active && void openBeside(node, active, direction) });
+      const another: MenuItem = { label: t("menu.open_another"), run: () => void openNode(node, { another: true }) };
+      items.push(active && canSplit(active) ? submenu(t("menu.open_other"), [another, beside(t("split.beside_row"), "row"), beside(t("split.beside_column"), "column")]) : another);
+    }
+    if (protocol === "rdp") {
+      items.push(
+        submenu(t("menu.rdp_modes"), [
+          { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") },
+          ...(nativeRdp ? [{ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") }] : []),
+          ...(node.sharedLogin ? [] : [{ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") }]),
+        ]),
+      );
+    }
+    if (onNetwork(protocol)) items.push(watchItem([node]));
+    items.push("separator", ...oneNetworkItem(node), ...shareItems({ kind: "node", id: node.id }, node.name, host, protocol));
+    const page = pageItem(node);
+    if (page?.likely) items.push(page.item);
+    if (onNetwork(protocol)) items.push(toolItem({ target: { kind: "node", id: node.id }, title: node.name, host, port: node.port, protocol, node }));
+    else if (protocol === "serial") items.push(logsItem(protocol, host, node.name));
+    items.push("separator");
+    // The domain list may have one for an RDP host.
+    const mayHavePassword = node.hasCredential || protocol === "rdp" || !!node.team;
+    if (mayShowPassword(node)) items.push({ label: t("menu.password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) });
+    items.push({ label: t("menu.copy_host"), disabled: !host, run: () => copyHost(node) }, "separator");
+    if (!node.team) items.push({ label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) });
+    items.push(moreItem(node));
+    return items;
+  }
+
+  function folderItems(node: TreeNode): (MenuItem | "separator")[] {
+    const inside = connectionsIn(node);
+    const none = inside.length === 0;
+    const items: (MenuItem | "separator")[] = [
+      { label: t("menu.open_all"), disabled: none, run: () => void openAll(inside, node.name) },
+      { label: t("run.menu"), disabled: !inside.some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
+      watchItem(inside),
+      ...networkItem([node.id], inside),
+      "separator",
+    ];
+    if (node.team) {
+      items.push(colorItem(node));
+      if (!node.parent) items.push("separator", { label: t("team.manage"), run: () => setTeamOpen({ start: null, manage: node.id }) }, { label: t("team.menu"), run: () => setTeamOpen({ start: null }) });
+      return items;
+    }
+    items.push(
+      { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
+      moreItem(node),
+      "separator",
+      { label: t("menu.export"), disabled: none, run: () => openImport(node.id) },
+      { label: t("team.from_folder"), disabled: none, run: () => setTeamOpen({ start: node.id }) },
+    );
     return items;
   }
 
@@ -2545,6 +2578,7 @@ export default function App() {
     setConfigBackup(null);
     setDeviceRead(null);
     setNetWhere(null);
+    setKindFor(null);
     setPortsOf(null);
     forgetNet();
     setFirewallQuery(null);
@@ -2576,7 +2610,8 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
+  const dialogOpen = !!(kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -2723,17 +2758,21 @@ export default function App() {
         return create;
       case "main":
         return [
-          ...create,
+          submenu(t("menu.new"), create),
+          submenu(t("workspace.menu"), workspaceItems()),
+          submenu(t("menu.import_export"), [
+            { label: t("menu.files"), run: () => openImport(null) },
+            { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
+          ]),
           "separator",
-          { label: t("workspace.menu"), run: () => undefined, submenu: workspaceItems() },
-          { label: t("menu.import_export"), run: () => openImport(null) },
-          { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
-          { label: t("net.menu"), run: () => undefined, submenu: networkItems([]) },
-          { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
-          { label: t("tools.menu"), run: () => setToolsOpen(true) },
+          ...(hasNetwork ? [submenu(t("net.menu"), networkItems([]))] : []),
+          submenu(t("menu.tools"), [
+            { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
+            { label: t("tools.menu"), run: () => setToolsOpen(true) },
+          ]),
           { label: t("team.menu"), run: () => setTeamOpen({ start: null }) },
-          { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
+          { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           { label: t("palette.lock"), run: lock },
         ];
       case "workspaces":
@@ -2759,7 +2798,7 @@ export default function App() {
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
   /** Width the command vault or the ports take from every terminal. */
-  const vaultWidth = commandsOpen || portsOpen ? commandsWidth : 0;
+  const vaultWidth = commandsOpen || portsShown ? commandsWidth : 0;
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -2905,7 +2944,7 @@ export default function App() {
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
             {picked.size > 0 ? (
-              <SelectionPanel tree={tree} ids={pickedIds} onEdit={pickedTeam ? undefined : () => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onNetwork={(anchor) => togglePopover("network", anchor)} onClear={clearPicked} />
+              <SelectionPanel tree={tree} ids={pickedIds} onEdit={pickedTeam ? undefined : () => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onNetwork={hostsOf(tree, picked).some(isReadable) ? (anchor) => togglePopover("network", anchor) : undefined} onClear={clearPicked} />
             ) : selectedNode?.team ? (
               <TeamPanel key={selectedNode.id} node={selectedNode} list={nodesById.get(selectedNode.team)?.name ?? ""} revision={team} onState={setTeam} right={teamRight(selectedNode)} onEdit={selectedNode.team === selectedNode.id ? undefined : () => editTeamNode(selectedNode)} />
             ) : panelTarget && selectedNode ? (
@@ -3070,7 +3109,7 @@ export default function App() {
                 {broadcastTargets.length}
               </button>
             )}
-            {active?.protocol === "ssh" && <IconButton icon="ports" label={t("ports.title")} open={portsOpen} onClick={() => toggleAside("ports")} />}
+            {portsFit && <IconButton icon="ports" label={t("ports.title")} open={portsShown} onClick={() => toggleAside("ports")} />}
             {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
               <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => toggleAside("commands")} />
             )}
@@ -3270,10 +3309,10 @@ export default function App() {
               <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} onSend={sendCommand} onMany={(command) => setBulkCommand({ ids: chosenIds, command })} pick={commandPick} packChoices={settings.commands.packs} onPackChoices={changePacks} onClose={closeCommands} />
             </aside>
           )}
-          {portsOpen && active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
+          {portsShown && active && (
             <aside className="absolute inset-y-0 right-0 border-l border-slate-800 bg-slate-900" style={{ width: commandsWidth }}>
               <div className="absolute inset-y-0 -left-0.5 z-10 w-1.5 cursor-col-resize hover:bg-sky-600/60" onPointerDown={startCommandsResize} />
-              <PortPanel node={(active.target.kind === "node" && nodesById.get(active.target.id)) || null} tree={tree} onOpen={(node) => void openNode(node)} onWhere={(query) => setNetWhere({ query })} onClose={() => setPortsOpen(false)} />
+              <PortPanel node={(active.target.kind === "node" && nodesById.get(active.target.id)) || null} tree={tree} onOpen={(node) => void openNode(node)} onWhere={(query) => setNetWhere({ query, near: nodeOfActive })} onClose={() => setPortsOpen(false)} />
             </aside>
           )}
         </div>
@@ -3363,8 +3402,9 @@ export default function App() {
             void openNode(node);
           }}
           onWhere={(query) => {
+            const near = portsOf;
             setPortsOf(null);
-            setNetWhere({ query });
+            setNetWhere({ query, near });
           }}
           onClose={() => setPortsOf(null)}
         />
@@ -3441,6 +3481,9 @@ export default function App() {
         />
       )}
       {tagsOf && <TagDialog node={tagsOf} tags={tagNames} onSaved={setTree} onClose={() => setTagsOf(null)} />}
+      {kindNode && tree && (
+        <DeviceKindDialog node={kindNode} tree={tree} onSave={async (kind) => setTree(await api.setDeviceKind(kindNode.id, kind))} onClose={() => setKindFor(null)} />
+      )}
       {pageOf && (
         <ManagementDialog
           name={pageOf.name}
@@ -3521,7 +3564,7 @@ export default function App() {
           onClose={() => setRollbackOf(null)}
         />
       )}
-      {portTest && <PortTestDialog {...portTest} onFirewall={askFirewall} onClose={() => setPortTest(null)} />}
+      {portTest && <PortTestDialog title={portTest.title} host={portTest.host} port={portTest.port} onFirewall={askFirewall} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
       {shareLogin && (
         <SmbLoginDialog

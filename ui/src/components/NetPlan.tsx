@@ -21,12 +21,16 @@ interface Props<Kind extends string> {
   note: string;
   go: (n: number) => string;
   side?: ReactNode;
+  /** Above the list: which hosts are in it. */
+  picker?: ReactNode;
+  /** Said instead of the list. */
+  empty?: string | null;
   onClose: () => void;
   onGo: (devices: ConfirmedDevice<Kind>[], names: ReadonlyMap<string, string>) => void;
 }
 
 /** The devices with their kind and what they will be sent, before anything is. */
-export default function NetPlan<Kind extends string>({ title, hosts, all, guessed, kinds, commandsOf, without, note, go, side, onClose, onGo }: Props<Kind>) {
+export default function NetPlan<Kind extends string>({ title, hosts, all, guessed, kinds, commandsOf, without, note, go, side, picker, empty, onClose, onGo }: Props<Kind>) {
   const [chosenKinds, setChosenKinds] = useState<ReadonlyMap<string, Kind>>(new Map());
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set(without));
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());
@@ -71,6 +75,14 @@ export default function NetPlan<Kind extends string>({ title, hosts, all, guesse
     };
     setOn(change(next));
     setOff(change(!next));
+  };
+  // Two entries of the same device: the second stays without a tick.
+  const single = ready.filter((h) => !again.has(h.id));
+  const allOn = single.length > 0 && single.every((h) => isOn(h.id));
+  const toggleAll = () => {
+    const ids = (allOn ? ready : single).map((h) => h.id);
+    setOn((prev) => (allOn ? new Set() : new Set([...prev, ...ids])));
+    setOff((prev) => (allOn ? new Set([...prev, ...ids]) : new Set([...prev].filter((id) => !ids.includes(id)))));
   };
   const setKind = (list: TreeNode[], kind: string) =>
     setChosenKinds((prev) => {
@@ -139,9 +151,19 @@ export default function NetPlan<Kind extends string>({ title, hosts, all, guesse
         </>
       }
     >
+      {(picker || ready.length > 2) && (
+        <div className="flex shrink-0 items-center gap-3">
+          <div className="min-w-0 flex-1">{picker}</div>
+          {ready.length > 2 && (
+            <button type="button" data-plan-all className={`${quiet} shrink-0`} onClick={toggleAll}>
+              {t(allOn ? "scope.tick_none" : "scope.tick_all")}
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-lg border border-slate-800 text-xs" data-config-plan>
         {known.length > 0 && <ul className="py-1">{known.map(row)}</ul>}
-        {hosts.length === 0 && <p className="p-3 text-slate-500">{t("config.no_hosts")}</p>}
+        {hosts.length === 0 && <p className="p-3 text-slate-500">{empty ?? t("config.no_hosts")}</p>}
         {known.length === 0 && all && hosts.length > 0 && <p className="p-3 text-slate-500">{t("config.none_known")}</p>}
         {unknown.length > 0 && (
           <>

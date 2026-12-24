@@ -1,7 +1,8 @@
 // Backups of switch and firewall configurations: which kind a host is, and what
 // the stored versions say. Plain logic, also run by `npm --prefix ui test`.
 import type { ConfigKind, ConfigVersion, DeviceReport, Tree, TreeNode } from "./api";
-import { DEVICE_KINDS, groupFits } from "./commands.ts";
+import { DEVICE_KINDS } from "./commands.ts";
+import { configKind, deviceKinds } from "./deviceKind.ts";
 
 /** What each kind is sent, shown before it is; Rust has the same list and uses only its own. */
 export const CONFIG_COMMANDS: Record<ConfigKind, string> = {
@@ -17,20 +18,13 @@ export const CONFIG_KINDS = Object.keys(CONFIG_COMMANDS) as ConfigKind[];
 /** A maker's name as it is written, not translated. */
 export const kindTitle = (kind: ConfigKind): string => DEVICE_KINDS.find((k) => k.id === kind)?.title ?? kind;
 
-const kindIn = (text: string): ConfigKind | null => CONFIG_KINDS.find((kind) => groupFits(DEVICE_KINDS.find((k) => k.id === kind)?.words ?? [], text)) ?? null;
-
-/** Kind of each host by its own name and tags, else by the nearest folder that names one. */
-export const guessKinds = (tree: Tree, hosts: TreeNode[]): Map<string, ConfigKind> => guessBy(tree, hosts, kindIn);
-
-export function guessBy<Kind>(tree: Tree, hosts: TreeNode[], kindIn: (text: string) => Kind | null): Map<string, Kind> {
-  const byId = new Map(tree.nodes.map((n) => [n.id, n]));
-  const found = new Map<string, Kind>();
-  for (const host of hosts) {
-    let kind = kindIn([host.name, host.host ?? "", ...host.ownTags].join(" "));
-    for (let up = byId.get(host.parent ?? ""); up && !kind; up = byId.get(up.parent ?? "")) kind = kindIn([up.name, ...up.ownTags].join(" "));
-    if (kind) found.set(host.id, kind);
-  }
-  return found;
+/** Kind of each host whose configuration can be read. */
+export function guessKinds(tree: Tree, hosts: TreeNode[]): Map<string, ConfigKind> {
+  const all = deviceKinds(tree);
+  return new Map(hosts.flatMap((host) => {
+    const kind = configKind(all.get(host.id)?.id);
+    return kind ? [[host.id, kind] as const] : [];
+  }));
 }
 
 export interface DeviceHistory {

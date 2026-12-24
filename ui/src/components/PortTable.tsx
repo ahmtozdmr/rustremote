@@ -3,6 +3,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type NetCommands, type NetKind, type NetNeighbour, type NetReport, type PlannedHost, type Tree, type TreeNode } from "../api";
 import { canRun, toCsv } from "../bulkRun";
 import { ChromeIcon, IconButton } from "../chromeIcons";
+import { learnKinds, netKind } from "../deviceKind";
 import { getLang, t, useLang } from "../i18n";
 import { rememberedKinds, startNetRun, stopNetRun, useNet } from "../netRunStore";
 import { gaps, macText, NET_KINDS, netKinds, nodeOf, PORT_FILTERS, portFits, portRows, type DeviceRead, type PortFilter, type PortRow, worstError } from "../netTables";
@@ -110,6 +111,7 @@ function Ask({ node, tree, failed, onStarted, onCancel }: { node: TreeNode; tree
   const go = () => {
     if (!plan || !kind) return;
     const { id, host, port, username } = plan;
+    learnKinds(tree, [{ id, host, kind }], netKind);
     void startNetRun([{ id, host, port, username, kind }], new Map([[id, node.name]]), "ports", 1);
     onStarted();
   };

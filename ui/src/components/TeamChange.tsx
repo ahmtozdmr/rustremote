@@ -6,6 +6,7 @@ import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { lineText } from "../serial";
 import { MANY_HOSTS, nodeDiff, type FieldDiff, type SharedLogin, type TeamChange, type TeamLogin } from "../team";
+import { kindTitle } from "./DeviceKindInput";
 import { LABELS } from "./nodeFields";
 import { input } from "./settingsForm";
 
@@ -23,6 +24,7 @@ const FIELDS: Record<string, string> = {
   sftp_access: "SFTP",
   auto_open_sftp: "editor.auto_sftp",
   management: "management.menu",
+  device_kind: "kind.label",
   web_ignore_cert_errors: "editor.certificate",
   web_engine: "editor.web_engine",
   web_auto_login: "editor.auto_login",
@@ -51,6 +53,7 @@ function valueText(field: string, value: unknown, logins: SharedLogin[]): string
   if (field === "folder") return value ? String(value) : t("team.top");
   if (field === "web_ignore_cert_errors" && typeof value === "boolean") return t(value ? "team.cert_ignored" : "team.cert_checked");
   if (value === null || value === "") return "–";
+  if (field === "device_kind") return kindTitle(String(value));
   if (typeof value === "boolean") return t(value !== NEGATED.has(field) ? "opt.on" : "opt.off");
   if (Array.isArray(value)) return value.join(", ");
   if (field === "serial_line") return lineText(value as SerialLine);

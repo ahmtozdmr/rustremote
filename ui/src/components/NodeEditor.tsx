@@ -28,6 +28,7 @@ import { draftTags, type TagDraft } from "../tags";
 import { nodeDiff, type SharedLogin, type TeamLogin, type TeamNode, type TeamState } from "../team";
 import TagInput from "./TagInput";
 import { fieldNames, NoteField, TeamLoginField } from "./TeamChange";
+import { DeviceKindInput } from "./DeviceKindInput";
 import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SerialPorts, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
@@ -543,6 +544,11 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                 <Field label={t("editor.auto_sftp")} value={s.auto_open_sftp} inherited={inh.auto_open_sftp} fallback={false} onChange={set("auto_open_sftp")}>
                   {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_sftp_toggle")} />}
                 </Field>
+                <div className="space-y-1 border-l-2 border-transparent pl-2">
+                  <span className="block text-slate-400">{t("kind.label")}</span>
+                  <DeviceKindInput value={s.device_kind ?? "inherit"} inherited={inh.device_kind ?? null} onChange={set("device_kind")} />
+                  <p className="mt-1 text-xs text-slate-500">{t(isFolder ? "kind.hint_folder" : "kind.hint")}</p>
+                </div>
                 <Field<string | null> label={t("management.menu")} value={s.management ?? "inherit"} inherited={inh.management ?? null} fallback={null} onChange={set("management")}>
                   {(v, setV) => (
                     <>

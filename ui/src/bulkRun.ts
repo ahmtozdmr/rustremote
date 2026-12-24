@@ -2,6 +2,7 @@
 // Plain logic, also run by `npm --prefix ui test`.
 import type { HostResult, RunMode, Tree, TreeNode } from "./api";
 import { DEVICE_KINDS, groupFits } from "./commands.ts";
+import { deviceKinds } from "./deviceKind.ts";
 
 /** Device types with a command line of their own instead of a shell. */
 const CLI_KINDS = [
@@ -16,9 +17,12 @@ export const canRun = (node: TreeNode): boolean => !node.isFolder && node.protoc
 /** Whether the name, folders or tags of a host say that it is a switch or firewall. The server is asked too. */
 export function looksLikeDevice(tree: Tree, nodes: TreeNode[]): Set<string> {
   const byId = new Map(tree.nodes.map((n) => [n.id, n]));
+  const kinds = deviceKinds(tree);
   return new Set(
     nodes
       .filter((node) => {
+        const kind = kinds.get(node.id);
+        if (kind && kind.from !== "name") return CLI_KINDS.includes(kind.id);
         const names = [node.name, node.host ?? "", ...node.tags];
         for (let up = node.parent; up; up = byId.get(up)?.parent ?? null) names.push(byId.get(up)?.name ?? "");
         return groupFits(CLI_WORDS, names.join(" "));

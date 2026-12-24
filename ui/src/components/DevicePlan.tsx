@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, errorText, type ConfigKind, type ConfirmedDevice, type PlannedHost, type Tree, type TreeNode } from "../api";
 import { canRun, repeated } from "../bulkRun";
 import { CONFIG_KINDS, guessKinds, kindTitle } from "../configBackup";
+import { configKind, deviceKinds, learnKinds } from "../deviceKind";
 import { t } from "../i18n";
 import { hostsOf } from "../selection";
+import { scopeHosts, scopesOf, type Scope } from "../siteScope";
 import { Frame, plain, primary, PROBLEMS, quiet } from "./BulkCommand";
 import { input } from "./nodeFields";
+import ScopeSelect from "./ScopeSelect";
 
 interface Props {
   title: string;
@@ -30,13 +33,17 @@ interface Props {
 
 /** The devices, their kind and what they will be sent, before anything is. */
 export default function DevicePlan({ title, ids, tree, commands, fixed, note, go, blocked, side, children, onGo, onBack, onClose }: Props) {
-  const hosts = useMemo(() => (ids.length > 0 ? hostsOf(tree, ids) : tree.nodes).filter(canRun), [tree, ids]);
+  const whole = ids.length === 0;
+  const [scope, setScope] = useState<Scope>(null);
+  const scopes = useMemo(() => (whole ? scopesOf(tree, guessKinds(tree, tree.nodes.filter(canRun)).keys(), null) : null), [tree, whole]);
+  const hosts = useMemo(() => (whole ? scopeHosts(tree, scope) : hostsOf(tree, ids)).filter(canRun), [tree, ids, whole, scope]);
   const [read, setRead] = useState<Record<string, ConfigKind> | null>(null);
-  // What worked the last time is right; the name is only a guess.
+  // What was set is right, then what worked the last time; the name is only a guess.
   const guessed = useMemo(() => {
     const kinds = guessKinds(tree, hosts);
+    const all = deviceKinds(tree);
     for (const host of hosts) {
-      const kind = fixed?.get(host.id) ?? read?.[host.id];
+      const kind = fixed?.get(host.id) ?? (all.get(host.id)?.from === "set" ? null : read?.[host.id]);
       if (kind) kinds.set(host.id, kind);
     }
     return kinds;
@@ -106,14 +113,14 @@ export default function DevicePlan({ title, ids, tree, commands, fixed, note, go
     });
   const kinds = [...new Set(chosen.map((h) => kindOf(h.id)!))];
 
-  const confirm = () =>
-    onGo(
-      chosen.map((h) => {
-        const { id, host, port, username } = plans.get(h.id)!;
-        return { id, host, port, username, kind: kindOf(id)! };
-      }),
-      new Map(hosts.map((h) => [h.id, h.name])),
-    );
+  const confirm = () => {
+    const devices = chosen.map((h) => {
+      const { id, host, port, username } = plans.get(h.id)!;
+      return { id, host, port, username, kind: kindOf(id)! };
+    });
+    learnKinds(tree, devices, configKind);
+    onGo(devices, new Map(hosts.map((h) => [h.id, h.name])));
+  };
 
   const kindSelect = (value: string, label: string, onChange: (kind: string) => void, empty: string) => (
     <select className={`${input} shrink-0 text-xs`} style={{ width: "10rem", paddingBlock: "0.125rem" }} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -165,6 +172,7 @@ export default function DevicePlan({ title, ids, tree, commands, fixed, note, go
       }
     >
       {children}
+      {scopes && (scopes.others.length > 1 || scope) && <ScopeSelect scopes={scopes} value={scope} onChange={setScope} />}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-lg border border-slate-800 text-xs" data-config-plan>
         {!read && <p className="p-3 text-slate-500">{t("config.loading")}</p>}
         {read && known.length > 0 && <ul className="py-1">{known.map(row)}</ul>}

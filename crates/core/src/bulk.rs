@@ -38,6 +38,7 @@ pub enum BulkField {
     WebIgnoreCertErrors,
     WebAutoLogin,
     Management,
+    DeviceKind,
     SerialLine,
 }
 
@@ -55,7 +56,7 @@ impl BulkField {
             | Self::RdpResolution
             | Self::RdpNoNla
             | Self::RdpNoSound => protocol == Rdp,
-            Self::SshAuth | Self::AutoOpenSftp | Self::Management => {
+            Self::SshAuth | Self::AutoOpenSftp | Self::Management | Self::DeviceKind => {
                 matches!(protocol, Ssh | Sftp)
             }
             Self::SftpAccess => protocol == Ssh,
@@ -93,6 +94,7 @@ impl BulkField {
             }
             Self::WebAutoLogin => set(&from.web_auto_login, &mut to.web_auto_login),
             Self::Management => set(&from.management, &mut to.management),
+            Self::DeviceKind => set(&from.device_kind, &mut to.device_kind),
             Self::SerialLine => set(&from.serial_line, &mut to.serial_line),
         }
     }

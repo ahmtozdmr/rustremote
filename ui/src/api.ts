@@ -146,6 +146,10 @@ export interface TreeNode {
   managementUrl: string | null;
   /** Set on this node, not taken from a folder above. */
   ownManagement: boolean;
+  /** Kind of device that was set on this node or a folder above; see `deviceKind.ts`. */
+  deviceKind?: string | null;
+  /** Set on this node, not taken from a folder above. */
+  ownDeviceKind?: boolean;
   /** Serial hosts only; their `host` is the port and `port` is null. */
   serialLine: SerialLine | null;
   /** Tags, those of the folders above included. */
@@ -996,6 +1000,8 @@ export interface Settings {
   web_auto_login: Inh<boolean>;
   /** Missing in data from older versions. */
   management?: Inh<string | null>;
+  /** An id of `DEVICE_KINDS` or `other`; null = not said, so recognised by itself. */
+  device_kind?: Inh<string | null>;
   serial_line?: Inh<SerialLine>;
   panel: Inh<string | null>;
   /** Missing in data from older versions. */
@@ -1020,6 +1026,7 @@ export interface ResolvedSettings {
   web_ignore_cert_errors: boolean;
   web_auto_login: boolean;
   management?: string | null;
+  device_kind?: string | null;
   serial_line?: SerialLine;
   panel: string | null;
   color?: string | null;
@@ -1448,6 +1455,7 @@ export const api = {
   /** `"inherit"` = the colour of the folder, `{ value: null }` = none. */
   /** Resolves to null when the host already opens that way. */
   setRdpMode: (id: string, mode: RdpMode) => invoke<Tree | null>("node_set_rdp_mode", { id, mode }),
+  setDeviceKind: (id: string, kind: Inh<string | null>) => invoke<Tree>("node_set_device_kind", { id, kind }),
   setManagement: (id: string, management: Inh<string | null>) => invoke<Tree>("node_set_management", { id, management }),
   setColor: (id: string, color: Inh<string | null>) => invoke<Tree>("node_set_color", { id, color }),
   /** Replace the tags of the node itself. */

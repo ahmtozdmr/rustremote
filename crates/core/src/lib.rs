@@ -12,6 +12,7 @@ pub mod config_search;
 pub mod config_template;
 pub mod device_config;
 pub mod device_inventory;
+pub mod device_kind;
 pub mod device_passwords;
 pub mod device_state;
 pub mod domain_credentials;

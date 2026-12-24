@@ -27,11 +27,11 @@ test("a single choice counts before the category, the category before the defaul
 });
 
 test("a pack that is off by default shows up for its own host, one switched off does not", () => {
-  assert.ok(!packShown({}, kind("arista"), "sw-01"));
-  assert.ok(packShown({}, kind("arista"), "arista-01"));
-  assert.ok(!packShown({ arista: false }, kind("arista"), "arista-01"));
-  assert.ok(!packShown({ network: false }, kind("arista"), "arista-01"));
-  assert.ok(packShown({ network: false, arista: true }, kind("arista"), ""));
+  assert.ok(!packShown({}, kind("arista"), false));
+  assert.ok(packShown({}, kind("arista"), true));
+  assert.ok(!packShown({ arista: false }, kind("arista"), true));
+  assert.ok(!packShown({ network: false }, kind("arista"), true));
+  assert.ok(packShown({ network: false, arista: true }, kind("arista"), false));
 });
 
 test("the comparison names real topics of network devices", () => {

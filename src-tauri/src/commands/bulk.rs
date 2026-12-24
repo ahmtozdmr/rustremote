@@ -2,6 +2,7 @@
 
 use rustremote_core::bulk::{self, BulkChange, BulkField, BulkOutcome};
 use rustremote_core::colors::clean_color;
+use rustremote_core::device_kind::clean_device_kind;
 use rustremote_core::icons::normalize_icon;
 use rustremote_core::{Inheritable, NodeId};
 use rustremote_storage::Vault;
@@ -90,6 +91,7 @@ fn clean(mut change: BulkChange) -> AppResult<BulkChange> {
     }
     clean_color(&mut settings.color);
     check_management(settings)?;
+    clean_device_kind(&mut settings.device_kind);
     if change.port.is_some_and(|port| port.port == Some(0)) {
         return Err(AppError::Invalid("port 0 is not a port".into()));
     }

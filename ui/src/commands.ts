@@ -190,10 +190,10 @@ export const DEVICE_KINDS: DeviceKind[] = [
   { id: "paloalto", title: "Palo Alto", models: "PAN-OS", category: "network", words: ["paloalto", "palo", "panos"] },
   { id: "nexus", title: "Cisco Nexus", models: "NX-OS: 3000, 5000, 7000, 9000", category: "network", words: ["nexus", "nxos", "n9k", "n7k", "n5k", "n3k"], off: true },
   { id: "asa", title: "Cisco ASA", models: "ASA, Firepower", category: "network", words: ["asa", "firepower", "ftd"], off: true },
-  { id: "arubacx", title: "Aruba CX", models: "AOS-CX: 6000, 6100, 6200, 6300, 6400, 8000", category: "network", words: ["arubacx", "aoscx", "aos-cx", "aruba"], off: true },
-  { id: "procurve", title: "HPE / Aruba ProCurve", models: "2530, 2540, 2920, 2930, 3810, 5400R", category: "network", words: ["procurve", "aruba", "mocana"], off: true },
+  { id: "arubacx", title: "Aruba CX", models: "AOS-CX: 6000, 6100, 6200, 6300, 6400, 8000", category: "network", words: ["arubacx", "aoscx", "aos-cx", "aruba-cx", "aruba"], off: true },
+  { id: "procurve", title: "HPE / Aruba ProCurve", models: "2530, 2540, 2920, 2930, 3810, 5400R", category: "network", words: ["procurve", "provision", "aruba", "mocana"], off: true },
   { id: "arubawlan", title: "Aruba Wi-Fi", models: "ArubaOS controller", category: "network", words: ["arubaos", "aruba"], off: true },
-  { id: "comware", title: "HPE / H3C Comware", models: "5130, 5140, 5500, 5900", category: "network", words: ["comware", "h3c"], off: true },
+  { id: "comware", title: "HPE / H3C Comware", models: "5130, 5140, 5500, 5900", category: "network", words: ["comware", "h3c", "flexfabric"], off: true },
   { id: "arista", title: "Arista", models: "EOS", category: "network", words: ["arista", "eos", "veos"], off: true },
   { id: "dellos", title: "Dell OS10", models: "PowerSwitch", category: "network", words: ["dellos", "os10", "powerswitch", "force10"], off: true },
   { id: "extreme", title: "Extreme", models: "EXOS, Switch Engine", category: "network", words: ["extreme", "exos"], off: true },
@@ -230,12 +230,22 @@ export function defaultWords(group: string): string[] {
   return [...new Set([...kinds.flatMap((k) => k.words), ...(kinds.length > 0 ? [] : own)])];
 }
 
+/** Other products (and a city) whose names begin like a word of a kind: a FortiNAC has none of the commands of a FortiGate. */
+const OTHER_NAMES = [
+  ...["fortinac", "fortimail", "fortimanager", "fortianalyzer", "fortiweb", "fortiadc", "fortiauthenticator", "fortisandbox", "fortisiem"],
+  ...["fortiswitch", "fortiap", "forticlient", "fortiems", "fortivoice", "fortiproxy", "fortiddos", "fortitester", "fortiportal", "almaty"],
+];
+const otherName = (word: string) => OTHER_NAMES.find((name) => word.startsWith(name));
+
+/** The text names a product that is known to be none of `DEVICE_KINDS`. */
+export const isOtherProduct = (text: string): boolean => tokens(text).some((w) => otherName(w) !== undefined && !w.startsWith("almaty"));
+
 /** `pve` is in `pve01` and `PVE-ank`, but `pg` is not in `pgadmin`. */
 export function matchesWord(hostWords: string[], word: string): boolean {
   const wanted = tokens(word);
   return (
     wanted.length > 0 &&
-    wanted.every((w) => hostWords.some((h) => h === w || (h.startsWith(w) && (w.length >= 4 || /^\d/.test(h.slice(w.length))))))
+    wanted.every((w) => hostWords.some((h) => h === w || (h.startsWith(w) && (w.length >= 4 || /^\d/.test(h.slice(w.length))) && w.length >= (otherName(h)?.length ?? 0))))
   );
 }
 
@@ -258,6 +268,8 @@ export function commandSections(
   groups: { name: string; words: string[] }[],
   hostText: string,
   query: string,
+  /** What the kind of the device says about a group, if it says anything. */
+  speaks: (group: string) => boolean | null = () => null,
 ): CommandSection[] {
   const wanted = fold(query).split(/\s+/).filter(Boolean);
   const own = new Map(groups.map((g) => [g.name, g.words]));
@@ -268,7 +280,7 @@ export function commandSections(
     let section = sections.get(command.group);
     if (!section) {
       const words = own.get(command.group) ?? defaultWords(command.group);
-      section = { group: command.group, fits: command.group !== "" && groupFits(words, hostText), commands: [] };
+      section = { group: command.group, fits: command.group !== "" && (speaks(command.group) ?? groupFits(words, hostText)), commands: [] };
       sections.set(command.group, section);
     }
     section.commands.push(command);

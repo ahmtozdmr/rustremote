@@ -49,6 +49,10 @@ pub struct TreeNodeDto {
     pub management_url: Option<String>,
     /// The management page is set on this node, not taken from above.
     pub own_management: bool,
+    /// Effective kind of device; `None` = nobody said.
+    pub device_kind: Option<String>,
+    /// The kind is set on this node, not taken from above.
+    pub own_device_kind: bool,
     /// Shown in the Favorites section.
     pub is_favorite: bool,
     /// Tags, those of the folders above included.
@@ -127,6 +131,8 @@ impl TreeDto {
                         .then_some(resolved.serial_line),
                     management: resolved.management.clone(),
                     own_management: !node.settings().management.is_inherit(),
+                    device_kind: resolved.device_kind.clone(),
+                    own_device_kind: !node.settings().device_kind.is_inherit(),
                     is_favorite: node.is_favorite,
                     tags: tree.effective_tags(node.id).unwrap_or_default(),
                     own_tags: node.tags.clone(),

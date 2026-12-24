@@ -10,6 +10,7 @@ import { folderChoices, hostsOf, tally } from "../selection";
 import { DEFAULT_LINE, onNetwork, protocolTag } from "../serial";
 import { draftTags, knownTags, type TagDraft } from "../tags";
 import TagInput from "./TagInput";
+import { DeviceKindInput } from "./DeviceKindInput";
 import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SshAuthInput, Toggle } from "./nodeFields";
 
 /** Names listed under "affected hosts". */
@@ -104,6 +105,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     web_ignore_cert_errors: has("web"),
     web_auto_login: has("web"),
     management: has("ssh", "sftp"),
+    device_kind: has("ssh", "sftp"),
     serial_line: has("serial"),
   };
   const fields = [...ticked].filter((f) => shown[f]);
@@ -280,6 +282,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
           {field("sftp_access", "SFTP", "auto", (v, set) => <Select value={v} options={["auto", "on", "off"]} onChange={set} />)}
           {field("auto_open_sftp", t("editor.auto_sftp"), true, toggle(t("editor.auto_sftp_toggle")))}
           {field("management", t("management.menu"), "proxmox", (v, set) => <ManagementInput value={v} onChange={set} />)}
+          {field("device_kind", t("kind.label"), null, (v, set) => <DeviceKindInput value={{ value: v ?? null }} onChange={(next) => set(next === "inherit" ? null : next.value)} />)}
           {field("serial_line", t("serial.line"), DEFAULT_LINE, (v, set) => <SerialLineInput value={v} onChange={set} />)}
           {field("rdp_mode", t("editor.rdp_mode"), "embedded", (v, set) => <Select value={v} options={rdpModes(nativeRdp, v)} onChange={set} />)}
           {field("rdp_resolution", t("editor.resolution"), "fit_to_window", (v, set) => <ResolutionInput value={v} onChange={set} />)}
@@ -327,7 +330,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 }
 
 /** Under the tree while several rows are selected. */
-export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }: { tree: Tree; ids: string[]; /** Missing when hosts of a team list are among them. */ onEdit?: () => void; onRun: () => void; onNetwork: (anchor: HTMLElement) => void; onClear: () => void }) {
+export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }: { tree: Tree; ids: string[]; /** Missing when hosts of a team list are among them. */ onEdit?: () => void; onRun: () => void; /** Missing when no switch or firewall is among them. */ onNetwork?: (anchor: HTMLElement) => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
   const kinds = tally(hosts.map((h) => protocolTag(h.protocol)));
   return (
@@ -344,9 +347,9 @@ export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }:
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>
           {t("run.menu")}
         </button>
-        <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} aria-haspopup="menu" onClick={(e) => onNetwork(e.currentTarget)}>
+        {onNetwork && <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800" aria-haspopup="menu" onClick={(e) => onNetwork(e.currentTarget)}>
           {t("net.menu")} ▾
-        </button>
+        </button>}
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800" title="Esc" onClick={onClear}>
           {t("bulk.clear")}
         </button>

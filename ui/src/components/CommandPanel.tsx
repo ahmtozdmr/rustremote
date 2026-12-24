@@ -6,6 +6,7 @@ import {
   commandSections,
   defaultWords,
   DEVICE_KINDS,
+  type DeviceKind,
   fillCommand,
   groupFits,
   hasShellCharacters,
@@ -21,6 +22,7 @@ import { packCommands, PACKS, sameCommands, type SameTopic } from "../commandPac
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { exportName } from "../fileName";
+import { kindSpeaks } from "../deviceKind";
 import { t } from "../i18n";
 import { CATEGORIES, packIsOn, packShown, type PackChoices } from "../packs";
 import CopyButton from "./CopyButton";
@@ -35,7 +37,12 @@ export interface CommandTarget {
   host: CommandHost;
   /** Name, folders, address and SSH server name: finds the matching groups. */
   text: string;
+  /** Kind of the device, where it is known. */
+  kind: string | null;
 }
+
+/** Whether ready-made commands of a kind are for this host: its own kind counts before its names. */
+const packFits = (pack: DeviceKind | undefined, target: CommandTarget | null) => !!pack && (kindSpeaks(target?.kind, pack) ?? groupFits(pack.words, target?.text ?? ""));
 
 interface Props {
   library: CommandLibrary;
@@ -99,12 +106,16 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   const list = useRef<HTMLDivElement>(null);
 
   const hostText = target?.text ?? "";
-  const sections = useMemo(() => commandSections(library.commands, library.groups, hostText, query), [library, hostText, query]);
+  const sections = useMemo(() => commandSections(library.commands, library.groups, hostText, query, (group) => {
+        // Only for the groups of the ready-made commands; what the user calls a group stays with its words.
+        const pack = library.groups.some((g) => g.name === group) ? undefined : DEVICE_KINDS.find((k) => k.title === group);
+        return pack ? kindSpeaks(target?.kind, pack) : null;
+      }), [library, hostText, target?.kind, query]);
   const anyFits = sections.some((s) => s.fits);
   const same = useMemo(() => {
     const { topics, makers } = sameCommands(query);
-    const shown = (kind: string) => makers.includes(kind) || DEVICE_KINDS.some((k) => k.id === kind && packShown(packChoices, k, hostText));
-    const place = (kind: string) => (groupFits(DEVICE_KINDS.find((k) => k.id === kind)?.words ?? [], hostText) ? 0 : makers.includes(kind) ? 1 : 2);
+    const shown = (kind: string) => makers.includes(kind) || DEVICE_KINDS.some((k) => k.id === kind && packShown(packChoices, k, packFits(k, target)));
+    const place = (kind: string) => (packFits(DEVICE_KINDS.find((k) => k.id === kind), target) ? 0 : makers.includes(kind) ? 1 : 2);
     const order = (a: { kind: string }, b: { kind: string }) =>
       place(a.kind) - place(b.kind) || DEVICE_KINDS.findIndex((k) => k.id === a.kind) - DEVICE_KINDS.findIndex((k) => k.id === b.kind);
     return topics
@@ -113,7 +124,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
         return { ...topic, commands: commands.filter((c) => shown(c.kind)), hidden: commands.filter((c) => !shown(c.kind)) };
       })
       .filter((topic) => topic.commands.length > 0);
-  }, [query, packChoices, hostText]);
+  }, [query, packChoices, hostText, target?.kind]);
   const isOpen = (group: string, fits: boolean) => (query.trim() ? true : (folded[group] ?? (fits || !anyFits)));
 
   useEffect(() => {
@@ -259,9 +270,9 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   }
 
   const groupNames = useMemo(() => {
-    const names = new Set([...library.commands.map((c) => c.group).filter(Boolean), ...DEVICE_KINDS.filter((k) => packShown(packChoices, k, hostText)).map((k) => k.title)]);
+    const names = new Set([...library.commands.map((c) => c.group).filter(Boolean), ...DEVICE_KINDS.filter((k) => packShown(packChoices, k, packFits(k, target))).map((k) => k.title)]);
     return [...names].sort((a, b) => a.localeCompare(b));
-  }, [library, packChoices, hostText]);
+  }, [library, packChoices, hostText, target?.kind]);
   const newCommand = (group = sections.find((s) => s.fits)?.group ?? "") => {
     setNote(null);
     setGroupDraft(null);
@@ -333,7 +344,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
       ) : packs ? (
         <Packs
           library={library}
-          hostText={hostText}
+          target={target}
           choices={packChoices}
           onChoices={onPackChoices}
           choosing={choosing}
@@ -431,7 +442,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
               <section data-same className="border-t border-slate-800/70">
                 <p className="px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t("command.same")}</p>
                 {same.map((topic, i) => (
-                  <Counterparts key={topic.id} topic={topic} startOpen={i === 0} openId={openId} onOpen={setOpenId} hostText={hostText} target={target} onSend={onSend} onMany={onMany} />
+                  <Counterparts key={topic.id} topic={topic} startOpen={i === 0} openId={openId} onOpen={setOpenId} target={target} onSend={onSend} onMany={onMany} />
                 ))}
               </section>
             )}
@@ -447,14 +458,13 @@ interface CounterpartsProps {
   startOpen: boolean;
   openId: string | null;
   onOpen: (id: string | null) => void;
-  hostText: string;
   target: CommandTarget | null;
   onSend: Props["onSend"];
   onMany: Props["onMany"];
 }
 
 /** One topic (`ARP table`) and the command of every maker for it. */
-function Counterparts({ topic, startOpen, openId, onOpen, hostText, target, onSend, onMany }: CounterpartsProps) {
+function Counterparts({ topic, startOpen, openId, onOpen, target, onSend, onMany }: CounterpartsProps) {
   const [toggled, setToggled] = useState<boolean | null>(null);
   const [all, setAll] = useState(false);
   const open = toggled ?? startOpen;
@@ -476,7 +486,7 @@ function Counterparts({ topic, startOpen, openId, onOpen, hostText, target, onSe
             >
               <span className="flex items-center gap-1.5 text-xs">
                 <span className="truncate">{command.group}</span>
-                {groupFits(DEVICE_KINDS.find((k) => k.id === kind)?.words ?? [], hostText) && (
+                {packFits(DEVICE_KINDS.find((k) => k.id === kind), target) && (
                   <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("command.fits")}</span>
                 )}
               </span>
@@ -894,7 +904,7 @@ function Incoming({ file, library, onAdd, onCancel }: IncomingProps) {
 
 interface PacksProps {
   library: CommandLibrary;
-  hostText: string;
+  target: CommandTarget | null;
   choices: PackChoices;
   onChoices: (next: PackChoices) => void;
   choosing: boolean;
@@ -903,12 +913,12 @@ interface PacksProps {
 }
 
 /** The ready-made commands by category, only the device types that are switched on. */
-function Packs({ library, hostText, choices, onChoices, choosing, onChoosing, onAdd }: PacksProps) {
+function Packs({ library, target, choices, onChoices, choosing, onChoosing, onAdd }: PacksProps) {
   const off = DEVICE_KINDS.filter((k) => !packIsOn(choices, k)).length;
   const sections = CATEGORIES.map((category) => ({
     category,
-    packs: DEVICE_KINDS.filter((k) => k.category === category && packShown(choices, k, hostText))
-      .map((kind) => ({ kind, fits: groupFits(kind.words, hostText), commands: PACKS.find((p) => p.kind === kind.id)?.commands ?? [], missing: packCommands(kind.id, library.commands) }))
+    packs: DEVICE_KINDS.filter((k) => k.category === category && packShown(choices, k, packFits(k, target)))
+      .map((kind) => ({ kind, fits: packFits(kind, target), commands: PACKS.find((p) => p.kind === kind.id)?.commands ?? [], missing: packCommands(kind.id, library.commands) }))
       .sort((a, b) => Number(b.fits) - Number(a.fits)),
   }))
     .filter((s) => s.packs.length > 0)

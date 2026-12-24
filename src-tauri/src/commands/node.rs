@@ -1,6 +1,7 @@
 //! Full node editing: names, endpoints, inheritable settings and stored passwords.
 
 use rustremote_core::colors::clean_color;
+use rustremote_core::device_kind::clean_device_kind;
 use rustremote_core::icons::normalize_icon;
 use rustremote_core::management::clean_management;
 use rustremote_core::settings::CredentialRef;
@@ -261,6 +262,27 @@ pub async fn node_set_management(
     .await
 }
 
+/// Say what kind of device a host is, or those in a folder.
+#[tauri::command]
+pub async fn node_set_device_kind(
+    id: String,
+    mut kind: Inheritable<Option<String>>,
+    state: State<'_, AppState>,
+) -> AppResult<TreeDto> {
+    let id = parse_id(&id)?;
+    clean_device_kind(&mut kind);
+    with_vault(state.vault_slot(), move |vault| {
+        let mut tree = vault.load_tree()?;
+        let node = tree
+            .get_mut(id)
+            .ok_or(AppError::Invalid("node not found".into()))?;
+        node.settings_mut().device_kind = kind;
+        vault.save_tree(&tree)?;
+        Ok(TreeDto::from_tree(&tree))
+    })
+    .await
+}
+
 fn clean_name(name: &str) -> AppResult<String> {
     let name = name.trim();
     if name.is_empty() {
@@ -361,6 +383,7 @@ pub async fn node_create(
         let mut settings = input.settings.clone();
         clean_color(&mut settings.color);
         check_management(&mut settings)?;
+        clean_device_kind(&mut settings.device_kind);
         apply_password(vault, &Settings::default(), &mut settings, &input.password)?;
         let id = if is_folder {
             let id = tree.add_folder(parent, name)?;
@@ -423,6 +446,7 @@ fn update_node(vault: &mut Vault, id: NodeId, input: NodeInput) -> AppResult<Con
     let mut settings = input.settings.clone();
     clean_color(&mut settings.color);
     check_management(&mut settings)?;
+    clean_device_kind(&mut settings.device_kind);
     apply_password(vault, &previous, &mut settings, &input.password)?;
     let node = tree
         .get_mut(id)

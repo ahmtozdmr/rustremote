@@ -329,6 +329,7 @@ pub fn run() {
             commands::tree::tree_set_expanded,
             commands::tree::node_set_favorite,
             commands::node::node_set_management,
+            commands::node::node_set_device_kind,
             commands::tree::node_set_color,
             commands::tree::node_set_tags,
             commands::tree::node_set_rdp_mode,
