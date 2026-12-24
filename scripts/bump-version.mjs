@@ -38,5 +38,11 @@ replaceIn("package.json", /("version"\s*:\s*")[^"]+(")/, `$1${next}$2`);
 replaceIn("ui/package.json", /("version"\s*:\s*")[^"]+(")/, `$1${next}$2`);
 // [workspace.package] version shared by every crate.
 replaceIn("Cargo.toml", /(\[workspace\.package\][^[]*?\nversion\s*=\s*")[^"]+(")/, `$1${next}$2`);
+// Cargo writes the lock file only when it builds; the release build uses --locked.
+const lock = join(root, "Cargo.lock");
+writeFileSync(
+  lock,
+  readFileSync(lock, "utf8").replace(/(\[\[package\]\]\r?\nname = "rustremote-[^"]+"\r?\nversion = ")[^"]+(")/g, `$1${next}$2`),
+);
 
 console.log(`RustRemote version: ${current} -> ${next}`);

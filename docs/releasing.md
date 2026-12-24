@@ -1,0 +1,34 @@
+# Releasing
+
+## With GitHub Actions
+
+1. Write the text of the new version at the top of [CHANGELOG.md](../CHANGELOG.md), under `## X.Y.Z`, and the shorter text for the Microsoft Store in [whats-new.md](../packaging/msix/whats-new.md).
+2. Set the version, commit, tag and push:
+
+   ```powershell
+   node scripts/bump-version.mjs X.Y.Z
+   node scripts/release-notes.mjs X.Y.Z     # shows the release text, or what is missing
+   node scripts/store-submit.mjs check X.Y.Z
+   git commit -am "Version X.Y.Z"
+   git tag vX.Y.Z
+   git push origin main vX.Y.Z
+   ```
+
+3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installers and the portable package and creates a **draft** release. Only people with write access see a draft.
+4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
+
+Publishing also starts the update in the Microsoft Store, once that is set up: [microsoft-store.md](microsoft-store.md). Until then, upload the MSIX in Partner Center by hand; it is attached to the workflow run as `microsoft-store`.
+
+**Trying the workflow:** Actions > Release > Run workflow tests and builds the chosen branch without creating a release.
+
+**If something fails:** no draft is created. Fix it, then delete the tag (`git push origin :vX.Y.Z` and `git tag -d vX.Y.Z`) and tag the new commit. Do this only while the version is not published.
+
+`npm run build` still raises the version by itself. Do not use it between steps 2 and 3.
+
+## On your own computer
+
+`npm run build`, then `scripts\build-portable.ps1 -SkipBuild`, as described in the [README](../README.md#building-from-source).
+
+## Code signing
+
+The packages are not signed yet. The workflow signs them with [SignPath](https://signpath.org/) as soon as it is set up; until then it skips that step. What is left to do is in [code-signing.md](code-signing.md).

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copy of the artifact configuration to enter in SignPath (project "rustremote").
+  Input is the artifact "packages-unsigned" of .github/workflows/release.yml.
+  The program itself is signed inside the MSI files and the portable zip. SignPath
+  does not open NSIS installers, so there only the setup file is signed.
+  Only versions before 0.3.0 have MSI files, so none is fine too.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <msi-file path="RustRemote_${version}_x64_*.msi" min-matches="0" max-matches="2">
+      <pe-file path="rustremote.exe" product-name="RustRemote" product-version="${version}">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+    <pe-file path="RustRemote_${version}_x64-setup.exe" product-name="RustRemote" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <zip-file path="RustRemote-Portable-${version}-x64.zip">
+      <pe-file path="RustRemote-Portable-${version}/rustremote.exe" product-name="RustRemote" product-version="${version}">
+        <authenticode-sign />
+      </pe-file>
+    </zip-file>
+  </zip-file>
+</artifact-configuration>
