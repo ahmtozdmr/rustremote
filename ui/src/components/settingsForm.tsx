@@ -13,6 +13,6 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
-export function Check({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return <input type="checkbox" className="h-4 w-4 accent-sky-500" checked={checked} onChange={(e) => onChange(e.target.checked)} />;
+export function Check({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return <input type="checkbox" className="h-4 w-4 accent-sky-500" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;
 }

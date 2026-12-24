@@ -159,6 +159,8 @@ pub struct LoggingSettings {
     pub dir: Option<String>,
     /// Remove ANSI escape sequences and write plain text.
     pub strip_ansi: bool,
+    /// Begin every line with the date and time (plain text only).
+    pub timestamps: bool,
 }
 
 impl Default for LoggingSettings {
@@ -167,6 +169,7 @@ impl Default for LoggingSettings {
             ssh_auto_log: false,
             dir: None,
             strip_ansi: true,
+            timestamps: false,
         }
     }
 }
@@ -317,6 +320,7 @@ mod tests {
         assert!(partial.general.startup_sound);
         assert!(!partial.logging.ssh_auto_log);
         assert!(partial.logging.strip_ansi);
+        assert!(!partial.logging.timestamps);
         assert!(!partial.backup.enabled);
         assert!(!partial.security.confirm_new_host_keys);
         assert_eq!(partial.backup.keep, 10);

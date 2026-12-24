@@ -1,3 +1,4 @@
+import type { LogFile, LogLine, LogSearch } from "./sessionLogs";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
@@ -190,7 +191,7 @@ export interface AppSettings {
     confirm_new_host_keys: boolean;
   };
   /** SSH session logging (terminal output only). */
-  logging: { ssh_auto_log: boolean; dir: string | null; strip_ansi: boolean };
+  logging: { ssh_auto_log: boolean; dir: string | null; strip_ansi: boolean; timestamps: boolean };
   /** Automatic encrypted backups; `keep` = number of files, `dir` null = `backups/` in the data folder. */
   backup: { enabled: boolean; frequency: "daily" | "weekly"; keep: number; dir: string | null };
 }
@@ -212,7 +213,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, confirm_new_host_keys: false },
-  logging: { ssh_auto_log: false, dir: null, strip_ansi: true },
+  logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false },
   backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
 };
 
@@ -845,6 +846,15 @@ export const api = {
   },
   /** Session logging of a running terminal; resolves to the log file while it is on. */
   terminalSetLog: (sessionId: string, enabled: boolean) => invoke<string | null>("terminal_set_log", { sessionId, enabled }),
+  /** Session logs in the folder of the settings, newest first. */
+  sessionLogList: () => invoke<{ dir: string; files: LogFile[] }>("session_log_list"),
+  /** Search the logs `names` in this order; stops the search before it. */
+  sessionLogSearch: (names: string[], query: string) => invoke<LogSearch>("session_log_search", { names, query }),
+  sessionLogSearchStop: () => invoke<void>("session_log_search_stop"),
+  /** `count` lines from line `from` (1 = first), with the hits of `query`. */
+  sessionLogRead: (name: string, from: number, count: number, query: string) =>
+    invoke<{ total: number; lines: LogLine[] }>("session_log_read", { name, from, count, query }),
+  sessionLogOpenFolder: () => invoke<void>("session_log_open_folder"),
   webOpen: (target: Target) =>
     invoke<{ mode: "external"; program: string } | { mode: "embedded" }>("web_open", { target }),
   /** Open a web connection in Chrome/Edge, whatever its engine setting says. */

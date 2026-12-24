@@ -17,6 +17,7 @@ mod dto;
 mod error;
 mod folder_export;
 mod link;
+mod log_search;
 mod login;
 mod portable;
 mod secret_clipboard;
@@ -195,6 +196,11 @@ pub fn run() {
             commands::logs::log_frontend_error,
             commands::logs::log_tail,
             commands::logs::log_open_folder,
+            commands::session_logs::session_log_list,
+            commands::session_logs::session_log_search,
+            commands::session_logs::session_log_search_stop,
+            commands::session_logs::session_log_read,
+            commands::session_logs::session_log_open_folder,
             commands::settings::update_settings,
             commands::settings::last_session_get,
             commands::settings::last_session_set,

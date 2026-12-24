@@ -5,18 +5,39 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use rustremote_core::app_settings::LoggingSettings;
 use rustremote_proto_ssh::AnsiStripper;
+
+/// How the output is written.
+#[derive(Debug, Clone, Copy)]
+pub struct LogFormat {
+    /// Plain text without escape sequences.
+    pub strip_ansi: bool,
+    /// Date and time before every line. Plain text only: in raw output they
+    /// would end up inside escape sequences and full-screen programs.
+    pub timestamps: bool,
+}
+
+impl From<&LoggingSettings> for LogFormat {
+    fn from(settings: &LoggingSettings) -> Self {
+        Self {
+            strip_ansi: settings.strip_ansi,
+            timestamps: settings.strip_ansi && settings.timestamps,
+        }
+    }
+}
 
 /// An open session log file.
 pub struct SessionLog {
     path: PathBuf,
     out: BufWriter<File>,
     strip: Option<AnsiStripper>,
+    timestamps: bool,
 }
 
 impl SessionLog {
     /// Create `<dir>/YYYY-MM-DD_HH-mm-ss_<host>.log` (the folder is created if needed).
-    pub fn create(dir: &Path, host: &str, strip_ansi: bool) -> io::Result<Self> {
+    pub fn create(dir: &Path, host: &str, format: LogFormat) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
         let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
         let base = format!("{stamp}_{}", sanitize_host(host));
@@ -34,7 +55,8 @@ impl SessionLog {
         Ok(Self {
             path,
             out: BufWriter::new(file),
-            strip: strip_ansi.then(AnsiStripper::new),
+            strip: format.strip_ansi.then(AnsiStripper::new),
+            timestamps: format.timestamps,
         })
     }
 
@@ -46,7 +68,7 @@ impl SessionLog {
                 if text.is_empty() {
                     return Ok(());
                 }
-                self.out.write_all(&text)?;
+                self.write_lines(&text)?;
             }
             None => self.out.write_all(bytes)?,
         }
@@ -57,10 +79,31 @@ impl SessionLog {
     pub fn finish(mut self) -> io::Result<()> {
         if let Some(strip) = &mut self.strip {
             let rest = strip.finish();
-            self.out.write_all(&rest)?;
+            self.write_lines(&rest)?;
         }
         self.out.flush()
     }
+
+    /// Whole lines. Their time is that of the line end: for a typed command
+    /// the moment it was sent, not the moment the prompt appeared.
+    fn write_lines(&mut self, text: &[u8]) -> io::Result<()> {
+        if self.timestamps {
+            let stamp = chrono::Local::now().format("[%Y-%m-%d %H:%M:%S] ");
+            self.out.write_all(&stamp_lines(text, &stamp.to_string()))
+        } else {
+            self.out.write_all(text)
+        }
+    }
+}
+
+/// Put `stamp` before every line of `text`.
+fn stamp_lines(text: &[u8], stamp: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + stamp.len());
+    for line in text.split_inclusive(|&b| b == b'\n') {
+        out.extend_from_slice(stamp.as_bytes());
+        out.extend_from_slice(line);
+    }
+    out
 }
 
 /// Logging of one terminal, switched on and off while it runs.
@@ -93,13 +136,13 @@ impl TerminalLog {
 
     /// Log from now on, to a new file in `dir`. Returns the file being written,
     /// or `None` if the terminal is already closed.
-    pub fn start(&self, dir: &Path, strip_ansi: bool) -> io::Result<Option<PathBuf>> {
+    pub fn start(&self, dir: &Path, format: LogFormat) -> io::Result<Option<PathBuf>> {
         let mut state = self.state();
         match &*state {
             LogState::Ended => Ok(None),
             LogState::On(log) => Ok(Some(log.path.clone())),
             LogState::Off => {
-                let log = SessionLog::create(dir, &self.host, strip_ansi)?;
+                let log = SessionLog::create(dir, &self.host, format)?;
                 let path = log.path.clone();
                 *state = LogState::On(log);
                 Ok(Some(path))
@@ -177,6 +220,11 @@ pub fn sanitize_host(host: &str) -> String {
 mod tests {
     use super::*;
 
+    const PLAIN: LogFormat = LogFormat {
+        strip_ansi: true,
+        timestamps: false,
+    };
+
     #[test]
     fn sanitizes_hosts() {
         assert_eq!(sanitize_host("srv-01.corp.local"), "srv-01.corp.local");
@@ -188,7 +236,7 @@ mod tests {
     #[test]
     fn writes_plain_text_log() {
         let dir = std::env::temp_dir().join(format!("rustremote-log-test-{}", std::process::id()));
-        let mut log = SessionLog::create(&dir, "10.0.0.1", true).unwrap();
+        let mut log = SessionLog::create(&dir, "10.0.0.1", PLAIN).unwrap();
         log.write(b"\x1b[32mok\x1b[0m\r\nprompt$ ").unwrap();
         log.finish().unwrap();
         let entries: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
@@ -203,6 +251,49 @@ mod tests {
     }
 
     #[test]
+    fn every_line_gets_the_stamp() {
+        let stamped = |text: &str| String::from_utf8(stamp_lines(text.as_bytes(), "[t] ")).unwrap();
+        assert_eq!(stamped("a\n\nb\n"), "[t] a\n[t] \n[t] b\n");
+        assert_eq!(stamped(""), "");
+    }
+
+    #[test]
+    fn lines_are_stamped_once_even_if_they_arrive_in_pieces() {
+        let dir = std::env::temp_dir().join(format!("rustremote-log-stamp-{}", std::process::id()));
+        let format = LogFormat {
+            strip_ansi: true,
+            timestamps: true,
+        };
+        let mut log = SessionLog::create(&dir, "sw1", format).unwrap();
+        for piece in ["sw1# sh", "ow ver\r", "\nJunos\r\nsw1# "] {
+            log.write(piece.as_bytes()).unwrap();
+        }
+        let path = log.path.clone();
+        log.finish().unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        let lines: Vec<_> = text
+            .lines()
+            .map(|line| {
+                let (stamp, rest) = line.split_at(22);
+                chrono::NaiveDateTime::parse_from_str(stamp, "[%Y-%m-%d %H:%M:%S] ").unwrap();
+                rest
+            })
+            .collect();
+        assert_eq!(lines, ["sw1# show ver", "Junos", "sw1# "]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn raw_logs_get_no_timestamps() {
+        let settings = LoggingSettings {
+            strip_ansi: false,
+            timestamps: true,
+            ..LoggingSettings::default()
+        };
+        assert!(!LogFormat::from(&settings).timestamps);
+    }
+
+    #[test]
     fn logging_can_be_switched_while_the_terminal_runs() {
         let dir =
             std::env::temp_dir().join(format!("rustremote-log-switch-{}", std::process::id()));
@@ -210,20 +301,20 @@ mod tests {
         log.write(b"before\r\n").unwrap();
         assert!(!dir.exists(), "nothing is written while logging is off");
 
-        let first = log.start(&dir, true).unwrap().unwrap();
-        assert_eq!(log.start(&dir, true).unwrap().unwrap(), first);
+        let first = log.start(&dir, PLAIN).unwrap().unwrap();
+        assert_eq!(log.start(&dir, PLAIN).unwrap().unwrap(), first);
         log.write(b"one\r\n").unwrap();
         log.stop().unwrap();
         log.write(b"between\r\n").unwrap();
-        let second = log.start(&dir, true).unwrap().unwrap();
+        let second = log.start(&dir, PLAIN).unwrap().unwrap();
         log.write(b"two\r\n").unwrap();
         log.end().unwrap();
         assert_eq!(fs::read_to_string(&first).unwrap(), "one\n");
         assert_eq!(fs::read_to_string(&second).unwrap(), "two\n");
 
-        assert_eq!(log.start(&dir, true).unwrap(), None);
+        assert_eq!(log.start(&dir, PLAIN).unwrap(), None);
         log.stop().unwrap();
-        assert_eq!(log.start(&dir, true).unwrap(), None);
+        assert_eq!(log.start(&dir, PLAIN).unwrap(), None);
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         fs::remove_dir_all(&dir).unwrap();
     }

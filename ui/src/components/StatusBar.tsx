@@ -41,6 +41,8 @@ interface Props {
   onSftp: () => void;
   /** Show the command running on several hosts. */
   onBulkRun: () => void;
+  /** Session logs of the host in the active SSH tab; `on`: this tab is being logged. Null for other tabs. */
+  logs: { on: boolean; onOpen: () => void } | null;
   /** Split of the active tab; null when it cannot be split. */
   split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
 }
@@ -115,7 +117,7 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, split }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, logs, split }: Props) {
   useLang();
   const run = useBulkRun();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
@@ -168,6 +170,18 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
         {update && (
           <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={t("update.badge", { version: update })} onClick={onUpdate}>
             ↑ v{update}
+          </button>
+        )}
+        {logs && (
+          <button
+            type="button"
+            aria-label={t(logs.on ? "status.logs_on" : "status.logs")}
+            className="flex items-center gap-1 rounded px-1 leading-4 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            title={t(logs.on ? "status.logs_on" : "status.logs")}
+            onClick={logs.onOpen}
+          >
+            <ChromeIcon name="log" size={14} />
+            {logs.on && <span className="h-1.5 w-1.5 rounded-full bg-red-500" />}
           </button>
         )}
         {split && (

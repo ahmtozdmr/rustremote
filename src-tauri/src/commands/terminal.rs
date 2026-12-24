@@ -334,6 +334,16 @@ pub async fn terminal_open(
     Ok(session_id.to_string())
 }
 
+/// The folder of the session logs.
+pub(super) fn log_folder(
+    app: &tauri::AppHandle,
+    logging: &LoggingSettings,
+) -> std::io::Result<PathBuf> {
+    use tauri::Manager as _;
+    let data = app.path().app_data_dir().map_err(std::io::Error::other)?;
+    Ok(crate::session_log::log_dir(logging.dir.as_deref(), &data))
+}
+
 /// Start logging with the folder and format of the settings. Returns the file,
 /// or `None` if the terminal is already closed.
 fn start_log(
@@ -341,10 +351,8 @@ fn start_log(
     logging: &LoggingSettings,
     log: &TerminalLog,
 ) -> std::io::Result<Option<String>> {
-    use tauri::Manager as _;
-    let data = app.path().app_data_dir().map_err(std::io::Error::other)?;
-    let dir = crate::session_log::log_dir(logging.dir.as_deref(), &data);
-    let path = log.start(&dir, logging.strip_ansi)?;
+    let dir = log_folder(app, logging)?;
+    let path = log.start(&dir, logging.into())?;
     Ok(path.map(|p| p.display().to_string()))
 }
 

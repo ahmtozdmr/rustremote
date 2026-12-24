@@ -6,6 +6,8 @@ import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
+import SessionLogs from "./components/SessionLogs";
+import { logHost } from "./sessionLogs";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
@@ -251,6 +253,8 @@ export default function App() {
   const [bulkOpen, setBulkOpen] = useState(false);
   /** Window for a command on several hosts. */
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
+  /** Window with the session logs; `host: null` = of every host. */
+  const [sessionLogs, setSessionLogs] = useState<{ host: string | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -1586,6 +1590,7 @@ export default function App() {
         disabled: tab.status !== "connected" || !tab.sessionId,
         run: () => void toggleLog(tab),
       });
+      items.push({ label: t("logs.menu"), disabled: !host, run: () => host && setSessionLogs({ host: logHost(host) }) });
     }
     if (canSplit(tab)) {
       const split = splitItems(tab);
@@ -1644,6 +1649,7 @@ export default function App() {
           label: t("menu.open_sftp"),
           run: () => void openNode(node, { sftp: true }),
         });
+        items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logHost(node.host) }) });
       }
       items.push(...pageItems(node));
       if (node.protocol === "rdp") {
@@ -1691,6 +1697,7 @@ export default function App() {
     setReveal(null);
     setBulkOpen(false);
     setBulkCommand(null);
+    setSessionLogs(null);
     dropHeld();
     setBulkDone(null);
     setPortTest(null);
@@ -1710,7 +1717,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || smartEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || sessionLogs || smartEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1750,13 +1757,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !sessionLogs) {
         e.preventDefault();
         if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
@@ -1776,7 +1783,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
@@ -1805,6 +1812,7 @@ export default function App() {
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
+      ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
       ["import", t("palette.import"), () => openImport(null)],
       ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
@@ -1831,6 +1839,7 @@ export default function App() {
           "separator",
           { label: t("menu.import_export"), run: () => openImport(null) },
           { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
+          { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
@@ -1984,7 +1993,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -2294,6 +2303,7 @@ export default function App() {
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
+        logs={active && statusTab && (active.protocol === "ssh" || active.protocol === "sftp") ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logHost(statusTab.host) }) } : null}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
       />
 
@@ -2322,6 +2332,7 @@ export default function App() {
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}
+      {sessionLogs && <SessionLogs host={sessionLogs.host} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
