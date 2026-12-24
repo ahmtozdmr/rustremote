@@ -112,8 +112,16 @@ impl Endpoint {
         self.password.as_deref().is_none_or(|p| p.is_empty())
     }
 
+    /// Whether the keys of the SSH agent log in; they need no password.
+    fn uses_agent(&self) -> bool {
+        self.protocol.supports_sftp() && self.ssh_auth == SshAuthMethod::Agent
+    }
+
     /// Fails while the device list has several logins and none was chosen.
     fn need_choice(&mut self) -> AppResult<()> {
+        if self.uses_agent() && !self.no_username() {
+            return Ok(());
+        }
         if self.no_password() && !self.choices.is_empty() {
             return Err(AppError::DeviceChoice {
                 no_username: self.no_username(),
@@ -253,12 +261,13 @@ fn resolve_in(
             let mut resolved = ResolvedSettings::default();
             resolved.apply(tree.defaults());
             resolved.protocol = protocol;
-            if !matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. }) {
-                resolved.ssh_auth = SshAuthMethod::Password;
-            }
             let port = port.unwrap_or_else(|| protocol.default_port());
             let username = username.as_deref().map(str::trim).filter(|u| !u.is_empty());
             let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
+            // Who types a password wants to log in with it.
+            if password.is_some() && resolved.ssh_auth == SshAuthMethod::Agent {
+                resolved.ssh_auth = SshAuthMethod::Password;
+            }
             let login = adhoc_login(vault, tree, resolved, &host, username, password)?;
             let login = choose(login)?;
             Ok(from_login(login, host, port))
@@ -358,6 +367,42 @@ mod tests {
             device: None,
         };
         assert_eq!(open(Some(typed)).unwrap(), ("d".into(), "typed".into()));
+    }
+
+    #[test]
+    fn an_agent_login_needs_no_choice_between_passwords() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        for user in ["a", "b"] {
+            let entry = DeviceLogin::checked(Uuid::new_v4(), "192.0.2.5", "", None, user).unwrap();
+            let password = Some(SecretString::new("pw"));
+            vault
+                .update_device_logins(&[(entry, password)], &[])
+                .unwrap();
+        }
+        let mut tree = ConnectionTree::new();
+        tree.defaults_mut().ssh_auth = Inheritable::Value(SshAuthMethod::Agent);
+        vault.save_tree(&tree).unwrap();
+        let open = |username: Option<&str>, password: Option<&str>| {
+            let target = TargetDto::Adhoc {
+                protocol: Protocol::Ssh,
+                host: "192.0.2.5".into(),
+                port: None,
+                username: username.map(Into::into),
+                password: password.map(Into::into),
+            };
+            resolve_with(&vault, target, None)
+        };
+        // Quick Connect follows the default, unless a password was typed.
+        let ep = open(Some("root"), None).ok().unwrap();
+        assert_eq!(ep.ssh_auth, SshAuthMethod::Agent);
+        let ep = open(Some("root"), Some("typed")).ok().unwrap();
+        assert_eq!(ep.ssh_auth, SshAuthMethod::Password);
+        // Without a user name the list can still help.
+        assert!(matches!(
+            open(None, None),
+            Err(AppError::DeviceChoice { .. })
+        ));
     }
 
     #[test]

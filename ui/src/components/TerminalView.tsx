@@ -11,7 +11,7 @@ import CopyButton from "./CopyButton";
 import LoginQuestions from "./LoginQuestions";
 import PasswordPrompt from "./PasswordPrompt";
 import TerminalSearch from "./TerminalSearch";
-import { api, errorText, isAppError, missingLogin, type AppError, type LoginQuestion, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
+import { api, errorText, isAppError, missingLogin, type AppError, type KeyExchange, type LoginQuestion, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
 
 export type TabStatus = "connecting" | "connected" | "closed" | "error";
 
@@ -68,6 +68,8 @@ interface Props {
   onHandle?: (handle: TerminalHandle | null) => void;
   /** The server only offers these outdated algorithms; sent once, before any output. */
   onWeakCrypto?: (algorithms: string[]) => void;
+  /** How the encryption keys were agreed on; sent once per connection. */
+  onKeyExchange?: (exchange: KeyExchange) => void;
   /** Session logging started (file path) or ended (null) by itself. */
   onLog?: (path: string | null) => void;
   /** Short warning for the app's notice bar (e.g. session log write failed). */
@@ -85,15 +87,15 @@ function realAddress(uri: string): string {
   }
 }
 
-export default function TerminalView({ target, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const highlighterRef = useRef<TerminalHighlighter | null>(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning });
-  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning };
+  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning });
+  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning };
   const activeRef = useRef(active);
   activeRef.current = active;
   const logRef = useRef(log);
@@ -255,6 +257,8 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
         } else if (event.type === "weakCrypto") {
           term.writeln(`\x1b[33m[${t("terminal.weak_crypto", { algorithms: event.algorithms.join(", ") })}]\x1b[0m`);
           if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
+        } else if (event.type === "keyExchange") {
+          if (!disposed) callbacks.current.onKeyExchange?.({ algorithm: event.algorithm, postQuantum: event.postQuantum });
         } else if (event.type === "logStarted") {
           if (!disposed) callbacks.current.onLog?.(event.path);
         } else if (event.type === "logError") {

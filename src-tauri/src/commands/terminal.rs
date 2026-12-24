@@ -7,6 +7,7 @@ use std::time::Duration;
 use rustremote_core::app_settings::LoggingSettings;
 use rustremote_core::protocol::{SftpAccess, SshAuthMethod};
 use rustremote_core::Protocol;
+use rustremote_proto_ssh::agent::{list_agents, AgentInfo};
 use rustremote_proto_ssh::{
     HostKeyPolicy, LoginQuestions, ProtoSshError, SshConnectConfig, SshCredentials, SshSession,
     TerminalEvent,
@@ -39,10 +40,8 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
     match ep.protocol {
         Protocol::Telnet => Err(AppError::Unsupported("Telnet connections".into())),
         Protocol::Ssh | Protocol::Sftp => {
-            if matches!(ep.ssh_auth, SshAuthMethod::Agent) {
-                return Err(AppError::Unsupported("SSH agent authentication".into()));
-            }
-            // A key file may need no passphrase: only a password login asks for one.
+            // A key file may need no passphrase and an agent asks by itself: only
+            // a password login asks for one.
             let no_password = matches!(ep.ssh_auth, SshAuthMethod::Password) && ep.no_password();
             if let Some(missing) = AppError::missing_login(ep.no_username(), no_password) {
                 return Err(missing);
@@ -56,9 +55,7 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
                     path: PathBuf::from(path),
                     passphrase: ep.password,
                 },
-                SshAuthMethod::Agent => {
-                    return Err(AppError::Unsupported("SSH agent authentication".into()))
-                }
+                SshAuthMethod::Agent => SshCredentials::Agent { socket: None },
             };
             let pinned = vault.known_host(&ep.host, ep.port)?;
             let host_key_policy = HostKeyPolicy::PinnedSha256(pinned.unwrap_or_default());
@@ -260,6 +257,12 @@ pub async fn terminal_open(
                     algorithms: session.weak_algorithms().to_vec(),
                 });
             }
+            if let Some(exchange) = session.key_exchange() {
+                let _ = on_event.send(TerminalEventDto::KeyExchange {
+                    algorithm: exchange.algorithm.clone(),
+                    post_quantum: exchange.post_quantum,
+                });
+            }
             let file = Arc::new(TerminalLog::new(host));
             if log.unwrap_or(logging.ssh_auto_log) {
                 match start_log(&app, &logging, &file) {
@@ -379,6 +382,12 @@ pub async fn terminal_set_log(
         .map(Some)
 }
 
+/// The SSH agents of this computer and their public keys.
+#[tauri::command]
+pub async fn ssh_agent_keys() -> Vec<AgentInfo> {
+    list_agents(None).await
+}
+
 /// Pin (or replace) an SSH host key fingerprint after the user confirmed it.
 #[tauri::command]
 pub async fn ssh_trust_host(
@@ -430,11 +439,12 @@ pub async fn session_close(session_id: String, state: State<'_, AppState>) -> Ap
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_host_key, plan_for};
+    use super::{accept_host_key, plan_for, Plan};
     use crate::error::AppError;
     use crate::target::{resolve, TargetDto};
     use rustremote_core::protocol::SshAuthMethod;
     use rustremote_core::Protocol;
+    use rustremote_proto_ssh::SshCredentials;
     use rustremote_storage::Vault;
 
     fn accept(vault: &Vault, fingerprint: &str) -> Result<(), AppError> {
@@ -496,6 +506,31 @@ mod tests {
             Some(AppError::UsernameRequired)
         ));
         assert!(code(Some("alice"), None, key()).is_none());
+        // The keys of the agent need a user name only.
+        assert!(matches!(
+            code(None, None, SshAuthMethod::Agent),
+            Some(AppError::UsernameRequired)
+        ));
+        assert!(code(Some("alice"), None, SshAuthMethod::Agent).is_none());
+    }
+
+    #[test]
+    fn a_stored_password_is_not_sent_when_the_agent_is_to_log_in() {
+        let vault = Vault::open_in_memory().unwrap();
+        let target = TargetDto::Adhoc {
+            protocol: Protocol::Ssh,
+            host: "192.0.2.1".into(),
+            port: None,
+            username: Some("alice".into()),
+            password: Some("pw".into()),
+        };
+        let mut endpoint = resolve(&vault, target).unwrap();
+        endpoint.ssh_auth = SshAuthMethod::Agent;
+        let Plan::Ssh { config, .. } = plan_for(endpoint, &vault).unwrap();
+        assert!(matches!(
+            config.credentials,
+            SshCredentials::Agent { socket: None }
+        ));
     }
 
     #[test]

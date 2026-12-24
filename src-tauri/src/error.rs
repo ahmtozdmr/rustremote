@@ -194,6 +194,13 @@ impl AppError {
                 "sudo_wrong_password"
             }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Sudo(_)) => "sudo_failed",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentUnavailable) => "agent_unavailable",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentNoKeys) => "agent_no_keys",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentRefused) => "agent_refused",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentKeysRejected(_)) => {
+                "agent_rejected"
+            }
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentHungUp(_)) => "agent_hung_up",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Disconnected) => "disconnected",
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
             Self::HostKeyUnknown { .. } => "host_key_unknown",

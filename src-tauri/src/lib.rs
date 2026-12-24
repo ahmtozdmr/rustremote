@@ -145,6 +145,7 @@ pub fn run() {
             commands::terminal::terminal_answer,
             commands::terminal::terminal_open,
             commands::terminal::ssh_trust_host,
+            commands::terminal::ssh_agent_keys,
             commands::terminal::terminal_write,
             commands::terminal::terminal_resize,
             commands::terminal::terminal_set_log,
