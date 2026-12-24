@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -7,12 +7,18 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { getLang, t } from "../i18n";
 import { waitsForKey } from "../commands";
 import { drawHandover, RecentOutput, trackModes, unfinished, type Handover } from "../handover";
+import { waitingPrompt } from "../cli";
 import { continueBelow, leaveOldSession } from "../terminalReconnect";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
+import { cursorLine, lineReader, markAnswer } from "../terminalScreen";
+import { isDevice, LinePaste, pasteLines, pastePlan, type PasteConfirm, type PasteState } from "../safePaste";
+import { confirmStep, DeviceWatch, type ConfirmStep, type Rollback, type WatchState } from "../deviceWatch";
+import { readAddress, type Address } from "../address";
 import CopyButton from "./CopyButton";
 import LoginQuestions from "./LoginQuestions";
 import PasswordPrompt from "./PasswordPrompt";
+import { PasteDialog, PastePanel } from "./SafePaste";
 import TerminalSearch from "./TerminalSearch";
 import { api, errorText, isAppError, missingLogin, type AppError, type KeyExchange, type LoginQuestion, type MissingLogin, type Target, type TerminalEvent, type Tree, type TypedLogin } from "../api";
 
@@ -26,6 +32,8 @@ export interface TerminalPrefs {
   copyOnSelect: boolean;
   /** Colour prompts, commands, state words and addresses. */
   highlight: boolean;
+  /** When a paste of several lines is shown first. */
+  pasteConfirm: PasteConfirm;
   theme: ITheme;
   /** xterm.js minimum contrast ratio; 1 leaves colours alone. */
   minContrast: number;
@@ -42,13 +50,18 @@ const MIN_VIEW_PX = 40;
 function fitTo(view: HTMLElement | null, fit: FitAddon | null) {
   if (view && view.offsetWidth >= MIN_VIEW_PX && view.offsetHeight >= MIN_VIEW_PX) fit?.fit();
 }
+/** Rest after which a selection is looked at. */
+const SELECT_MS = 150;
+/** What xterm answers by itself when a device asks for the cursor or the terminal type; no key. */
+const REPORT = /^\x1b\[[?>]?[\d;]*[cRn]$/;
 
 /**
  * What became of a command. Everything but `sent` means that nothing was sent:
  * `lines` = they would have run at once instead of only being written, `pager` =
- * the device waits at `---(more)---` and would take the letters as keys.
+ * the device waits at `---(more)---` and would take the letters as keys, `busy` =
+ * a paste is being sent line by line.
  */
-export type SendResult = "sent" | "lines" | "pager" | "closed";
+export type SendResult = "sent" | "lines" | "pager" | "closed" | "busy";
 
 /** What the app can do with a connected terminal. */
 export interface TerminalHandle {
@@ -61,10 +74,20 @@ export interface TerminalHandle {
   release: () => Promise<Handover>;
   /** Nobody took it: go on here. */
   resume: () => Promise<void>;
+  /** A paste is being sent line by line: nothing else may be typed in between. */
+  busy: () => boolean;
+  /** What keeps the changes of a rollback at the prompt that waits now. */
+  confirmStep: (rollback: Rollback) => ConfirmStep;
+  /** Put the countdown of a device away. */
+  dismissRollback: (device: string) => void;
 }
 
 interface Props {
   target: Target;
+  /** Name and address, shown before text is pasted. */
+  name?: string;
+  /** Other tabs that get what is typed here. */
+  mirrored?: number;
   /** Another number connects again, below the output that is there. */
   attempt: number;
   /** The port and its settings, for a tab on a serial port. */
@@ -97,6 +120,12 @@ interface Props {
   onLog?: (path: string | null) => void;
   /** Short warning for the app's notice bar (e.g. session log write failed). */
   onWarning?: (message: string) => void;
+  /** A paste goes out line by line; null = none does. */
+  onPaste?: (state: PasteState | null) => void;
+  /** Changes on the device that are not final yet. */
+  onWatch?: (state: WatchState) => void;
+  /** The selected text is a MAC or IP address; null = it no longer is. */
+  onAddress?: (address: Address | null) => void;
   /** Tree after a login typed at the prompt was saved to the vault. */
   onTree?: (tree: Tree) => void;
 }
@@ -110,7 +139,7 @@ function realAddress(uri: string): string {
   }
 }
 
-export default function TerminalView({ target, attempt, serial, handover, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, name = "", mirrored = 0, attempt, serial, handover, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onPaste, onWatch, onAddress, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -119,8 +148,10 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
   const serializeRef = useRef<() => string>(() => "");
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning });
-  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning };
+  const callbacks = useRef({ onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onPaste, onWatch, onAddress });
+  callbacks.current = { onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onPaste, onWatch, onAddress };
+  const serialRef = useRef(serial !== null);
+  serialRef.current = serial !== null;
   const activeRef = useRef(active);
   activeRef.current = active;
   const logRef = useRef(log);
@@ -155,6 +186,44 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
   /** Typed at the prompt and not stored; kept until the connection is up or has failed. */
   const oneTimeLogin = useRef<TypedLogin | null>(null);
   const lastAttempt = useRef(attempt);
+  /** Text that waits for the person's decision. */
+  const [asking, setAsking] = useState<{ text: string; device: boolean; ready: boolean } | null>(null);
+  /** The paste that goes out line by line. */
+  const [pasting, setPasting] = useState<PasteState | null>(null);
+  const pasteRef = useRef<{ run: LinePaste; state: PasteState | null } | null>(null);
+  /** Starts sending line by line; set while a session is up. */
+  const startLines = useRef<((text: string) => boolean) | null>(null);
+  const watchRef = useRef<DeviceWatch | null>(null);
+  const serverIdRef = useRef("");
+  /** A screen that comes from another window is being drawn. */
+  const drawing = useRef(false);
+  /** Gives the lines that are complete to the watch. */
+  const readLines = useRef<() => void>(() => undefined);
+  const endPaste = useCallback(() => {
+    pasteRef.current?.run.end();
+    pasteRef.current = null;
+    setPasting(null);
+    callbacks.current.onPaste?.(null);
+  }, []);
+  /** Lines are on their way or stopped half-way. A finished paste only shows its note; that note goes away here. */
+  const pasteBusy = useCallback((): boolean => {
+    if (pasteRef.current?.state?.phase === "done") endPaste();
+    return pasteRef.current !== null;
+  }, [endPaste]);
+  /** Every paste comes through here, by key, mouse or menu. True = it may go to the terminal as it is. */
+  const takePaste = useCallback((term: Terminal, text: string): boolean => {
+    if (pasteBusy()) {
+      callbacks.current.onWarning?.(t("paste.busy"));
+      return false;
+    }
+    const line = cursorLine(term);
+    const device = serialRef.current || isDevice(line, serverIdRef.current);
+    const plan = pastePlan(text, { confirm: prefsRef.current.pasteConfirm, device, shell: term.modes.bracketedPasteMode, fullScreen: term.buffer.active.type === "alternate" });
+    if (plan === "paste") return true;
+    if (plan === "one") term.paste(pasteLines(text)[0] ?? "");
+    else setAsking({ text: text.replace(/\r\n?/g, "\n"), device, ready: waitingPrompt(line) !== null });
+    return false;
+  }, []);
   /** The terminal shows output of a session that was up. */
   const hasOutput = useRef(false);
 
@@ -259,6 +328,45 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       return false;
     });
 
+    // Before xterm sees it: the WebView's own paste (Ctrl+V, Shift+Insert, middle button).
+    const onPasteEvent = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (!text || takePaste(term, text)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    el.addEventListener("paste", onPasteEvent, true);
+
+    const watch = new DeviceWatch();
+    watchRef.current = watch;
+    let known = "";
+    readLines.current = lineReader(term, (line) => watch.line(line, Date.now()));
+    const parsedSub = term.onWriteParsed(() => {
+      if (drawing.current) return;
+      readLines.current();
+      watch.cursor(cursorLine(term), Date.now());
+      const state = watch.state();
+      const text = JSON.stringify(state);
+      if (text !== known) {
+        known = text;
+        callbacks.current.onWatch?.(state);
+      }
+      pasteRef.current?.run.parsed();
+    });
+
+    let selectTimer = 0;
+    let shownAddress = "null";
+    const selectSub = term.onSelectionChange(() => {
+      window.clearTimeout(selectTimer);
+      // Not at every step of the drag.
+      selectTimer = window.setTimeout(() => {
+        const address = readAddress(term.getSelection());
+        const text = JSON.stringify(address);
+        if (text !== shownAddress) callbacks.current.onAddress?.(address);
+        shownAddress = text;
+      }, SELECT_MS);
+    });
+
     // Copy on select: once the button is up, wherever that happens, not at every step of the drag.
     let selecting = false;
     const onMouseDown = (e: MouseEvent) => {
@@ -278,6 +386,11 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       observer.disconnect();
       el.removeEventListener("wheel", onWheel, { capture: true });
       el.removeEventListener("mousedown", onMouseDown, true);
+      el.removeEventListener("paste", onPasteEvent, true);
+      window.clearTimeout(selectTimer);
+      selectSub.dispose();
+      parsedSub.dispose();
+      watchRef.current = null;
       window.removeEventListener("mouseup", onMouseUp);
       setSearch(null);
       setLink(null);
@@ -348,6 +461,7 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       else if (event.type === "sftpSupport") {
         if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
       } else if (event.type === "serverId") {
+        serverIdRef.current = event.id;
         if (!disposed) callbacks.current.onServerId?.(event.id);
       } else if (event.type === "loginQuestion") {
         asked = event.id;
@@ -367,6 +481,7 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       } else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
       else {
         ended = true;
+        pasteRef.current?.run.hold("closed");
         setSilent(false);
         setPrompting(false);
         term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
@@ -384,7 +499,13 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       begun = true;
       hasOutput.current = true;
       ended = old.ended;
+      serverIdRef.current = old.serverId;
+      // What was read on the old screen must not be read again: its times are over.
+      watchRef.current?.load(old.watch);
+      drawing.current = true;
       await drawHandover(term, old);
+      drawing.current = false;
+      readLines.current();
       if (disposed) return null;
       fitTo(host.current, fitRef.current);
       // The size the server knows; it is told the new one below.
@@ -416,7 +537,18 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
         setConnecting(false);
         setSilent(!heard && !ended);
         callbacks.current.onSession(id);
-        callbacks.current.onHandle?.({ send, release, resume });
+        startLines.current = sendLines;
+        callbacks.current.onHandle?.({
+          send,
+          release,
+          resume,
+          busy: () => !ended && pasteBusy(),
+          confirmStep: (rollback) => confirmStep(rollback, cursorLine(term)),
+          dismissRollback: (device) => {
+            watchRef.current?.dismiss(device);
+            if (watchRef.current) callbacks.current.onWatch?.(watchRef.current.state());
+          },
+        });
         // The shell may already have ended before its id arrived.
         callbacks.current.onStatus(ended ? "closed" : "connected");
         // The user may be typing into the other terminal of a split.
@@ -442,6 +574,7 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
     // Only to this terminal, also while typing is mirrored to other tabs.
     const send = (text: string, run: boolean): SendResult => {
       if (!sessionId || ended) return "closed";
+      if (pasteBusy()) return "busy";
       const screen = term.buffer.active;
       if (waitsForKey(screen.getLine(screen.baseY + screen.cursorY)?.translateToString(true) ?? "", screen.type === "alternate")) {
         // The keys for the pager can be pressed right away.
@@ -479,6 +612,8 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
         screen: serializeRef.current(),
         cols: term.cols,
         rows: term.rows,
+        serverId: serverIdRef.current,
+        watch: watchRef.current?.saved() ?? null,
         rest: ended ? [] : [...unfinished(recent.joined())],
         fontSize: fontSizeRef.current === prefsRef.current.fontSize ? null : fontSizeRef.current,
       };
@@ -489,7 +624,45 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       if (!ended) await api.terminalAttach(sessionId, onEvent);
     };
 
+    /** Line by line, each one after the prompt of the one before. False = no empty prompt waits. */
+    const sendLines = (text: string): boolean => {
+      const id = sessionId;
+      if (!id || ended || pasteBusy()) return false;
+      let answer = markAnswer(term);
+      const run = new LinePaste(
+        pasteLines(text),
+        {
+          view: () => answer.view(),
+          send: (line) => {
+            answer.dispose();
+            answer = markAnswer(term);
+            void api.terminalWrite(id, `${line}\r`).catch(() => run.hold("closed"));
+          },
+        },
+        (state) => {
+          if (pasteRef.current) pasteRef.current.state = state;
+          setPasting(state);
+          callbacks.current.onPaste?.(state);
+        },
+      );
+      pasteRef.current = { run, state: null };
+      if (!run.start()) {
+        pasteRef.current = null;
+        return false;
+      }
+      term.scrollToBottom();
+      return true;
+    };
+
     const dataSub = term.onData((data) => {
+      if (pasteRef.current && !REPORT.test(data)) {
+        const phase = pasteRef.current.state?.phase;
+        if (phase === "waiting") {
+          // A key in the middle of the lines would end up inside one of them. Only the interrupt goes through.
+          pasteRef.current.run.hold("key");
+          if (data !== "\x03") return;
+        } else if (phase === "done") endPaste();
+      }
       if (sessionId && !ended) void api.terminalWrite(sessionId, data).catch(() => undefined);
       callbacks.current.onInput?.(data);
     });
@@ -500,6 +673,9 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
     return () => {
       disposed = true;
       keySub.dispose();
+      startLines.current = null;
+      setAsking(null);
+      if (pasteRef.current) endPaste();
       dataSub.dispose();
       resizeSub.dispose();
       if (from && !sessionId) {
@@ -548,7 +724,7 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
     navigator.clipboard
       .readText()
       .then((text) => {
-        if (text && term) term.paste(text);
+        if (text && term && takePaste(term, text)) term.paste(text);
       })
       .catch(() => undefined);
   }
@@ -627,6 +803,44 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
         <div className="pointer-events-none absolute bottom-0 left-0 z-10 max-w-[80%] truncate rounded-tr-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-xs text-slate-300">
           {t("terminal.link_hint")} {link}
         </div>
+      )}
+      {asking && (
+        <PasteDialog
+          text={asking.text}
+          device={asking.device}
+          ready={asking.ready}
+          name={name}
+          mirrored={mirrored}
+          onLines={(text) => {
+            setAsking(null);
+            if (!startLines.current?.(text)) onWarning?.(t("paste.not_ready"));
+          }}
+          onAll={(text) => {
+            setAsking(null);
+            termRef.current?.paste(text);
+            termRef.current?.focus();
+          }}
+          onClose={() => {
+            setAsking(null);
+            termRef.current?.focus();
+          }}
+        />
+      )}
+      {pasting && (
+        <PastePanel
+          state={pasting}
+          onResume={() => {
+            const ok = pasteRef.current?.run.resume() ?? false;
+            termRef.current?.focus();
+            return ok;
+          }}
+          onForce={() => pasteRef.current?.run.force()}
+          onPause={() => pasteRef.current?.run.hold("key")}
+          onEnd={() => {
+            endPaste();
+            termRef.current?.focus();
+          }}
+        />
       )}
       {connecting && (
         <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300 shadow">

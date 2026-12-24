@@ -22,24 +22,27 @@ export interface PaletteItem {
 
 interface Props {
   items: PaletteItem[];
+  /** Rows made from the text itself, shown first. */
+  typed: (query: string) => PaletteItem[];
   hostStatus: Record<string, HostState>;
   onClose: () => void;
 }
 
-export default function CommandPalette({ items, hostStatus, onClose }: Props) {
+export default function CommandPalette({ items, typed, hostStatus, onClose }: Props) {
   useLayer(ESC.dialog, onClose);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const results = useMemo(() => {
-    return items
+    const found = items
       .map((item) => ({ item, s: paletteScore(query, `${item.label} ${item.hint ?? ""} ${item.group}`, item.description) }))
       .filter((r): r is { item: PaletteItem; s: number } => r.s !== null)
       .sort((a, b) => a.s - b.s)
       .slice(0, 50)
       .map((r) => r.item);
-  }, [items, query]);
+    return [...typed(query), ...found];
+  }, [items, typed, query]);
 
   useEffect(() => setIndex(0), [query]);
   useEffect(() => {

@@ -2,8 +2,11 @@
 // A tab's window only draws the terminal: the tab itself lives in the main window.
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import type { Address } from "./address";
 import type { KeyExchange, Target } from "./api";
 import type { SendResult, TabStatus, TerminalPrefs } from "./components/TerminalView";
+import type { WatchState } from "./deviceWatch";
+import type { PasteState } from "./safePaste";
 import type { ThemeDef } from "./themes";
 
 /** What the window of a tab shows; sent again whenever it changes. */
@@ -20,6 +23,12 @@ export interface WindowTab {
   logPath: string | null;
   /** Commands typed in the main window reach this terminal too; `mirror`: and the keys typed here reach others. */
   broadcast: "off" | "on" | "mirror";
+  /** Other tabs that get what is typed here. */
+  mirrored: number;
+  /** Changes on the device that are not final yet. */
+  watch: WatchState;
+  /** Changes that are not saved are shown. */
+  unsavedWarning: boolean;
   lang: string;
   theme: ThemeDef;
   /** Title bar; null follows the system. */
@@ -37,6 +46,9 @@ export interface TerminalReports {
   onWeakCrypto: string[];
   onKeyExchange: KeyExchange;
   onLog: string | null;
+  onPaste: PasteState | null;
+  onWatch: WatchState;
+  onAddress: Address | null;
 }
 export type TerminalCallbacks = { [K in keyof TerminalReports]: (value: TerminalReports[K]) => void };
 

@@ -311,7 +311,7 @@ export interface AppSettings {
     /** Fluorescent sound of that sign. */
     startup_sound: boolean;
   };
-  terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean };
+  terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean; paste_confirm: "always" | "devices" | "never"; unsaved_warning: boolean };
   sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
   display: { auto_reconnect: boolean; reconnect_attempts: number };
   security: {
@@ -341,7 +341,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     startup_animation: true,
     startup_sound: true,
   },
-  terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true },
+  terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true, paste_confirm: "always", unsaved_warning: true },
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, confirm_new_host_keys: false },

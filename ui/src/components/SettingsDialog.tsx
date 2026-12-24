@@ -480,6 +480,16 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.right_click_paste")}>
                   <Check checked={draft.terminal.right_click_paste} onChange={(v) => patch("terminal", { right_click_paste: v })} />
                 </Row>
+                <Row label={t("settings.paste_confirm")} hint={t("settings.paste_confirm.hint")}>
+                  <select className={input} value={draft.terminal.paste_confirm} onChange={(e) => patch("terminal", { paste_confirm: e.target.value as AppSettings["terminal"]["paste_confirm"] })}>
+                    <option value="always">{t("settings.paste_confirm.always")}</option>
+                    <option value="devices">{t("settings.paste_confirm.devices")}</option>
+                    <option value="never">{t("settings.paste_confirm.never")}</option>
+                  </select>
+                </Row>
+                <Row label={t("settings.unsaved_warning")} hint={t("settings.unsaved_warning.hint")}>
+                  <Check checked={draft.terminal.unsaved_warning} onChange={(v) => patch("terminal", { unsaved_warning: v })} />
+                </Row>
                 <Row label={t("settings.copy_on_select")}>
                   <Check checked={draft.terminal.copy_on_select} onChange={(v) => patch("terminal", { copy_on_select: v })} />
                 </Row>

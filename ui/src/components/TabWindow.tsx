@@ -1,19 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, errorText } from "../api";
+import { api, errorText, type TreeNode } from "../api";
 import { ChromeIcon, IconButton } from "../chromeIcons";
 import { markText, markTint, STATUS_DOT } from "../colors";
 import { logError } from "../errorLog";
+import { macForms, type Address } from "../address";
+import type { WatchState } from "../deviceWatch";
 import { bareHandover, type Handover } from "../handover";
 import { setLang, t, useLang } from "../i18n";
 import { listenHere, onOrder, PROPS_EVENT, report, type TerminalReports, type WindowTab } from "../tabWindows";
+import type { PasteState } from "../safePaste";
 import { applyTheme } from "../themes";
+import type { MenuItem } from "./ContextMenu";
+import IpCalcDialog from "./IpCalc";
+import TerminalStatus, { maySend, RollbackDialog } from "./TerminalStatus";
 import TerminalView, { type TerminalHandle } from "./TerminalView";
 
 /** How often work in this window is reported, for the automatic lock. */
 const ACTIVE_EVERY_MS = 5000;
 /** The last screen is given up when the session does not answer for this long. */
 const RELEASE_LIMIT_MS = 4000;
+
+const NO_HOSTS: TreeNode[] = [];
 
 const focusTerminal = () => document.querySelector<HTMLElement>("[data-ask] input, [data-ask] button, .xterm-helper-textarea")?.focus();
 
@@ -31,10 +39,17 @@ export default function TabWindow() {
   const [tab, setTab] = useState<WindowTab | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const terminal = useRef<TerminalHandle | null>(null);
+  const [paste, setPaste] = useState<PasteState | null>(null);
+  const [watch, setWatch] = useState<WatchState | null>(null);
+  const [selected, setSelected] = useState<Address | null>(null);
+  /** The countdown is being looked at. */
+  const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [calc, setCalc] = useState<string | null>(null);
 
   const leaving = useRef(false);
   const goBack = useCallback(async () => {
     if (leaving.current) return;
+    if (terminal.current?.busy()) return setNotice(t("paste.no_move"));
     leaving.current = true;
     let handover: Handover | null = null;
     try {
@@ -70,7 +85,7 @@ export default function TabWindow() {
         key = first.key;
         const { sessionId, status } = first.props;
         // Without a handover the page was loaded again; the session goes on.
-        const again = sessionId && (status === "connected" || status === "closed") ? bareHandover(sessionId, status === "closed") : null;
+        const again = sessionId && (status === "connected" || status === "closed") ? bareHandover(sessionId, status === "closed", first.props.watch) : null;
         setTab((now) => now ?? first.props);
         setStart({ key, handover: first.handover ?? again });
       })
@@ -131,6 +146,27 @@ export default function TabWindow() {
     (value: TerminalReports[K]) =>
       report({ key, type, value } as Parameters<typeof report>[0]);
   const { title, address, color } = tab;
+  const { rollback, unsaved } = watch ?? tab.watch;
+  const copyText = (text: string) =>
+    navigator.clipboard
+      .writeText(text)
+      .then(() => setNotice(t("app.copied", { text })))
+      .catch((err) => setNotice(errorText(err)));
+  /** Hosts and the port test belong to the main window. */
+  function addressItems(at: Address): (MenuItem | "separator")[] {
+    const copy = (text: string): MenuItem => ({ label: text, hint: t("common.copy"), run: () => void copyText(text) });
+    if (at.kind === "mac") return macForms(at.mac).map(copy);
+    return [copy(at.ip), { label: t("calc.title"), run: () => setCalc(at.network ?? `${at.ip}${at.ip.includes(":") ? "/64" : "/24"}`) }];
+  }
+  /** Only what the dialog has shown, and only at a prompt of the device it is for. */
+  function sendForRollback(command: string) {
+    const handle = terminal.current;
+    if (!handle || !rollback) return setNotice(t("rollback.no_session"));
+    if (!maySend(rollback, handle, command)) return;
+    const result = handle.send(command, true);
+    if (result === "sent") setRollbackOpen(false);
+    else setNotice(t(result === "busy" ? "paste.busy" : result === "pager" ? "command.pager" : "rollback.no_session"));
+  }
   return (
     <div className="flex h-full flex-col">
       <header className="relative flex h-9 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 pl-3 pr-1.5 text-[13px]" style={markTint(color)}>
@@ -144,7 +180,15 @@ export default function TabWindow() {
             LOG
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-1">
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-xs">
+          <TerminalStatus
+            paste={paste && paste.phase !== "done" ? { title, state: paste, onOpen: focusTerminal } : null}
+            rollback={rollback && { rollback, onOpen: () => setRollbackOpen(true) }}
+            unsaved={tab.unsavedWarning ? unsaved : null}
+            address={selected}
+            addressItems={addressItems}
+            nodes={NO_HOSTS}
+          />
           {tab.broadcast !== "off" && (
             <span className="flex h-6 items-center gap-1 rounded-md bg-red-600 px-1.5 text-xs font-semibold text-white">
               <ChromeIcon name="broadcast" size={14} />
@@ -170,6 +214,8 @@ export default function TabWindow() {
       <div className="min-h-0 flex-1 bg-slate-950">
         <TerminalView
           target={target}
+          name={address && address !== title ? `${title} \u00b7 ${address}` : title}
+          mirrored={tab.mirrored}
           serial={null}
           attempt={tab.attempt}
           handover={start?.handover ?? undefined}
@@ -194,10 +240,35 @@ export default function TabWindow() {
           onWeakCrypto={tell("onWeakCrypto")}
           onKeyExchange={tell("onKeyExchange")}
           onLog={tell("onLog")}
+          onPaste={(state) => {
+            setPaste(state);
+            tell("onPaste")(state);
+          }}
+          onWatch={(state) => {
+            setWatch(state);
+            tell("onWatch")(state);
+          }}
+          onAddress={(at) => {
+            setSelected(at);
+            tell("onAddress")(at);
+          }}
           onWarning={setNotice}
           onTree={() => report({ key, type: "tree" })}
         />
       </div>
+      {calc !== null && <IpCalcDialog start={calc} onClose={() => setCalc(null)} />}
+      {rollbackOpen && rollback && (
+        <RollbackDialog
+          rollback={rollback}
+          step={() => terminal.current?.confirmStep(rollback) ?? { need: "prompt" }}
+          onSend={sendForRollback}
+          onDismiss={() => {
+            setRollbackOpen(false);
+            terminal.current?.dismissRollback(rollback.device);
+          }}
+          onClose={() => setRollbackOpen(false)}
+        />
+      )}
     </div>
   );
 }

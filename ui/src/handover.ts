@@ -2,6 +2,7 @@
 // what a new terminal needs to go on where the old one stopped. Type-only
 // imports: also run by `npm --prefix ui test`.
 import type { IDisposable, Terminal } from "@xterm/xterm";
+import type { SavedWatch, WatchState } from "./deviceWatch";
 
 export interface Handover {
   sessionId: string;
@@ -15,10 +16,24 @@ export interface Handover {
   rest: number[];
   /** Zoomed font size; null = the one of the settings. */
   fontSize: number | null;
+  /** How the SSH server names itself. */
+  serverId: string;
+  /** Countdowns and changes that are not final yet. */
+  watch: SavedWatch | null;
 }
 
 /** A session whose window is gone: it goes on, the output so far is lost. */
-export const bareHandover = (sessionId: string, ended: boolean): Handover => ({ sessionId, ended, screen: "", cols: 0, rows: 0, rest: [], fontSize: null });
+export const bareHandover = (sessionId: string, ended: boolean, watch: WatchState): Handover => ({
+  sessionId,
+  ended,
+  screen: "",
+  cols: 0,
+  rows: 0,
+  rest: [],
+  fontSize: null,
+  serverId: "",
+  watch: { devices: [], command: null, kept: watch },
+});
 
 const ESC = 0x1b;
 const BEL = 0x07;
