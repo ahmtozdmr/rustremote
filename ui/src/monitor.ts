@@ -182,3 +182,32 @@ export function reportText(rows: MonitorRow[], from: number, to: number, everySe
   }
   return lines.join("\n");
 }
+
+/** `10.1.1.5`, `server.local`, `10.1.1.5:8443` or a pasted URL; null = no address. */
+function parseAddress(text: string): MonitorTarget | null {
+  const bare = text.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[/?#].*$/, "").replace(/^[^@]*@/, "");
+  const match = /^\[([0-9a-f:.]+)\](?::(\d{1,5}))?$/i.exec(bare) ?? /^([0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*)()$/i.exec(bare) ?? /^([^:\s]+)(?::(\d{1,5}))?$/.exec(bare);
+  const host = match?.[1]?.toLowerCase() ?? "";
+  const port = match?.[2] ? Number(match[2]) : null;
+  if (port !== null && (port < 1 || port > 65535)) return null;
+  if (!host.includes(":")) {
+    // Numbers and dots alone are an IPv4 address or a typing mistake.
+    if (/^[\d.]+$/.test(host) && !(/^\d{1,3}(\.\d{1,3}){3}$/.test(host) && host.split(".").every((n) => Number(n) < 256))) return null;
+    if (host.length > 253 || !/^[\p{L}\p{N}_]([\p{L}\p{N}_.-]*[\p{L}\p{N}_.])?$/u.test(host)) return null;
+  }
+  const name = port === null ? host : `${host.includes(":") ? `[${host}]` : host}:${port}`;
+  return { id: `address ${name}`, name, protocol: "ssh", host, port };
+}
+
+/** Typed or pasted addresses that belong to no saved host. Empty if any part is none. */
+export function parseAddresses(text: string): MonitorTarget[] {
+  const parts = text.split(/[\s,;]+/).filter(Boolean);
+  const found = parts.map(parseAddress);
+  // "core switch" is the name of one host, not two.
+  if (parts.length > 1 && parts.some((part) => !/[.:]/.test(part))) return [];
+  if (found.some((target) => !target)) return [];
+  return [...new Map(found.map((target) => [target!.id, target!])).values()];
+}
+
+/** The typed text is an address and not the beginning of a name. */
+export const looksLikeAddress = (text: string): boolean => /[.:]/.test(text) && parseAddresses(text).length > 0;

@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
 import type { CommandValues } from "../commands";
@@ -51,6 +52,30 @@ interface Props {
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
 
+/** Sections opened by hand; closed again when the program starts. */
+const opened = new Set<string>();
+
+/** A section that shows only its title until it is clicked. */
+function Fold({ id, title, first, children }: { id: string; title: string; first?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(opened.has(id));
+  const toggle = () => {
+    if (open) opened.delete(id);
+    else opened.add(id);
+    setOpen(!open);
+  };
+  return (
+    <section className={first ? "" : "border-t border-slate-800 pt-3"}>
+      <h2>
+        <button type="button" data-tool-section={id} aria-expanded={open} className="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-slate-300 hover:bg-slate-800" onClick={toggle}>
+          <span aria-hidden="true" className="w-3 text-[10px] text-slate-500">{open ? "\u25be" : "\u25b8"}</span>
+          {title}
+        </button>
+      </h2>
+      {open && <div className="mt-2">{children}</div>}
+    </section>
+  );
+}
+
 /** Sidebar "Tools" view: quick connect, broadcast and the command vault. */
 export default function ToolsPanel({
   broadcast,
@@ -74,18 +99,17 @@ export default function ToolsPanel({
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
-      <section>
-        <h2 className={heading}>{t("app.quick")}</h2>
-        <QuickConnectForm stacked onConnect={onConnect} />
-      </section>
-      <section className="border-t border-slate-800 pt-4">
-        <h2 className={heading}>{t("calc.title")}</h2>
-        <IpCalcForm />
-      </section>
-      <section className="border-t border-slate-800 pt-4">
-        <h2 className={heading}>{t("port.title")}</h2>
-        <PortTestForm onFirewall={onFirewall} />
-      </section>
+      <div className="space-y-3">
+        <Fold id="quick" title={t("app.quick")} first>
+          <QuickConnectForm stacked onConnect={onConnect} />
+        </Fold>
+        <Fold id="port" title={t("port.title")}>
+          <PortTestForm onFirewall={onFirewall} />
+        </Fold>
+        <Fold id="calc" title={t("calc.title")}>
+          <IpCalcForm />
+        </Fold>
+      </div>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("nettools.title")}</h2>
         <NetTools tools={netTools} />

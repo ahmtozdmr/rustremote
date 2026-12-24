@@ -775,13 +775,6 @@ export interface PortResult {
   reason: string | null;
 }
 
-export interface PingResult {
-  host: string;
-  port: number;
-  state: HostStatus["state"];
-  latencyMs: number | null;
-}
-
 export interface ImportReport {
   folder: string;
   folders: number;
@@ -1524,7 +1517,6 @@ export const api = {
   dismissUpdate: (version: string) => invoke<void>("update_dismiss", { version }),
   /** Opens the default browser; refused for anything but the GitHub pages of this project and its developer. */
   openProjectLink: (url: string) => invoke<void>("update_open_link", { url }),
-  ping: (id: string) => invoke<PingResult>("node_ping", { id }),
   /** Check many hosts side by side; `onStatus` gets each one as soon as it is known. Refused while locked. */
   probeBatch: (ids: string[], onStatus: (status: HostStatus) => void) => {
     const channel = new Channel<HostStatus>();

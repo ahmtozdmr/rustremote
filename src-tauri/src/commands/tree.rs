@@ -364,43 +364,6 @@ fn reach_state(reach: Reach) -> (ReachState, Option<u32>) {
     }
 }
 
-/// Result of [`node_ping`].
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PingResult {
-    /// Probed host.
-    pub host: String,
-    /// Probed TCP port.
-    pub port: u16,
-    /// What the check found.
-    pub state: ReachState,
-    /// Connect latency when online.
-    pub latency_ms: Option<u32>,
-}
-
-/// Check of one connection's service port on request.
-#[tauri::command]
-pub async fn node_ping(id: String, state: State<'_, AppState>) -> AppResult<PingResult> {
-    let id = parse_id(&id)?;
-    // No login is looked up: one that is missing is no reason not to check.
-    let (host, port) = with_vault(state.vault_slot(), move |vault| {
-        let tree = full_tree(vault)?;
-        let Some(NodeKind::Connection(conn)) = tree.get(id).map(|node| &node.kind) else {
-            return Err(AppError::Invalid("node not found".into()));
-        };
-        let protocol = tree.resolve_settings(id)?.protocol;
-        probe_address(protocol, &conn.host, conn.effective_port(protocol))
-    })
-    .await?;
-    let (state, latency_ms) = reach_state(check_host(&host, port).await);
-    Ok(PingResult {
-        host,
-        port,
-        state,
-        latency_ms,
-    })
-}
-
 /// Host and TCP port to probe for a connection (web URLs use their own port).
 pub(super) fn probe_address(protocol: Protocol, host: &str, port: u16) -> AppResult<(String, u16)> {
     if !protocol.on_network() {

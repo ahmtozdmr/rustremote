@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
@@ -84,7 +84,7 @@ import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplat
 import FileServer from "./components/FileServer";
 import LiveMonitor from "./components/LiveMonitor";
 import type { MonitorTarget } from "./monitor";
-import { monitorNow, monitorRunning, onMonitorNews, startMonitor } from "./monitorStore";
+import { monitorNow, monitorRecord, onMonitorNews, startMonitor } from "./monitorStore";
 import { closeFileServer, fileServerOpen, fileServerSending } from "./tftpStore";
 import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
@@ -415,7 +415,6 @@ export default function App() {
   // Shown password (cleared when the dialog closes or the vault locks).
   const [reveal, setReveal] = useState<({ nodeId: string; nodeName: string } & RevealedPassword) | null>(null);
   const closeReveal = useCallback(() => setReveal(null), []);
-  const [pings] = useState<Record<string, PingResult>>({});
   const [hostStatus, setHostStatus] = useState<Record<string, HostState>>({});
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [treeFlash, setTreeFlash] = useState<{ id: string; n: number } | null>(null);
@@ -643,7 +642,7 @@ export default function App() {
     const quit = (text: string) => ask(text, { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
     if (editedDraft.current?.() && !(await quit(t("fileedit.quit_confirm")))) return false;
     if ((bulkRunning() || configRunning() || readRunning() || captureRunning()) && !(await quit(t("run.quit_confirm")))) return false;
-    const server = monitorRunning() || fileServerOpen() ? t("nettools.quit_confirm") : null;
+    const server = fileServerOpen() ? t("nettools.quit_confirm") : monitorRecord() ? t("monitor.quit_confirm") : null;
     const open = [openTexts(tabsRef.current), server].filter(Boolean).join("\n\n");
     if (open && !(await quit(open))) return false;
     // Asked even without "confirm on close": files would be cut off.
@@ -1956,7 +1955,7 @@ export default function App() {
     return () => onMonitorNews(null);
   }, []);
 
-  /** Watch these hosts; one monitoring takes them all. */
+  /** Watch these hosts too, together with those already in the list. */
   async function watch(targets: MonitorTarget[]) {
     const old = monitorNow();
     // The record of an ended monitoring is only in memory.
@@ -1964,12 +1963,16 @@ export default function App() {
       const ok = await ask(t("monitor.replace_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("monitor.replace"), cancelLabel: t("common.cancel") });
       if (!ok) return setNetTool({ kind: "monitor" });
     }
-    startMonitor(targets);
+    // An ended list starts again with all its hosts, not only with the new ones.
+    startMonitor([...(old && !old.running ? old.rows.map((row) => row.target) : []), ...targets]);
     setNetTool({ kind: "monitor" });
   }
 
+  /** Hosts that can be watched, for the live watch and its search. */
+  const watchTargets = (hosts: TreeNode[]): MonitorTarget[] => hosts.filter(canCheck).map(({ id, name, protocol, host, port }) => ({ id, name, protocol, host: host!, port }));
+
   function watchItem(hosts: TreeNode[]): MenuItem {
-    const targets = hosts.filter(canCheck).map(({ id, name, protocol, host, port }) => ({ id, name, protocol, host: host!, port }));
+    const targets = watchTargets(hosts);
     return { label: t("monitor.menu"), disabled: targets.length === 0, run: () => void watch(targets) };
   }
 
@@ -2688,7 +2691,7 @@ export default function App() {
   const deviceAddress = (active?.protocol === "ssh" && (active.target.kind === "node" ? nodesById.get(active.target.id)?.host : active.target.host)) || (selectedNode?.protocol === "ssh" && selectedNode.host) || undefined;
   const netTools: NetTool[] = [
     // With hosts chosen in the tree their monitoring starts at once.
-    { id: "monitor", run: () => (monitorNow() || chosenIds.length === 0 ? setNetTool({ kind: "monitor" }) : watchItem(hostsOf(tree, chosenIds)).run()) },
+    { id: "monitor", run: () => (chosenIds.length === 0 || monitorNow() ? setNetTool({ kind: "monitor" }) : watchItem(hostsOf(tree, chosenIds)).run()) },
     { id: "template", run: () => setNetTool({ kind: "template" }) },
     { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
   ];
@@ -2896,7 +2899,6 @@ export default function App() {
           selected={selected}
           picked={picked}
           renaming={renaming}
-          pings={pings}
           hostStatus={hostStatus}
           counts={folderCounts}
           health={health}
@@ -3373,7 +3375,7 @@ export default function App() {
         />
       )}
       {toolsOpen && <ExternalTools tools={tools} onTools={setTools} onClose={() => setToolsOpen(false)} />}
-      {netTool?.kind === "monitor" && <LiveMonitor onClose={() => setNetTool(null)} />}
+      {netTool?.kind === "monitor" && <LiveMonitor nodes={tree.nodes} targetsOf={watchTargets} onAdd={(targets) => void watch(targets)} onClose={() => setNetTool(null)} />}
       {netTool?.kind === "template" && <ConfigTemplates onClose={() => setNetTool(null)} />}
       {netTool?.kind === "tftp" && <FileServer device={netTool.device ?? null} onClose={() => setNetTool(null)} />}
       {bulkCommand && (

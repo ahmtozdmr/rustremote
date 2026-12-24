@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { PingResult, RecentEntry, Tree, TreeNode } from "../api";
+import type { RecentEntry, Tree, TreeNode } from "../api";
 import { markText, tone } from "../colors";
 import { canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { ChromeIcon } from "../chromeIcons";
@@ -20,7 +20,6 @@ interface Props {
   /** All selected rows when there are several, else empty. */
   picked: ReadonlySet<string>;
   renaming: string | null;
-  pings: Record<string, PingResult>;
   hostStatus: Record<string, HostState>;
   /** Hosts below each folder. */
   counts: Map<string, number>;
@@ -128,7 +127,7 @@ function RenameInput({ initial, onDone, onCancel }: { initial: string; onDone: (
 export default function TreeView(props: Props) {
   useLang();
   const { fresh, cabin: twoLines } = useLook();
-  const { tree, selected, picked, renaming, pings, hostStatus, onSelect, onOpen, onMove, onToggle, onContextMenu } = props;
+  const { tree, selected, picked, renaming, hostStatus, onSelect, onOpen, onMove, onToggle, onContextMenu } = props;
   const byId = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
   const dragging = useRef<string[] | null>(null);
@@ -348,7 +347,6 @@ export default function TreeView(props: Props) {
     const chosen = picked.has(id);
     const active = picked.size > 0 ? chosen : selected === id;
     const hint = drop?.id === id ? drop.pos : null;
-    const ping = pings[id];
     return (
         <div
           draggable={renaming !== id && (!node.team || (!isList(id) && props.teamEditable.has(node.team)))}
@@ -440,14 +438,6 @@ export default function TreeView(props: Props) {
           {node.team === id && (
             <span className="shrink-0 rounded bg-sky-900/60 px-1 text-[9px] text-sky-200" title={t("team.badge_hint", { age: props.teamAge(id) })}>
               {t("team.badge")}
-            </span>
-          )}
-          {ping && (
-            <span
-              className={`ml-1 shrink-0 rounded px-1 text-[9px] ${PING_COLORS[reachLevel(ping.state)]}`}
-              title={`${ping.host}:${ping.port}: ${t(`reach.${ping.state}`)}`}
-            >
-              {ping.state === "online" ? `${ping.latencyMs} ms` : t("tree.closed")}
             </span>
           )}
           {!node.isFolder && (
@@ -556,12 +546,6 @@ function StateColumn({ node, state }: { node: TreeNode; state: HostState | undef
     </>
   );
 }
-
-const PING_COLORS = {
-  online: "bg-emerald-900 text-emerald-300",
-  service: "bg-amber-900 text-amber-300",
-  down: "bg-red-900 text-red-300",
-};
 
 /** Hosts below a folder; a closed one also tells how many are online and whether one is not. */
 function FolderCount({ count, health }: { count: number; health: FolderHealth | undefined }) {

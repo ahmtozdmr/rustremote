@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addSample, allGone, average, downTime, durationText, eventLog, lossText, newRow, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow } from "../src/monitor.ts";
+import { addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow } from "../src/monitor.ts";
 
 const target = (name: string, host = "10.0.0.1") => ({ id: name, name, protocol: "ssh" as const, host, port: null });
 type Answer = number | null | "refused";
@@ -75,4 +75,20 @@ test("the report lists outages, running ones and hosts without one", () => {
 
 test("durations", () => {
   assert.deepEqual([400, 61_000, 1_800_000, 3_725_000].map((ms) => durationText(ms, t)), ["dur_s 0", "dur_m 1 1", "dur_min 30", "dur_h 1 2"]);
+});
+
+test("typed addresses: IP, name, port, URL, several at once", () => {
+  const read = (text: string) => parseAddresses(text).map((a) => [a.host, a.port]);
+  assert.deepEqual(read(" 10.1.1.5 "), [["10.1.1.5", null]]);
+  assert.deepEqual(read("Srv-01.Corp.local:8443"), [["srv-01.corp.local", 8443]]);
+  assert.deepEqual(read("https://admin@fw.example.com:4443/login?x=1"), [["fw.example.com", 4443]]);
+  assert.deepEqual(read("2001:db8::1 [2001:db8::2]:22"), [["2001:db8::1", null], ["2001:db8::2", 22]]);
+  assert.deepEqual(read("10.1.1.5, 10.1.1.6;10.1.1.5\n8.8.8.8"), [["10.1.1.5", null], ["10.1.1.6", null], ["8.8.8.8", null]]);
+  assert.deepEqual(read("printer"), [["printer", null]]);
+});
+
+test("typing mistakes and names of several words are no addresses", () => {
+  for (const text of ["", "10.1.1", "10.1.1.256", "10.1.1.5:99999", "core switch", "-x", "a b.c", "x;rm -rf"]) assert.deepEqual(parseAddresses(text), [], text);
+  assert.equal(looksLikeAddress("printer"), false);
+  assert.equal(looksLikeAddress("10.1.1.5"), true);
 });
