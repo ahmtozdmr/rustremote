@@ -24,6 +24,7 @@ Parolalar AES-256-GCM ile şifrelenir, anahtar ana parolanızdan türetilir. Uyg
 
 - **Bağlandığınız sunuculara:** bağlantının gerektirdikleri, örneğin o sunucunun kullanıcı adı ve parolası.
 - **Listenizdeki sunuculara:** çevrimiçi olup olmadıklarını görmek için bir TCP bağlantısı, yanıt gelmezse bir ping. Ayarlar > Genel'den kapatılabilir.
+- **Günlük yapılandırma yedeği için seçtiğiniz switch ve güvenlik duvarlarına:** kayıtlı kullanıcı adı ve parolayla bir SSH girişi ve tek bir okuma komutu, uygulama ve kasa açıkken günde bir kez. Ulaşılamayan cihaz saatte bir yeniden denenir. Siz açana kadar kapalıdır.
 - **Canlı izlediğiniz sunuculara:** birkaç saniyede bir ping, yanıt gelmezse bir TCP bağlantısı. Yalnızca canlı izleme sürerken.
 - **Adını verdiğiniz tek bir cihaza:** seçtiğiniz klasördeki dosyalar, TFTP ile şifresiz. Yalnızca geçici dosya sunucusu açıkken.
 - **Ekip listenizin bulunduğu yere,** ekip listesi kullanıyorsanız: ekibinizin seçtiği bir klasör veya SFTP sunucusu. Buradaki listede hostlar, yöneticilerin ve üyelerin adları ve yöneticiler eklerse ortak parolalar bulunur. Liste yazılmadan önce şifrelenir ve imzalanır, kendi parolalarınız içinde hiçbir zaman yer almaz. Bir yönetici bağlantı bildirimini açarsa uygulama, listenin hangi hostuna ne zaman bağlandığınızı da oraya yazar; bunun açık olduğunu uygulama size gösterir.
