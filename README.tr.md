@@ -145,6 +145,9 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 - FortiGate'te paket yakalama: paketler arayüz adı ve yönüyle bir Wireshark dosyasına (`.pcapng`) yazılır, ayrı dönüştürme aracı gerekmez. En çok 5.000 paket ve 10 dakika; sınıra gelince firewall'da da durur.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir, silinebilir ve dosya olarak başkasına verilebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Üç kategoride 34 cihaz türü için yalnızca bilgi okuyan 584 hazır komut: ağ ve güvenlik duvarı (Huawei, Juniper, Cisco, FortiGate, Palo Alto, HPE, Aruba, Arista, Extreme, MikroTik ve diğerleri), sistem (Proxmox/Ceph, Docker, Kubernetes, Linux, Windows Server, ESXi, Nutanix, iDRAC) ve veritabanı (PostgreSQL, MySQL/MariaDB, SQL Server, Redis, MongoDB). Her tür veya bütün bir kategori Ayarlar > Komut kasası bölümünden açılıp kapatılır. Bir üreticinin komutunu aramaya yazınca, örneğin `show ip arp`, diğerlerindeki karşılığı da görünür.
 - Terminal şifre sorunca (`sudo`, `su`) bir düğme hostun kayıtlı şifresini yazar. Şifre terminalde ve oturum kaydında görünmez.
+- Güvenli yapıştırma: birden çok satır önce bir pencerede açılır; cihaz, metin ve bir şeyi durdurabilecek ya da silebilecek satırlar görünür. Satır satır gönderilebilir; cihaz hata, uyarı veya soru yazarsa durur. Ayarlar > Terminal: her zaman, Linux sunucular dışında veya hiçbir zaman.
+- Geri alma sayacı: `commit confirmed` (Juniper) ve Huawei, Cisco, FortiGate'teki benzer komutlardan sonra alt çubuk, cihazın değişikliği geri alacağı ana kadar sayar; bağlantı kopsa da sürer. Kaydedilmemiş değişiklik, sekme kapanmadan önce hatırlatılır.
+- Terminalde bir adres seçin: alt çubuk MAC adresinin üreticisini ve diğer yazılışlarını, IP adresinin hostunu gösterir. Üretici listesi uygulamanın içindedir. IPv4 ve IPv6 için IP hesaplama Araçlar panelindedir.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
@@ -207,7 +210,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 [Gizlilik politikasına](PRIVACY.tr.md) da bakabilirsiniz.
 
-- Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez. Hiçbir şey indirmez veya kurmaz. Ayarlar > Genel'den kapatılabilir.
+- Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez, hiçbir şey indirmez veya kurmaz. Microsoft Store sürümü bunun yerine Windows üzerinden Store'a sorar ve güncellemeyi yalnızca siz onaylarsanız kurar. Ayarlar > Genel'den kapatılabilir.
 - Çevrimiçi/çevrimdışı noktaları için kayıtlı hostlara TCP bağlantısı açar, yanıt vermeyenlere ping atar (Windows). Ayarlar > Genel'den kapatılabilir.
 - Arayüzü Microsoft'un WebView2 Runtime bileşeni çizer; onun kendi gizlilik koşulları vardır.
 
