@@ -6,9 +6,36 @@ export interface Offset {
   y: number;
 }
 
-const within = (value: number, start: number, size: number, space: number) => Math.max(-start, Math.min(value, space - size - start));
+export interface Size {
+  width: number;
+  height: number;
+}
 
-/** The offset nearest to `at` that keeps the window on the screen. `home` is its box without an offset. */
-export function keepInView(at: Offset, home: { left: number; top: number; width: number; height: number }, view: { width: number; height: number }): Offset {
-  return { x: within(at.x, home.left, home.width, view.width), y: within(at.y, home.top, home.height, view.height) };
+/** A window without its offset, measured from the area it may be in. */
+export interface Home extends Size {
+  left: number;
+  top: number;
+}
+
+/** What always stays in view of a window that is pushed over an edge. */
+export const GRIP = { width: 120, height: 44 };
+
+const between = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+
+/** The offset nearest to `at` that keeps the whole window in view, or its top left corner if it is larger. */
+export function keepInView(at: Offset, home: Home, view: Size): Offset {
+  return {
+    x: between(at.x, -home.left, Math.max(-home.left, view.width - home.width - home.left)),
+    y: between(at.y, -home.top, Math.max(-home.top, view.height - home.height - home.top)),
+  };
+}
+
+/** The offset nearest to `at` that leaves enough of the title in view to pull the window back. */
+export function keepReachable(at: Offset, home: Home, view: Size): Offset {
+  const width = Math.min(GRIP.width, home.width, view.width);
+  const height = Math.min(GRIP.height, home.height, view.height);
+  return {
+    x: between(at.x, width - home.width - home.left, view.width - width - home.left),
+    y: between(at.y, -home.top, view.height - height - home.top),
+  };
 }

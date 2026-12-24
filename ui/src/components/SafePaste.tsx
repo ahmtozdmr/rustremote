@@ -3,6 +3,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { oddCharacters, pasteLines, riskyLines, type PasteState } from "../safePaste";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 
 interface DialogProps {
@@ -48,7 +49,7 @@ export function PasteDialog({ text: start, device, ready, name, mirrored, onLine
   ];
   return (
     <div data-ask className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-2">
-      <div
+      <Movable
         ref={box}
         role="dialog"
         aria-label={t("paste.title", { n: lines.length })}
@@ -88,7 +89,7 @@ export function PasteDialog({ text: start, device, ready, name, mirrored, onLine
           </button>
           {byLine ? buttons.reverse() : buttons}
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

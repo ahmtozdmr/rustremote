@@ -3,6 +3,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { calcNetwork, calcRows, splitNetwork } from "../ipCalc";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 
 const input = "rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500";
@@ -72,8 +73,8 @@ export function IpCalcForm({ start = "", autoFocus }: { start?: string; autoFocu
 export default function IpCalcDialog({ start, onClose }: { start: string; onClose: () => void }) {
   useLayer(ESC.dialog, onClose);
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onClick={onClose}>
-      <div role="dialog" aria-label={t("calc.title")} onClick={(e) => e.stopPropagation()} className="w-[26rem] rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
+      <Movable role="dialog" aria-label={t("calc.title")} onMouseDown={(e) => e.stopPropagation()} className="w-[26rem] rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <div className="mb-3 flex items-center gap-2">
           <h2 className="min-w-0 flex-1 truncate font-semibold">{t("calc.title")}</h2>
           <button type="button" className="rounded px-1.5 text-slate-400 hover:bg-slate-800" title={t("common.close")} aria-label={t("common.close")} onClick={onClose}>
@@ -81,7 +82,7 @@ export default function IpCalcDialog({ start, onClose }: { start: string; onClos
           </button>
         </div>
         <IpCalcForm start={start} autoFocus />
-      </div>
+      </Movable>
     </div>
   );
 }

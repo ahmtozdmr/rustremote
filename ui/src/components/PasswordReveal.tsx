@@ -3,6 +3,7 @@ import { api, errorText, type PasswordSource } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import Movable from "./Movable";
 
 /** Seconds before the dialog closes itself (and forgets the password). */
 const AUTO_CLOSE = 15;
@@ -43,7 +44,7 @@ export default function PasswordReveal({ nodeId, nodeName, password, source, onC
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onMouseDown={onClose}>
-      <div
+      <Movable
         className="w-96 rounded-lg border border-slate-700 bg-slate-900 p-4 shadow-xl"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
@@ -74,7 +75,7 @@ export default function PasswordReveal({ nodeId, nodeName, password, source, onC
             {t("common.close")}
           </button>
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

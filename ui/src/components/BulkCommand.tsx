@@ -12,6 +12,7 @@ import { t, useLang } from "../i18n";
 import { packShown, type PackChoices } from "../packs";
 import { hostsOf } from "../selection";
 import { smartHosts } from "../smartFolder";
+import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 import { input } from "./nodeFields";
 
@@ -71,14 +72,14 @@ export function Frame({ title, side, onClose, children, footer }: { title: strin
   useLayer(ESC.dialog, onClose);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-label={title} data-bulk-command className="flex h-[86vh] w-[min(64rem,94vw)] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable role="dialog" aria-label={title} data-bulk-command className="flex h-[86vh] w-[min(64rem,94vw)] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <div className="flex items-center gap-3">
           <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>
           {side}
         </div>
         {children}
         <div className="flex flex-wrap items-center justify-end gap-2">{footer}</div>
-      </div>
+      </Movable>
     </div>
   );
 }

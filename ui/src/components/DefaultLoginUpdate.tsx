@@ -4,6 +4,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
+import Movable from "./Movable";
 
 interface Props {
   tree: Tree;
@@ -76,7 +77,7 @@ export default function DefaultLoginUpdate({ tree, carriers, busy, onSave, onCan
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-modal="true" aria-labelledby="deflogin-title" className="flex max-h-[80vh] w-[38rem] max-w-[92vw] flex-col rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm">
+      <Movable role="dialog" aria-modal="true" aria-labelledby="deflogin-title" className="flex max-h-[80vh] w-[38rem] max-w-[92vw] flex-col rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm">
         <h2 id="deflogin-title" className="text-base font-semibold">{t("deflogin.title")}</h2>
         <p className="mb-3 mt-1 text-xs text-slate-400">{t("deflogin.info")}</p>
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -100,7 +101,7 @@ export default function DefaultLoginUpdate({ tree, carriers, busy, onSave, onCan
             {t("deflogin.update", { n: ticked.size })}
           </button>
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

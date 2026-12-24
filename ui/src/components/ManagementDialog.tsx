@@ -3,6 +3,7 @@ import { errorText } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import Movable from "./Movable";
 
 /** Asks for the address of a management page that is not in the list. `onSave` throws when it cannot be used. */
 export default function ManagementDialog({ name, value, onSave, onClose }: { name: string; value: string; onSave: (address: string) => Promise<void>; onClose: () => void }) {
@@ -22,7 +23,7 @@ export default function ManagementDialog({ name, value, onSave, onClose }: { nam
 
   return (
     <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
-      <form role="dialog" aria-label={t("management.menu")} onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} className="w-96 space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable as="form" role="dialog" aria-label={t("management.menu")} onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} className="w-96 space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="font-semibold">
           {t("management.menu")}
           <span className="block truncate text-xs font-normal text-slate-500">{name}</span>
@@ -51,7 +52,7 @@ export default function ManagementDialog({ name, value, onSave, onClose }: { nam
             {t("management.open_button")}
           </button>
         </div>
-      </form>
+      </Movable>
     </div>
   );
 }

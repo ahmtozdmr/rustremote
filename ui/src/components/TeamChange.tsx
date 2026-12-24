@@ -6,6 +6,7 @@ import { ESC } from "../escapeStack";
 import { t } from "../i18n";
 import { lineText } from "../serial";
 import { MANY_HOSTS, nodeDiff, type FieldDiff, type SharedLogin, type TeamChange, type TeamLogin } from "../team";
+import Movable from "./Movable";
 import { kindTitle } from "./DeviceKindInput";
 import { LABELS } from "./nodeFields";
 import { input } from "./settingsForm";
@@ -141,7 +142,7 @@ export function TeamDeleteDialog({ names, hosts, propose, onDelete, onClose }: D
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <form role="dialog" aria-label={t("team.delete_title")} className="w-[28rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm" onSubmit={(e) => void submit(e)}>
+      <Movable as="form" role="dialog" aria-label={t("team.delete_title")} className="w-[28rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm" onSubmit={(e) => void submit(e)}>
         <h2 className="text-base font-semibold">{t(propose ? "team.propose_delete" : "team.delete_title")}</h2>
         <p className="max-h-32 overflow-y-auto break-words font-medium">{names.join(", ")}</p>
         <p className="text-slate-300">{t(propose ? "team.propose_delete_text" : "team.delete_text", { n: hosts })}</p>
@@ -161,7 +162,7 @@ export function TeamDeleteDialog({ names, hosts, propose, onDelete, onClose }: D
             {t(propose ? "team.send_proposal" : "common.delete")}
           </button>
         </div>
-      </form>
+      </Movable>
     </div>
   );
 }

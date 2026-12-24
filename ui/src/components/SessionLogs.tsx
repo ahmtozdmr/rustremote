@@ -7,6 +7,7 @@ import { t, useLang } from "../i18n";
 import { fold } from "../search";
 import { groupLogs, isRecording, nextHit, ownerGroup, segments, type DeviceLogs, type LogFile, type LogLine, type LogOwner, type LogSearch } from "../sessionLogs";
 import { formatSize } from "../transferRate";
+import Movable from "./Movable";
 import { input } from "./settingsForm";
 
 interface Props {
@@ -128,7 +129,7 @@ export default function SessionLogs({ owner, tree, recording, onClose }: Props) 
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div role="dialog" aria-label={t("logs.title")} data-session-logs className="flex h-[86vh] w-[min(72rem,94vw)] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable role="dialog" aria-label={t("logs.title")} data-session-logs className="flex h-[86vh] w-[min(72rem,94vw)] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <div className="flex shrink-0 items-center gap-3">
           <h2 className="mr-auto shrink-0 text-base font-semibold">{t("logs.title")}</h2>
           <input
@@ -200,7 +201,7 @@ export default function SessionLogs({ owner, tree, recording, onClose }: Props) 
             {t("common.close")}
           </button>
         </div>
-      </div>
+      </Movable>
     </div>
   );
 }

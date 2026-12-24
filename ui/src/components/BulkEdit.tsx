@@ -9,6 +9,7 @@ import { useNativeRdp } from "../platform";
 import { folderChoices, hostsOf, tally } from "../selection";
 import { DEFAULT_LINE, onNetwork, protocolTag } from "../serial";
 import { draftTags, knownTags, type TagDraft } from "../tags";
+import Movable from "./Movable";
 import TagInput from "./TagInput";
 import { DeviceKindInput } from "./DeviceKindInput";
 import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SshAuthInput, Toggle } from "./nodeFields";
@@ -225,7 +226,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <form
+      <Movable as="form"
         className="flex max-h-[88vh] w-[38rem] flex-col rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm"
         onSubmit={(e) => {
           e.preventDefault();
@@ -324,7 +325,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
             {does || t("common.save")}
           </button>
         </div>
-      </form>
+      </Movable>
     </div>
   );
 }

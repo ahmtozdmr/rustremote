@@ -4,6 +4,7 @@ import { deviceKinds } from "../deviceKind";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import Movable from "./Movable";
 import { DeviceKindInput, kindTitle } from "./DeviceKindInput";
 
 /** Says what a host is, or what the hosts of a folder are. */
@@ -27,7 +28,7 @@ export default function DeviceKindDialog({ node, tree, onSave, onClose }: { node
 
   return (
     <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
-      <form role="dialog" aria-label={t("kind.label")} data-kind-dialog onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} className="w-[26rem] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable as="form" role="dialog" aria-label={t("kind.label")} data-kind-dialog onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} className="w-[26rem] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="font-semibold">
           {t("kind.label")}
           <span className="block truncate text-xs font-normal text-slate-500">{node.name}</span>
@@ -44,7 +45,7 @@ export default function DeviceKindDialog({ node, tree, onSave, onClose }: { node
             {t("common.save")}
           </button>
         </div>
-      </form>
+      </Movable>
     </div>
   );
 }

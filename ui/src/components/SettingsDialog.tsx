@@ -7,6 +7,7 @@ import { LOCALES, t, useLang } from "../i18n";
 import { runMode } from "../runMode";
 import { THEMES, resolveTerminalTheme, resolveTheme, themeName } from "../themes";
 import { useLook } from "../useLook";
+import Movable from "./Movable";
 import LookPicker from "./LookPicker";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import AboutPanel from "./AboutPanel";
@@ -326,7 +327,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div className="flex h-[34rem] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
+      <Movable className="flex h-[34rem] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
         <div className="flex min-h-0 flex-1">
           <nav className="w-44 shrink-0 border-r border-slate-800 p-3">
             <h2 className="mb-3 px-2 text-base font-semibold">{t("settings.title")}</h2>
@@ -772,7 +773,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
             {saving ? t("common.saving") : t("common.save")}
           </button>
         </div>
-      </div>
+      </Movable>
       {carriers && (
         <DefaultLoginUpdate tree={tree} carriers={carriers} busy={saving} onSave={(ids) => void save(ids)} onCancel={() => setCarriers(null)} />
       )}
