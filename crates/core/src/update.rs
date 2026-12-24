@@ -76,14 +76,15 @@ pub fn check_due(last: Option<i64>, now: i64) -> bool {
     last.is_none_or(|last| last > now || now - last >= CHECK_INTERVAL_SECS)
 }
 
-/// Whether a release file fits this copy: the zip for the portable app, an
-/// installer (`.msi`, `-setup.exe`) for the installed one.
-pub fn is_matching_package(file_name: &str, portable: bool) -> bool {
+/// Whether a release file fits this copy: on Windows the zip for the portable
+/// app and an installer (`.msi`, `-setup.exe`) for the installed one, on Linux
+/// (`windows` false) the `.deb`.
+pub fn is_matching_package(file_name: &str, portable: bool, windows: bool) -> bool {
     let name = file_name.to_ascii_lowercase();
-    if portable {
-        name.ends_with(".zip")
-    } else {
-        name.ends_with(".msi") || name.ends_with("-setup.exe")
+    match (windows, portable) {
+        (true, true) => name.ends_with(".zip"),
+        (true, false) => name.ends_with(".msi") || name.ends_with("-setup.exe"),
+        (false, _) => name.ends_with(".deb"),
     }
 }
 
@@ -201,11 +202,17 @@ mod tests {
         let zip = "RustRemote-Portable-0.2.1-x64.zip";
         let msi = "RustRemote_0.2.1_x64_tr-TR.msi";
         let setup = "RustRemote_0.2.1_x64-setup.exe";
-        assert!(is_matching_package(zip, true) && !is_matching_package(zip, false));
+        assert!(is_matching_package(zip, true, true) && !is_matching_package(zip, false, true));
         for installer in [msi, setup] {
-            assert!(is_matching_package(installer, false) && !is_matching_package(installer, true));
+            assert!(is_matching_package(installer, false, true));
+            assert!(!is_matching_package(installer, true, true));
+            assert!(!is_matching_package(installer, false, false));
         }
-        assert!(!is_matching_package("SHA256SUMS.txt", false));
+        let deb = "RustRemote_0.2.1_amd64.deb";
+        assert!(is_matching_package(deb, false, false) && !is_matching_package(deb, false, true));
+        assert!(!is_matching_package(zip, false, false));
+        assert!(!is_matching_package("SHA256SUMS.txt", false, true));
+        assert!(!is_matching_package("SHA256SUMS.txt", false, false));
     }
 
     #[test]
@@ -236,7 +243,7 @@ mod tests {
         let setup = self_update_file(version, false);
         assert_eq!(zip, "RustRemote-Portable-0.3.1-x64.zip");
         assert_eq!(setup, "RustRemote_0.3.1_x64-setup.exe");
-        assert!(is_matching_package(&zip, true) && is_matching_package(&setup, false));
+        assert!(is_matching_package(&zip, true, true) && is_matching_package(&setup, false, true));
     }
 
     #[test]

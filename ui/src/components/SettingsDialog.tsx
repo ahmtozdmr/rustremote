@@ -594,7 +594,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.rdp_mode")} hint={t("settings.rdp_mode.hint")}>
                   <select className={input} value={rdpMode} onChange={(e) => setRdpMode(e.target.value as RdpMode)} disabled={!defaults}>
                     <option value="embedded">{t("rdp.mode.embedded")}</option>
-                    <option value="external_mstsc">{t("rdp.mode.mstsc")}</option>
+                    {(info?.nativeRdp || rdpMode === "external_mstsc") && <option value="external_mstsc">{t("rdp.mode.mstsc")}</option>}
                     {(info?.nativeRdp || rdpMode === "embedded_native") && <option value="embedded_native">{t("rdp.mode.native")}</option>}
                   </select>
                 </Row>

@@ -11,9 +11,10 @@ import { BAUDS } from "../serial";
 export const input =
   "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500 disabled:opacity-50";
 
-/** The Windows RDP control is offered where it exists, and shown where it is already chosen. */
+/** The Windows RDP control and mstsc.exe are offered on Windows, and shown where already chosen. */
 export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
-  return nativeRdp || current === "embedded_native" ? ["embedded", "embedded_native", "external_mstsc"] : ["embedded", "external_mstsc"];
+  const all: RdpMode[] = ["embedded", "embedded_native", "external_mstsc"];
+  return all.filter((mode) => mode === "embedded" || nativeRdp || mode === current);
 }
 
 export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web", "serial"];

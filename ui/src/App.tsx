@@ -2305,7 +2305,7 @@ export default function App() {
     const place = tab.target.kind === "node" ? node : tab.target;
     const host = page ? node?.managementUrl : place?.host;
     const items: (MenuItem | "separator")[] = [{ label: t("tabmenu.reconnect"), run: () => void reconnectTab(tab) }];
-    if (tab.protocol === "rdp" && !node?.sharedLogin) items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
+    if (tab.protocol === "rdp" && nativeRdp && !node?.sharedLogin) items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = page ? null : place?.port;
     if (host && onNetwork(tab.protocol)) {
       const target = { id: tab.target.kind === "node" && !page ? tab.target.id : `tab ${tab.protocol} ${host} ${port ?? ""}`, name: tab.title, protocol: tab.protocol, host, port: port ?? null };
@@ -2558,7 +2558,7 @@ export default function App() {
         submenu(t("menu.rdp_modes"), [
           { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") },
           ...(nativeRdp ? [{ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") }] : []),
-          ...(node.sharedLogin ? [] : [{ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") }]),
+          ...(node.sharedLogin || !nativeRdp ? [] : [{ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") }]),
         ]),
       );
     }
