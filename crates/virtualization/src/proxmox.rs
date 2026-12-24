@@ -1,92 +1,80 @@
-//! Nodes, virtual machines and containers of a cluster, with their addresses.
+//! Proxmox VE: nodes, virtual machines and containers of a cluster.
+//!
+//! Only `GET` requests are sent, except for the login with a password.
 
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use serde::Serialize;
+use reqwest::header::{HeaderMap, AUTHORIZATION, CONTENT_TYPE, COOKIE};
+use rustremote_core::device_passwords::is_api_token;
 use serde_json::Value;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use zeroize::Zeroizing;
 
-use crate::client::Client;
-use crate::error::{ProxmoxError, Result};
+use crate::common::{guest_icon, rank, text, usable, Inventory, Item, Kind, NoAddress, Source};
+use crate::error::{Result, VirtualError};
+use crate::http::{encode, secret_header, Http, Login, Server};
 
 /// Guests asked at the same time.
 const PARALLEL: usize = 8;
 
-/// What an [`Item`] is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    /// A Proxmox server.
-    Node,
-    /// Virtual machine.
-    Vm,
-    /// LXC container.
-    Container,
+/// A client that is logged in.
+#[derive(Clone)]
+struct Client {
+    http: Http,
 }
 
-/// Why a guest has no address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoAddress {
-    /// It is not running and has no fixed address in its configuration.
-    Stopped,
-    /// The QEMU guest agent is off or does not answer.
-    NoAgent,
-    /// The login may not ask the guest agent (`VM.GuestAgent.Audit`, before
-    /// Proxmox VE 9 `VM.Monitor`).
-    Denied,
-    /// It answered, without a usable address.
-    Unknown,
-}
+impl Client {
+    /// Connect and log in.
+    async fn connect(server: &Server, login: &Login) -> Result<Self> {
+        let mut client = Self {
+            http: Http::new(server)?,
+        };
+        let username = login.username.trim();
+        let mut headers = HeaderMap::new();
+        if is_api_token(username) {
+            let value = Zeroizing::new(format!("PVEAPIToken={username}={}", login.secret.trim()));
+            headers.insert(AUTHORIZATION, secret_header(&value)?);
+        } else {
+            let cookie = encode(&client.ticket(username, &login.secret).await?);
+            let value = Zeroizing::new(format!("PVEAuthCookie={}", cookie.as_str()));
+            headers.insert(COOKIE, secret_header(&value)?);
+        }
+        client.http.set_headers(headers)?;
+        client.get("/version").await?;
+        Ok(client)
+    }
 
-/// A node or guest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Item {
-    /// `node/pve1`, `qemu/101` or `lxc/201`: stays the same when a guest is
-    /// renamed or moved to another node.
-    pub key: String,
-    /// What it is.
-    pub kind: Kind,
-    /// Name in Proxmox.
-    pub name: String,
-    /// Node it is on.
-    pub node: String,
-    /// Number of a guest.
-    pub vmid: Option<u32>,
-    /// Running, or for a node online.
-    pub running: bool,
-    /// Its system is Windows.
-    pub windows: bool,
-    /// System of a container (`debian`, …) or type of a VM (`l26`, …).
-    pub os: String,
-    /// Usable addresses, the most likely one first.
-    pub addresses: Vec<String>,
-    /// Set when `addresses` is empty.
-    pub no_address: Option<NoAddress>,
-    /// Tags in Proxmox.
-    pub tags: Vec<String>,
-}
+    async fn ticket(&self, username: &str, password: &str) -> Result<Zeroizing<String>> {
+        let realm = if username.contains('@') { "" } else { "@pam" };
+        let body = Zeroizing::new(format!(
+            "username={}&password={}",
+            encode(&format!("{username}{realm}")).as_str(),
+            encode(password).as_str()
+        ));
+        let request = self
+            .http
+            .post("/api2/json/access/ticket")
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body.as_bytes().to_vec());
+        let data = self.http.json(request).await?["data"].take();
+        let ticket = data["ticket"].as_str().ok_or(VirtualError::LoginRefused)?;
+        if ticket.starts_with("PVE:!tfa!") || !data["NeedTFA"].is_null() {
+            return Err(VirtualError::SecondFactor);
+        }
+        Ok(Zeroizing::new(ticket.to_owned()))
+    }
 
-/// What a login can see of a cluster.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Inventory {
-    /// Tells clusters apart: many are called "pve".
-    pub cluster_id: String,
-    /// Name of the cluster, or of a single node.
-    pub name: String,
-    /// Port of its web interface.
-    pub port: u16,
-    /// Nodes, then guests by number.
-    pub items: Vec<Item>,
-    /// Templates, which are left out.
-    pub templates: usize,
-}
-
-fn text(value: &Value, key: &str) -> String {
-    value[key].as_str().unwrap_or_default().trim().to_owned()
+    /// The `data` of a `GET` request; `path` starts with `/`.
+    async fn get(&self, path: &str) -> Result<Value> {
+        let request = self.http.get(&format!("/api2/json{path}"));
+        let mut json = self.http.json(request).await?;
+        match json.get_mut("data") {
+            Some(data) => Ok(data.take()),
+            None => Err(VirtualError::WrongServer(200)),
+        }
+    }
 }
 
 fn flag(value: &Value) -> bool {
@@ -100,67 +88,6 @@ fn plain(name: &str) -> bool {
             .chars()
             .all(|c| c.is_alphanumeric() || "-_.".contains(c))
         && !name.contains("..")
-}
-
-/// Address without its prefix length, if another machine can connect to it.
-fn usable(text: &str) -> Option<IpAddr> {
-    let ip: IpAddr = text.split('/').next()?.trim().parse().ok()?;
-    let bad = ip.is_loopback() || ip.is_unspecified() || ip.is_multicast();
-    let link_local = match ip {
-        IpAddr::V4(ip) => ip.is_link_local(),
-        IpAddr::V6(ip) => ip.is_unicast_link_local(),
-    };
-    (!bad && !link_local).then_some(ip)
-}
-
-/// Interfaces a guest makes for its own containers.
-fn is_virtual(interface: &str) -> bool {
-    let name = interface.to_lowercase();
-    [
-        "docker",
-        "br-",
-        "veth",
-        "virbr",
-        "cni",
-        "flannel",
-        "cali",
-        "podman",
-        "lxc",
-        "kube",
-        "tailscale",
-    ]
-    .iter()
-    .any(|prefix| name.starts_with(prefix))
-}
-
-/// How many leading bits two addresses share; 0 for different families.
-fn shared_bits(a: IpAddr, b: Option<IpAddr>) -> u32 {
-    match (a, b) {
-        (IpAddr::V4(a), Some(IpAddr::V4(b))) => (u32::from(a) ^ u32::from(b)).leading_zeros(),
-        (IpAddr::V6(a), Some(IpAddr::V6(b))) => (u128::from(a) ^ u128::from(b)).leading_zeros(),
-        _ => 0,
-    }
-}
-
-/// `(interface, address)` pairs in the order to offer them: IPv4 first, those
-/// close to the node's own address before others.
-fn rank(found: Vec<(String, String)>, node: Option<IpAddr>) -> Vec<String> {
-    let mut list: Vec<(bool, IpAddr)> = found
-        .iter()
-        .filter_map(|(interface, address)| Some((is_virtual(interface), usable(address)?)))
-        .collect();
-    if list.iter().any(|(inside, _)| !inside) {
-        list.retain(|(inside, _)| !inside);
-    }
-    list.sort_by_key(|(_, ip)| (ip.is_ipv6(), std::cmp::Reverse(shared_bits(*ip, node))));
-    let mut out: Vec<String> = Vec::new();
-    for (_, ip) in list {
-        let ip = ip.to_string();
-        if !out.contains(&ip) {
-            out.push(ip);
-        }
-    }
-    out
 }
 
 /// Fixed addresses in a configuration: `net0` of a container, `ipconfig0` of a
@@ -256,8 +183,9 @@ async fn complete(client: &Client, item: &mut Item, node: Option<IpAddr>) {
         .get(&format!("{path}/config"))
         .await
         .unwrap_or_default();
-    item.os = text(&config, "ostype");
-    item.windows = is_windows(&item.os);
+    let os = text(&config, "ostype");
+    item.windows = is_windows(&os);
+    item.icon = guest_icon(item.windows, &os);
     let mut why = if item.running {
         NoAddress::Unknown
     } else {
@@ -268,7 +196,7 @@ async fn complete(client: &Client, item: &mut Item, node: Option<IpAddr>) {
         if item.addresses.is_empty() && item.running {
             match client.get(&format!("{path}/interfaces")).await {
                 Ok(data) => item.addresses = rank(from_container(&data), node),
-                Err(ProxmoxError::Denied) => why = NoAddress::Denied,
+                Err(VirtualError::Denied) => why = NoAddress::Denied,
                 Err(_) => {}
             }
         }
@@ -280,7 +208,7 @@ async fn complete(client: &Client, item: &mut Item, node: Option<IpAddr>) {
                 .await
             {
                 Ok(data) => item.addresses = rank(from_agent(&data), node),
-                Err(ProxmoxError::Denied) => why = NoAddress::Denied,
+                Err(VirtualError::Denied) => why = NoAddress::Denied,
                 Err(_) => why = NoAddress::NoAgent,
             }
         } else if item.running {
@@ -328,7 +256,9 @@ fn parse_resources(data: &Value) -> (Vec<Item>, usize) {
             vmid: vmid.filter(|_| kind != Kind::Node),
             running: matches!(status, "running" | "online"),
             windows: false,
-            os: String::new(),
+            icon: "proxmox",
+            description: String::new(),
+            management: None,
             addresses: Vec::new(),
             no_address: Some(NoAddress::Unknown),
             tags: text(entry, "tags")
@@ -338,15 +268,18 @@ fn parse_resources(data: &Value) -> (Vec<Item>, usize) {
                 .collect(),
         });
     }
-    items.sort_by(|a, b| {
-        (a.kind != Kind::Node, a.vmid, &a.name).cmp(&(b.kind != Kind::Node, b.vmid, &b.name))
-    });
+    items.sort_by(|a, b| a.order().cmp(&b.order()));
     (items, templates)
 }
 
 /// Read the inventory. A guest that cannot be asked is listed without an
-/// address. `progress` gets the number of requests done and of all.
-pub async fn fetch(client: &Client, mut progress: impl FnMut(usize, usize)) -> Result<Inventory> {
+/// address.
+pub(crate) async fn read(
+    server: &Server,
+    login: &Login,
+    progress: &mut (dyn FnMut(usize, usize) + Send),
+) -> Result<Inventory> {
+    let client = &Client::connect(server, login).await?;
     let (mut items, templates) = parse_resources(&client.get("/cluster/resources").await?);
     // Needs Sys.Audit on "/"; a login for some machines only lacks it.
     let status = client.get("/cluster/status").await.unwrap_or_default();
@@ -363,7 +296,10 @@ pub async fn fetch(client: &Client, mut progress: impl FnMut(usize, usize)) -> R
             settled = Some(item.key.clone());
         }
         // The address that works from here comes first.
-        item.addresses = local.then(|| client.host.clone()).into_iter().collect();
+        item.addresses = local
+            .then(|| client.http.host.clone())
+            .into_iter()
+            .collect();
         let ip = known
             .and_then(|node| usable(&text(node, "ip")))
             .map(|ip| ip.to_string());
@@ -383,13 +319,13 @@ pub async fn fetch(client: &Client, mut progress: impl FnMut(usize, usize)) -> R
     let name = cluster
         .filter(|name| !name.is_empty())
         .or_else(|| node.clone())
-        .unwrap_or_else(|| client.host.clone());
+        .unwrap_or_else(|| client.http.host.clone());
     let cluster_id = match &node {
         Some(node) => root_certificate(client, node).await,
         None => None,
     };
 
-    let near = client.host.parse().ok();
+    let near = client.http.ip();
     let ask = |item: &Item| {
         item.kind != Kind::Node || (item.running && settled.as_ref() != Some(&item.key))
     };
@@ -415,15 +351,28 @@ pub async fn fetch(client: &Client, mut progress: impl FnMut(usize, usize)) -> R
     while let Some(item) = running.join_next().await {
         done += 1;
         progress(done, total);
-        out.push(item.map_err(|_| ProxmoxError::Cancelled)?);
+        out.push(item.map_err(|_| VirtualError::Cancelled)?);
     }
-    out.sort_by(|a, b| {
-        (a.kind != Kind::Node, a.vmid, &a.name).cmp(&(b.kind != Kind::Node, b.vmid, &b.name))
-    });
+    for item in &mut out {
+        let what = match (item.kind, item.vmid) {
+            (Kind::Vm, Some(id)) => format!("VM {id}"),
+            (Kind::Container, Some(id)) => format!("CT {id}"),
+            _ => "VE".to_owned(),
+        };
+        item.description = format!("Proxmox {what} ({name})");
+        if item.kind == Kind::Node {
+            let known = client.http.port == Source::Proxmox.default_port();
+            item.management = Some(match known {
+                true => "proxmox".to_owned(),
+                false => format!(":{}", client.http.port),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.order().cmp(&b.order()));
     Ok(Inventory {
-        cluster_id: cluster_id.unwrap_or_else(|| format!("{}:{}", client.host, client.port)),
+        cluster_id: cluster_id
+            .unwrap_or_else(|| format!("{}:{}", client.http.host, client.http.port)),
         name,
-        port: client.port,
         items: out,
         templates,
     })
@@ -447,36 +396,6 @@ async fn root_certificate(client: &Client, node: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
-        list.iter()
-            .map(|(a, b)| ((*a).into(), (*b).into()))
-            .collect()
-    }
-
-    #[test]
-    fn the_address_near_the_node_comes_first() {
-        let found = pairs(&[
-            ("lo", "127.0.0.1"),
-            ("docker0", "172.17.0.1"),
-            ("eth0", "fe80::1"),
-            ("eth0", "2001:db8::9"),
-            ("eth0", "192.168.7.3"),
-            ("eth1", "10.9.0.11/24"),
-            ("eth1", "10.9.0.11"),
-        ]);
-        let near = "10.9.0.1".parse().ok();
-        assert_eq!(
-            rank(found, near),
-            ["10.9.0.11", "192.168.7.3", "2001:db8::9"]
-        );
-        // Nothing else: better than none.
-        assert_eq!(
-            rank(pairs(&[("docker0", "172.17.0.1")]), None),
-            ["172.17.0.1"]
-        );
-        assert!(rank(pairs(&[("eth0", "169.254.1.1"), ("eth0", "dhcp")]), None).is_empty());
-    }
 
     #[test]
     fn configurations_are_read() {

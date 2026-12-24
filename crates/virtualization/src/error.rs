@@ -1,10 +1,10 @@
-//! Errors of the Proxmox VE client. None of them contains a secret.
+//! Errors of the clients. None of them contains a secret.
 
 use thiserror::Error;
 
 /// Why the inventory could not be read or taken over.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum ProxmoxError {
+pub enum VirtualError {
     /// The text is no address.
     #[error("not an address")]
     BadAddress,
@@ -12,7 +12,7 @@ pub enum ProxmoxError {
     /// user trusts. Nothing was sent to it.
     #[error("the certificate of the server is not trusted")]
     UntrustedCertificate {
-        /// SHA-256 as Proxmox shows it, `AB:CD:…`.
+        /// SHA-256 as Proxmox and vCenter show it, `AB:CD:…`.
         fingerprint: String,
     },
     /// No connection.
@@ -27,9 +27,9 @@ pub enum ProxmoxError {
     /// The login lacks a privilege.
     #[error("the login may not read this")]
     Denied,
-    /// Something answered, but not a Proxmox VE API.
-    #[error("the server does not answer like Proxmox VE (HTTP {0})")]
-    NotProxmox(u16),
+    /// Something answered, but not the API that was expected.
+    #[error("the server does not answer like the chosen system (HTTP {0})")]
+    WrongServer(u16),
     /// The folder for the new connections does not exist or has no name.
     #[error("the folder for the new hosts is missing")]
     NoFolder,
@@ -42,4 +42,4 @@ pub enum ProxmoxError {
 }
 
 /// Result alias of this crate.
-pub type Result<T> = std::result::Result<T, ProxmoxError>;
+pub type Result<T> = std::result::Result<T, VirtualError>;

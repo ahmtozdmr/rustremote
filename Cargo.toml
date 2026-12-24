@@ -10,7 +10,7 @@ members = [
     "crates/proto-vnc",
     "crates/proto-serial",
     "crates/proto-tftp",
-    "crates/proxmox",
+    "crates/virtualization",
     "crates/team",
     "src-tauri",
 ]
@@ -26,7 +26,7 @@ default-members = [
     "crates/proto-vnc",
     "crates/proto-serial",
     "crates/proto-tftp",
-    "crates/proxmox",
+    "crates/virtualization",
     "crates/team",
 ]
 
@@ -47,7 +47,7 @@ rustremote-proto-rdp = { path = "crates/proto-rdp" }
 rustremote-proto-vnc = { path = "crates/proto-vnc" }
 rustremote-proto-serial = { path = "crates/proto-serial" }
 rustremote-proto-tftp = { path = "crates/proto-tftp" }
-rustremote-proxmox = { path = "crates/proxmox" }
+rustremote-virtualization = { path = "crates/virtualization" }
 rustremote-team = { path = "crates/team" }
 rustremote-importer = { path = "crates/importer" }
 
@@ -151,7 +151,7 @@ tauri-plugin-dialog = "2"
 # Update check: rustls with the ring provider (as in the RDP client) and the system proxy.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# Proxmox import: certificate check of the operating system, and the fingerprint of a self-signed one;
+# Import from Proxmox, VMware and Nutanix: certificate check of the operating system, and the fingerprint of a self-signed one;
 # the versions reqwest and russh already use.
 rustls-platform-verifier = "0.7"
 sha2 = "0.11"

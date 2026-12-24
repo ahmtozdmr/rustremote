@@ -34,7 +34,7 @@ rustremote-proto-ssh = { workspace = true }
 rustremote-proto-tftp = { workspace = true }
 rustremote-proto-vnc = { workspace = true }
 rustremote-importer = { workspace = true }
-rustremote-proxmox = { workspace = true }
+rustremote-virtualization = { workspace = true }
 rustremote-storage = { workspace = true }
 rustremote-team = { workspace = true }
 uuid = { workspace = true }

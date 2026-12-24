@@ -172,7 +172,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
 - CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders, also from its right-click menu.
-- Proxmox import: reads the nodes, virtual machines and containers of a cluster, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A read-only API token (role `PVEAuditor`) is enough. Addresses of virtual machines come from the QEMU guest agent.
+- Import from Proxmox VE, VMware (vCenter or a single ESXi host) and Nutanix (Prism Central or Prism Element): reads servers, virtual machines and containers, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A login that may only read is enough (`PVEAuditor`, `Read-only`, `Viewer`). Addresses of virtual machines come from the QEMU guest agent, VMware Tools and Prism.
 - Five looks (Classic, Plain, Neon, Cabin, Neon cabin) under Settings > Theme and look. All but the classic one have a start page with your last hosts and the state of all hosts.
 - Many dark and light themes for every look, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
@@ -205,7 +205,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 | **VNC** | The login of the server. | The session itself is usually not encrypted. Use it on trusted networks or through a VPN. |
 | **Web** | Certificates are verified. Each site has its own browser profile, and pages cannot call the app. | Accepting self-signed certificates is a choice per connection. Automatic login fills in only pages of the connection's own address. SmartScreen is off in embedded tabs. |
 | **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings. |
-| **Proxmox import** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. | Compare the fingerprint the first time. Prefer a read-only API token to a password. |
+| **Import from Proxmox, VMware, Nutanix** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. | Compare the fingerprint the first time. Use a login that may only read; for Proxmox prefer an API token to a password. |
 
 For the `mstsc.exe` mode the login is placed in Windows Credential Manager with the Windows tool `cmdkey` while the session runs and removed afterwards. For a moment the password is on the command line of that tool.
 
@@ -349,7 +349,7 @@ Errors are written to `logs\app.log` in the data directory (up to 5 MB, two olde
 | `crates/proto-serial` | Serial ports |
 | `crates/proto-rdp` | Embedded RDP, the Windows RDP control (`mstscax`) and `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
-| `crates/proxmox` | Reading the Proxmox VE inventory and comparing it with the tree |
+| `crates/virtualization` | Reading the inventory of Proxmox VE, VMware and Nutanix and comparing it with the tree |
 | `crates/team` | Format of the shared team lists: signatures, encryption, administrators |
 | `src-tauri` | Tauri shell and IPC commands |
 | `ui` | React and TypeScript interface |

@@ -1,5 +1,5 @@
 [package]
-name = "rustremote-proxmox"
+name = "rustremote-virtualization"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 reqwest = { workspace = true }
+roxmltree = { workspace = true }
 rustls = { workspace = true }
 rustls-platform-verifier = { workspace = true }
 rustremote-core = { workspace = true }

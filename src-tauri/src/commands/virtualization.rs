@@ -1,4 +1,5 @@
-//! Import of nodes, virtual machines and containers from Proxmox VE.
+//! Import of servers, virtual machines and containers from Proxmox VE, VMware
+//! vSphere and Nutanix.
 //!
 //! The inventory stays here between the comparison and the import, so the UI
 //! only says which rows it wants.
@@ -7,11 +8,11 @@ use rustremote_core::device_passwords::{Address, LoginProtocol};
 use rustremote_core::{DeviceLogin, NodeId, NodeKind, Protocol};
 use rustremote_crypto::SecretString;
 use rustremote_proto_ssh::ProtoSshError;
-use rustremote_proxmox::{
-    apply, compare, fetch, split_address, suggested_folder, Client, Gone, Links, Login,
-    ProxmoxError, Row, Selection, Server,
-};
 use rustremote_storage::Vault;
+use rustremote_virtualization::{
+    apply, compare, read, split_address, suggested_folder, Gone, Links, Login, Row, Selection,
+    Server, Source, VirtualError,
+};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::State;
@@ -23,7 +24,7 @@ use crate::error::{AppError, AppResult};
 use crate::login::{node_login, page_login};
 use crate::state::{with_vault, AppState};
 
-/// `app_kv` key of [`Links`].
+/// `app_kv` key of [`Links`], of all systems. The name is that of the first one.
 const LINKS_KEY: &str = "proxmox_links";
 
 fn load_links(vault: &Vault) -> AppResult<Links> {
@@ -82,7 +83,11 @@ pub struct KnownLogins {
 
 /// Login of the first SSH host with the address `host`, unless the device list
 /// has one for its page.
-fn host_login(vault: &Vault, host: &str) -> AppResult<Option<Login>> {
+fn host_login(vault: &Vault, source: Source, host: &str) -> AppResult<Option<Login>> {
+    // Prism has accounts of its own; elsewhere the page and SSH share them.
+    if source == Source::Nutanix {
+        return Ok(None);
+    }
     let tree = vault.load_tree()?;
     let address = Address::parse(host);
     for node in tree.nodes() {
@@ -110,13 +115,15 @@ fn host_login(vault: &Vault, host: &str) -> AppResult<Option<Login>> {
     Ok(None)
 }
 
-fn known_logins(vault: &Vault, host: &str) -> AppResult<Vec<KnownLogin>> {
-    let address = Address::parse(host).ok_or(ProxmoxError::BadAddress)?;
+fn known_logins(vault: &Vault, source: Source, host: &str) -> AppResult<Vec<KnownLogin>> {
+    let address = Address::parse(host).ok_or(VirtualError::BadAddress)?;
     let mut logins: Vec<KnownLogin> = vault
         .device_logins()?
         .into_iter()
         .filter(|entry| entry.is_for(&address) && !entry.username.is_empty())
         .filter(|entry| matches!(entry.protocol, None | Some(LoginProtocol::Web)))
+        // Only Proxmox VE knows its tokens.
+        .filter(|entry| source == Source::Proxmox || !entry.is_api_token())
         .map(|entry| KnownLogin {
             id: Some(entry.id),
             token: entry.is_api_token(),
@@ -125,7 +132,7 @@ fn known_logins(vault: &Vault, host: &str) -> AppResult<Vec<KnownLogin>> {
         .collect();
     logins.sort_by_key(|login| !login.token);
     if logins.iter().all(|login| login.token) {
-        if let Some(login) = host_login(vault, host)? {
+        if let Some(login) = host_login(vault, source, host)? {
             logins.push(KnownLogin {
                 id: None,
                 username: login.username,
@@ -138,11 +145,15 @@ fn known_logins(vault: &Vault, host: &str) -> AppResult<Vec<KnownLogin>> {
 
 /// Stored logins for a typed address, API tokens first.
 #[tauri::command]
-pub async fn proxmox_logins(address: String, state: State<'_, AppState>) -> AppResult<KnownLogins> {
-    let (host, _) = split_address(&address)?;
+pub async fn virtual_logins(
+    source: Source,
+    address: String,
+    state: State<'_, AppState>,
+) -> AppResult<KnownLogins> {
+    let (host, _) = split_address(&address, source.default_port())?;
     with_vault(state.vault_slot(), move |vault| {
         Ok(KnownLogins {
-            logins: known_logins(vault, &host)?,
+            logins: known_logins(vault, source, &host)?,
             protected: !vault.is_passwordless()?,
         })
     })
@@ -153,6 +164,7 @@ pub async fn proxmox_logins(address: String, state: State<'_, AppState>) -> AppR
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FetchRequest {
+    source: Source,
     address: String,
     login: LoginChoice,
     /// Fingerprint of a certificate the user has just accepted.
@@ -170,7 +182,7 @@ pub struct FetchProgress {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Fetched {
-    /// To be given to [`proxmox_apply`].
+    /// To be given to [`virtual_apply`].
     id: Uuid,
     /// Name of the cluster.
     name: String,
@@ -192,7 +204,7 @@ fn save_login(vault: &mut Vault, host: &str, username: &str, secret: &str) -> Ap
     Ok(vault.update_device_logins(&[(entry, Some(SecretString::new(secret)))], &[])?)
 }
 
-fn take_login(vault: &Vault, host: &str, choice: LoginChoice) -> AppResult<Login> {
+fn take_login(vault: &Vault, source: Source, host: &str, choice: LoginChoice) -> AppResult<Login> {
     match choice {
         LoginChoice::Typed {
             username, secret, ..
@@ -203,9 +215,9 @@ fn take_login(vault: &Vault, host: &str, choice: LoginChoice) -> AppResult<Login
                 false => Ok(Login { username, secret }),
             }
         }
-        LoginChoice::Host => host_login(vault, host)?.ok_or(AppError::LoginRequired),
+        LoginChoice::Host => host_login(vault, source, host)?.ok_or(AppError::LoginRequired),
         LoginChoice::Device { id } => {
-            let address = Address::parse(host).ok_or(ProxmoxError::BadAddress)?;
+            let address = Address::parse(host).ok_or(VirtualError::BadAddress)?;
             // Never sent to another address than the one it is stored for.
             let entry = vault
                 .device_logins()?
@@ -223,20 +235,21 @@ fn take_login(vault: &Vault, host: &str, choice: LoginChoice) -> AppResult<Login
 
 /// Read the inventory of a cluster and compare it with the tree.
 #[tauri::command]
-pub async fn proxmox_fetch(
+pub async fn virtual_fetch(
     request: FetchRequest,
     transfer_id: String,
     on_progress: Channel<FetchProgress>,
     state: State<'_, AppState>,
 ) -> AppResult<Fetched> {
-    let (host, port) = split_address(&request.address)?;
+    let (host, port) = split_address(&request.address, request.source.default_port())?;
+    let source = request.source;
     let running = state.start_transfer(transfer_id);
     let save = matches!(request.login, LoginChoice::Typed { save: true, .. });
     let (pinned, login) = {
         let (host, choice) = (host.clone(), request.login);
         with_vault(state.vault_slot(), move |vault| {
             let pinned = vault.known_host(&certificate_host(&host), port)?;
-            Ok((pinned, take_login(vault, &host, choice)?))
+            Ok((pinned, take_login(vault, source, &host, choice)?))
         })
         .await?
     };
@@ -245,28 +258,25 @@ pub async fn proxmox_fetch(
         port,
         trusted: request.trust.clone().or_else(|| pinned.clone()),
     };
-    let work = async {
-        let client = Client::connect(&server, &login).await?;
-        fetch(&client, |done, total| {
-            // The window may be gone; the caller finds out by itself.
-            let _ = on_progress.send(FetchProgress { done, total });
-        })
-        .await
+    let mut progress = |done, total| {
+        // The window may be gone; the caller finds out by itself.
+        let _ = on_progress.send(FetchProgress { done, total });
     };
+    let work = read(source, &server, &login, &mut progress);
     let inventory = tokio::select! {
         biased;
         () = running.cancel.cancelled() => return Err(ProtoSshError::Cancelled.into()),
         done = work => done,
     };
     let inventory = inventory.map_err(|err| match (err, &pinned) {
-        (ProxmoxError::UntrustedCertificate { fingerprint }, None) => {
+        (VirtualError::UntrustedCertificate { fingerprint }, None) => {
             AppError::CertificateUnknown {
                 host: host.clone(),
                 port,
                 fingerprint,
             }
         }
-        (ProxmoxError::UntrustedCertificate { fingerprint }, Some(_)) => {
+        (VirtualError::UntrustedCertificate { fingerprint }, Some(_)) => {
             AppError::CertificateChanged {
                 host: host.clone(),
                 port,
@@ -300,7 +310,7 @@ pub async fn proxmox_fetch(
     Ok(fetched)
 }
 
-/// Result of [`proxmox_apply`].
+/// Result of [`virtual_apply`].
 #[derive(Debug, Serialize)]
 pub struct Imported {
     tree: TreeDto,
@@ -310,7 +320,7 @@ pub struct Imported {
 
 /// Take the picked rows of the inventory `id` over into the tree.
 #[tauri::command]
-pub async fn proxmox_apply(
+pub async fn virtual_apply(
     id: Uuid,
     selection: Selection,
     state: State<'_, AppState>,
@@ -353,7 +363,7 @@ mod tests {
     }
 
     fn names(vault: &Vault) -> Vec<(String, bool)> {
-        let known = known_logins(vault, HOST).unwrap();
+        let known = known_logins(vault, Source::Proxmox, HOST).unwrap();
         known.into_iter().map(|l| (l.username, l.token)).collect()
     }
 
@@ -367,11 +377,23 @@ mod tests {
             names(&vault),
             [("monitor@pve!rr".into(), true), ("root@pam".into(), false)]
         );
-        let id = known_logins(&vault, HOST).unwrap()[0].id.unwrap();
-        let login = take_login(&vault, HOST, LoginChoice::Device { id }).unwrap();
+        assert!(known_logins(&vault, Source::Vmware, HOST)
+            .unwrap()
+            .iter()
+            .all(|l| !l.token));
+        let id = known_logins(&vault, Source::Proxmox, HOST).unwrap()[0]
+            .id
+            .unwrap();
+        let login = take_login(&vault, Source::Proxmox, HOST, LoginChoice::Device { id }).unwrap();
         assert_eq!(login.secret.as_str(), "new");
         // Not for another server.
-        assert!(take_login(&vault, "10.0.0.2", LoginChoice::Device { id }).is_err());
+        assert!(take_login(
+            &vault,
+            Source::Proxmox,
+            "10.0.0.2",
+            LoginChoice::Device { id }
+        )
+        .is_err());
     }
 
     #[test]
@@ -396,11 +418,13 @@ mod tests {
         tree.add_connection(None, "pve1", host).unwrap();
         vault.save_tree(&tree).unwrap();
         assert_eq!(names(&vault), [("root".into(), false)]);
-        let login = take_login(&vault, HOST, LoginChoice::Host).unwrap();
+        let login = take_login(&vault, Source::Proxmox, HOST, LoginChoice::Host).unwrap();
         assert_eq!(
             (login.username.as_str(), login.secret.as_str()),
             ("root", "pw")
         );
-        assert!(take_login(&vault, "10.0.0.2", LoginChoice::Host).is_err());
+        assert!(take_login(&vault, Source::Proxmox, "10.0.0.2", LoginChoice::Host).is_err());
+        assert!(take_login(&vault, Source::Vmware, HOST, LoginChoice::Host).is_ok());
+        assert!(take_login(&vault, Source::Nutanix, HOST, LoginChoice::Host).is_err());
     }
 }

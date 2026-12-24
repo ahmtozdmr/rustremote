@@ -1,7 +1,7 @@
 //! Comparison of an inventory with the connection tree, and the changes the
 //! user has picked from it.
 //!
-//! Nothing is ever deleted: what is no longer in Proxmox is only listed. A name
+//! Nothing is ever deleted: what the system no longer lists is only listed. A name
 //! or address the user has changed by hand is left alone.
 
 use std::collections::BTreeMap;
@@ -12,9 +12,8 @@ use rustremote_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::client::DEFAULT_PORT;
-use crate::error::{ProxmoxError, Result};
-use crate::inventory::{Inventory, Item, Kind};
+use crate::common::{Inventory, Item, Kind};
+use crate::error::{Result, VirtualError};
 
 /// Where a connection of the tree came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,9 +22,9 @@ pub struct Link {
     pub cluster: String,
     /// [`Item::key`].
     pub key: String,
-    /// Name in Proxmox when it was imported.
+    /// Its name there when it was imported.
     pub name: String,
-    /// Address Proxmox gave then; `None` when it was typed by hand.
+    /// Address it had then; `None` when it was typed by hand.
     #[serde(default)]
     pub host: Option<String>,
 }
@@ -63,7 +62,7 @@ pub enum Status {
     Exists,
     /// In the tree and up to date.
     Same,
-    /// In the tree; its name or address is another one in Proxmox now.
+    /// In the tree; its name or address is another one there now.
     Changed,
 }
 
@@ -72,7 +71,7 @@ pub enum Status {
 pub struct Update {
     /// Value in the tree.
     pub from: String,
-    /// Value in Proxmox.
+    /// Value now.
     pub to: String,
 }
 
@@ -94,7 +93,7 @@ pub struct Row {
     pub readdress: Option<Update>,
 }
 
-/// An imported connection that Proxmox does not list any more.
+/// An imported connection that is not listed any more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Gone {
     /// Connection in the tree.
@@ -119,6 +118,9 @@ pub struct Add {
     pub key: String,
     /// Address, one of the item's or typed by hand.
     pub host: String,
+    /// SSH or RDP, when not the one that fits its system.
+    #[serde(default)]
+    pub protocol: Option<Protocol>,
 }
 
 /// Where new connections go.
@@ -144,7 +146,7 @@ pub struct Selection {
     pub rename: Vec<String>,
     /// Keys whose new address is taken over.
     pub readdress: Vec<String>,
-    /// Give new connections the tags they have in Proxmox.
+    /// Give new connections the tags they have there.
     pub tags: bool,
 }
 
@@ -178,7 +180,7 @@ fn same_address(a: &str, b: &str) -> bool {
     Address::parse(a).is_some_and(|a| Address::parse(b) == Some(a))
 }
 
-/// What Proxmox changed since `link` was made, as far as the user has not.
+/// What has changed since `link` was made, as far as the user has not.
 fn updates(tree: &ConnectionTree, id: NodeId, link: &Link, item: &Item) -> [Option<Update>; 2] {
     let (Some(node), Some(own)) = (tree.get(id), connection(tree, id)) else {
         return [None, None];
@@ -259,7 +261,7 @@ pub fn compare(tree: &ConnectionTree, links: &Links, inventory: &Inventory) -> P
             };
             // A guest behind NAT may share its address with another machine, so
             // its name counts too. A server does not.
-            let server = item.kind == Kind::Node;
+            let server = matches!(item.kind, Kind::Node | Kind::Controller);
             let own = same.iter().find(named);
             if let Some(id) = own.or(same.first().filter(|_| server)) {
                 (row.status, row.id) = (Status::Same, Some(*id));
@@ -292,49 +294,19 @@ pub fn suggested_folder(tree: &ConnectionTree, links: &Links, cluster: &str) -> 
         .map(|_| folder)
 }
 
-fn icon(item: &Item) -> &'static str {
-    match item.kind {
-        Kind::Node => "proxmox",
-        _ if item.windows => "windows",
-        _ if item.os == "debian" => "debian",
-        _ if item.os == "ubuntu" => "ubuntu",
-        _ => "linux",
-    }
-}
-
-fn new_connection(inventory: &Inventory, item: &Item, host: String) -> Connection {
-    let protocol = if item.windows {
-        Protocol::Rdp
-    } else {
-        Protocol::Ssh
-    };
+fn new_connection(item: &Item, host: String, protocol: Protocol) -> Connection {
     let mut settings = Settings {
         protocol: Inheritable::Value(protocol),
         ..Settings::default()
     };
-    let what = match (item.kind, item.vmid) {
-        (Kind::Vm, Some(id)) => format!("VM {id}"),
-        (Kind::Container, Some(id)) => format!("CT {id}"),
-        _ => {
-            settings.management = Inheritable::Value(Some(match inventory.port {
-                DEFAULT_PORT => "proxmox".to_owned(),
-                port => format!("https://{}:{port}/", bracketed(&host)),
-            }));
-            "VE".to_owned()
-        }
-    };
+    if item.management.is_some() {
+        settings.management = Inheritable::Value(item.management.clone());
+    }
     Connection {
         host,
         port: None,
-        description: Some(format!("Proxmox {what} ({})", inventory.name)),
+        description: Some(item.description.clone()),
         settings,
-    }
-}
-
-fn bracketed(host: &str) -> String {
-    match host.contains(':') {
-        true => format!("[{host}]"),
-        false => host.to_owned(),
     }
 }
 
@@ -347,14 +319,18 @@ pub fn apply(
     selection: &Selection,
 ) -> Result<Applied> {
     let plan = compare(tree, links, inventory);
-    let failed = |err: rustremote_core::CoreError| ProxmoxError::Tree(err.to_string());
+    let failed = |err: rustremote_core::CoreError| VirtualError::Tree(err.to_string());
     let mut add = Vec::new();
     for wanted in &selection.add {
         let row = plan.rows.iter().find(|row| row.item.key == wanted.key);
         let fresh = |row: &&Row| !matches!(row.status, Status::Same | Status::Changed);
         if let Some(row) = row.filter(fresh) {
-            let host = Address::parse(&wanted.host).ok_or(ProxmoxError::BadAddress)?;
-            add.push((&row.item, host.to_string()));
+            let host = Address::parse(&wanted.host).ok_or(VirtualError::BadAddress)?;
+            let protocol = match (wanted.protocol, row.item.windows) {
+                (Some(Protocol::Rdp), _) | (None, true) => Protocol::Rdp,
+                _ => Protocol::Ssh,
+            };
+            add.push((&row.item, host.to_string(), protocol));
         }
     }
     let link = |item: &Item, host: Option<String>| Link {
@@ -405,12 +381,12 @@ pub fn apply(
     let target = match &selection.target {
         Target::Folder(id) => match tree.get(*id) {
             Some(node) if node.is_folder() => *id,
-            _ => return Err(ProxmoxError::NoFolder),
+            _ => return Err(VirtualError::NoFolder),
         },
         Target::New(name) if !name.trim().is_empty() => {
             tree.add_folder(None, name.trim()).map_err(failed)?
         }
-        Target::New(_) => return Err(ProxmoxError::NoFolder),
+        Target::New(_) => return Err(VirtualError::NoFolder),
     };
     let known = links.folders.get(&inventory.cluster_id).copied();
     let guests_name = selection.guests.trim();
@@ -421,9 +397,9 @@ pub fn apply(
                 && (known.and_then(|known| known.guests) == Some(*id) || node.name == guests_name)
         })
     });
-    for (item, host) in add {
+    for (item, host, protocol) in add {
         let parent = match (item.kind, guests) {
-            (Kind::Node, _) => target,
+            (Kind::Node | Kind::Controller, _) => target,
             (_, Some(folder)) => folder,
             _ if guests_name.is_empty() => target,
             _ => {
@@ -437,11 +413,11 @@ pub fn apply(
             .add_connection(
                 Some(parent),
                 item.name.as_str(),
-                new_connection(inventory, item, host),
+                new_connection(item, host, protocol),
             )
             .map_err(failed)?;
         if let Some(node) = tree.get_mut(id) {
-            node.icon = Some(icon(item).to_owned());
+            node.icon = Some(item.icon.to_owned());
         }
         if selection.tags {
             tree.set_tags(id, &item.tags).map_err(failed)?;
@@ -477,7 +453,9 @@ mod tests {
             vmid: id.parse().ok(),
             running: true,
             windows: name.starts_with("win"),
-            os: String::new(),
+            icon: "linux",
+            description: format!("VM ({name})"),
+            management: (kind == "node").then(|| "proxmox".into()),
             addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
             no_address: None,
             tags: vec!["prod".into()],
@@ -488,7 +466,6 @@ mod tests {
         Inventory {
             cluster_id: "AA:BB".into(),
             name: "ankara".into(),
-            port: 8006,
             items,
             templates: 0,
         }
@@ -498,6 +475,7 @@ mod tests {
         let add = add.iter().map(|(key, host)| Add {
             key: (*key).into(),
             host: (*host).into(),
+            protocol: None,
         });
         Selection {
             target: Target::New("ankara".into()),
@@ -676,12 +654,12 @@ mod tests {
         let (mut tree, mut links) = (ConnectionTree::new(), Links::default());
         let now = inventory(vec![item("qemu/1", "a", &[])]);
         let bad = apply(&mut tree, &mut links, &now, &pick(&[("qemu/1", "10.0.0")]));
-        assert_eq!(bad, Err(ProxmoxError::BadAddress));
+        assert_eq!(bad, Err(VirtualError::BadAddress));
         let mut nowhere = pick(&[("qemu/1", "10.0.0.1")]);
         nowhere.target = Target::Folder(NodeId::new());
         assert_eq!(
             apply(&mut tree, &mut links, &now, &nowhere),
-            Err(ProxmoxError::NoFolder)
+            Err(VirtualError::NoFolder)
         );
         assert!(tree.is_empty() && links == Links::default());
     }

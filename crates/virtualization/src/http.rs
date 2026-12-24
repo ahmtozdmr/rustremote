@@ -1,32 +1,33 @@
-//! HTTPS client for the Proxmox VE API.
+//! HTTPS with a certificate check that also knows certificates the user has
+//! accepted, shared by all systems.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, COOKIE};
+use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
-use rustremote_core::device_passwords::{is_api_token, Address};
+use rustremote_core::device_passwords::Address;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::error::{ProxmoxError, Result};
+use crate::error::{Result, VirtualError};
 
-/// Port of the web interface and API.
-pub const DEFAULT_PORT: u16 = 8006;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
-/// A guest agent that hangs answers after a few seconds.
+/// Limit of a request; a guest agent that hangs answers after a few seconds.
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// Limit of a request for a whole list.
+pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Longest accepted answer; thousands of guests fit.
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// Host and port of a typed address: `192.0.2.5`, `pve1:8006` or a URL.
-pub fn split_address(text: &str) -> Result<(String, u16)> {
+pub fn split_address(text: &str, default_port: u16) -> Result<(String, u16)> {
     let text = text.trim();
-    let host = match Address::parse(text).ok_or(ProxmoxError::BadAddress)? {
+    let host = match Address::parse(text).ok_or(VirtualError::BadAddress)? {
         Address::Ip(ip) => ip.to_string(),
         Address::Name(name) => name,
     };
@@ -39,8 +40,8 @@ pub fn split_address(text: &str) -> Result<(String, u16)> {
             .parse()
             .ok()
             .filter(|port| *port > 0)
-            .ok_or(ProxmoxError::BadAddress)?,
-        _ => DEFAULT_PORT,
+            .ok_or(VirtualError::BadAddress)?,
+        _ => default_port,
     };
     Ok((host, port))
 }
@@ -58,20 +59,11 @@ pub struct Server {
 
 /// How to log in. Has no `Debug` on purpose.
 pub struct Login {
-    /// `user@realm!token` of an API token, or `user@realm` (`user` = PAM).
+    /// User as the system expects it. Proxmox VE also takes the id of an API
+    /// token, `user@realm!token`.
     pub username: String,
     /// Secret of the token, or the password.
     pub secret: Zeroizing<String>,
-}
-
-/// A client that is logged in.
-#[derive(Clone)]
-pub struct Client {
-    http: reqwest::Client,
-    base: String,
-    /// Address it was asked to connect to.
-    pub(crate) host: String,
-    pub(crate) port: u16,
 }
 
 /// Accepts what the operating system trusts, and the one pinned certificate.
@@ -142,7 +134,7 @@ impl ServerCertVerifier for Verifier {
 }
 
 /// Every byte but letters, digits and `-._~` as `%XX`.
-fn encode(text: &str) -> Zeroizing<String> {
+pub(crate) fn encode(text: &str) -> Zeroizing<String> {
     let mut out = Zeroizing::new(String::with_capacity(text.len() * 3));
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -154,8 +146,8 @@ fn encode(text: &str) -> Zeroizing<String> {
     out
 }
 
-fn secret_header(text: &str) -> Result<HeaderValue> {
-    let mut value = HeaderValue::from_str(text).map_err(|_| ProxmoxError::LoginRefused)?;
+pub(crate) fn secret_header(text: &str) -> Result<HeaderValue> {
+    let mut value = HeaderValue::from_str(text).map_err(|_| VirtualError::LoginRefused)?;
     value.set_sensitive(true);
     Ok(value)
 }
@@ -175,11 +167,45 @@ fn reason(err: &reqwest::Error) -> String {
     source.to_string()
 }
 
-impl Client {
-    /// Connect and log in. The certificate is checked before anything is sent.
-    pub async fn connect(server: &Server, login: &Login) -> Result<Self> {
+/// A connection to one server. Clones share it.
+#[derive(Clone)]
+pub(crate) struct Http {
+    tls: ClientConfig,
+    refused: Arc<Mutex<Option<String>>>,
+    client: reqwest::Client,
+    /// `https://host:port`
+    root: String,
+    /// Address it was asked to connect to.
+    pub host: String,
+    pub port: u16,
+}
+
+/// An answer that arrived, whatever its status.
+pub(crate) struct Answer {
+    pub status: u16,
+    /// First part of the first cookie, `name=value`.
+    pub cookie: Option<HeaderValue>,
+    pub body: Zeroizing<Vec<u8>>,
+}
+
+fn client(tls: &ClientConfig, headers: HeaderMap) -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls.clone())
+        .default_headers(headers)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(TIMEOUT)
+        .https_only(true)
+        // Like SSH: straight to the server, and nowhere else.
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| VirtualError::Unreachable(reason(&e)))
+}
+
+impl Http {
+    pub fn new(server: &Server) -> Result<Self> {
         let refused = Arc::new(Mutex::new(None));
-        let failed = |err: String| ProxmoxError::Unreachable(err);
+        let failed = |err: String| VirtualError::Unreachable(err);
         let system =
             rustls_platform_verifier::Verifier::new(crypto()).map_err(|e| failed(e.to_string()))?;
         let tls = ClientConfig::builder_with_provider(crypto())
@@ -192,105 +218,86 @@ impl Client {
                 refused: Arc::clone(&refused),
             }))
             .with_no_client_auth();
-        let build = |headers: HeaderMap| {
-            reqwest::Client::builder()
-                .tls_backend_preconfigured(tls.clone())
-                .default_headers(headers)
-                .connect_timeout(CONNECT_TIMEOUT)
-                .timeout(TIMEOUT)
-                .https_only(true)
-                // Like SSH: straight to the server, and nowhere else.
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|e| ProxmoxError::Unreachable(reason(&e)))
-        };
         let host = match server.host.contains(':') {
             true => format!("[{}]", server.host),
             false => server.host.clone(),
         };
-        let mut client = Self {
-            http: build(HeaderMap::new())?,
-            base: format!("https://{host}:{}/api2/json", server.port),
+        Ok(Self {
+            client: client(&tls, HeaderMap::new())?,
+            tls,
+            refused,
+            root: format!("https://{host}:{}", server.port),
             host: server.host.clone(),
             port: server.port,
-        };
-        let untrusted = |err: ProxmoxError| {
-            let seen = refused
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone();
-            match (err, seen) {
-                (ProxmoxError::Unreachable(_), Some(fingerprint)) => {
-                    ProxmoxError::UntrustedCertificate { fingerprint }
-                }
-                (err, _) => err,
+        })
+    }
+
+    /// Send these headers with every request, such as those of a login.
+    pub fn set_headers(&mut self, headers: HeaderMap) -> Result<()> {
+        self.client = client(&self.tls, headers)?;
+        Ok(())
+    }
+
+    /// The address asked, for finding the guest addresses close to it.
+    pub fn ip(&self) -> Option<std::net::IpAddr> {
+        self.host.parse().ok()
+    }
+
+    /// `path` starts with `/`.
+    pub fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client.get(format!("{}{path}", self.root))
+    }
+
+    pub fn post(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client.post(format!("{}{path}", self.root))
+    }
+
+    fn lost(&self, err: &reqwest::Error) -> VirtualError {
+        let seen = self
+            .refused
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        match seen {
+            Some(fingerprint) => VirtualError::UntrustedCertificate { fingerprint },
+            None => VirtualError::Unreachable(reason(err)),
+        }
+    }
+
+    /// The certificate is checked before anything is sent.
+    pub async fn send(&self, request: reqwest::RequestBuilder) -> Result<Answer> {
+        let mut answer = request.send().await.map_err(|e| self.lost(&e))?;
+        let status = answer.status().as_u16();
+        let cookie = answer.headers().get(SET_COOKIE).and_then(|value| {
+            let pair = value.as_bytes().split(|byte| *byte == b';').next()?;
+            let mut pair = HeaderValue::from_bytes(pair).ok()?;
+            pair.set_sensitive(true);
+            Some(pair)
+        });
+        let mut body = Zeroizing::new(Vec::new());
+        while let Some(chunk) = answer.chunk().await.map_err(|e| self.lost(&e))? {
+            body.extend_from_slice(&chunk);
+            if body.len() > MAX_BODY_BYTES {
+                return Err(VirtualError::WrongServer(status));
             }
-        };
-        let username = login.username.trim();
-        let mut headers = HeaderMap::new();
-        if is_api_token(username) {
-            let value = Zeroizing::new(format!("PVEAPIToken={username}={}", login.secret.trim()));
-            headers.insert(AUTHORIZATION, secret_header(&value)?);
-        } else {
-            let ticket = client.ticket(username, &login.secret).await;
-            let cookie = encode(&ticket.map_err(&untrusted)?);
-            let value = Zeroizing::new(format!("PVEAuthCookie={}", cookie.as_str()));
-            headers.insert(COOKIE, secret_header(&value)?);
         }
-        client.http = build(headers)?;
-        client.get("/version").await.map_err(&untrusted)?;
-        Ok(client)
+        Ok(Answer {
+            status,
+            cookie,
+            body,
+        })
     }
 
-    async fn ticket(&self, username: &str, password: &str) -> Result<Zeroizing<String>> {
-        let realm = if username.contains('@') { "" } else { "@pam" };
-        let body = Zeroizing::new(format!(
-            "username={}&password={}",
-            encode(&format!("{username}{realm}")).as_str(),
-            encode(password).as_str()
-        ));
-        let request = self
-            .http
-            .post(format!("{}/access/ticket", self.base))
-            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(body.as_bytes().to_vec());
-        let data = answer(request).await?;
-        let ticket = data["ticket"].as_str().ok_or(ProxmoxError::LoginRefused)?;
-        if ticket.starts_with("PVE:!tfa!") || !data["NeedTFA"].is_null() {
-            return Err(ProxmoxError::SecondFactor);
+    /// A JSON answer; every status but 200 is an error.
+    pub async fn json(&self, request: reqwest::RequestBuilder) -> Result<Value> {
+        let answer = self.send(request).await?;
+        match answer.status {
+            200 => {}
+            401 => return Err(VirtualError::LoginRefused),
+            403 => return Err(VirtualError::Denied),
+            status => return Err(VirtualError::WrongServer(status)),
         }
-        Ok(Zeroizing::new(ticket.to_owned()))
-    }
-
-    /// The `data` of a `GET` request; `path` starts with `/`.
-    pub(crate) async fn get(&self, path: &str) -> Result<Value> {
-        answer(self.http.get(format!("{}{path}", self.base))).await
-    }
-}
-
-async fn answer(request: reqwest::RequestBuilder) -> Result<Value> {
-    let lost = |err: reqwest::Error| ProxmoxError::Unreachable(reason(&err));
-    let mut answer = request.send().await.map_err(lost)?;
-    let status = answer.status().as_u16();
-    match status {
-        200 => {}
-        401 => return Err(ProxmoxError::LoginRefused),
-        403 => return Err(ProxmoxError::Denied),
-        _ => return Err(ProxmoxError::NotProxmox(status)),
-    }
-    let mut body = Zeroizing::new(Vec::new());
-    while let Some(chunk) = answer.chunk().await.map_err(lost)? {
-        body.extend_from_slice(&chunk);
-        if body.len() > MAX_BODY_BYTES {
-            return Err(ProxmoxError::NotProxmox(status));
-        }
-    }
-    let mut json: Value =
-        serde_json::from_slice(&body).map_err(|_| ProxmoxError::NotProxmox(status))?;
-    match json.get_mut("data") {
-        Some(data) => Ok(data.take()),
-        None => Err(ProxmoxError::NotProxmox(status)),
+        serde_json::from_slice(&answer.body).map_err(|_| VirtualError::WrongServer(200))
     }
 }
 
@@ -300,7 +307,7 @@ mod tests {
 
     #[test]
     fn typed_addresses() {
-        let ok = |text: &str| split_address(text).unwrap();
+        let ok = |text: &str| split_address(text, 8006).unwrap();
         assert_eq!(ok(" 192.0.2.5 "), ("192.0.2.5".into(), 8006));
         assert_eq!(
             ok("https://PVE1.example/#v1"),
@@ -310,7 +317,11 @@ mod tests {
         assert_eq!(ok("2001:db8::5"), ("2001:db8::5".into(), 8006));
         assert_eq!(ok("[2001:db8::5]:8443"), ("2001:db8::5".into(), 8443));
         for bad in ["", "a b", "pve1:0", "pve1:99999"] {
-            assert_eq!(split_address(bad), Err(ProxmoxError::BadAddress), "{bad}");
+            assert_eq!(
+                split_address(bad, 8006),
+                Err(VirtualError::BadAddress),
+                "{bad}"
+            );
         }
     }
 

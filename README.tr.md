@@ -172,7 +172,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 
 - mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme. Her şey ya da alt klasörleriyle tek bir klasör, sağ tık menüsünden de, dışa aktarılabilir.
-- Proxmox'tan içe aktarma: cluster'daki sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Salt okunur bir API anahtarı (`PVEAuditor` rolü) yeterlidir. Sanal makinelerin adresleri QEMU misafir ajanından gelir.
+- Proxmox VE, VMware (vCenter veya tek bir ESXi sunucusu) ve Nutanix'ten (Prism Central veya Prism Element) içe aktarma: sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Yalnızca okuma yetkisi olan bir giriş yeterlidir (`PVEAuditor`, `Read-only`, `Viewer`). Sanal makinelerin adresleri QEMU misafir ajanından, VMware Tools'tan ve Prism'den gelir.
 - Beş görünüm (Klasik, Sade, Neon, Kabin, Neon Kabin): Ayarlar > Tema ve görünüm. Klasik dışındakilerde son bağlandığınız hostları ve bütün hostların durumunu gösteren bir başlangıç sayfası var.
 - Her görünüm için birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
@@ -205,7 +205,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 | **VNC** | Sunucunun kendi girişi. | Oturumun kendisi çoğunlukla şifreli değildir. Güvendiğiniz ağda veya VPN üzerinden kullanın. |
 | **Web** | Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır, sayfalar uygulamaya komut veremez. | Self-signed sertifika kabulü bağlantı başına sizin seçiminizdir. Otomatik giriş yalnızca bağlantının kendi adresindeki sayfaları doldurur. Gömülü sekmelerde SmartScreen kapalıdır. |
 | **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır. |
-| **Proxmox içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. | İlk seferde parmak izini karşılaştırın. Şifre yerine salt okunur bir API anahtarı kullanın. |
+| **Proxmox, VMware, Nutanix'ten içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. | İlk seferde parmak izini karşılaştırın. Yalnızca okuma yetkisi olan bir giriş kullanın; Proxmox'ta şifre yerine API anahtarını seçin. |
 
 `mstsc.exe` modunda giriş bilgisi Windows'un `cmdkey` aracıyla, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra silinir. Şifre bir an için bu aracın komut satırında yer alır.
 
@@ -349,7 +349,7 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `crates/proto-serial` | Seri portlar |
 | `crates/proto-rdp` | Gömülü RDP, Windows RDP bileşeni (`mstscax`) ve `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
-| `crates/proxmox` | Proxmox VE envanterini okuma ve ağaçla karşılaştırma |
+| `crates/virtualization` | Proxmox VE, VMware ve Nutanix envanterini okuma ve ağaçla karşılaştırma |
 | `crates/team` | Ortak ekip listelerinin biçimi: imza, şifreleme, yöneticiler |
 | `src-tauri` | Tauri kabuğu ve IPC komutları |
 | `ui` | React ve TypeScript arayüzü |
