@@ -13,6 +13,7 @@ import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
 import FontPicker from "./FontPicker";
 import HelloSection from "./HelloSection";
+import LogLimits from "./LogLimits";
 import BackupSection from "./BackupSection";
 import DefaultLoginUpdate from "./DefaultLoginUpdate";
 import DevicePasswords from "./DevicePasswords";
@@ -549,6 +550,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     onChange={(v) => patch("logging", { timestamps: v })}
                   />
                 </Row>
+                <LogLimits settings={draft} onChange={(limits) => patch("logging", limits)} />
               </>
             )}
             {section === "sftp" && (

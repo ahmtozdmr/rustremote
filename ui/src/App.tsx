@@ -7,7 +7,7 @@ import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import SessionLogs from "./components/SessionLogs";
-import { logHost, logName } from "./sessionLogs";
+import type { LogOwner } from "./sessionLogs";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import ConfigBackup, { type ConfigBackupStart } from "./components/ConfigBackup";
 import DeviceCheck from "./components/DeviceCheck";
@@ -364,7 +364,7 @@ export default function App() {
   const [firewallQuery, setFirewallQuery] = useState<FirewallQueryStart | null>(null);
   const [packetCapture, setPacketCapture] = useState<{ id: string | null } | null>(null);
   /** Window with the session logs; `host: null` = of every host. */
-  const [sessionLogs, setSessionLogs] = useState<{ host: string | null } | null>(null);
+  const [sessionLogs, setSessionLogs] = useState<{ owner: LogOwner | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -2120,7 +2120,7 @@ export default function App() {
       { label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(title, host, port, protocol, node?.id ?? null) },
       entry("Tracert", () => api.toolTracert(target)),
       ...whereItems(host, node?.id ?? null),
-      ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(protocol, host, node?.name)] : []),
+      ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(host, node?.name)] : []),
       ...(page && !page.likely ? [page.item] : []),
       "separator",
       ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
@@ -2128,10 +2128,10 @@ export default function App() {
     ]);
   }
 
-  const logsItem = (protocol: Protocol, host: string | null | undefined, name: string | undefined): MenuItem => ({
+  const logsItem = (host: string | null | undefined, name: string | undefined): MenuItem => ({
     label: t("logs.menu"),
     disabled: !host,
-    run: () => host && setSessionLogs({ host: protocol === "sftp" ? logHost(host) : logName(protocol, host, name) }),
+    run: () => host && setSessionLogs({ owner: { host, name } }),
   });
 
   /** "Where is it plugged in?", as long as there are switches to ask. `near`: only the devices of its place are asked. */
@@ -2330,7 +2330,7 @@ export default function App() {
       // The page of a host has an address of its own, for the port test only.
       if (page) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, null, tab.protocol, node?.id ?? null) });
       else items.push(toolItem({ target: tab.target, title: tab.title, host, port: port ?? null, protocol: tab.protocol, node }));
-    } else if (tab.protocol === "serial") items.push(logsItem(tab.protocol, host, node?.name));
+    } else if (tab.protocol === "serial") items.push(logsItem(host, node?.name));
     if (node) items.push(colorItem(node));
     items.push(
       "separator",
@@ -2548,7 +2548,7 @@ export default function App() {
     const page = pageItem(node);
     if (page?.likely) items.push(page.item);
     if (onNetwork(protocol)) items.push(toolItem({ target: { kind: "node", id: node.id }, title: node.name, host, port: node.port, protocol, node }));
-    else if (protocol === "serial") items.push(logsItem(protocol, host, node.name));
+    else if (protocol === "serial") items.push(logsItem(host, node.name));
     items.push("separator");
     // The domain list may have one for an RDP host.
     const mayHavePassword = node.hasCredential || protocol === "rdp" || !!node.team;
@@ -2758,7 +2758,7 @@ export default function App() {
       ["where", t("where.title"), () => setNetWhere({})],
       ["firewall-query", t("fw.title"), () => setFirewallQuery({ id: chosenFirewall })],
       ["packet-capture", t("cap.title"), () => setPacketCapture({ id: chosenFirewall })],
-      ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
+      ["logs", t("logs.title"), () => setSessionLogs({ owner: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
       ["import", t("palette.import"), () => openImport(null)],
@@ -2793,7 +2793,7 @@ export default function App() {
           "separator",
           ...(hasNetwork ? [submenu(t("net.menu"), networkItems([]))] : []),
           submenu(t("menu.tools"), [
-            { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
+            { label: t("logs.menu"), run: () => setSessionLogs({ owner: null }) },
             { label: t("tools.menu"), run: () => setToolsOpen(true) },
           ]),
           { label: t("team.menu"), run: () => setTeamOpen({ start: null }) },
@@ -2870,7 +2870,7 @@ export default function App() {
             { id: "servers", icon: "servers", open: sidebarOpen && sidebarView === "servers", run: () => showSidebar("servers") },
             { id: "tools", icon: "bolt", open: sidebarOpen && sidebarView === "tools", run: () => showSidebar("tools") },
             { id: "commands", icon: "commands", open: commandsOpen && !!activeTerminal, disabled: !activeTerminal, run: () => setCommandsOpen((o) => !o) },
-            { id: "logs", icon: "log", run: () => setSessionLogs({ host: null }) },
+            { id: "logs", icon: "log", run: () => setSessionLogs({ owner: null }) },
             { id: "team", icon: "team", run: () => setTeamOpen({ start: null }) },
           ]}
           actions={[
@@ -3381,7 +3381,7 @@ export default function App() {
         onReadRun={(purpose) => setDeviceRead({ show: purpose === "inventory" ? "inventory" : "check", ids: [], results: true })}
         onNetRun={() => setNetWhere({})}
         onNetTool={(kind) => setNetTool({ kind })}
-        logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
+        logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ owner: { host: statusTab.host, name: active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined } }) } : null}
         team={teamSummary(team?.lists ?? [])}
         onTeam={() => setTeamOpen({ start: null })}
         split={active && isTerminal(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
@@ -3452,7 +3452,7 @@ export default function App() {
       {deviceRead?.show === "inventory" && <Inventory ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
       {packetCapture && tree && <PacketCapture start={packetCapture} tree={tree} onClose={() => setPacketCapture(null)} />}
-      {sessionLogs && <SessionLogs host={sessionLogs.host} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
+      {sessionLogs && <SessionLogs owner={sessionLogs.owner} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}

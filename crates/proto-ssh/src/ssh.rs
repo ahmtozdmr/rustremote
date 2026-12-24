@@ -1,6 +1,7 @@
 //! Async SSH2 session manager (`russh`) supporting PTY shells and multiplexed SFTP.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use russh::{
     cipher, kex, mac, AlgorithmKind, Channel, ChannelId, ChannelMsg, Disconnect, MethodKind,
     Preferred,
 };
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
@@ -378,6 +380,7 @@ impl Fallback {
 /// An authenticated SSH2 session that multiplexes terminal and SFTP channels.
 pub struct SshSession {
     handle: Arc<Handle<ClientHandler>>,
+    peer: Option<IpAddr>,
     weak_algorithms: Vec<String>,
     server_id: Arc<OnceLock<String>>,
     key_exchange: Arc<OnceLock<KeyExchange>>,
@@ -419,6 +422,7 @@ impl SshSession {
         let server_id = Arc::new(OnceLock::new());
         let key_exchange = Arc::new(OnceLock::new());
         let mut fallback = Fallback::default();
+        let mut peer = None;
         let mut handle = loop {
             let handler = ClientHandler {
                 policy: config.host_key_policy.clone(),
@@ -429,7 +433,13 @@ impl SshSession {
             let client_config = Arc::new(fallback.client_config(config.keepalive_interval)?);
             let connected = tokio::time::timeout(
                 config.connect_timeout,
-                client::connect(client_config, (config.host.as_str(), config.port), handler),
+                // As `client::connect`, which does not tell the address.
+                async {
+                    let host = (config.host.as_str(), config.port);
+                    let socket = TcpStream::connect(host).await.map_err(russh::Error::IO)?;
+                    peer = socket.peer_addr().ok().map(|addr| addr.ip().to_canonical());
+                    client::connect_stream(client_config, socket, handler).await
+                },
             )
             .await
             .map_err(|_| ProtoSshError::Timeout)?;
@@ -536,6 +546,7 @@ impl SshSession {
         }
         Ok(Self {
             handle: Arc::new(handle),
+            peer,
             weak_algorithms: fallback.weak,
             server_id,
             key_exchange,
@@ -546,6 +557,11 @@ impl SshSession {
     /// once a channel is open, at the latest with its first output.
     pub fn server_id(&self) -> Option<&str> {
         self.server_id.get().map(String::as_str)
+    }
+
+    /// The address this session is connected to, which the host name stands for.
+    pub fn peer(&self) -> Option<IpAddr> {
+        self.peer
     }
 
     /// How the encryption keys of this session were agreed on.
@@ -878,6 +894,14 @@ mod tests {
             keepalive_interval: None,
         })
         .await
+    }
+
+    #[tokio::test]
+    async fn the_address_behind_the_host_is_known() {
+        let session = connect_to(Sftp::Works, Preferred::DEFAULT)
+            .await
+            .expect("connect");
+        assert_eq!(session.peer(), Some([127, 0, 0, 1].into()));
     }
 
     #[tokio::test]

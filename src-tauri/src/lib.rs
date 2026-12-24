@@ -11,6 +11,7 @@
 mod activity;
 mod app_log;
 mod auto_backup;
+mod auto_logs;
 mod backup_file;
 mod clipboard_files;
 mod commands;
@@ -21,6 +22,7 @@ mod folder_export;
 mod hello;
 mod launch;
 mod link;
+mod log_name;
 mod log_search;
 mod login;
 mod password_prompt;
@@ -336,6 +338,7 @@ pub fn run() {
             commands::session_logs::session_log_search_stop,
             commands::session_logs::session_log_read,
             commands::session_logs::session_log_open_folder,
+            commands::session_logs::session_log_usage,
             commands::settings::update_settings,
             commands::settings::last_session_get,
             commands::settings::last_session_set,

@@ -1,12 +1,15 @@
 //! The window with the session logs: list, search, read. Only while unlocked.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use rustremote_core::app_settings::{AppSettings, LoggingSettings};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+use crate::auto_logs::{self, Usage};
 use crate::error::{AppError, AppResult};
+use crate::log_name;
 use crate::log_search::{self, Limits, LogFile, LogPage, SearchResult};
 use crate::state::{with_vault, AppState};
 
@@ -24,14 +27,18 @@ pub struct LogList {
     files: Vec<LogFile>,
 }
 
-async fn folder(app: &AppHandle, state: &AppState) -> AppResult<PathBuf> {
-    let logging = with_vault(state.vault_slot(), |vault| {
+async fn settings(state: &AppState) -> AppResult<LoggingSettings> {
+    with_vault(state.vault_slot(), |vault| {
         if !vault.is_unlocked() {
             return Err(rustremote_storage::StorageError::Locked.into());
         }
         Ok(vault.load_app_settings()?.logging)
     })
-    .await?;
+    .await
+}
+
+async fn folder(app: &AppHandle, state: &AppState) -> AppResult<PathBuf> {
+    let logging = settings(state).await?;
     super::terminal::log_folder(app, &logging).map_err(io_error)
 }
 
@@ -43,8 +50,13 @@ fn io_error(err: io::Error) -> AppError {
 #[tauri::command]
 pub async fn session_log_list(app: AppHandle, state: State<'_, AppState>) -> AppResult<LogList> {
     let dir = folder(&app, &state).await?;
+    let index = super::terminal::auto_index(&app).map_err(io_error)?;
     tokio::task::spawn_blocking(move || {
-        let files = log_search::list(&dir).map_err(io_error)?;
+        let mut files = log_search::list(&dir).map_err(io_error)?;
+        let auto = index.ids().map_err(io_error)?;
+        for file in &mut files {
+            file.auto = auto.contains(&file.name);
+        }
         Ok(LogList {
             dir: dir.display().to_string(),
             files,
@@ -100,10 +112,39 @@ pub async fn session_log_read(
     .await?
 }
 
-/// Show the folder of the session logs in the file manager.
+/// Show the folder with the log `name` in the file manager, or that of all logs.
 #[tauri::command]
-pub async fn session_log_open_folder(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+pub async fn session_log_open_folder(
+    name: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
     let dir = folder(&app, &state).await?;
+    let of_log = name
+        .and_then(|name| log_name::path(&dir, &name))
+        .and_then(|path| path.parent().map(Path::to_owned))
+        .filter(|dir| dir.is_dir());
+    if let Some(dir) = of_log {
+        return crate::shell::open(dir);
+    }
     std::fs::create_dir_all(&dir).map_err(io_error)?;
     crate::shell::open(dir)
+}
+
+/// The automatic logs there are, and how many of them would be deleted with
+/// `settings`, which need not be saved yet.
+#[tauri::command]
+pub async fn session_log_usage(
+    settings: AppSettings,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Usage> {
+    self::settings(&state).await?;
+    let logging = settings.normalized().logging;
+    let dir = super::terminal::log_folder(&app, &logging).map_err(io_error)?;
+    let index = super::terminal::auto_index(&app).map_err(io_error)?;
+    tokio::task::spawn_blocking(move || {
+        auto_logs::usage(&dir, &index, (&logging).into()).map_err(io_error)
+    })
+    .await?
 }

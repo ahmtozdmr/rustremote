@@ -156,6 +156,8 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
 - SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesinin sağ tık menüsü oturum sürerken yalnızca o sekme için açıp kapatır, kayıt açıkken sekmede bir simge görünür. İsterseniz her satırın başına tarih ve saat yazılır.
+- Her cihazın kayıtları, adını cihazdan ve adresinden alan kendi klasöründedir. Kayıt dosyasının başında cihazın adı, IP adresi, port, kullanıcı ve başlangıç zamanı yazar.
+- Kendiliğinden başlayan kayıtların sınırı: boyutu veya satır sayısı dolan dosya yenisinde sürer (10 MB veya 100.000 satır); toplam boyut (1000 MB) veya seçeceğiniz süre aşılınca en eskileri silinir. Elle başlattığınız kayıtların sınırı yoktur ve hiç silinmezler.
 - Oturum kayıtları uygulama içinde: bağlantılarınızın adlarıyla hosta göre listelenir, hepsinde veya birinde arama yapılır; bir sonuca tıklayınca kayıt o satırda açılır. Ana menüdeki Araçlar'dan, SSH hostunun sağ tık menüsünden veya alt çubuktaki simgeden açılır.
 
 </details>

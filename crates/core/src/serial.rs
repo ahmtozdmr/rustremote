@@ -1,5 +1,7 @@
 //! Serial (COM) ports: the console cable of a switch or another device.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// Fastest speed that is accepted, in bits per second.
@@ -59,6 +61,24 @@ impl Default for SerialLine {
             stop_bits: 1,
             flow: SerialFlow::None,
         }
+    }
+}
+
+/// `9600 8N1`, as consoles are described in manuals; like `lineText` in `ui/src/serial.ts`.
+impl fmt::Display for SerialLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let parity = match self.parity {
+            SerialParity::None => 'N',
+            SerialParity::Odd => 'O',
+            SerialParity::Even => 'E',
+        };
+        let flow = match self.flow {
+            SerialFlow::None => "",
+            SerialFlow::Software => " XON/XOFF",
+            SerialFlow::Hardware => " RTS/CTS",
+        };
+        let (baud, data, stop) = (self.baud, self.data_bits, self.stop_bits);
+        write!(f, "{baud} {data}{parity}{stop}{flow}")
     }
 }
 
@@ -151,5 +171,27 @@ mod tests {
         ] {
             assert!(!bad.is_valid());
         }
+    }
+
+    #[test]
+    fn a_line_is_written_as_in_manuals() {
+        let text = |parity, stop_bits, flow| {
+            SerialLine {
+                parity,
+                stop_bits,
+                flow,
+                ..SerialLine::default()
+            }
+            .to_string()
+        };
+        assert_eq!(text(SerialParity::None, 1, SerialFlow::None), "9600 8N1");
+        assert_eq!(
+            text(SerialParity::Even, 2, SerialFlow::Software),
+            "9600 8E2 XON/XOFF"
+        );
+        assert_eq!(
+            text(SerialParity::Odd, 1, SerialFlow::Hardware),
+            "9600 8O1 RTS/CTS"
+        );
     }
 }
