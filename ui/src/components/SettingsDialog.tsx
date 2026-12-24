@@ -51,6 +51,8 @@ interface Props {
   teamAdmin: boolean;
   /** Look and theme picked but not saved yet; null = back to the stored ones. */
   onPreview: (picked: Pick<AppSettings["general"], "look" | "theme"> | null) => void;
+  /** Show the daily backup of device configurations. */
+  onDaily: () => void;
   onClose: () => void;
 }
 
@@ -109,7 +111,7 @@ function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
   return field === "inherit" ? fallback : field.value;
 }
 
-export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, start = "general", teamAdmin, onPreview, onClose }: Props) {
+export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, start = "general", teamAdmin, onPreview, onDaily, onClose }: Props) {
   useLang();
   const lookInUse = useLook();
   const [section, setSection] = useState<Section>(start);
@@ -737,7 +739,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
               </>
             )}
             {section === "backup" && (
-              <BackupSection teamAdmin={teamAdmin} store={info?.store ?? false} value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} />
+              <BackupSection teamAdmin={teamAdmin} store={info?.store ?? false} value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} onDaily={onDaily} unsaved={JSON.stringify(draft) !== JSON.stringify(settings)} />
             )}
             {section === "about" && <AboutPanel info={info} onUpdate={onUpdate} />}
             {section === "help" && <HelpPanel info={info} />}

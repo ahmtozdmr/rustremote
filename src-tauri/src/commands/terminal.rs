@@ -203,6 +203,36 @@ pub(super) async fn connect_unattended(
     connect_ssh(config, None, state).await
 }
 
+/// Connect while nobody is there: a host whose key is not known yet is refused
+/// like one whose key has changed, before a login is sent.
+pub(super) async fn connect_known(
+    config: SshConnectConfig,
+    state: &AppState,
+) -> AppResult<SshSession> {
+    let (host, port) = (config.host.clone(), config.port);
+    match SshSession::connect(config).await {
+        Err(ProtoSshError::HostKeyRejected { fingerprint, .. }) => {
+            with_vault(state.vault_slot(), move |vault| {
+                Err(if vault.known_host(&host, port)?.is_some() {
+                    AppError::HostKeyChanged {
+                        host,
+                        port,
+                        fingerprint,
+                    }
+                } else {
+                    AppError::HostKeyUnknown {
+                        host,
+                        port,
+                        fingerprint,
+                    }
+                })
+            })
+            .await
+        }
+        other => Ok(other?),
+    }
+}
+
 /// [`connect_ssh`], passing what the server asks during the login on to the tab.
 async fn connect_and_ask(
     config: SshConnectConfig,

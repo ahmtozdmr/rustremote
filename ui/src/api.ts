@@ -401,6 +401,31 @@ export interface DeviceReport {
   ms: number;
 }
 
+/** What came of a device in the daily backup. */
+export interface DailyTried {
+  /** When it was read, in Unix seconds. */
+  readAt: number | null;
+  /** When it could not be read; null if it was read since then. */
+  failedAt: number | null;
+  problem: "login" | "held" | "key_unknown" | "key_changed" | "unreachable" | "cut_off" | "no_config" | "other" | null;
+  /** The device was not reached: it is tried again on the same day. */
+  again: boolean;
+}
+
+/** The daily backup of device configurations: its settings and what it did. */
+export interface DailyBackup {
+  enabled: boolean;
+  /** Folders and hosts switched on or off, see `isChosen`. */
+  marks: Record<string, boolean>;
+  tried: Record<string, DailyTried>;
+  /** Devices with a change nobody has looked at yet. */
+  unseen: string[];
+  /** There is a new problem somebody has to do something about. */
+  unseenProblem: boolean;
+  /** Stopped by hand: it rests for that day. */
+  stoppedAt: number | null;
+}
+
 export type ConfigBackupEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: DeviceReport };
 
 /** Device families whose tables can be read. */
@@ -1383,6 +1408,16 @@ export const api = {
     channel.onmessage = onEvent;
     return invoke<void>("config_backup_start", { devices, parallel, onEvent: channel });
   },
+  configDailyGet: () => invoke<DailyBackup>("config_daily_get"),
+  configDailySet: (enabled: boolean, marks: Readonly<Record<string, boolean>>) => invoke<DailyBackup>("config_daily_set", { enabled, marks }),
+  configDailySeen: () => invoke<DailyBackup>("config_daily_seen"),
+  /** Read and store configurations as part of the daily backup. `byHand`: somebody is there, so the key of a new host may be trusted. */
+  configDailyStart: (devices: { id: string; kind: ConfigKind }[], parallel: number, byHand: boolean, onEvent: (event: ConfigBackupEvent) => void) => {
+    const channel = new Channel<ConfigBackupEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("config_daily_start", { devices, parallel, byHand, onEvent: channel });
+  },
+  configDailyStop: () => invoke<void>("config_daily_stop"),
   /** The newest first. */
   configBackupList: () => invoke<ConfigVersion[]>("config_backup_list"),
   configBackupText: (id: string) => invoke<string>("config_backup_text", { id }),
@@ -1742,6 +1777,7 @@ const ERROR_TEXT: Record<string, string> = {
   file_changed: "error.file_changed",
   bulk_run_busy: "error.bulk_run_busy",
   host_changed: "error.host_changed",
+  login_held: "error.login_held",
   firewall_busy: "error.firewall_busy",
   firewall_source: "error.firewall_source",
   firewall_destination: "error.firewall_destination",

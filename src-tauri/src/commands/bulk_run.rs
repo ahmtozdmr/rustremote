@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use rustremote_core::Protocol;
 use rustremote_proto_ssh::{
-    Follow, ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig,
+    Follow, ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig, SshSession,
 };
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
@@ -161,7 +161,7 @@ pub struct HostResult {
 }
 
 impl HostResult {
-    fn without_output(state: &'static str, error: Option<AppError>) -> Self {
+    pub(super) fn without_output(state: &'static str, error: Option<AppError>) -> Self {
         Self {
             state,
             code: None,
@@ -246,16 +246,34 @@ pub(super) async fn run_one(
     host: &ConfirmedHost,
     tree: &Arc<FullTree>,
     limits: RunLimits,
-    mut stop: watch::Receiver<bool>,
+    stop: watch::Receiver<bool>,
     follow: Option<Follow>,
     state: &AppState,
 ) -> AppResult<HostResult> {
     let connect = async {
         let config = config_for(host, tree, state).await?;
-        tokio::time::timeout(LOGIN_TIMEOUT, connect_unattended(config, state))
-            .await
-            .map_err(|_| ProtoSshError::Timeout)?
+        in_time(connect_unattended(config, state)).await
     };
+    run_on(connect, host, limits, stop, follow).await
+}
+
+/// Give a login up that hangs.
+pub(super) async fn in_time(
+    connect: impl Future<Output = AppResult<SshSession>>,
+) -> AppResult<SshSession> {
+    tokio::time::timeout(LOGIN_TIMEOUT, connect)
+        .await
+        .map_err(|_| ProtoSshError::Timeout)?
+}
+
+/// Send the command of `host` over the session that `connect` gives.
+pub(super) async fn run_on(
+    connect: impl Future<Output = AppResult<SshSession>>,
+    host: &ConfirmedHost,
+    limits: RunLimits,
+    mut stop: watch::Receiver<bool>,
+    follow: Option<Follow>,
+) -> AppResult<HostResult> {
     let stopping = stop.clone();
     let session = tokio::select! {
         _ = stop.wait_for(|stop| *stop) => {
@@ -326,40 +344,70 @@ where
     let (_running, stop) = state.start_bulk_run().ok_or(AppError::BulkRunBusy)?;
     let tree = with_vault(state.vault_slot(), |vault| full_tree(vault)).await?;
     let tree = Arc::new(tree);
-    let places = parallel.clamp(1, PARALLEL_MAX).min(hosts.len());
-    let waiting = Arc::new(Mutex::new(VecDeque::from(hosts)));
+    let work = move |app: AppHandle, host: ConfirmedHost, stop: watch::Receiver<bool>| {
+        let (tree, started, finished) = (Arc::clone(&tree), started.clone(), finished.clone());
+        async move {
+            let state = app.state::<AppState>();
+            let result = if *stop.borrow() {
+                HostResult::without_output("skipped", None)
+            } else {
+                if !started(host.id.clone()) {
+                    // Nobody sees the results any more.
+                    state.stop_bulk_run();
+                }
+                timed(run_one(&host, &tree, limits, stop, None, &state)).await
+            };
+            finished(host, result).await;
+        }
+    };
+    each(hosts, parallel, app, &stop, work).await;
+    Ok(())
+}
+
+/// The result of one host with the time it took.
+pub(super) async fn timed(run: impl Future<Output = AppResult<HostResult>>) -> HostResult {
+    let start = Instant::now();
+    let mut result = run
+        .await
+        .unwrap_or_else(|err| HostResult::without_output("error", Some(err)));
+    result.ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    result
+}
+
+/// Do `work` for every item, `parallel` at a time.
+pub(super) async fn each<T, W, Fut>(
+    items: Vec<T>,
+    parallel: usize,
+    app: &AppHandle,
+    stop: &watch::Receiver<bool>,
+    work: W,
+) where
+    T: Send + 'static,
+    W: Fn(AppHandle, T, watch::Receiver<bool>) -> Fut + Clone + Send + 'static,
+    Fut: Future<Output = ()> + Send,
+{
+    let places = parallel.clamp(1, PARALLEL_MAX).min(items.len());
+    let waiting = Arc::new(Mutex::new(VecDeque::from(items)));
     let mut workers = tokio::task::JoinSet::new();
     for _ in 0..places {
-        let (app, tree, waiting) = (app.clone(), Arc::clone(&tree), Arc::clone(&waiting));
-        let (stop, started, finished) = (stop.clone(), started.clone(), finished.clone());
+        let (app, stop, work, waiting) = (
+            app.clone(),
+            stop.clone(),
+            work.clone(),
+            Arc::clone(&waiting),
+        );
         workers.spawn(async move {
-            let state = app.state::<AppState>();
             loop {
                 let next = waiting
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .pop_front();
-                let Some(host) = next else { break };
-                let result = if *stop.borrow() {
-                    HostResult::without_output("skipped", None)
-                } else {
-                    if !started(host.id.clone()) {
-                        // Nobody sees the results any more.
-                        state.stop_bulk_run();
-                    }
-                    let start = Instant::now();
-                    let mut result = run_one(&host, &tree, limits, stop.clone(), None, &state)
-                        .await
-                        .unwrap_or_else(|err| HostResult::without_output("error", Some(err)));
-                    result.ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-                    result
-                };
-                finished(host, result).await;
+                let Some(item) = next else { break };
+                work(app.clone(), item, stop.clone()).await;
             }
         });
     }
     while workers.join_next().await.is_some() {}
-    Ok(())
 }
 
 /// Run a command on the hosts the person has confirmed, `parallel` at a time.

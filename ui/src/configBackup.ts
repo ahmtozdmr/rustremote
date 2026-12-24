@@ -27,6 +27,17 @@ export function guessKinds(tree: Tree, hosts: TreeNode[]): Map<string, ConfigKin
   }));
 }
 
+/** The same with what is known better than from the names: what was set is right, then what worked the last time (`read`). */
+export function knownKinds(tree: Tree, hosts: TreeNode[], read: Readonly<Record<string, ConfigKind>>, fixed?: ReadonlyMap<string, ConfigKind>): Map<string, ConfigKind> {
+  const kinds = guessKinds(tree, hosts);
+  const all = deviceKinds(tree);
+  for (const host of hosts) {
+    const kind = fixed?.get(host.id) ?? (all.get(host.id)?.from === "set" ? null : read[host.id]);
+    if (kind) kinds.set(host.id, kind);
+  }
+  return kinds;
+}
+
 export interface DeviceHistory {
   nodeId: string;
   /** Today's name if the host is still in the tree. */

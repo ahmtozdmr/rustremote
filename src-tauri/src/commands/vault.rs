@@ -148,6 +148,7 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
     // First: nothing of a session stays on another monitor.
     super::tab_window::close_all(&app);
     state.stop_bulk_run();
+    state.stop_daily_run();
     state.stop_firewall_run();
     state.capture().take();
     state.close_all().await;
