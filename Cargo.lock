@@ -5194,6 +5194,7 @@ dependencies = [
  "pbkdf2 0.12.2",
  "roxmltree",
  "rustremote-core",
+ "serde",
  "sha1 0.10.7",
  "thiserror 2.0.21",
  "uuid",

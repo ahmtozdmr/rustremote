@@ -274,6 +274,7 @@ pub fn run() {
             commands::virtualization::virtual_fetch,
             commands::virtualization::virtual_apply,
             commands::import::import_mremoteng,
+            commands::import::import_mremoteng_preview,
             commands::import::import_csv_preview,
             commands::import::import_csv_file,
             commands::import::csv_template_save,

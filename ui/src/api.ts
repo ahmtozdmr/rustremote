@@ -4,6 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
 import type { Handover } from "./handover";
 import type { WindowTab } from "./tabWindows";
+import type { PortChoices, PortGroup } from "./importPorts";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
 import type { SharedLogin, TeamDetails, TeamFound, TeamHost, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin, TeamUsage } from "./team";
@@ -829,6 +830,8 @@ export interface ImportReport {
   connections: number;
   credentials: number;
   warnings: string[];
+  /** Hosts that came with a port only, and what they became. */
+  byPort: PortGroup[];
   /** What a restore did with the app settings. */
   settings: "not_asked" | "not_in_backup" | "restored" | "backups_off";
 }
@@ -840,11 +843,12 @@ export interface WebBounds {
   height: number;
 }
 
-export interface CsvPreview {
+export interface ImportPreview {
   folders: number;
   connections: number;
   credentials: number;
   warnings: string[];
+  byPort: PortGroup[];
 }
 
 export interface Tree {
@@ -1649,10 +1653,12 @@ export const api = {
   webEmbedVisible: (label: string, visible: boolean) => invoke<void>("web_embed_visible", { label, visible }),
   webEmbedReload: (label: string) => invoke<void>("web_embed_reload", { label }),
   webEmbedClose: (label: string) => invoke<void>("web_embed_close", { label }),
-  importMremoteng: (path: string, password: string | null, folderName: string) =>
-    invoke<{ tree: Tree; report: ImportReport }>("import_mremoteng", { path, password, folderName }),
-  importCsvPreview: (path: string) => invoke<CsvPreview>("import_csv_preview", { path }),
-  importCsvFile: (path: string) => invoke<{ tree: Tree; report: ImportReport }>("import_csv_file", { path }),
+  importMremotengPreview: (path: string, password: string | null) => invoke<ImportPreview>("import_mremoteng_preview", { path, password }),
+  /** `choices`: protocols of the hosts with a port only. */
+  importMremoteng: (path: string, password: string | null, folderName: string, choices: PortChoices) =>
+    invoke<{ tree: Tree; report: ImportReport }>("import_mremoteng", { path, password, folderName, choices }),
+  importCsvPreview: (path: string) => invoke<ImportPreview>("import_csv_preview", { path }),
+  importCsvFile: (path: string, choices: PortChoices) => invoke<{ tree: Tree; report: ImportReport }>("import_csv_file", { path, choices }),
   csvTemplateSave: (path: string) => invoke<void>("csv_template_save", { path }),
   /** `folder`: only this folder with its subfolders; null = everything. */
   exportCsvFile: (path: string, includePasswords: boolean, folder: string | null) =>

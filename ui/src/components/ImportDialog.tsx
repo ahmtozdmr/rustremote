@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type CsvPreview, type ImportReport, type Tree } from "../api";
+import { api, errorText, type ImportPreview, type ImportReport, type Tree } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { exportName } from "../fileName";
 import { t } from "../i18n";
+import type { PortChoices } from "../importPorts";
 import { folderChoices, hostsOf } from "../selection";
+import { PortChoice, PortResult } from "./ImportPorts";
 
 interface Props {
   tree: Tree;
@@ -54,21 +56,28 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
   useLayer(ESC.dialog, () => void (busy || onClose()));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  // Protocols for hosts that come with a port only.
+  const [choices, setChoices] = useState<PortChoices>({});
   const [report, setReport] = useState<ImportReport | null>(null);
+
+  function dropPreview() {
+    setPreview(null);
+    setChoices({});
+  }
 
   function switchSource(next: Source) {
     setSource(next);
     setPath("");
     setPassword("");
     setPassword2("");
-    setPreview(null);
+    dropPreview();
     setError(null);
     setNotice(null);
   }
 
   async function loadPreview(p: string) {
-    setPreview(null);
+    dropPreview();
     setError(null);
     if (!p.trim()) return;
     try {
@@ -88,6 +97,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
     const picked = await open({ multiple: false, directory: false, filters });
     if (typeof picked === "string") {
       setPath(picked);
+      dropPreview();
       if (source === "csv") void loadPreview(picked);
     }
   }
@@ -154,12 +164,17 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
 
   function run() {
     void busyRun(async () => {
+      // Hosts with a port only are shown before anything is written.
+      if (source === "mremoteng" && !preview) {
+        const found = await api.importMremotengPreview(path, password || null);
+        if (found.byPort.length > 0) return setPreview(found);
+      }
       const out =
         source === "csv"
-          ? await api.importCsvFile(path)
+          ? await api.importCsvFile(path, choices)
           : source === "restore"
             ? await api.backupImport(path, password, withSettings)
-            : await api.importMremoteng(path, password || null, folder);
+            : await api.importMremoteng(path, password || null, folder, choices);
       onImported(out.tree, out.report);
       setPassword("");
       setReport(out.report);
@@ -197,6 +212,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
             {report.settings !== "not_asked" && (
               <p className={report.settings === "restored" ? "text-emerald-400" : "text-amber-400"}>{t(`import.settings_${report.settings}`)}</p>
             )}
+            <PortResult groups={report.byPort} />
             <Warnings items={report.warnings} />
             <div className="mt-2 flex justify-end">
               <button className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600" onClick={onClose}>
@@ -228,7 +244,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
                     value={path}
                     onChange={(e) => {
                       setPath(e.target.value);
-                      setPreview(null);
+                      dropPreview();
                     }}
                     onBlur={() => source === "csv" && !preview && void loadPreview(path)}
                     placeholder={placeholder}
@@ -244,7 +260,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
               <>
                 <label className="flex flex-col gap-1">
                   <span className="text-slate-400">{t("import.mremote_password")}</span>
-                  <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+                  <input className={input} type="password" value={password} onChange={(e) => { setPassword(e.target.value); dropPreview(); }} autoComplete="off" />
                 </label>
                 <label className="flex flex-col gap-1">
                   <span className="text-slate-400">{t("import.target_folder")}</span>
@@ -263,14 +279,18 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
                     {t("import.template_button")}
                   </button>
                 </div>
-                {preview && (
-                  <div className="flex min-h-0 flex-col gap-1 rounded-md border border-slate-800 p-2">
-                    <p className="text-slate-300">
-                      {t("import.preview", { folders: preview.folders, connections: preview.connections, credentials: preview.credentials })}
-                    </p>
-                    <Warnings items={preview.warnings} />
-                  </div>
-                )}
+              </div>
+            )}
+
+            {preview && (
+              <div className="flex min-h-0 flex-col gap-2 overflow-y-auto text-xs">
+                <div className="flex flex-col gap-1 rounded-md border border-slate-800 p-2">
+                  <p className="text-slate-300">
+                    {t("import.preview", { folders: preview.folders, connections: preview.connections, credentials: preview.credentials })}
+                  </p>
+                  <Warnings items={preview.warnings} />
+                </div>
+                <PortChoice groups={preview.byPort} choices={choices} onChange={setChoices} />
               </div>
             )}
 

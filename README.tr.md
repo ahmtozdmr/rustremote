@@ -171,7 +171,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 <details>
 <summary><b>Aktarma ve görünüm</b></summary>
 
-- mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
+- mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları. RAW hostlar portuna göre çevrilir.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme. Her şey ya da alt klasörleriyle tek bir klasör, sağ tık menüsünden de, dışa aktarılabilir.
 - Proxmox VE, VMware (vCenter veya tek bir ESXi sunucusu) ve Nutanix'ten (Prism Central veya Prism Element) içe aktarma: sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Yalnızca okuma yetkisi olan bir giriş yeterlidir (`PVEAuditor`, `Read-only`, `Viewer`). Sanal makinelerin adresleri QEMU misafir ajanından, VMware Tools'tan ve Prism'den gelir.
 - Beş görünüm (Klasik, Sade, Neon, Kabin, Neon Kabin): Ayarlar > Tema ve görünüm. Klasik dışındakilerde son bağlandığınız hostları ve bütün hostların durumunu gösteren bir başlangıç sayfası var.
@@ -369,7 +369,7 @@ Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true
 App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
 ```
 
-`folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Seri portta `protocol` `serial`, `host` portun adı (`COM3`), `port` ise hızdır. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
+`folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Seri portta `protocol` `serial`, `host` portun adı (`COM3`), `port` ise hızdır. `protocol` boş ya da `raw` ise port belirler (22 SSH, 3389 RDP, 443 web sayfası); diğer portlar için protokolü içe aktarma penceresinde seçersiniz. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
 
 ## Lisans
 

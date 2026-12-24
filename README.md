@@ -171,7 +171,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 <details>
 <summary><b>Import, export and appearance</b></summary>
 
-- mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
+- mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings. RAW hosts are converted by their port.
 - CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders, also from its right-click menu.
 - Import from Proxmox VE, VMware (vCenter or a single ESXi host) and Nutanix (Prism Central or Prism Element): reads servers, virtual machines and containers, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A login that may only read is enough (`PVEAuditor`, `Read-only`, `Viewer`). Addresses of virtual machines come from the QEMU guest agent, VMware Tools and Prism.
 - Five looks (Classic, Plain, Neon, Cabin, Neon cabin) under Settings > Theme and look. All but the classic one have a start page with your last hosts and the state of all hosts.
@@ -369,7 +369,7 @@ Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true
 App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
 ```
 
-A `/` in the `folder` field separates folder levels; several tags are separated by `|`. For a serial port, `protocol` is `serial`, `host` the name of the port (`COM3`) and `port` its speed. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
+A `/` in the `folder` field separates folder levels; several tags are separated by `|`. For a serial port, `protocol` is `serial`, `host` the name of the port (`COM3`) and `port` its speed. If `protocol` is empty or `raw`, the port decides (22 is SSH, 3389 is RDP, 443 is a web page); for other ports you choose in the import window. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
 
 ## License
 

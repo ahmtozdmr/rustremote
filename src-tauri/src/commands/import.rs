@@ -8,7 +8,8 @@ use rustremote_core::{
 };
 use rustremote_crypto::SecretString;
 use rustremote_importer::{
-    decode_text, export_csv, import_confcons, import_csv, ImportResult, CSV_TEMPLATE,
+    decode_text, export_csv, import_confcons, import_csv, ImportResult, PortChoices, PortGroup,
+    CSV_TEMPLATE,
 };
 use rustremote_storage::backup::{seal_backup, BackupPayload};
 use serde::Serialize;
@@ -42,6 +43,8 @@ pub struct ImportReport {
     pub credentials: usize,
     /// Non-fatal warnings from the parser.
     pub warnings: Vec<String>,
+    /// Hosts that came with a port only, and what they became.
+    pub by_port: Vec<PortGroup>,
     /// What became of the app settings.
     pub settings: SettingsRestored,
     /// Imported connections by their id in the file.
@@ -61,29 +64,21 @@ pub struct ImportOutcome {
 /// Import an mRemoteNG file into a new root folder named `folder_name`.
 ///
 /// `password` is the mRemoteNG master password; `None` uses mRemoteNG's default.
+/// `choices`: protocols for RAW hosts, per port.
 #[tauri::command]
 pub async fn import_mremoteng(
     path: String,
     password: Option<String>,
     folder_name: String,
+    choices: Option<PortChoices>,
     state: State<'_, AppState>,
 ) -> AppResult<ImportOutcome> {
-    let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
     let folder_name = match folder_name.trim() {
         "" => "mRemoteNG".to_owned(),
         name => name.to_owned(),
     };
 
-    let parsed = tokio::task::spawn_blocking(move || -> AppResult<ImportResult> {
-        let meta = std::fs::metadata(&path).map_err(|err| AppError::Io(err.to_string()))?;
-        if meta.len() > MAX_FILE_BYTES {
-            return Err(AppError::Invalid("file is too large".into()));
-        }
-        let raw = std::fs::read_to_string(&path).map_err(|err| AppError::Io(err.to_string()))?;
-        let xml = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
-        Ok(import_confcons(xml, password.as_ref().map(|p| p.as_str()))?)
-    })
-    .await??;
+    let parsed = parse_confcons_file(path, password, choices.unwrap_or_default()).await?;
 
     with_vault(state.vault_slot(), move |vault| {
         let mut tree = vault.load_tree()?;
@@ -107,6 +102,7 @@ pub async fn import_mremoteng(
             false,
         )?;
         report.warnings = parsed.warnings;
+        report.by_port = parsed.by_port;
         vault.save_tree(&tree)?;
         Ok(ImportOutcome {
             tree: TreeDto::from_tree(&tree),
@@ -114,6 +110,35 @@ pub async fn import_mremoteng(
         })
     })
     .await
+}
+
+async fn parse_confcons_file(
+    path: String,
+    password: Option<String>,
+    choices: PortChoices,
+) -> AppResult<ImportResult> {
+    let password = password.filter(|p| !p.is_empty()).map(Zeroizing::new);
+    tokio::task::spawn_blocking(move || {
+        let meta = std::fs::metadata(&path).map_err(|err| AppError::Io(err.to_string()))?;
+        if meta.len() > MAX_FILE_BYTES {
+            return Err(AppError::Invalid("file is too large".into()));
+        }
+        let raw = std::fs::read_to_string(&path).map_err(|err| AppError::Io(err.to_string()))?;
+        let xml = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        let password = password.as_ref().map(|p| p.as_str());
+        Ok(import_confcons(xml, password, &choices)?)
+    })
+    .await?
+}
+
+/// Read an mRemoteNG file and report what an import would do.
+#[tauri::command]
+pub async fn import_mremoteng_preview(
+    path: String,
+    password: Option<String>,
+) -> AppResult<ImportPreview> {
+    let parsed = parse_confcons_file(path, password, PortChoices::new()).await?;
+    Ok(ImportPreview::of(parsed))
 }
 
 fn remap(settings: &Settings, refs: &HashMap<String, CredentialRef>) -> Settings {
@@ -214,44 +239,60 @@ fn read_text(path: &str) -> AppResult<String> {
     Ok(decode_text(&Zeroizing::new(bytes)))
 }
 
-/// Dry-run summary of a CSV file (nothing is written).
+/// Dry-run summary of a file (nothing is written).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CsvPreview {
+pub struct ImportPreview {
     /// Folders the file would create (before merging with existing ones).
     pub folders: usize,
     /// Connections the file would create.
     pub connections: usize,
     /// Rows carrying a password.
     pub credentials: usize,
-    /// Line-numbered warnings.
+    /// Non-fatal warnings from the parser.
     pub warnings: Vec<String>,
+    /// Hosts that come with a port only, and what they would become.
+    pub by_port: Vec<PortGroup>,
 }
 
-fn parse_csv_file(path: &str) -> AppResult<ImportResult> {
+impl ImportPreview {
+    fn of(parsed: ImportResult) -> Self {
+        let folders = parsed.tree.nodes().filter(|n| n.is_folder()).count();
+        Self {
+            folders,
+            connections: parsed.tree.nodes().count() - folders,
+            credentials: parsed.credentials.len(),
+            warnings: parsed.warnings,
+            by_port: parsed.by_port,
+        }
+    }
+}
+
+fn parse_csv_file(path: &str, choices: &PortChoices) -> AppResult<ImportResult> {
     let text = Zeroizing::new(read_text(path)?);
-    Ok(import_csv(&text)?)
+    Ok(import_csv(&text, choices)?)
 }
 
 /// Parse a CSV file and report what an import would do.
 #[tauri::command]
-pub async fn import_csv_preview(path: String) -> AppResult<CsvPreview> {
+pub async fn import_csv_preview(path: String) -> AppResult<ImportPreview> {
     tokio::task::spawn_blocking(move || {
-        let parsed = parse_csv_file(&path)?;
-        Ok(CsvPreview {
-            folders: parsed.tree.nodes().filter(|n| n.is_folder()).count(),
-            connections: parsed.tree.nodes().filter(|n| !n.is_folder()).count(),
-            credentials: parsed.credentials.len(),
-            warnings: parsed.warnings,
-        })
+        let parsed = parse_csv_file(&path, &PortChoices::new())?;
+        Ok(ImportPreview::of(parsed))
     })
     .await?
 }
 
 /// Import a CSV file at the tree root, merging folders with matching names.
+/// `choices`: protocols for rows with a port only, per port.
 #[tauri::command]
-pub async fn import_csv_file(path: String, state: State<'_, AppState>) -> AppResult<ImportOutcome> {
-    let parsed = tokio::task::spawn_blocking(move || parse_csv_file(&path)).await??;
+pub async fn import_csv_file(
+    path: String,
+    choices: Option<PortChoices>,
+    state: State<'_, AppState>,
+) -> AppResult<ImportOutcome> {
+    let choices = choices.unwrap_or_default();
+    let parsed = tokio::task::spawn_blocking(move || parse_csv_file(&path, &choices)).await??;
     with_vault(state.vault_slot(), move |vault| {
         let mut tree = vault.load_tree()?;
         let mut report = ImportReport {
@@ -269,6 +310,7 @@ pub async fn import_csv_file(path: String, state: State<'_, AppState>) -> AppRes
             true,
         )?;
         report.warnings = parsed.warnings;
+        report.by_port = parsed.by_port;
         vault.save_tree(&tree)?;
         Ok(ImportOutcome {
             tree: TreeDto::from_tree(&tree),
@@ -632,6 +674,7 @@ mod tests {
     fn csv_graft_merges_existing_folders_and_keeps_icons() {
         let parsed = import_csv(
             "name,folder,protocol,host,icon\nfw,Production/Network,web,https://x,fortigate\nsw,Production,ssh,10.0.0.2,\n",
+            &PortChoices::new(),
         )
         .unwrap();
         let mut dst = ConnectionTree::new();
