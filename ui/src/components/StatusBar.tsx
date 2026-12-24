@@ -35,6 +35,8 @@ export interface StatusBarTab {
 
 interface Props {
   tab: StatusBarTab | null;
+  /** What is going on in the terminals: paste, countdown, selected address. */
+  terminal: React.ReactNode;
   tabCount: number;
   /** Number of target tabs while broadcast is on. */
   broadcast: number | null;
@@ -128,7 +130,7 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, logs, split, workspaces }: Props) {
+export default function StatusBar({ tab, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, logs, split, workspaces }: Props) {
   useLang();
   const run = useBulkRun();
   const configs = useConfigRun();
@@ -161,6 +163,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
         </>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-3">
+        {terminal}
         {ssh && tab?.status === "connected" && tab.weakCrypto.length > 0 && (
           <span className="text-amber-400" title={[t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") }), exchange].filter(Boolean).join("\n")}>
             {t("status.weak_crypto")}

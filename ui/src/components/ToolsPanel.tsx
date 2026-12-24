@@ -2,6 +2,7 @@ import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
 import type { CommandValues } from "../commands";
 import CommandPanel, { type CommandTarget } from "./CommandPanel";
+import { IpCalcForm } from "./IpCalc";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
 import type { SendResult } from "./TerminalView";
@@ -65,6 +66,10 @@ export default function ToolsPanel({
       <section>
         <h2 className={heading}>{t("app.quick")}</h2>
         <QuickConnectForm stacked onConnect={onConnect} />
+      </section>
+      <section className="border-t border-slate-800 pt-4">
+        <h2 className={heading}>{t("calc.title")}</h2>
+        <IpCalcForm />
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("port.title")}</h2>

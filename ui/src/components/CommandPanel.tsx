@@ -460,6 +460,7 @@ function Runner({ command, target, onSend, onMany, onEdit, onDelete }: RunnerPro
     const result = onSend(text, run);
     if (result === "lines") setHint(t("command.multiline"));
     else if (result === "pager") setHint(t("command.pager"));
+    else if (result === "busy") setHint(t("paste.busy"));
     else if (result === "sent") setTyped((v) => Object.fromEntries(Object.entries(v).filter(([name]) => !params.some((p) => p.secret && p.name === name))));
   }
 

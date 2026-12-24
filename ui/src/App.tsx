@@ -20,6 +20,8 @@ import ImportDialog from "./components/ImportDialog";
 import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import PasswordReveal from "./components/PasswordReveal";
 import PortTestDialog from "./components/PortTest";
+import IpCalcDialog from "./components/IpCalc";
+import TerminalStatus, { RollbackDialog } from "./components/TerminalStatus";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
 import WorkspaceDialog from "./components/WorkspaceDialog";
@@ -45,6 +47,10 @@ import { configRunning } from "./configRunStore";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
+import { hostsAt, macForms, readAddress, type Address } from "./address";
+import { calcNetwork, calcRows } from "./ipCalc";
+import { openMatters, type WatchState } from "./deviceWatch";
+import type { PasteState } from "./safePaste";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
 import ManagementDialog from "./components/ManagementDialog";
 import ProxmoxImport from "./components/ProxmoxImport";
@@ -91,6 +97,10 @@ interface Tab {
   connectedAt: number | null;
   /** Remote desktop size of an embedded RDP / VNC session. */
   resolution: { w: number; h: number } | null;
+  /** Paste that goes out line by line. */
+  paste: PasteState | null;
+  /** Changes on the device that are not final yet; kept when the connection drops. */
+  watch: WatchState;
   /** The host's settings changed after the tab opened. */
   stale: boolean;
   /** RDP mode chosen from the host's menu for this tab; the saved mode otherwise. */
@@ -125,6 +135,9 @@ const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp", "serial"];
 const SSH_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
 /** Tags offered in a host's menu, the most frequent ones. */
 const MENU_TAGS = 20;
+const NOTHING_OPEN: WatchState = { rollback: null, unsaved: null };
+/** A paste that waits longer than this for its device no longer holds the automatic lock back. */
+const PASTE_WAIT_MS = 5 * 60_000;
 const NO_COMMANDS: CommandLibrary = { commands: [], groups: [] };
 const DEFAULT_PORT: Partial<Record<Protocol, number>> = { ssh: 22, sftp: 22, rdp: 3389, vnc: 5900 };
 const DISPLAY_PROTOCOLS: Protocol[] = ["rdp", "vnc"];
@@ -294,6 +307,12 @@ export default function App() {
   const [toolsOpen, setToolsOpen] = useState(false);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
+  /** Address selected in a terminal. */
+  const [selectedAddress, setSelectedAddress] = useState<{ key: string; address: Address } | null>(null);
+  /** IP calculator, with this text to start with. */
+  const [calc, setCalc] = useState<string | null>(null);
+  /** Tab whose countdown is being looked at. */
+  const [rollbackOf, setRollbackOf] = useState<string | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
   /** Window asking for a share name. */
   const [shareName, setShareName] = useState<ShareHost | null>(null);
@@ -414,6 +433,7 @@ export default function App() {
       rightClickPaste: settings.terminal.right_click_paste,
       copyOnSelect: settings.terminal.copy_on_select,
       highlight: settings.terminal.highlight,
+      pasteConfirm: settings.terminal.paste_confirm,
       theme: terminalTheme.terminal,
       minContrast: terminalTheme.minContrast ?? 1,
     }),
@@ -461,6 +481,15 @@ export default function App() {
     setSplashSound(settings.general.startup_sound);
   }, [settingsLoaded, settings.general.startup_animation, settings.general.startup_sound]);
 
+  /** What closing these tabs would leave open on their devices; null = nothing. */
+  function openTexts(closing: Tab[]): string | null {
+    const lines = closing.flatMap((tb) => [
+      ...(tb.paste && tb.paste.phase !== "done" ? [t("paste.close", { name: tb.title, done: tb.paste.done, n: tb.paste.lines.length })] : []),
+      ...openMatters(tb.watch, settingsRef.current.terminal.unsaved_warning, Date.now()).map((m) => t(m.key, { device: m.device, minutes: m.minutes, command: m.command })),
+    ]);
+    return lines.length > 0 ? lines.join("\n\n") : null;
+  }
+
   // Ask before closing the window while sessions are open.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -485,6 +514,12 @@ export default function App() {
             event.preventDefault();
             return;
           }
+        }
+        const open = openTexts(tabsRef.current);
+        if (open) {
+          const quit = await ask(open, { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
+          if (!quit) event.preventDefault();
+          if (!quit || !hasTransfers(keys, "quit")) return;
         }
         // Asked even without "confirm on close": files would be cut off.
         if (hasTransfers(keys, "quit")) {
@@ -564,7 +599,8 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      if (bulkRunning() || configRunning()) lastActivity.current = Date.now();
+      const pasting = tabsRef.current.some((tb) => tb.paste?.phase === "waiting" && Date.now() - tb.paste.sentAt < PASTE_WAIT_MS);
+      if (bulkRunning() || configRunning() || pasting) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -1057,7 +1093,11 @@ export default function App() {
 
   const sendBroadcast = () => {
     const text = broadcast.text;
+    // A line in the middle of a paste would end up between its lines.
+    const busy = broadcastTargets.filter((tb) => terminals.current.get(tb.key)?.busy());
+    if (busy.length > 0) setNotice(t("paste.skipped", { list: busy.map((tb) => tb.title).join(", ") }));
     for (const tb of broadcastTargets) {
+      if (busy.includes(tb)) continue;
       if (tb.sessionId && tb.status === "connected") void api.terminalWrite(tb.sessionId, `${text}\r`).catch(() => undefined);
     }
     setBroadcast((b) => ({ ...b, text: "" }));
@@ -1068,7 +1108,7 @@ export default function App() {
     const { broadcast: b, broadcastTargets: targets } = broadcastRef.current;
     if (!b.on || !b.mirror || !targets.some((tb) => tb.key === fromKey)) return;
     for (const tb of targets) {
-      if (tb.key !== fromKey && tb.sessionId && tb.status === "connected") void api.terminalWrite(tb.sessionId, data).catch(() => undefined);
+      if (tb.key !== fromKey && tb.sessionId && tb.status === "connected" && !terminals.current.get(tb.key)?.busy()) void api.terminalWrite(tb.sessionId, data).catch(() => undefined);
     }
   }, []);
 
@@ -1108,6 +1148,8 @@ export default function App() {
       attempt: 0,
       connectedAt: null,
       resolution: null,
+      paste: null,
+      watch: NOTHING_OPEN,
       stale: false,
       rdpMode,
     };
@@ -1305,6 +1347,8 @@ export default function App() {
 
   /** `focus`: tab to show if the active one is among the closed. */
   async function closeTabs(keys: string[], focus?: string) {
+    const open = openTexts(tabsRef.current.filter((tb) => keys.includes(tb.key)));
+    if (open && !(await ask(open, { title: "RustRemote", kind: "warning", okLabel: t("transfer.close_anyway"), cancelLabel: t("common.cancel") }))) return;
     if (hasTransfers(keys, "tab") && !(await mayStop(keys, "tab"))) return;
     const gone = new Set(keys);
     const shownWith = splitsRef.current;
@@ -1440,7 +1484,7 @@ export default function App() {
     const restart = (list: Tab[]) =>
       list.map((tb): Tab =>
         tb.key === key
-          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], keyExchange: null, logPath: null, connectedAt: null, resolution: null, stale: false }
+          ? { ...tb, attempt: tb.attempt + 1, status: "connecting", sessionId: null, sftpSupported: null, weakCrypto: [], keyExchange: null, logPath: null, connectedAt: null, resolution: null, paste: null, stale: false }
           : tb,
       );
     tabsRef.current = restart(tabsRef.current);
@@ -1761,6 +1805,60 @@ export default function App() {
 
   const sendCommand = (text: string, run: boolean) => (commandTarget && terminals.current.get(commandTarget.key)?.send(text, run)) ?? "closed";
 
+  const copyText = (text: string) =>
+    navigator.clipboard
+      .writeText(text)
+      .then(() => setNotice(t("app.copied", { text })))
+      .catch((err) => setError(errorText(err)));
+
+  /** Menu of an address selected in the terminal. */
+  function addressItems(address: Address): (MenuItem | "separator")[] {
+    const copy = (text: string): MenuItem => ({ label: text, hint: t("common.copy"), run: () => void copyText(text) });
+    if (address.kind === "mac") return macForms(address.mac).map(copy);
+    const { ip, port, network } = address;
+    const items: (MenuItem | "separator")[] = hostsAt(tree.nodes, ip)
+      .slice(0, 5)
+      .map((node) => ({ label: t("ip.connect", { name: node.name }), hint: protocolTag(node.protocol), run: () => void openNode(node) }));
+    if (items.length > 0) items.push("separator");
+    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port }) }, { label: t("calc.title"), run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) });
+    return items;
+  }
+
+  /** Rows of the palette for a network or a MAC address that was typed. */
+  const typedItems = useCallback((query: string): PaletteItem[] => {
+    const group = t("calc.group");
+    const net = calcNetwork(query);
+    if (net) return calcRows(net).map(({ key, value }) => ({ id: `calc-${key}`, group, label: value, hint: t(`calc.${key}`), run: () => void copyText(value) }));
+    const typed = readAddress(query);
+    return typed?.kind === "mac" ? macForms(typed.mac).map((form) => ({ id: `mac-${form}`, group: "MAC", label: form, hint: t("common.copy"), run: () => void copyText(form) })) : [];
+    // copyText only touches setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const firstTab = (list: Tab[]) => list.find((tb) => tb.key === activeTab) ?? list[0];
+  const pasteTab = firstTab(tabs.filter((tb) => tb.paste && tb.paste.phase !== "done"));
+  /** A running countdown before one that has ended, the shortest first. */
+  const rollbackTab = tabs
+    .filter((tb) => tb.watch.rollback)
+    .sort((a, b) => {
+      const rank = (tb: Tab) => (["running", "sent"].includes(tb.watch.rollback!.state) ? 0 : 1);
+      return rank(a) - rank(b) || a.watch.rollback!.until - b.watch.rollback!.until;
+    })[0];
+  const rollbackShown = tabs.find((tb) => tb.key === rollbackOf && tb.watch.rollback);
+
+  /** Only what the window has shown, and only at a prompt of the device it is for. */
+  function sendForRollback(tab: Tab, command: string) {
+    const handle = terminals.current.get(tab.key);
+    const { rollback } = tab.watch;
+    if (!handle || !rollback) return setNotice(t("rollback.no_session"));
+    const step = handle.confirmStep(rollback);
+    const asks = /\b(show|display)\b/.test(command);
+    if (!("command" in step ? asks || step.command === command : asks && (step.need === "config" || step.need === "exec"))) return;
+    const result = handle.send(command, true);
+    if (result === "sent") setRollbackOf(null);
+    else setNotice(t(result === "busy" ? "paste.busy" : result === "pager" ? "command.pager" : "rollback.no_session"));
+  }
+
   /** The command vault: beside the terminal, without one in the sidebar. */
   function showCommands(id?: string) {
     if (activeTerminal) setCommandsOpen(true);
@@ -1985,6 +2083,7 @@ export default function App() {
       ["new-folder", t("palette.new_folder"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: true })],
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ...(layoutNow.tabs.length > 0 ? [["save-workspace", t("workspace.save_open"), () => setWorkspaceEdit({ workspace: null })] as [string, string, () => void]] : []),
+      ["calc", t("calc.title"), () => setCalc("")],
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
       ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
@@ -2445,6 +2544,8 @@ export default function App() {
                   <TerminalView
                     attempt={tab.attempt}
                     target={tab.target}
+                    name={[tab.title, addressOf(tab)].filter((text, at, all) => text && all.indexOf(text) === at).join(" \u00b7 ")}
+                    mirrored={broadcast.on && broadcast.mirror && broadcastTargets.some((tb) => tb.key === tab.key) ? broadcastTargets.length - 1 : 0}
                     serial={tab.protocol === "serial" ? `${addressOf(tab)} (${serialLineOf(tab, tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined)})` : null}
                     visible={shown}
                     active={isActive}
@@ -2463,6 +2564,9 @@ export default function App() {
                     onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
                     onKeyExchange={(keyExchange) => patchTab(tab.key, { keyExchange })}
                     onLog={(logPath) => patchTab(tab.key, { logPath })}
+                    onPaste={(paste) => patchTab(tab.key, { paste })}
+                    onWatch={(watch) => patchTab(tab.key, { watch })}
+                    onAddress={(address) => setSelectedAddress(address ? { key: tab.key, address } : null)}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
                     onTree={setTree}
                   />
@@ -2505,6 +2609,16 @@ export default function App() {
       </main>
       </div>
       <StatusBar
+        terminal={
+          <TerminalStatus
+            paste={pasteTab?.paste ? { title: pasteTab.title, state: pasteTab.paste, onOpen: () => focusTab(pasteTab.key) } : null}
+            rollback={rollbackTab?.watch.rollback ? { rollback: rollbackTab.watch.rollback, onOpen: () => (setActiveTab(rollbackTab.key), setRollbackOf(rollbackTab.key)) } : null}
+            unsaved={settings.terminal.unsaved_warning ? (active?.watch.unsaved ?? null) : null}
+            address={selectedAddress && selectedAddress.key === activeTab ? selectedAddress.address : null}
+            addressItems={addressItems}
+            nodes={tree.nodes}
+          />
+        }
         tab={statusTab}
         tabCount={tabs.length}
         broadcast={broadcast.on ? broadcastTargets.length : null}
@@ -2614,6 +2728,23 @@ export default function App() {
       )}
       {proxmoxAt !== null && <ProxmoxImport address={proxmoxAt} tree={tree} onImported={setTree} onClose={() => setProxmoxAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
+      {calc !== null && <IpCalcDialog start={calc} onClose={() => setCalc(null)} />}
+      {rollbackShown?.watch.rollback && (
+        <RollbackDialog
+          rollback={rollbackShown.watch.rollback}
+          step={() => terminals.current.get(rollbackShown.key)?.confirmStep(rollbackShown.watch.rollback!) ?? { need: "prompt" }}
+          onSend={(command) => sendForRollback(rollbackShown, command)}
+          onDismiss={() => {
+            const { rollback } = rollbackShown.watch;
+            setRollbackOf(null);
+            if (!rollback) return;
+            terminals.current.get(rollbackShown.key)?.dismissRollback(rollback.device);
+            // The connection may be down: then only the tab remembers it.
+            patchTab(rollbackShown.key, { watch: { ...rollbackShown.watch, rollback: null } });
+          }}
+          onClose={() => setRollbackOf(null)}
+        />
+      )}
       {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
       {shareLogin && (
@@ -2646,7 +2777,7 @@ export default function App() {
         void smart.reload();
         api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));
       }} />}
-      {overlay === "palette" && <CommandPalette items={paletteItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
+      {overlay === "palette" && <CommandPalette items={paletteItems} typed={typedItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
     </div>
   );
 }

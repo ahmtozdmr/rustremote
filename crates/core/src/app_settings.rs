@@ -21,6 +21,19 @@ pub enum OverwritePolicy {
     Skip,
 }
 
+/// When a paste of several lines is shown before it is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteConfirm {
+    /// In every terminal.
+    #[default]
+    Always,
+    /// Not on servers whose shell takes a paste as one text.
+    Devices,
+    /// Pasted at once, as before.
+    Never,
+}
+
 /// General UI behaviour.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -95,6 +108,10 @@ pub struct TerminalSettings {
     pub copy_on_select: bool,
     /// Colour prompts, commands, state words and addresses in the terminal.
     pub highlight: bool,
+    /// When a paste of several lines is shown before it is sent.
+    pub paste_confirm: PasteConfirm,
+    /// Ask before a terminal with unsaved or uncommitted device changes is closed.
+    pub unsaved_warning: bool,
 }
 
 impl Default for TerminalSettings {
@@ -107,6 +124,8 @@ impl Default for TerminalSettings {
             right_click_paste: true,
             copy_on_select: false,
             highlight: true,
+            paste_confirm: PasteConfirm::Always,
+            unsaved_warning: true,
         }
     }
 }
@@ -317,6 +336,8 @@ mod tests {
         assert_eq!(partial.terminal.scrollback, 5000);
         assert!(!partial.terminal.copy_on_select);
         assert!(partial.terminal.highlight);
+        assert_eq!(partial.terminal.paste_confirm, PasteConfirm::Always);
+        assert!(partial.terminal.unsaved_warning);
         assert_eq!(partial.terminal.theme, "");
         assert!(partial.general.confirm_on_close);
         assert!(!partial.general.tab_show_protocol);
