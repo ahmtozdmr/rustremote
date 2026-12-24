@@ -37,7 +37,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Ask a FortiGate, Palo Alto or Juniper SRX which rule applies to a connection, and capture packets on a FortiGate for Wireshark.
 - Pasting several lines asks first and can send them line by line, stopping at an error or a question of the device.
 - A countdown in the status bar for `commit confirmed` and similar commands, and a warning when a change on a device was not saved.
-- Live monitoring with ping, configurations from a template and an Excel or CSV table, a temporary TFTP server for one address, an IP calculator, and the maker of a selected MAC address.
+- Live monitoring with ping, whose size you can set to find MTU problems, configurations from a template and an Excel or CSV table, a temporary TFTP server for one address, an IP calculator, and the maker of a selected MAC address.
 - 584 ready-made commands for 34 device types that only read, switched on or off by type. Command groups can be passed on as a file.
 - Session logs inside the app, with a search in all of them and, if you like, the time on every line.
 
