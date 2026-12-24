@@ -44,7 +44,5 @@ export function useSmartFolders(tree: Tree, hostStatus: Record<string, HostState
     () => list.map((folder, i) => ({ folder, hosts: hosts[i] ?? [], health: hostSum(hosts[i] ?? [], hostStatus), open: open.has(folder.id) })),
     [list, hosts, hostStatus, open],
   );
-  /** Hosts on the screen because their smart folder is open. */
-  const shownHosts = useMemo(() => list.flatMap((folder, i) => (open.has(folder.id) ? (hosts[i] ?? []) : [])), [list, hosts, open]);
-  return { views, shownHosts, setList, reload, setFolderOpen };
+  return { views, setList, reload, setFolderOpen };
 }

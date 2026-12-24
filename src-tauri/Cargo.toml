@@ -51,3 +51,6 @@ clipboard-win = { workspace = true }
 windows = { workspace = true }
 windows-collections = { workspace = true }
 windows-future = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

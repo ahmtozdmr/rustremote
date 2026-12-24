@@ -222,7 +222,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 [Gizlilik politikasına](PRIVACY.tr.md) da bakabilirsiniz.
 
 - Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez. Yeni sürümü yalnızca siz onaylarsanız ve dosya GitHub'ın verdiği SHA-256 değerine uyuyorsa indirip kurar. Bu, bozulan ve değiştirilen indirmeleri yakalar; projenin GitHub hesabı ele geçirilirse korumaz, çünkü dosyalar imzalı değil. Microsoft Store sürümü bunun yerine Windows üzerinden Store'a sorar. Ayarlar > Genel'den kapatılabilir.
-- Çevrimiçi/çevrimdışı noktaları için kayıtlı hostlara TCP bağlantısı açar, yanıt vermeyenlere ping atar (Windows). Ayarlar > Genel'den kapatılabilir.
+- Varsayılan olarak kapalı: otomatik host kontrolü açılırsa (Ayarlar > Genel) çevrimiçi/çevrimdışı noktaları için ekranda görünen hostlara TCP bağlantısı açar, yanıt vermeyenlere ping atar (Windows). Tıkladığınız host her durumda kontrol edilir.
 - Arayüzü Microsoft'un WebView2 Runtime bileşeni çizer; onun kendi gizlilik koşulları vardır.
 
 ### Kasanın dışına çıkan dosyalar

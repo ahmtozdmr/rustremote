@@ -23,7 +23,7 @@ Passwords are encrypted with AES-256-GCM; the key is derived from your master pa
 ## What the app sends, and to whom
 
 - **To the servers you connect to:** what the connection needs, such as your user name and password for that server.
-- **To the hosts in your list:** a TCP connection, and a ping if there is no answer, to see whether they are online. Settings > General turns this off.
+- **To the hosts in your list:** a TCP connection, and a ping if there is no answer, to see whether they are online: when you click a host or ask for a check. For the hosts on screen it also happens by itself if you turn that on under Settings > General.
 - **To the switches and firewalls you choose for the daily configuration backup:** an SSH login with the stored user name and password and one reading command, once a day while the app and the vault are open. A device that was not reached is tried again every hour. Off until you turn it on.
 - **To hosts you monitor:** a ping every few seconds, or a TCP connection if there is no answer, only while live monitoring runs.
 - **To one device you name:** the files of the folder you choose, unencrypted over TFTP, only while the temporary file server is open.

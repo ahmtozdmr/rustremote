@@ -610,6 +610,23 @@ impl Vault {
         self.save_tree_with_credentials(tree, &[])
     }
 
+    /// Open or close these folders, without writing the whole tree. Unknown
+    /// ids and connections are left alone.
+    pub fn set_expanded(&mut self, folders: &[NodeId], expanded: bool) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut update = tx.prepare(
+                "UPDATE nodes SET data = json_set(data, '$.expanded', json(?2)) \
+                 WHERE id = ?1 AND kind = 'folder'",
+            )?;
+            for id in folders {
+                update.execute(params![id.to_string(), expanded.to_string()])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Persist the tree together with new or changed credentials, all or nothing.
     /// Credentials require an unlocked vault.
     pub fn save_tree_with_credentials(
@@ -1666,6 +1683,25 @@ mod tests {
         let loaded_after = vault.load_tree().expect("reload");
         assert_eq!(loaded_after, tree);
         assert!(loaded_after.get(c1_id).is_none());
+    }
+
+    #[test]
+    fn opening_folders_changes_nothing_else() {
+        let mut vault = unlocked_test_vault();
+        let mut tree = ConnectionTree::new();
+        let a = tree.add_folder(None, "a").expect("folder");
+        let b = tree.add_folder(Some(a), "b").expect("folder");
+        let host = tree
+            .add_connection(Some(b), "host", ConnData::default())
+            .expect("host");
+        vault.save_tree(&tree).expect("save");
+        for (ids, expanded) in [(vec![a, b], true), (vec![b], false), (vec![host], true)] {
+            vault.set_expanded(&ids, expanded).expect("set");
+            for id in ids {
+                let _ = tree.set_expanded(id, expanded);
+            }
+            assert_eq!(vault.load_tree().expect("load"), tree);
+        }
     }
 
     #[test]

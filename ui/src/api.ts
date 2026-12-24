@@ -688,7 +688,7 @@ export interface AppSettings {
     restore_sessions: boolean;
     confirm_on_close: boolean;
     tab_show_protocol: boolean;
-    host_status_auto: boolean;
+    host_check_auto: boolean;
     /** 0 = manual only. */
     host_status_interval_secs: number;
     /** UI language code (`en`, `tr`, …); `null` until chosen on first run. */
@@ -735,7 +735,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     restore_sessions: false,
     confirm_on_close: true,
     tab_show_protocol: false,
-    host_status_auto: true,
+    host_check_auto: false,
     host_status_interval_secs: 60,
     language: null,
     check_updates_on_startup: true,
@@ -822,8 +822,8 @@ export type UpdateCheckResult =
 
 export interface HostStatus {
   nodeId: string;
-  /** `port_closed`: the device refused; `port_silent`: it answers ping only. */
-  state: "online" | "port_closed" | "port_silent" | "no_reply" | "name_not_found";
+  /** `port_closed`: the device refused; `port_silent`: it answers ping only; `network_silent`: not asked, nothing in its network answers. */
+  state: "online" | "port_closed" | "port_silent" | "no_reply" | "name_not_found" | "network_silent";
   latencyMs: number | null;
 }
 
@@ -1528,7 +1528,7 @@ export const api = {
     invoke<Tree>("tree_move", { id, parent, index }),
   remove: (id: string) => invoke<Tree>("tree_remove", { id }),
   duplicate: (id: string) => invoke<{ tree: Tree; id: string }>("tree_duplicate", { id }),
-  setExpanded: (id: string, expanded: boolean) => invoke<void>("tree_set_expanded", { id, expanded }),
+  setExpanded: (ids: string[], expanded: boolean) => invoke<void>("tree_set_expanded", { ids, expanded }),
   /** Store what was typed at the connect prompt as the node's own login. */
   nodeSetLogin: (id: string, login: TypedLogin) => invoke<Tree>("node_set_login", { id, login }),
   setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),
@@ -1604,12 +1604,17 @@ export const api = {
   dismissUpdate: (version: string) => invoke<void>("update_dismiss", { version }),
   /** Opens the default browser; refused for anything but the GitHub pages of this project and its developer. */
   openProjectLink: (url: string) => invoke<void>("update_open_link", { url }),
-  /** Check many hosts side by side; `onStatus` gets each one as soon as it is known. Refused while locked. */
-  probeBatch: (ids: string[], onStatus: (status: HostStatus) => void) => {
+  /**
+   * Check many hosts side by side; `onStatus` gets each one as soon as it is known.
+   * `fresh`: also ask in networks that did not answer lately. Refused while locked.
+   */
+  probeBatch: (ids: string[], fresh: boolean, onStatus: (status: HostStatus) => void) => {
     const channel = new Channel<HostStatus>();
     channel.onmessage = onStatus;
-    return invoke<void>("probe_nodes_batch", { ids, onStatus: channel });
+    return invoke<void>("probe_nodes_batch", { ids, fresh, onStatus: channel });
   },
+  /** End all running host checks. */
+  probeStop: () => invoke<void>("probe_stop"),
   /** TCP connect time of any host and port (footer latency); `null` port = protocol default. */
   probeEndpoint: (protocol: Protocol, host: string, port: number | null) =>
     invoke<{ online: boolean; latencyMs: number | null }>("probe_endpoint", { protocol, host, port }),

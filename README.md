@@ -222,7 +222,7 @@ For the `mstsc.exe` mode the login is placed in Windows Credential Manager with 
 See also the [privacy policy](PRIVACY.md).
 
 - Asks GitHub for the newest release, at most once a day, without personal data. It downloads and installs a new version only after you agree, and only if the file has the SHA-256 value GitHub gives for it. That finds damaged and exchanged downloads; it does not help if someone takes over the GitHub account of the project, because the files are not signed. The Microsoft Store copy asks the Store through Windows instead. Can be turned off under Settings > General.
-- Opens a TCP connection to the saved hosts for the online/offline dots, and pings those that do not answer (Windows). Can be turned off under Settings > General.
+- Off by default: with the automatic host check (Settings > General) it opens a TCP connection to the hosts on screen for the online/offline dots, and pings those that do not answer (Windows). A host you click is checked in any case.
 - The interface is drawn by Microsoft's WebView2 Runtime, which has its own privacy terms.
 
 ### Files that leave the vault

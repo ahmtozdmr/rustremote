@@ -354,6 +354,7 @@ pub fn run() {
             commands::tree::recent_list,
             commands::tree::recent_record,
             commands::tree::probe_nodes_batch,
+            commands::tree::probe_stop,
             commands::tree::probe_endpoint,
             commands::port_test::port_test,
             commands::smb::smb_open_share,
