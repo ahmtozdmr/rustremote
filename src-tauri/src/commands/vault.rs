@@ -146,6 +146,8 @@ pub async fn vault_set_password(
 #[tauri::command]
 pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult<VaultStatus> {
     state.stop_bulk_run();
+    state.stop_firewall_run();
+    state.capture().take();
     state.close_all().await;
     state.set_bulk_undo(None);
     state.set_inventory(None);

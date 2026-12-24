@@ -9,6 +9,7 @@ pub mod default_login;
 pub mod device;
 pub mod display;
 pub mod domain;
+pub mod firewall;
 pub mod import;
 pub mod local;
 pub mod logs;

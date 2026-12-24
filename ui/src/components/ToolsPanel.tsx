@@ -38,6 +38,8 @@ interface Props {
   /** Run a command of the vault on several hosts. */
   onMany: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   commandPick: { id: string } | null;
+  /** Ask a firewall about a port that timed out. */
+  onFirewall: (host: string, port: number) => void;
   onCommand: (text: string, run: boolean) => SendResult;
 }
 
@@ -58,6 +60,7 @@ export default function ToolsPanel({
   onMany,
   commandPick,
   onCommand,
+  onFirewall,
 }: Props) {
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
@@ -68,7 +71,7 @@ export default function ToolsPanel({
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("port.title")}</h2>
-        <PortTestForm />
+        <PortTestForm onFirewall={onFirewall} />
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("broadcast.button")}</h2>

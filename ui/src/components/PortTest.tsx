@@ -26,7 +26,7 @@ function describe(r: PortResult): string {
 }
 
 /** TCP port test form with its results; used in the Tools panel and in a dialog. */
-export function PortTestForm({ host: initialHost = "", ports: initialPorts = "", autoFocus }: { host?: string; ports?: string; autoFocus?: boolean }) {
+export function PortTestForm({ host: initialHost = "", ports: initialPorts = "", autoFocus, onFirewall }: { host?: string; ports?: string; autoFocus?: boolean; onFirewall?: (host: string, port: number) => void }) {
   const [host, setHost] = useState(initialHost);
   const [ports, setPorts] = useState(initialPorts);
   const [busy, setBusy] = useState(false);
@@ -106,6 +106,11 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
                 <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[r.state]}`} />
                 <span className="w-12 font-mono tabular-nums">{r.port}</span>
                 <span className={TEXT[r.state]}>{describe(r)}</span>
+                {r.state === "timeout" && onFirewall && (
+                  <button type="button" className="ml-auto shrink-0 rounded px-1.5 text-xs text-sky-400 hover:bg-slate-800" onClick={() => onFirewall(done.host, r.port)}>
+                    {t("fw.from_port_test")}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -115,7 +120,7 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
   );
 }
 
-export default function PortTestDialog({ title, host, port, onClose }: { title: string; host: string; port: number | null; onClose: () => void }) {
+export default function PortTestDialog({ title, host, port, onFirewall, onClose }: { title: string; host: string; port: number | null; onFirewall: (host: string, port: number) => void; onClose: () => void }) {
   useLayer(ESC.dialog, onClose);
   return (
     <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onClick={onClose}>
@@ -128,7 +133,7 @@ export default function PortTestDialog({ title, host, port, onClose }: { title: 
             ×
           </button>
         </div>
-        <PortTestForm host={host} ports={port ? String(port) : ""} autoFocus />
+        <PortTestForm host={host} ports={port ? String(port) : ""} autoFocus onFirewall={onFirewall} />
       </div>
     </div>
   );

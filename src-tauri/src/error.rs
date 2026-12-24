@@ -4,6 +4,7 @@ use rustremote_core::command::CommandError;
 use rustremote_core::device_passwords::DeviceLoginError;
 use rustremote_core::domain_credentials::DomainEntryError;
 use rustremote_core::external_tool::ToolError;
+use rustremote_core::policy_lookup::FirewallError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
 use rustremote_proto_serial::SerialError;
@@ -124,6 +125,12 @@ pub enum AppError {
     /// A command is running on several hosts already.
     #[error("a command is already running on several hosts")]
     BulkRunBusy,
+    /// A firewall is being asked already.
+    #[error("a question or capture is already running on a firewall")]
+    FirewallBusy,
+    /// A question or capture cannot be sent as typed.
+    #[error(transparent)]
+    Firewall(#[from] FirewallError),
     /// The host is not the one that was confirmed any more.
     #[error("the connection was changed after it was confirmed")]
     HostChanged,
@@ -277,6 +284,20 @@ impl AppError {
             Self::ManagementAddress => "management_address",
             Self::FileChanged => "file_changed",
             Self::BulkRunBusy => "bulk_run_busy",
+            Self::FirewallBusy => "firewall_busy",
+            Self::Firewall(err) => match err {
+                FirewallError::Source => "firewall_source",
+                FirewallError::Destination => "firewall_destination",
+                FirewallError::Families => "firewall_families",
+                FirewallError::Ipv4Only => "firewall_ipv4_only",
+                FirewallError::Port => "firewall_port",
+                FirewallError::Interface => "firewall_interface",
+                FirewallError::Zones => "firewall_zones",
+                FirewallError::Name => "firewall_name",
+                FirewallError::TcpUdpOnly => "firewall_tcp_udp_only",
+                FirewallError::Filter => "firewall_filter",
+                FirewallError::Count => "firewall_count",
+            },
             Self::HostChanged => "host_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",

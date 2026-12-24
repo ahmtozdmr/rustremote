@@ -10,6 +10,8 @@ import SessionLogs from "./components/SessionLogs";
 import { logHost, logName } from "./sessionLogs";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import ConfigBackup, { type ConfigBackupStart } from "./components/ConfigBackup";
+import FirewallQuery, { type FirewallQueryStart } from "./components/FirewallQuery";
+import PacketCapture from "./components/PacketCapture";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import FileEditor, { type Draft, type Sudo } from "./components/FileEditor";
@@ -42,6 +44,9 @@ import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { configRunning } from "./configRunStore";
+import { captureRunning, dropCapture } from "./captureStore";
+import { guessKinds } from "./configBackup";
+import { FIREWALL_KINDS } from "./firewall";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
@@ -270,6 +275,8 @@ export default function App() {
   /** Window for a command on several hosts. */
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
   const [configBackup, setConfigBackup] = useState<ConfigBackupStart | null>(null);
+  const [firewallQuery, setFirewallQuery] = useState<FirewallQueryStart | null>(null);
+  const [packetCapture, setPacketCapture] = useState<{ id: string | null } | null>(null);
   /** Window with the session logs; `host: null` = of every host. */
   const [sessionLogs, setSessionLogs] = useState<{ host: string | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -479,7 +486,7 @@ export default function App() {
             return;
           }
         }
-        if (bulkRunning() || configRunning()) {
+        if (bulkRunning() || configRunning() || captureRunning()) {
           const quit = await ask(t("run.quit_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
           if (!quit) {
             event.preventDefault();
@@ -564,7 +571,7 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      if (bulkRunning() || configRunning()) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning() || captureRunning()) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -1511,6 +1518,12 @@ export default function App() {
     setPortTest({ title, ...servicePort(host, port, protocol) });
   }
 
+  /** After a port test that timed out: ask a firewall about that port. */
+  function askFirewall(destination: string, port: number) {
+    setPortTest(null);
+    setFirewallQuery({ id: null, destination, port });
+  }
+
   const sharePath = (host: string, share: string) => `\\\\${host}${share && `\\${share}`}`;
 
   /** Open a share in File Explorer; asks for a login when none is stored or the stored one is refused. */
@@ -1704,6 +1717,16 @@ export default function App() {
     }
   }
 
+  /** Only on hosts that look like a firewall; for the others there is Ctrl+K. */
+  function firewallItems(node: TreeNode): MenuItem[] {
+    if (!tree || !canRun(node)) return [];
+    const kind = guessKinds(tree, [node]).get(node.id);
+    const items: MenuItem[] = [];
+    if (FIREWALL_KINDS.some((k) => k === kind)) items.push({ label: t("fw.menu"), run: () => setFirewallQuery({ id: node.id }) });
+    if (kind === "fortigate") items.push({ label: t("cap.menu"), run: () => setPacketCapture({ id: node.id }) });
+    return items;
+  }
+
   function tabMenuItems(tab: Tab): (MenuItem | "separator")[] {
     const keys = tabGroups.flatMap((g) => g.tabs.map((tb) => tb.key));
     const at = keys.indexOf(tab.key);
@@ -1747,7 +1770,7 @@ export default function App() {
       if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
       else items.push(...split);
     }
-    if (node && !page) items.push(...pageItems(node));
+    if (node && !page) items.push(...pageItems(node), ...firewallItems(node));
     if (node) items.push(colorItem(node));
     items.push(
       "separator",
@@ -1807,6 +1830,7 @@ export default function App() {
         items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logName(node.protocol, node.host, node.name) }) });
       }
       if (canRun(node)) items.push({ label: t("config.menu"), run: () => setConfigBackup({ ids: [node.id], stored: true }) });
+      items.push(...firewallItems(node));
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
         if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
@@ -1865,6 +1889,9 @@ export default function App() {
     setBulkOpen(false);
     setBulkCommand(null);
     setConfigBackup(null);
+    setFirewallQuery(null);
+    setPacketCapture(null);
+    dropCapture();
     setSessionLogs(null);
     dropHeld();
     setBulkDone(null);
@@ -1887,7 +1914,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1927,13 +1954,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !sessionLogs) {
         e.preventDefault();
         if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
@@ -1953,10 +1980,11 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, firewallQuery, packetCapture, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
+  const chosenFirewall = selectedNode && picked.size === 0 && canRun(selectedNode) ? selectedNode.id : null;
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
     for (const node of tree.nodes) {
@@ -1988,6 +2016,8 @@ export default function App() {
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
       ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
+      ["firewall-query", t("fw.title"), () => setFirewallQuery({ id: chosenFirewall })],
+      ["packet-capture", t("cap.title"), () => setPacketCapture({ id: chosenFirewall })],
       ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["import", t("palette.import"), () => openImport(null)],
@@ -2103,6 +2133,7 @@ export default function App() {
             commandTarget={commandTarget}
             commandPick={commandPick}
             onCommand={sendCommand}
+            onFirewall={askFirewall}
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
           />
         )}
@@ -2180,7 +2211,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -2514,6 +2545,7 @@ export default function App() {
         onSftp={() => active && void toggleSftp(active)}
         onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
+        onCapture={() => setPacketCapture({ id: null })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
         logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
@@ -2547,6 +2579,8 @@ export default function App() {
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}
       {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
+      {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
+      {packetCapture && tree && <PacketCapture start={packetCapture} tree={tree} onClose={() => setPacketCapture(null)} />}
       {sessionLogs && <SessionLogs host={sessionLogs.host} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
@@ -2614,7 +2648,7 @@ export default function App() {
       )}
       {proxmoxAt !== null && <ProxmoxImport address={proxmoxAt} tree={tree} onImported={setTree} onClose={() => setProxmoxAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
-      {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
+      {portTest && <PortTestDialog {...portTest} onFirewall={askFirewall} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
       {shareLogin && (
         <SmbLoginDialog

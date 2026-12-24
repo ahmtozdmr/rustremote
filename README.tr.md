@@ -132,6 +132,8 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme. Sekmeler Araçlar panelinden veya sekme menüsünden tek tek dışarıda bırakılabilir; komutun gittiği sekmeler işaretlidir.
 - Sekme açmadan birden çok hostta komut: hostları seçim, klasör, akıllı klasör veya kuralla belirleyin, adres, kullanıcı ve komut listesine bakıp onaylayın. Onaydan önce hiçbir hosta bağlanılmaz. Riskli komutta host sayısı yazılır ve önce tek hostta denenebilir. Tablo her hostun sonucunu gösterir, aynı çıktıları birleştirir ve CSV olarak kaydedilebilir.
 - Ağ cihazlarının yapılandırma yedeği: Huawei, Juniper, Cisco, FortiGate ve Palo Alto cihazlarının yapılandırmasını tek seçimle veya bütün bir klasör için okuyun. Her marka için tek bir okuma komutu gönderilir ve bu komut başlamadan önce gösterilir; cihazda hiçbir ayar değişmez. Yapılandırmalar şifreli saklanır, yalnızca değişiklik olunca yeni sürüm eklenir (cihaz başına en çok 10) ve değişen satırlar bölümleriyle birlikte gösterilir. Ana şifre gerektirir.
+- Firewall'a kural sorma: kaynak, hedef ve port yazın; FortiGate, Palo Alto veya Juniper SRX hangi kuralın uygulanacağını söyler. Trafik üretilmez, gönderilecek komut önce gösterilir. FortiGate'te kuralın adı ve ne yaptığı, varsa yapılandırma yedeğinden eklenir. Zaman aşımına uğrayan bir port testinden de açılır.
+- FortiGate'te paket yakalama: paketler arayüz adı ve yönüyle bir Wireshark dosyasına (`.pcapng`) yazılır, ayrı dönüştürme aracı gerekmez. En çok 5.000 paket ve 10 dakika; sınıra gelince firewall'da da durur.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir, silinebilir ve dosya olarak başkasına verilebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
@@ -201,7 +203,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 ### Kasanın dışına çıkan dosyalar
 
 - `.rustbackup` dosyaları kendi parolasıyla, yine Argon2id ve AES-256-GCM kullanılarak şifrelenir.
-- Şifreli değil, düz metin olanlar: şifreleri içeren CSV dışa aktarımları, dosyaya kaydettiğiniz cihaz yapılandırmaları ve SSH oturum kayıtları. Oturum kaydı sunucunun çıktısını içerir ve varsayılan olarak kapalıdır.
+- Şifreli olmayanlar: şifreleri içeren CSV dışa aktarımları, dosyaya kaydettiğiniz cihaz yapılandırmaları, paket yakalama dosyaları ve SSH oturum kayıtları. Paket dosyası gerçek trafik, belki şifre de içerir ve yalnızca siz kaydedince yazılır. Oturum kaydı sunucunun çıktısını içerir ve varsayılan olarak kapalıdır.
 - Web sekmeleri çerezleri veri klasöründeki tarayıcı profillerinde tutar. Gömülü RDP oturumundan kopyalanan dosyalar `%TEMP%` klasöründen geçer ve oturum bitince silinir.
 - Uygulama günlüğüne şifre ve pano içeriği yazılmaz. Host adları ve adresler bulunabilir, paylaşmadan önce göz atın.
 
@@ -273,6 +275,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane.
 - Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
 - Yapılandırma yedeği için kullanıcının yapılandırmanın tamamını okuma yetkisi olmalıdır; Cisco'da `enable` parolası girilmez. FortiGate şifreli parolaları her okumada farklı yazdığı için yalnızca bir parolanın değişmesi fark olarak görünmez. Kasa yedeğine (`.rustbackup`) her cihazın yalnızca en yeni tam yapılandırması girer.
+- FortiGate'e kural sorgusu yalnızca IPv4 ile TCP ve UDP içindir, arayüz adı elle yazılır. Donanımla hızlandırdığı oturumlar paket yakalamada görünmeyebilir.
 
 ## Teknik ayrıntılar
 

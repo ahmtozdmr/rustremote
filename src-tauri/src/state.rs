@@ -115,6 +115,8 @@ pub struct AppState {
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
     bulk_run: Mutex<Option<watch::Sender<bool>>>,
+    firewall_run: Mutex<Option<watch::Sender<bool>>>,
+    capture: Mutex<Option<KeptCapture>>,
     inventory: Mutex<Option<(Uuid, Inventory)>>,
     log_search: Arc<AtomicU64>,
 }
@@ -142,39 +144,78 @@ fn lock_transfers(
     slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// A command running on several hosts; dropping it lets the next one start.
-pub struct BulkRunGuard<'a>(&'a AppState);
+/// Where a run that can be stopped is noted; one at a time.
+type RunSlot = Mutex<Option<watch::Sender<bool>>>;
 
-impl Drop for BulkRunGuard<'_> {
+/// A command running on several hosts, or a question to a firewall; dropping it
+/// lets the next one start.
+pub struct RunGuard<'a>(&'a RunSlot);
+
+impl Drop for RunGuard<'_> {
     fn drop(&mut self) {
-        self.0.lock_bulk_run().take();
+        lock_run(self.0).take();
     }
 }
 
-impl AppState {
-    fn lock_bulk_run(&self) -> MutexGuard<'_, Option<watch::Sender<bool>>> {
-        self.bulk_run
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
+fn lock_run(slot: &RunSlot) -> MutexGuard<'_, Option<watch::Sender<bool>>> {
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
+/// Claim the one place of `slot`. The receiver turns `true` when the run is to
+/// stop; `None` while another one is there.
+fn start_run(slot: &RunSlot) -> Option<(RunGuard<'_>, watch::Receiver<bool>)> {
+    let mut place = lock_run(slot);
+    if place.is_some() {
+        return None;
+    }
+    let (tx, rx) = watch::channel(false);
+    *place = Some(tx);
+    Some((RunGuard(slot), rx))
+}
+
+fn stop_run(slot: &RunSlot) {
+    if let Some(stop) = lock_run(slot).as_ref() {
+        stop.send_replace(true);
+    }
+}
+
+/// Packets of a firewall that are not in a file yet. They hold real traffic.
+pub struct KeptCapture {
+    /// Told to the UI with the result.
+    pub id: Uuid,
+    /// The file as it will be written.
+    pub file: Zeroizing<Vec<u8>>,
+    /// Where it was written to.
+    pub saved: Option<std::path::PathBuf>,
+}
+
+impl AppState {
     /// Claim the one place for a command on several hosts. The receiver turns
     /// `true` when it is to stop; `None` while another one runs.
-    pub fn start_bulk_run(&self) -> Option<(BulkRunGuard<'_>, watch::Receiver<bool>)> {
-        let mut slot = self.lock_bulk_run();
-        if slot.is_some() {
-            return None;
-        }
-        let (tx, rx) = watch::channel(false);
-        *slot = Some(tx);
-        Some((BulkRunGuard(self), rx))
+    pub fn start_bulk_run(&self) -> Option<(RunGuard<'_>, watch::Receiver<bool>)> {
+        start_run(&self.bulk_run)
     }
 
     /// Stop the command running on several hosts, if there is one.
     pub fn stop_bulk_run(&self) {
-        if let Some(stop) = self.lock_bulk_run().as_ref() {
-            stop.send_replace(true);
-        }
+        stop_run(&self.bulk_run);
+    }
+
+    /// The same for the one question or capture on a firewall.
+    pub fn start_firewall_run(&self) -> Option<(RunGuard<'_>, watch::Receiver<bool>)> {
+        start_run(&self.firewall_run)
+    }
+
+    /// Stop the question or capture on a firewall, if there is one.
+    pub fn stop_firewall_run(&self) {
+        stop_run(&self.firewall_run);
+    }
+
+    /// The packets that wait to be saved.
+    pub fn capture(&self) -> MutexGuard<'_, Option<KeptCapture>> {
+        self.capture
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Start a search in the session logs and stop the one before it. The result

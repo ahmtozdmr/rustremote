@@ -132,6 +132,8 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Broadcast: send a command or your typing to several SSH tabs. Tabs can be left out one by one, in the Tools panel or the tab menu; the tabs it goes to are marked.
 - A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
 - Configuration backup of network devices: read the configuration of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, one of them or a whole folder. One reading command per vendor is sent and shown before the start; no setting of the device is changed. Configurations are stored encrypted, a new version is added only when something changed (10 per device at most), and the changed lines are shown with their section. Needs a master password.
+- Ask a firewall for the rule: enter source, destination and port, and the FortiGate, Palo Alto or Juniper SRX says which of its rules applies. No traffic is sent and the command is shown first. For a FortiGate, the name and action of the rule are added from its configuration backup, if there is one. A port test that times out leads there too.
+- Packet capture on a FortiGate: the packets are written to a Wireshark file (`.pcapng`) with interface name and direction, without a separate converter. 5,000 packets and 10 minutes at most; at the limit it stops on the firewall too.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
@@ -201,7 +203,7 @@ See also the [privacy policy](PRIVACY.md).
 ### Files that leave the vault
 
 - `.rustbackup` files are encrypted with a password of their own, also with Argon2id and AES-256-GCM.
-- CSV exports with passwords, device configurations you save to a file and SSH session logs are plain text. Session logs hold the output of the server and are off by default.
+- CSV exports with passwords, device configurations you save to a file, packet captures and SSH session logs are plain text. Packet captures hold real traffic, possibly with passwords, and are only written when you save them. Session logs hold the output of the server and are off by default.
 - Web tabs keep cookies in browser profiles in the data folder. Files copied out of an embedded RDP session pass through the `%TEMP%` folder and are deleted when the session ends.
 - The app log leaves out passwords and clipboard contents. It can contain host names and addresses, so look through it before you share it.
 
@@ -273,6 +275,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Only terminals can be shown side by side, two at a time.
 - A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
 - For a configuration backup the user must be allowed to read the whole configuration; the `enable` password of Cisco is not entered. FortiGate writes encrypted passwords differently on every read, so a change of nothing but a password is not shown as a difference. Vault backups (`.rustbackup`) hold only the newest complete configuration of each device.
+- A FortiGate can be asked for a rule about IPv4 with TCP or UDP only, and the interface names have to be typed. Sessions that it speeds up in hardware may not show up in a packet capture.
 
 ## Under the hood
 
