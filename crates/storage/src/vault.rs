@@ -10,7 +10,8 @@ use rustremote_core::command::OldSnippet;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::tag_key;
 use rustremote_core::{
-    AppSettings, DeviceLogin, DomainCredential, ExternalTool, SmartFolder, Workspace,
+    AppSettings, ConfigTemplate, DeviceLogin, DomainCredential, ExternalTool, SmartFolder,
+    Workspace,
 };
 use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
@@ -78,6 +79,12 @@ fn command_groups_ref() -> CredentialRef {
 /// vault can put another program behind an entry of the menu.
 fn external_tools_ref() -> CredentialRef {
     CredentialRef("external-tools".into())
+}
+
+/// Credential holding the templates of device configurations; they may contain
+/// secrets such as SNMP communities.
+fn config_templates_ref() -> CredentialRef {
+    CredentialRef("config-templates".into())
 }
 
 /// Credential holding an entry (address, purpose, user) of the device list.
@@ -427,6 +434,7 @@ impl Vault {
         payload.device_configs = self.latest_device_configs()?;
         payload.workspaces = self.workspaces()?;
         payload.external_tools = self.external_tools()?;
+        payload.config_templates = self.config_templates()?;
         Ok(payload)
     }
 
@@ -483,6 +491,7 @@ impl Vault {
             device_configs: Vec::new(),
             workspaces: Vec::new(),
             external_tools: Vec::new(),
+            config_templates: Vec::new(),
         })
     }
 
@@ -838,6 +847,21 @@ impl Vault {
         list.sort_by_cached_key(|tool| (tag_key(&tool.name), tool.id));
         let json = SecretString::new(serde_json::to_string(&list)?);
         self.put_credential(&external_tools_ref(), &json)
+    }
+
+    /// Templates of device configurations in alphabetical order (requires unlocked vault).
+    pub fn config_templates(&self) -> Result<Vec<ConfigTemplate>> {
+        Ok(match self.get_credential(&config_templates_ref())? {
+            Some(json) => serde_json::from_str(json.expose())?,
+            None => Vec::new(),
+        })
+    }
+
+    /// Store the whole list of templates.
+    pub fn set_config_templates(&self, mut list: Vec<ConfigTemplate>) -> Result<()> {
+        list.sort_by_cached_key(|template| (tag_key(&template.name), template.id));
+        let json = SecretString::new(serde_json::to_string(&list)?);
+        self.put_credential(&config_templates_ref(), &json)
     }
 
     /// Domain logins in the order they were added, without their passwords.
@@ -1635,6 +1659,37 @@ mod tests {
         assert!(!blob.windows(13).any(|w| w == b"gizli-program"));
         vault.lock();
         assert!(matches!(vault.external_tools(), Err(StorageError::Locked)));
+    }
+
+    #[test]
+    fn config_templates_are_encrypted_and_part_of_a_backup() {
+        let mut vault = unlocked_test_vault();
+        assert!(vault.config_templates().expect("none").is_empty());
+        let template = rustremote_core::ConfigTemplate {
+            id: Uuid::new_v4(),
+            name: "Access".into(),
+            text: "snmp-agent community read gizli-topluluk".into(),
+        };
+        vault
+            .set_config_templates(vec![template.clone()])
+            .expect("save");
+        let payload = vault.backup_payload().expect("payload");
+        assert_eq!(payload.config_templates, [template]);
+        assert_eq!(payload.counts().config_templates, 1);
+        let blob: Vec<u8> = vault
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = 'config-templates'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("row");
+        assert!(!blob.windows(14).any(|w| w == b"gizli-topluluk"));
+        vault.lock();
+        assert!(matches!(
+            vault.config_templates(),
+            Err(StorageError::Locked)
+        ));
     }
 
     fn command(group: &str, name: &str, text: &str) -> SavedCommand {

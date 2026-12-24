@@ -1,0 +1,184 @@
+// Live monitoring: what the answers of a host add up to.
+// Plain logic, also run by `npm --prefix ui test`.
+import type { MonitorSample, Protocol } from "./api";
+
+export interface MonitorTarget {
+  id: string;
+  name: string;
+  protocol: Protocol;
+  host: string;
+  /** Null = the protocol's default port. */
+  port: number | null;
+}
+
+/** Time without an answer; it starts with the first question that got none. */
+export interface Outage {
+  from: number;
+  /** Null while it lasts. */
+  to: number | null;
+}
+
+export interface MonitorRow {
+  target: MonitorTarget;
+  /** Time of the first question. */
+  since: number | null;
+  /** The latest question and its answer. */
+  last: MonitorSample | null;
+  asked: number;
+  lost: number;
+  /** Sum and number of the measured times. */
+  sum: number;
+  timed: number;
+  max: number;
+  /** Questions without an answer since the last answer. */
+  silent: number;
+  silentFrom: number;
+  down: boolean;
+  outages: Outage[];
+  /** The latest answers for the small chart; null = none came. */
+  strip: (number | null)[];
+}
+
+/** One lost packet is no outage. Ports are asked less often, so two are enough there. */
+export const DOWN_AFTER = { ping: 3, port: 2 };
+export const STRIP_LENGTH = 40;
+/** The oldest outages of a line that keeps failing are dropped. */
+const MAX_OUTAGES = 500;
+export const EVERY_SECS = [1, 2, 5, 10, 30];
+
+export const newRow = (target: MonitorTarget): MonitorRow => ({
+  target,
+  since: null,
+  last: null,
+  asked: 0,
+  lost: 0,
+  sum: 0,
+  timed: 0,
+  max: 0,
+  silent: 0,
+  silentFrom: 0,
+  down: false,
+  outages: [],
+  strip: [],
+});
+
+export type Change = "down" | "up" | null;
+
+/** Add an answer; `change` says whether the host went down or came back with it. */
+export function addSample(row: MonitorRow, sample: MonitorSample): { row: MonitorRow; change: Change } {
+  const next: MonitorRow = {
+    ...row,
+    since: row.since ?? sample.at,
+    last: sample,
+    asked: row.asked + 1,
+    strip: [...row.strip.slice(1 - STRIP_LENGTH), sample.ok ? (sample.ms ?? 0) : null],
+  };
+  if (sample.ok) {
+    if (sample.ms !== null) {
+      next.sum += sample.ms;
+      next.timed += 1;
+      next.max = Math.max(next.max, sample.ms);
+    }
+    next.silent = 0;
+    if (!row.down) return { row: next, change: null };
+    next.down = false;
+    next.outages = row.outages.map((o) => (o.to === null ? { ...o, to: sample.at } : o));
+    return { row: next, change: "up" };
+  }
+  next.lost += 1;
+  next.silent += 1;
+  if (row.silent === 0) next.silentFrom = sample.at;
+  if (row.down || next.silent < DOWN_AFTER[sample.by]) return { row: next, change: null };
+  next.down = true;
+  next.outages = [...row.outages.slice(1 - MAX_OUTAGES), { from: next.silentFrom, to: null }];
+  return { row: next, change: "down" };
+}
+
+export type RowState = "waiting" | "up" | "shaky" | "down";
+
+/** `shaky`: the last questions got no answer, which is not an outage yet. */
+export function rowState(row: MonitorRow): RowState {
+  if (row.down) return "down";
+  if (!row.last) return "waiting";
+  if (row.silent === 0) return "up";
+  // Never answered so far: nothing is known.
+  return row.lost === row.asked ? "waiting" : "shaky";
+}
+
+export const average = (row: MonitorRow): number | null => (row.timed > 0 ? row.sum / row.timed : null);
+export const lossPercent = (row: MonitorRow): number => (row.asked > 0 ? (100 * row.lost) / row.asked : 0);
+export const downTime = (row: MonitorRow, now: number): number => row.outages.reduce((sum, o) => sum + ((o.to ?? now) - o.from), 0);
+
+export function sumUp(rows: MonitorRow[]): { total: number; up: number; down: number } {
+  const states = rows.map(rowState);
+  return { total: rows.length, up: states.filter((s) => s === "up" || s === "shaky").length, down: states.filter((s) => s === "down").length };
+}
+
+/** Everything is silent although something answered before: probably this computer's own line. */
+export function allGone(rows: MonitorRow[]): boolean {
+  return rows.length >= 3 && rows.every((r) => r.down) && rows.some((r) => r.lost < r.asked);
+}
+
+export interface LogEntry {
+  id: string;
+  name: string;
+  at: number;
+  kind: "down" | "up";
+  /** Length of the outage that ended. */
+  ms: number | null;
+  /** It has not answered since the monitoring began. */
+  fromStart: boolean;
+}
+
+/** Outages of all hosts as single events, the newest first. */
+export function eventLog(rows: MonitorRow[]): LogEntry[] {
+  return rows
+    .flatMap(({ target, outages, since }) =>
+      outages.flatMap((o): LogEntry[] => {
+        const down: LogEntry = { id: target.id, name: target.name, at: o.from, kind: "down", ms: null, fromStart: o.from === since };
+        return o.to === null ? [down] : [down, { ...down, at: o.to, kind: "up", ms: o.to - o.from }];
+      }),
+    )
+    .sort((a, b) => b.at - a.at);
+}
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+export function durationText(ms: number, t: Translate): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
+  if (h > 0) return t("monitor.dur_h", { h, m });
+  if (m > 0 && s % 60 === 0) return t("monitor.dur_min", { m });
+  return m > 0 ? t("monitor.dur_m", { m, s: s % 60 }) : t("monitor.dur_s", { s });
+}
+
+export const lossText = (row: MonitorRow): string => {
+  const loss = lossPercent(row);
+  return loss > 0 && loss < 1 ? "<1" : String(Math.round(loss));
+};
+
+/** A short text for the maintenance record. */
+export function reportText(rows: MonitorRow[], from: number, to: number, everySecs: number, t: Translate, lang: string): string {
+  const day = (at: number) => new Date(at).toLocaleDateString(lang, { day: "2-digit", month: "2-digit", year: "numeric" });
+  const time = (at: number) => (day(at) === day(from) ? "" : `${day(at)} `) + new Date(at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const { total, up } = sumUp(rows);
+  const lines = [
+    t("monitor.report_title", { day: day(from), from: time(from), to: time(to), duration: durationText(to - from, t) }),
+    t("monitor.report_hosts", { n: total, up, every: everySecs }),
+  ];
+  const broken = rows.filter((r) => r.outages.length > 0);
+  for (const row of broken) {
+    const { name, host } = row.target;
+    lines.push("", t("monitor.report_host", { name: name === host ? name : `${name} (${host})`, n: row.outages.length, total: durationText(downTime(row, to), t), loss: lossText(row) }));
+    for (const o of row.outages) {
+      const start = o.from === row.since ? t("monitor.report_start", { time: time(o.from) }) : time(o.from);
+      lines.push(`  ${start} – ${o.to === null ? t("monitor.report_open") : time(o.to)} (${durationText((o.to ?? to) - o.from, t)})`);
+    }
+  }
+  const fine = rows.filter((r) => r.outages.length === 0 && r.lost < r.asked);
+  if (fine.length > 0) {
+    const names = fine.map((r) => (r.lost > 0 ? t("monitor.report_loss", { name: r.target.name, loss: lossText(r) }) : r.target.name));
+    lines.push("", t("monitor.report_fine", { names: names.join(", ") }));
+  }
+  return lines.join("\n");
+}

@@ -35,6 +35,7 @@ import PaneHeader from "./components/PaneHeader";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
 import CommandPanel, { forgetCommandValues, type CommandTarget } from "./components/CommandPanel";
+import type { NetTool } from "./components/NetTools";
 import ToolsPanel, { type BroadcastState } from "./components/ToolsPanel";
 import { ChromeIcon, IconButton } from "./chromeIcons";
 import { installEscape, useEscape } from "./escape";
@@ -49,6 +50,12 @@ import { guessPage, isKnownPage, PAGES, pageText } from "./management";
 import ManagementDialog from "./components/ManagementDialog";
 import ProxmoxImport from "./components/ProxmoxImport";
 import ExternalTools from "./components/ExternalTools";
+import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
+import FileServer from "./components/FileServer";
+import LiveMonitor from "./components/LiveMonitor";
+import type { MonitorTarget } from "./monitor";
+import { monitorNow, monitorRunning, onMonitorNews, startMonitor } from "./monitorStore";
+import { closeFileServer, fileServerOpen, fileServerSending } from "./tftpStore";
 import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, hostsOf, pick, single, type Selection } from "./selection";
@@ -292,6 +299,8 @@ export default function App() {
   const [tools, setTools] = useState<ExternalTool[]>([]);
   /** Window with the list of external tools. */
   const [toolsOpen, setToolsOpen] = useState(false);
+  /** Window of a network tool; `device` = address to start the file server with. */
+  const [netTool, setNetTool] = useState<{ kind: "monitor" | "template" | "tftp"; device?: string } | null>(null);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
@@ -486,6 +495,13 @@ export default function App() {
             return;
           }
         }
+        if (monitorRunning() || fileServerOpen()) {
+          const quit = await ask(t("nettools.quit_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
+          if (!quit) {
+            event.preventDefault();
+            return;
+          }
+        }
         // Asked even without "confirm on close": files would be cut off.
         if (hasTransfers(keys, "quit")) {
           if (!(await mayStop(keys, "quit"))) event.preventDefault();
@@ -564,7 +580,7 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      if (bulkRunning() || configRunning()) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning() || fileServerSending()) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -1507,6 +1523,28 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    onMonitorNews(setNotice);
+    return () => onMonitorNews(null);
+  }, []);
+
+  /** Watch these hosts; one monitoring takes them all. */
+  async function watch(targets: MonitorTarget[]) {
+    const old = monitorNow();
+    // The record of an ended monitoring is only in memory.
+    if (old && !old.running && old.rows.some((row) => row.outages.length > 0)) {
+      const ok = await ask(t("monitor.replace_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("monitor.replace"), cancelLabel: t("common.cancel") });
+      if (!ok) return setNetTool({ kind: "monitor" });
+    }
+    startMonitor(targets);
+    setNetTool({ kind: "monitor" });
+  }
+
+  function watchItem(hosts: TreeNode[]): MenuItem {
+    const targets = hosts.filter(canCheck).map(({ id, name, protocol, host, port }) => ({ id, name, protocol, host: host!, port }));
+    return { label: t("monitor.menu"), disabled: targets.length === 0, run: () => void watch(targets) };
+  }
+
   function openPortTest(title: string, host: string, port: number | null, protocol: Protocol) {
     setPortTest({ title, ...servicePort(host, port, protocol) });
   }
@@ -1678,6 +1716,7 @@ export default function App() {
       { label: t("menu.open_all"), disabled: hosts.length === 0, run: () => void openAll(hosts, folder.name) },
       { label: t("run.menu"), disabled: !hosts.some(canRun), run: () => setBulkCommand({ ids: hosts.map((h) => h.id) }) },
       { label: t("config.menu_many"), disabled: !hosts.some(canRun), run: () => setConfigBackup({ ids: hosts.map((h) => h.id) }) },
+      watchItem(hosts),
       {
         label: t("smart.select_all"),
         disabled: hosts.length === 0,
@@ -1715,6 +1754,10 @@ export default function App() {
     if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = page ? null : place?.port;
     if (onNetwork(tab.protocol)) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
+    if (host && onNetwork(tab.protocol)) {
+      const target = { id: tab.target.kind === "node" && !page ? tab.target.id : `tab ${tab.protocol} ${host} ${port ?? ""}`, name: tab.title, protocol: tab.protocol, host, port: port ?? null };
+      items.push({ label: t("monitor.menu"), run: () => void watch([target]) });
+    }
     if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
     if (!page && onNetwork(tab.protocol)) items.push(toolItem(tab.target, host));
     if (tab.protocol === "serial") {
@@ -1780,6 +1823,7 @@ export default function App() {
         { label: t("bulk.edit"), hint: "F2", run: () => setBulkOpen(true) },
         { label: t("run.menu"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
         { label: t("config.menu_many"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setConfigBackup({ ids: pickedIds }) },
+        watchItem(hostsOf(tree, picked)),
         { label: t("bulk.clear"), hint: "Esc", run: clearPicked },
       ];
     }
@@ -1818,6 +1862,7 @@ export default function App() {
       items.push(
         { label: t("run.menu"), disabled: !connectionsIn(node).some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
         { label: t("config.menu_many"), disabled: !connectionsIn(node).some(canRun), run: () => setConfigBackup({ ids: [node.id] }) },
+        watchItem(connectionsIn(node)),
         "separator",
       );
     }
@@ -1839,6 +1884,7 @@ export default function App() {
         items.push(
           { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
           { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
+          watchItem([node]),
         );
       }
       items.push(
@@ -1878,6 +1924,10 @@ export default function App() {
     setWorkspaceEdit(null);
     setTagsOf(null);
     setToolsOpen(false);
+    setNetTool(null);
+    forgetTemplateTable();
+    // Nobody watches the open port any more; a file on its way still arrives.
+    closeFileServer(false);
     setPageOf(null);
     setProxmoxAt(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
@@ -1887,7 +1937,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1927,13 +1977,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !netTool && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !netTool && !sessionLogs) {
         e.preventDefault();
         if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
@@ -1953,10 +2003,18 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, netTool, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
+  /** Switch or firewall in front or selected: the likely receiver of a file. */
+  const deviceAddress = (active?.protocol === "ssh" && (active.target.kind === "node" ? nodesById.get(active.target.id)?.host : active.target.host)) || (selectedNode?.protocol === "ssh" && selectedNode.host) || undefined;
+  const netTools: NetTool[] = [
+    // With hosts chosen in the tree their monitoring starts at once.
+    { id: "monitor", run: () => (monitorNow() || chosenIds.length === 0 ? setNetTool({ kind: "monitor" }) : watchItem(hostsOf(tree, chosenIds)).run()) },
+    { id: "template", run: () => setNetTool({ kind: "template" }) },
+    { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
+  ];
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
     for (const node of tree.nodes) {
@@ -1990,6 +2048,7 @@ export default function App() {
       ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
       ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
+      ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
       ["import", t("palette.import"), () => openImport(null)],
       ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
@@ -2104,6 +2163,7 @@ export default function App() {
             commandPick={commandPick}
             onCommand={sendCommand}
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
+            netTools={netTools}
           />
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
@@ -2180,7 +2240,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !netTool && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -2515,6 +2575,7 @@ export default function App() {
         onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
+        onNetTool={(kind) => setNetTool({ kind })}
         logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
         workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
@@ -2543,6 +2604,9 @@ export default function App() {
         />
       )}
       {toolsOpen && <ExternalTools tools={tools} onTools={setTools} onClose={() => setToolsOpen(false)} />}
+      {netTool?.kind === "monitor" && <LiveMonitor onClose={() => setNetTool(null)} />}
+      {netTool?.kind === "template" && <ConfigTemplates onClose={() => setNetTool(null)} />}
+      {netTool?.kind === "tftp" && <FileServer device={netTool.device ?? null} onClose={() => setNetTool(null)} />}
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}

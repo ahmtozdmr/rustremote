@@ -7,6 +7,7 @@ use rustremote_core::external_tool::ToolError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
 use rustremote_proto_serial::SerialError;
+use rustremote_proto_tftp::TftpError;
 use rustremote_proxmox::ProxmoxError;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
@@ -32,6 +33,18 @@ pub enum AppError {
     /// Serial port failure.
     #[error(transparent)]
     Serial(#[from] SerialError),
+    /// The file server could not be opened.
+    #[error(transparent)]
+    Tftp(#[from] TftpError),
+    /// The file server is open already.
+    #[error("the file server is already running")]
+    TftpRunning,
+    /// The folder may not be given away.
+    #[error("this folder cannot be shared")]
+    TftpFolder,
+    /// More hosts than live monitoring takes.
+    #[error("too many hosts")]
+    MonitorFull,
     /// First connection to a host: the user must confirm its key.
     #[error("unknown host key for {host}:{port}")]
     HostKeyUnknown {
@@ -230,6 +243,15 @@ impl AppError {
                 SerialError::Port(_) => "serial_failed",
                 SerialError::Closed => "session_not_found",
             },
+            Self::Tftp(err) => match err {
+                TftpError::PortInUse(_) => "tftp_port_in_use",
+                TftpError::PortDenied(_) => "tftp_port_denied",
+                TftpError::NoRoute(_) => "tftp_no_route",
+                TftpError::Folder(_) | TftpError::Io(_) => "io",
+            },
+            Self::TftpRunning => "tftp_running",
+            Self::TftpFolder => "tftp_folder",
+            Self::MonitorFull => "monitor_full",
             Self::HostKeyUnknown { .. } => "host_key_unknown",
             Self::HostKeyChanged { .. } => "host_key_changed",
             Self::CertificateUnknown { .. } => "certificate_unknown",

@@ -2,6 +2,7 @@ import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
 import type { CommandValues } from "../commands";
 import CommandPanel, { type CommandTarget } from "./CommandPanel";
+import NetTools, { type NetTool } from "./NetTools";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
 import type { SendResult } from "./TerminalView";
@@ -39,6 +40,7 @@ interface Props {
   onMany: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   commandPick: { id: string } | null;
   onCommand: (text: string, run: boolean) => SendResult;
+  netTools: NetTool[];
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
@@ -58,6 +60,7 @@ export default function ToolsPanel({
   onMany,
   commandPick,
   onCommand,
+  netTools,
 }: Props) {
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
@@ -69,6 +72,10 @@ export default function ToolsPanel({
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("port.title")}</h2>
         <PortTestForm />
+      </section>
+      <section className="border-t border-slate-800 pt-4">
+        <h2 className={heading}>{t("nettools.title")}</h2>
+        <NetTools tools={netTools} />
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("broadcast.button")}</h2>

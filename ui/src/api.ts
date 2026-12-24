@@ -57,6 +57,59 @@ export interface CommandLibrary {
   groups: { name: string; words: string[] }[];
 }
 
+/** A configuration with `{{variables}}`, see `configTemplate.ts`. */
+export interface ConfigTemplate {
+  id: string;
+  name: string;
+  text: string;
+}
+
+/** A sheet of an Excel or CSV file; a cell is null when Excel shows something else than what is stored. */
+export interface TableFile {
+  /** Empty for CSV. */
+  sheets: string[];
+  sheet: string | null;
+  rows: (string | null)[][];
+  /** Not all rows were read. */
+  cut: boolean;
+}
+
+/** One question of the live monitoring and its answer. */
+export interface MonitorSample {
+  id: string;
+  /** When it was asked (ms since the epoch). */
+  at: number;
+  ok: boolean;
+  /** Null without an answer, or when the device only refused the connection. */
+  ms: number | null;
+  by: "ping" | "port";
+  noName: boolean;
+}
+
+export interface TftpServer {
+  /** Address of this computer for the device. */
+  address: string;
+  /** The only address that gets an answer. */
+  device: string;
+  /** When it closes (ms since the epoch). */
+  endsAt: number;
+}
+
+export interface SharedFolder {
+  files: { name: string; size: number }[];
+  /** May be more than are listed. */
+  count: number;
+}
+
+export type TftpEvent =
+  | { type: "stranger"; address: string }
+  | { type: "write_refused" | "not_found" | "text_mode"; file: string }
+  | { type: "started"; id: number; file: string; size: number }
+  | { type: "progress"; id: number; sent: number }
+  | { type: "finished"; id: number; ms: number }
+  | { type: "failed"; id: number; reason: "no_answer" | "refused" | "stopped" | "io"; detail: string | null }
+  | { type: "closing" | "closed" };
+
 export interface VaultStatus {
   initialized: boolean;
   unlocked: boolean;
@@ -954,6 +1007,28 @@ export const api = {
   workspaceSave: (workspace: Workspace) => invoke<Workspace[]>("workspace_save", { workspace }),
   workspaceDelete: (id: string) => invoke<Workspace[]>("workspace_delete", { id }),
   toolList: () => invoke<ExternalTool[]>("tool_list"),
+  templateList: () => invoke<ConfigTemplate[]>("template_list"),
+  templateSave: (template: ConfigTemplate) => invoke<ConfigTemplate[]>("template_save", { template }),
+  templateDelete: (id: string) => invoke<ConfigTemplate[]>("template_delete", { id }),
+  templateReadTable: (path: string, sheet: string | null) => invoke<TableFile>("template_read_table", { path, sheet }),
+  /** One new `.txt` file each; returns the names as written. */
+  templateSaveFiles: (folder: string, files: { name: string; text: string }[]) => invoke<string[]>("template_save_files", { folder, files }),
+  /** Ask these hosts again and again until `monitorStop`. */
+  monitorStart: (hosts: { id: string; protocol: Protocol; host: string; port: number | null }[], everySecs: number, onSample: (sample: MonitorSample) => void) => {
+    const channel = new Channel<MonitorSample>();
+    channel.onmessage = onSample;
+    return invoke<void>("monitor_start", { hosts, everySecs, onSample: channel });
+  },
+  /** Null = all. */
+  monitorStop: (ids: string[] | null) => invoke<void>("monitor_stop", { ids }),
+  tftpFolder: (folder: string) => invoke<SharedFolder>("tftp_folder", { folder }),
+  tftpStart: (folder: string, device: string, minutes: number, onEvent: (event: TftpEvent) => void) => {
+    const channel = new Channel<TftpEvent>();
+    channel.onmessage = onEvent;
+    return invoke<TftpServer>("tftp_start", { folder, device, minutes, onEvent: channel });
+  },
+  /** `now` cuts running transfers off, else they are finished first. */
+  tftpStop: (now: boolean) => invoke<void>("tftp_stop", { now }),
   toolSave: (tool: ExternalTool) => invoke<ExternalTool[]>("tool_save", { tool }),
   toolDelete: (id: string) => invoke<ExternalTool[]>("tool_delete", { id }),
   toolRun: (id: string, target: Target) => invoke<void>("tool_run", { id, target }),
@@ -1210,6 +1285,12 @@ const ERROR_TEXT: Record<string, string> = {
   serial_busy: "error.serial_busy",
   serial_timeout: "error.serial_timeout",
   serial_failed: "error.serial_failed",
+  tftp_port_in_use: "error.tftp_port_in_use",
+  tftp_port_denied: "error.tftp_port_denied",
+  tftp_no_route: "error.tftp_no_route",
+  tftp_running: "error.tftp_running",
+  tftp_folder: "error.tftp_folder",
+  monitor_full: "error.monitor_full",
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */

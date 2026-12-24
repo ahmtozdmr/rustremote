@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { addSample, allGone, average, downTime, durationText, eventLog, lossText, newRow, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow } from "../src/monitor.ts";
+
+const target = (name: string, host = "10.0.0.1") => ({ id: name, name, protocol: "ssh" as const, host, port: null });
+type Answer = number | null | "refused";
+/** One answer per second, starting at `from`. */
+const play = (row: MonitorRow, answers: Answer[], from = 0, by: "ping" | "port" = "ping") => {
+  const changes: string[] = [];
+  answers.forEach((a, i) => {
+    const step = addSample(row, { id: row.target.id, at: from + i * 1000, ok: a !== null, ms: typeof a === "number" ? a : null, by, noName: false });
+    row = step.row;
+    if (step.change) changes.push(`${step.change}@${i}`);
+  });
+  return { row, changes };
+};
+const t = (key: string, vars: Record<string, string | number> = {}) => [key.replace("monitor.", ""), ...Object.values(vars)].join(" ");
+
+test("one or two lost pings are no outage, the third is, from the first lost one", () => {
+  const short = play(newRow(target("a")), [5, null, null, 5]);
+  assert.deepEqual(short.changes, []);
+  assert.equal(short.row.lost, 2);
+  const long = play(newRow(target("a")), [5, null, null, null, null, 5]);
+  assert.deepEqual(long.changes, ["down@3", "up@5"]);
+  assert.deepEqual(long.row.outages, [{ from: 1000, to: 5000 }]);
+});
+
+test("ports are asked less often: two unanswered questions are an outage", () => {
+  assert.deepEqual(play(newRow(target("a")), ["refused", null, null], 0, "port").changes, ["down@2"]);
+});
+
+test("the state tells waiting, shaky and down apart", () => {
+  assert.equal(rowState(newRow(target("a"))), "waiting");
+  assert.equal(rowState(play(newRow(target("a")), [null, null]).row), "waiting");
+  assert.equal(rowState(play(newRow(target("a")), [1, null]).row), "shaky");
+  assert.equal(rowState(play(newRow(target("a")), [null, null, null]).row), "down");
+  assert.equal(rowState(play(newRow(target("a")), ["refused"]).row), "up");
+});
+
+test("sums count only measured times", () => {
+  const { row } = play(newRow(target("a")), [10, "refused", 30, null]);
+  assert.equal(average(row), 20);
+  assert.equal(row.max, 30);
+  assert.equal(lossText(row), "25");
+  assert.equal(lossText({ ...row, asked: 1000, lost: 1 }), "<1");
+  assert.equal(play(newRow(target("a")), Array(100).fill(1)).row.strip.length, STRIP_LENGTH);
+});
+
+test("everything gone is only said when something answered before", () => {
+  const gone = play(newRow(target("a")), [1, null, null, null]).row;
+  const never = play(newRow(target("b")), [null, null, null]).row;
+  assert.equal(allGone([gone, gone, never]), true);
+  assert.equal(allGone([never, never, never]), false);
+  assert.equal(allGone([gone, gone]), false);
+  assert.deepEqual(sumUp([gone, newRow(target("c"))]), { total: 2, up: 0, down: 1 });
+});
+
+test("the log holds both ends of an outage, the newest first", () => {
+  const { row } = play(newRow(target("a")), [null, null, null, 1]);
+  assert.deepEqual(eventLog([row]).map((e) => [e.kind, e.at, e.ms, e.fromStart]), [["up", 3000, 3000, true], ["down", 0, null, true]]);
+});
+
+test("the report lists outages, running ones and hosts without one", () => {
+  const at = new Date(2026, 11, 24, 10, 0, 0).getTime();
+  const back = play(newRow(target("core", "10.0.0.9")), [1, null, null, null, 1], at).row;
+  const open = play(newRow(target("edge")), [null, null, null], at).row;
+  const fine = play(newRow(target("web")), [1, 1, null, 1], at).row;
+  const text = reportText([back, open, fine], at, at + 10_000, 1, t, "tr");
+  assert.match(text, /^report_title 24\.12\.2026 10:00:00 10:00:10 dur_s 10\nreport_hosts 3 2 1\n/);
+  assert.match(text, /report_host core \(10\.0\.0\.9\) 1 dur_s 3 60\n {2}10:00:01 – 10:00:04 \(dur_s 3\)/);
+  assert.match(text, / {2}report_start 10:00:00 – report_open \(dur_s 10\)/);
+  assert.match(text, /report_fine report_loss web 25$/);
+  assert.equal(downTime(open, at + 10_000), 10_000);
+});
+
+test("durations", () => {
+  assert.deepEqual([400, 61_000, 1_800_000, 3_725_000].map((ms) => durationText(ms, t)), ["dur_s 0", "dur_m 1 1", "dur_min 30", "dur_h 1 2"]);
+});

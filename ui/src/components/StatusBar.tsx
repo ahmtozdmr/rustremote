@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, type KeyExchange, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
-import { t, useLang } from "../i18n";
+import { getLang, t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
 import { useConfigRun } from "../configRunStore";
+import { sumUp } from "../monitor";
+import { useMonitor } from "../monitorStore";
+import { useFileServer } from "../tftpStore";
 import { onNetwork, protocolTag } from "../serial";
 import type { TabStatus } from "./TerminalView";
 
@@ -50,6 +53,8 @@ interface Props {
   onBulkRun: () => void;
   /** Show the backup of device configurations. */
   onConfigRun: () => void;
+  /** Show the live monitoring or the file server. */
+  onNetTool: (kind: "monitor" | "tftp") => void;
   /** Session logs of the host in the active SSH tab; `on`: this tab is being logged. Null for other tabs. */
   logs: { on: boolean; onOpen: () => void } | null;
   /** Split of the active tab; null when it cannot be split. */
@@ -127,8 +132,36 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 /** The protocol badge takes the colour of the latency beside it. */
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
+/** Live monitoring and file server, while there is one. */
+function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
+  const monitor = useMonitor();
+  const server = useFileServer();
+  const { up, down, total } = sumUp(monitor?.rows ?? []);
+  const button = "rounded px-1.5 leading-4 tabular-nums hover:brightness-125";
+  return (
+    <>
+      {monitor && (
+        <button
+          type="button"
+          data-status-monitor
+          className={`${button} ${!monitor.running ? "bg-slate-800 text-slate-300" : down > 0 ? "bg-red-900 text-red-300" : "bg-sky-900/60 text-sky-200"}`}
+          title={t(monitor.running ? "monitor.status_bar_hint" : "monitor.status_bar_ended")}
+          onClick={() => onNetTool("monitor")}
+        >
+          {t("monitor.status_bar", { up, n: total })}
+        </button>
+      )}
+      {server && server.state !== "closed" && (
+        <button type="button" data-status-tftp className={`${button} bg-amber-900 text-amber-200`} title={t("tftp.status_bar_hint", { device: server.device, time: new Date(server.endsAt).toLocaleTimeString(getLang(), { timeStyle: "short" }) })} onClick={() => onNetTool("tftp")}>
+          TFTP
+        </button>
+      )}
+    </>
+  );
+}
+
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, logs, split, workspaces }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onNetTool, logs, split, workspaces }: Props) {
   useLang();
   const run = useBulkRun();
   const configs = useConfigRun();
@@ -199,6 +232,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             {t("config.status_bar", { done: configs.rows.filter((r) => r.report).length, n: configs.rows.length })}
           </button>
         )}
+        <NetToolButtons onNetTool={onNetTool} />
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
         {update && (

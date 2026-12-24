@@ -5,8 +5,8 @@
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
 use rustremote_core::{
-    CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool, NodeId,
-    SmartFolder, Workspace,
+    CommandLibrary, ConfigTemplate, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool,
+    NodeId, SmartFolder, Workspace,
 };
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
@@ -125,6 +125,9 @@ pub struct BackupPayload {
     /// External tools. Missing in old files.
     #[serde(default)]
     pub external_tools: Vec<ExternalTool>,
+    /// Templates of device configurations. Missing in old files.
+    #[serde(default)]
+    pub config_templates: Vec<ConfigTemplate>,
 }
 
 /// How much a backup holds, to compare a written file with what went into it.
@@ -148,6 +151,8 @@ pub struct BackupCounts {
     pub workspaces: usize,
     /// External tools.
     pub external_tools: usize,
+    /// Templates of device configurations.
+    pub config_templates: usize,
 }
 
 impl BackupPayload {
@@ -164,6 +169,7 @@ impl BackupPayload {
             device_configs: self.device_configs.len(),
             workspaces: self.workspaces.len(),
             external_tools: self.external_tools.len(),
+            config_templates: self.config_templates.len(),
         }
     }
 
@@ -282,6 +288,7 @@ mod tests {
             device_configs: Vec::new(),
             workspaces: Vec::new(),
             external_tools: Vec::new(),
+            config_templates: Vec::new(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();
