@@ -35,6 +35,27 @@ pub enum PasswordSource {
     Domain(String),
     /// The tree defaults.
     Defaults,
+    /// Shared login of a team with this name.
+    Shared(String),
+}
+
+/// What the person may do with a password beside logging in with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Secrecy {
+    /// It is their own.
+    #[default]
+    Open,
+    /// Shared by a team: not shown, and not handed to another program.
+    Hidden,
+    /// The same for an administrator of the list, who may look at it.
+    HiddenButShown,
+}
+
+impl Secrecy {
+    /// Whether it must stay inside this program.
+    pub fn is_hidden(self) -> bool {
+        self != Self::Open
+    }
 }
 
 /// Why the domain list was not used for an RDP host that names a domain.
@@ -55,6 +76,8 @@ pub struct Login {
     pub password: Option<Zeroizing<String>>,
     /// Where `password` comes from.
     pub source: Option<PasswordSource>,
+    /// Whether the person may see `password`.
+    pub secrecy: Secrecy,
     /// Entry of the device or domain list the password is from.
     pub entry: Option<Uuid>,
     /// Set when no own or folder password applies and the list has none either.
@@ -70,6 +93,7 @@ impl Login {
             resolved,
             password: None,
             source: None,
+            secrecy: Secrecy::Open,
             entry: None,
             miss: None,
             choices: Vec::new(),
@@ -373,7 +397,11 @@ pub fn page_login(
     login.resolved.protocol = Protocol::Web;
     login.resolved.username = None;
     login.resolved.domain = None;
-    let entries = vault.device_logins()?;
+    // A shared login is not mixed with the person's own ones.
+    let entries = match ssh.secrecy {
+        Secrecy::Open => vault.device_logins()?,
+        Secrecy::Hidden | Secrecy::HiddenButShown => Vec::new(),
+    };
     let user = ssh.resolved.username.as_deref();
     let found = match find_device_login(&entries, url, Protocol::Web, user) {
         DeviceMatch::OtherUser(_) => find_device_login(&entries, url, Protocol::Web, None),
@@ -395,6 +423,7 @@ pub fn page_login(
             login.resolved.username = ssh.resolved.username;
             login.password = ssh.password;
             login.source = ssh.source;
+            login.secrecy = ssh.secrecy;
             login.entry = ssh.entry;
             login.choices = ssh.choices;
         }

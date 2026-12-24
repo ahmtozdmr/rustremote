@@ -7,6 +7,7 @@
 
 pub mod script;
 pub mod store;
+pub mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
@@ -18,14 +19,14 @@ use rustremote_core::{ConnectionTree, Inheritable, Node, NodeId, NodeKind, Proto
 use rustremote_crypto::SecretString;
 use rustremote_storage::vault::TEAM_IDENTITY;
 use rustremote_storage::Vault;
-use rustremote_team::{SigningSeed, TeamList, TeamLogin};
+use rustremote_team::{Keys, PublicKey, SealSeed, SigningSeed, TeamError, TeamList, TeamLogin};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::{AppError, AppResult};
-use crate::login::{node_login, own_device_login, Login, PasswordSource};
+use crate::login::{node_login, own_device_login, Login, PasswordSource, Secrecy};
 use crate::target::TypedLogin;
 use crate::team::store::SftpLogin;
 
@@ -66,13 +67,39 @@ fn write<T: Serialize>(vault: &Vault, cref: &CredentialRef, value: &T) -> AppRes
     Ok(vault.put_credential(cref, &SecretString::new(json))?)
 }
 
-/// Who this person is in their teams. The key never leaves the vault.
-#[derive(Clone, Serialize, Deserialize)]
+/// Who this person is in their teams. The keys never leave the vault.
+#[derive(Clone)]
 pub struct Identity {
     /// Name others see.
     pub name: String,
-    /// Key for signatures.
-    pub sign: SigningSeed,
+    /// The keys.
+    pub keys: Keys,
+}
+
+/// [`Identity`] as it is stored.
+#[derive(Serialize, Deserialize)]
+struct StoredIdentity {
+    name: String,
+    sign: SigningSeed,
+    /// Missing in vaults from before there were shared passwords.
+    #[serde(default)]
+    seal: Option<SealSeed>,
+}
+
+impl Identity {
+    /// Who others know this person by.
+    pub fn public(&self) -> PublicKey {
+        self.keys.public()
+    }
+
+    fn save(&self, vault: &Vault) -> AppResult<()> {
+        let stored = StoredIdentity {
+            name: self.name.clone(),
+            sign: self.keys.sign.clone(),
+            seal: Some(self.keys.seal.clone()),
+        };
+        write(vault, &CredentialRef(TEAM_IDENTITY.into()), &stored)
+    }
 }
 
 /// The identity, if there is one.
@@ -80,7 +107,20 @@ pub fn identity(vault: &Vault) -> AppResult<Option<Identity>> {
     if !vault.is_unlocked() {
         return Ok(None);
     }
-    read(vault, &CredentialRef(TEAM_IDENTITY.into()))
+    let stored: Option<StoredIdentity> = read(vault, &CredentialRef(TEAM_IDENTITY.into()))?;
+    let Some(StoredIdentity { name, sign, seal }) = stored else {
+        return Ok(None);
+    };
+    let known = seal.is_some();
+    let seal = seal.unwrap_or_else(SealSeed::generate);
+    let me = Identity {
+        name,
+        keys: Keys { sign, seal },
+    };
+    if !known {
+        me.save(vault)?;
+    }
+    Ok(Some(me))
 }
 
 /// The identity, made on first use. A key is not kept in a vault that opens
@@ -98,9 +138,9 @@ pub fn need_identity(vault: &Vault, name: &str) -> AppResult<Identity> {
     }
     let made = Identity {
         name: name.to_owned(),
-        sign: SigningSeed::generate(),
+        keys: Keys::generate(),
     };
-    write(vault, &CredentialRef(TEAM_IDENTITY.into()), &made)?;
+    made.save(vault)?;
     Ok(made)
 }
 
@@ -165,6 +205,7 @@ pub fn forget_list(vault: &Vault, list: &TeamList) -> AppResult<()> {
     }
     prefs.nodes.remove(&list.id);
     prefs.save(vault)?;
+    usage::forget(vault, list.id)?;
     vault.delete_credential(&sftp_ref(list.id))?;
     vault.delete_credential(&seen_ref(list.id))?;
     vault.delete_credential(&list_ref(list.id))?;
@@ -251,6 +292,7 @@ pub struct TeamHost {
 pub struct FullTree {
     tree: ConnectionTree,
     hosts: BTreeMap<NodeId, TeamHost>,
+    lists: Vec<TeamList>,
     /// Folders standing for the lists.
     pub team_roots: Vec<NodeId>,
 }
@@ -269,10 +311,15 @@ impl FullTree {
         self.hosts.get(&id)
     }
 
+    /// One of the lists.
+    pub fn list(&self, id: Uuid) -> Option<&TeamList> {
+        self.lists.iter().find(|list| list.id == id)
+    }
+
     /// Effective login of a connection, personal or of a team.
     pub fn login(&self, vault: &Vault, id: NodeId) -> AppResult<Login> {
         match self.hosts.get(&id) {
-            Some(host) => team_login(vault, &self.tree, id, host),
+            Some(host) => team_login(vault, self, id, host),
             None => node_login(vault, &self.tree, id),
         }
     }
@@ -281,19 +328,20 @@ impl FullTree {
 /// Load the personal tree and add the team lists.
 pub fn full_tree(vault: &Vault) -> AppResult<FullTree> {
     let tree = vault.load_tree()?;
-    combine(tree, &load_lists(vault)?, &Prefs::load(vault)?)
+    combine(tree, load_lists(vault)?, &Prefs::load(vault)?)
 }
 
 /// Put the lists beside the nodes of `tree`.
-pub fn combine(tree: ConnectionTree, lists: &[TeamList], prefs: &Prefs) -> AppResult<FullTree> {
+pub fn combine(tree: ConnectionTree, lists: Vec<TeamList>, prefs: &Prefs) -> AppResult<FullTree> {
     let mut full = FullTree {
         hosts: BTreeMap::new(),
         team_roots: Vec::new(),
+        lists: Vec::new(),
         tree,
     };
     let mut used: BTreeSet<NodeId> = full.tree.nodes().map(|node| node.id).collect();
     let mut nodes: Vec<Node> = Vec::new();
-    for list in lists {
+    for list in &lists {
         let Some(doc) = list.doc() else { continue };
         let root = NodeId(list.id);
         let branch = doc.to_nodes(root);
@@ -335,6 +383,7 @@ pub fn combine(tree: ConnectionTree, lists: &[TeamList], prefs: &Prefs) -> AppRe
         nodes.extend(full.tree.nodes().cloned());
         full.tree = ConnectionTree::from_parts(full.tree.defaults().clone(), roots, nodes)?;
     }
+    full.lists = lists;
     Ok(full)
 }
 
@@ -374,6 +423,8 @@ pub fn changed_address(vault: &Vault, tree: &FullTree, id: NodeId) -> AppResult<
     let known = match &host.login {
         TeamLogin::Own { .. } => own_login(vault, id)?.map(|own| own.address.clone()),
         TeamLogin::Domain { .. } => seen(vault, host.list)?.remove(&id.0),
+        // Whoever may change the address knows this password anyway.
+        TeamLogin::Shared { .. } => None,
     };
     let now = address(tree, id)?;
     Ok(known.filter(|known| *known != now))
@@ -468,14 +519,40 @@ fn changed(old: &str, new: &str) -> AppResult<()> {
     })
 }
 
+/// User name and password of a shared login, if this person may use it now.
+fn shared_login(
+    vault: &Vault,
+    list: &TeamList,
+    id: Uuid,
+) -> AppResult<(String, SecretString, Secrecy)> {
+    let doc = list.doc().ok_or(AppError::TeamNoShared)?;
+    let shared = doc.shared.get(&id).ok_or(AppError::TeamNoShared)?;
+    let denied = || AppError::TeamNoAccess(shared.name.clone());
+    // The key of the person is what keeps these passwords from everybody who
+    // gets hold of the vault file.
+    if vault.is_passwordless()? {
+        return Err(AppError::TeamMasterPassword);
+    }
+    let me = identity(vault)?.ok_or_else(denied)?;
+    if list.shut_out(me.public(), chrono::Utc::now().timestamp()) {
+        return Err(AppError::TeamOffline(doc.policy.offline_days));
+    }
+    let password = doc
+        .open_shared(list.id, &me.keys, id)
+        .map_err(|err| match err {
+            TeamError::NoAccess => denied(),
+            err => err.into(),
+        })?;
+    let secrecy = match list.is_admin(me.public()) {
+        true => Secrecy::HiddenButShown,
+        false => Secrecy::Hidden,
+    };
+    Ok((shared.username.clone(), password, secrecy))
+}
+
 /// Login of a team host. Exactly the kind the list names: when it is missing,
 /// that is an error and no other login takes its place.
-fn team_login(
-    vault: &Vault,
-    tree: &ConnectionTree,
-    id: NodeId,
-    host: &TeamHost,
-) -> AppResult<Login> {
+fn team_login(vault: &Vault, tree: &FullTree, id: NodeId, host: &TeamHost) -> AppResult<Login> {
     let mut login = Login::new(tree.resolve_settings(id)?);
     login.resolved.username = None;
     login.resolved.domain = None;
@@ -529,6 +606,17 @@ fn team_login(
                 None => own_device_login(vault, tree, &mut login, id)?,
             }
         }
+        TeamLogin::Shared { login: shared } => {
+            let list = tree.list(host.list).ok_or(AppError::TeamNoShared)?;
+            let (username, password, secrecy) = shared_login(vault, list, *shared)?;
+            login.resolved.username = Some(username).filter(|name| !name.is_empty());
+            login.password = Some(Zeroizing::new(password.expose().to_owned()));
+            login.source = list
+                .doc()
+                .and_then(|doc| doc.shared.get(shared))
+                .map(|shared| PasswordSource::Shared(shared.name.clone()));
+            login.secrecy = secrecy;
+        }
     }
     Ok(login)
 }
@@ -536,15 +624,17 @@ fn team_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::target::{resolve, TargetDto};
+    use rustremote_core::protocol::{RdpMode, WebEngine};
     use rustremote_core::{DeviceLogin, DomainCredential, Settings};
     use rustremote_team::sync::Location;
-    use rustremote_team::{TeamNode, TeamNodeKind};
+    use rustremote_team::{Member, SharedForm, TeamDoc, TeamNode, TeamNodeKind};
 
     struct Fixture {
         vault: Vault,
         list: TeamList,
         host: NodeId,
-        signer: SigningSeed,
+        signer: Keys,
     }
 
     fn node(host: &str, login: TeamLogin) -> TeamNode {
@@ -577,7 +667,7 @@ mod tests {
             tree.defaults_mut().username = Inheritable::Value(Some("ahmet".into()));
             tree.defaults_mut().credential = Inheritable::Value(Some(cref));
             vault.save_tree(&tree).unwrap();
-            let (signer, id) = (SigningSeed::generate(), Uuid::new_v4());
+            let (signer, id) = (Keys::generate(), Uuid::new_v4());
             let place = Location::Folder { path: "x".into() };
             let fill = |doc: &mut rustremote_team::TeamDoc| {
                 doc.nodes.insert(id, node("10.0.0.1", login));
@@ -724,7 +814,191 @@ mod tests {
         vault.set_password_from_passwordless(&password).unwrap();
         let made = need_identity(&vault, " A ").unwrap();
         assert_eq!(made.name, "A");
-        assert_eq!(need_identity(&vault, "B").unwrap().sign, made.sign);
+        assert_eq!(need_identity(&vault, "B").unwrap().keys, made.keys);
         assert!(vault.remove_password(&password).is_err());
+    }
+
+    /// A list with the shared login "iDRAC" of the group "Donanım" on its only
+    /// host. The vault is that of a member who is in the group if `inside`.
+    fn with_shared(inside: bool, member: &Keys) -> Fixture {
+        let mut f = Fixture::new(own(None));
+        let (group, login) = (Uuid::new_v4(), Uuid::new_v4());
+        let host = f.host.0;
+        let list = f.list.id;
+        let change = |doc: &mut TeamDoc| {
+            let (name, since) = ("Ali".to_owned(), 1);
+            let person = member.public();
+            doc.members.insert(person, Member { name, since });
+            doc.cards.insert(person, member.card()?);
+            doc.put_group(group, "Donanım")?;
+            let form = SharedForm {
+                group,
+                name: "iDRAC".into(),
+                username: "root".into(),
+                password: Some(SecretString::new("calvin")),
+            };
+            doc.put_shared(list, &f.signer, login, form, "A", 1)?;
+            if inside {
+                doc.set_groups(person, &[group].into())?;
+            }
+            doc.nodes
+                .insert(host, node("10.0.0.1", TeamLogin::Shared { login }));
+            Ok(())
+        };
+        let now = chrono::Utc::now().timestamp();
+        f.list = f.list.edit(&f.signer, now, change).unwrap().2;
+        f.list.synced_at = Some(now);
+        save_list(&f.vault, &f.list).unwrap();
+        be(&f.vault, member);
+        f
+    }
+
+    fn be(vault: &Vault, keys: &Keys) {
+        let me = Identity {
+            name: "Ali".into(),
+            keys: keys.clone(),
+        };
+        me.save(vault).unwrap();
+    }
+
+    fn found(f: &Fixture) -> AppResult<Login> {
+        full_tree(&f.vault)?.login(&f.vault, f.host)
+    }
+
+    #[test]
+    fn a_shared_login_is_used_but_not_shown() {
+        let member = Keys::generate();
+        let f = with_shared(true, &member);
+        let login = found(&f).unwrap();
+        assert_eq!(login.resolved.username.as_deref(), Some("root"));
+        assert_eq!(
+            login.password.as_deref().map(String::as_str),
+            Some("calvin")
+        );
+        assert_eq!(login.source, Some(PasswordSource::Shared("iDRAC".into())));
+        assert_eq!(login.secrecy, Secrecy::Hidden);
+        // An administrator may look at it, but it does not leave the program.
+        be(&f.vault, &f.signer);
+        let login = found(&f).unwrap();
+        assert_eq!(login.secrecy, Secrecy::HiddenButShown);
+        assert!(login.secrecy.is_hidden());
+    }
+
+    #[test]
+    fn a_shared_login_stays_inside_the_program() {
+        let member = Keys::generate();
+        let mut f = with_shared(true, &member);
+        // The list and an own entry for the page would have it otherwise.
+        let mut host = f.list.doc().unwrap().nodes[&f.host.0].clone();
+        host.settings.rdp_mode = Inheritable::Value(RdpMode::ExternalMstsc);
+        host.settings.web_engine = Inheritable::Value(WebEngine::ExternalChrome);
+        host.settings.web_auto_login = Inheritable::Value(false);
+        host.settings.management = Inheritable::Value(Some("https://10.0.0.1".into()));
+        let id = f.host.0;
+        let change = |doc: &mut TeamDoc| {
+            doc.nodes.insert(id, host);
+            Ok(())
+        };
+        f.list = f.list.edit(&f.signer, 10, change).unwrap().2;
+        f.list.synced_at = Some(chrono::Utc::now().timestamp());
+        save_list(&f.vault, &f.list).unwrap();
+        let device = DeviceLogin::checked(Uuid::new_v4(), "10.0.0.1", "", None, "me").unwrap();
+        let entry = (device, Some(SecretString::new("mine")));
+        f.vault.update_device_logins(&[entry], &[]).unwrap();
+        for management in [false, true] {
+            let id = f.host.to_string();
+            let target = TargetDto::Node { id, management };
+            let ep = resolve(&f.vault, target).unwrap();
+            assert_eq!(ep.username.as_deref(), Some("root"));
+            assert_eq!(ep.password.as_deref().map(String::as_str), Some("calvin"));
+            assert_eq!(ep.rdp_mode, RdpMode::EmbeddedNative);
+            assert_eq!(ep.web_engine, WebEngine::EmbeddedWebView);
+            assert!(ep.hidden && ep.web_auto_login);
+            assert!(matches!(ep.not_hidden(), Err(AppError::TeamHidden)));
+        }
+    }
+
+    #[test]
+    fn who_may_not_use_a_shared_login_gets_no_other() {
+        let member = Keys::generate();
+        let mut f = with_shared(false, &member);
+        // An own entry for the address does not take its place.
+        let device = DeviceLogin::checked(Uuid::new_v4(), "10.0.0.1", "", None, "root").unwrap();
+        let entry = (device, Some(SecretString::new("dev")));
+        f.vault.update_device_logins(&[entry], &[]).unwrap();
+        assert!(matches!(found(&f), Err(AppError::TeamNoAccess(name)) if name == "iDRAC"));
+        be(&f.vault, &Keys::generate());
+        assert!(matches!(found(&f), Err(AppError::TeamNoAccess(_))));
+        f.vault
+            .delete_credential(&CredentialRef(TEAM_IDENTITY.into()))
+            .unwrap();
+        assert!(matches!(found(&f), Err(AppError::TeamNoAccess(_))));
+    }
+
+    #[test]
+    fn a_shared_login_needs_a_look_at_the_store_now_and_then() {
+        let member = Keys::generate();
+        let mut f = with_shared(true, &member);
+        assert!(found(&f).is_ok());
+        let long_ago = chrono::Utc::now().timestamp() - 8 * 24 * 60 * 60;
+        f.list.synced_at = Some(long_ago);
+        save_list(&f.vault, &f.list).unwrap();
+        assert!(matches!(found(&f), Err(AppError::TeamOffline(7))));
+        be(&f.vault, &f.signer);
+        assert!(found(&f).is_ok());
+    }
+
+    #[test]
+    fn old_vaults_get_the_key_for_passwords() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let keys = Keys::generate();
+        let cref = CredentialRef(TEAM_IDENTITY.into());
+        let old = serde_json::json!({ "name": "A", "sign": keys.sign });
+        write(&vault, &cref, &old).unwrap();
+        let me = identity(&vault).unwrap().unwrap();
+        assert_eq!(me.public(), keys.public());
+        // Made once.
+        assert_eq!(identity(&vault).unwrap().unwrap().keys, me.keys);
+    }
+
+    #[test]
+    fn connections_are_noted_only_where_the_list_asks_for_it() {
+        let member = Keys::generate();
+        let mut f = with_shared(true, &member);
+        let note = |f: &Fixture, at: i64| {
+            let tree = full_tree(&f.vault).unwrap();
+            usage::note(&f.vault, &tree, f.host, at).unwrap();
+            usage::due(&f.vault, f.list.id, i64::MAX).unwrap()
+        };
+        assert!(note(&f, 5).is_empty());
+        let on = |doc: &mut TeamDoc| {
+            doc.policy.usage_log = true;
+            Ok(())
+        };
+        f.list = f.list.edit(&f.signer, 10, on).unwrap().2;
+        save_list(&f.vault, &f.list).unwrap();
+        assert_eq!(note(&f, 6), [(f.host.0, 6)]);
+        let uses = note(&f, 7);
+        // Not at once, but when some time has gone by.
+        assert!(usage::due(&f.vault, f.list.id, 8).unwrap().is_empty());
+        assert!(!usage::due(&f.vault, f.list.id, 6 + 6 * 3600)
+            .unwrap()
+            .is_empty());
+        let named = usage::named(f.list.doc().unwrap(), &uses);
+        assert_eq!((named[1].name.as_str(), named[1].at), ("h", 7));
+        usage::reported(&f.vault, f.list.id, &uses[..1]).unwrap();
+        assert_eq!(
+            usage::due(&f.vault, f.list.id, i64::MAX).unwrap(),
+            uses[1..]
+        );
+        forget_list(&f.vault, &f.list).unwrap();
+        assert!(usage::due(&f.vault, f.list.id, i64::MAX)
+            .unwrap()
+            .is_empty());
+        // Nobody the administrators know.
+        save_list(&f.vault, &f.list).unwrap();
+        be(&f.vault, &Keys::generate());
+        assert!(note(&f, 9).is_empty());
     }
 }

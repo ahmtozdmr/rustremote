@@ -131,6 +131,7 @@ sha2 = "0.11"
 
 # Team list: signatures (the version russh already uses) and compression.
 ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "zeroize"] }
+hpke = { version = "0.15", default-features = false, features = ["alloc", "getrandom", "x25519", "hkdfsha2", "aes"] }
 flate2 = "1"
 
 [profile.release]

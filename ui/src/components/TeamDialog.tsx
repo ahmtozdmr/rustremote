@@ -455,7 +455,9 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
                   {t("team.your_code")} <span data-my-code className="select-text font-mono text-slate-100">{list.myCode}</span>
                 </p>
               )}
-              {list.role === "reader" && (
+              {list.usageLog && <p className="text-xs text-slate-400">{t("shared.usage_note")}</p>}
+              {list.noKey && <p className="text-xs text-amber-400">{t("shared.ask_again")}</p>}
+              {(list.role === "reader" || list.noKey) && (
                 <div className="space-y-2">
                   {!state.myName && nameField}
                   <button type="button" data-ask-join className={small} disabled={!(state.myName ?? myName).trim()} onClick={() => void askJoin(list)}>

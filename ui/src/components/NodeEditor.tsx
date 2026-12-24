@@ -23,7 +23,7 @@ import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
 import { draftTags, type TagDraft } from "../tags";
-import { nodeDiff, type TeamLogin, type TeamNode, type TeamState } from "../team";
+import { nodeDiff, type SharedLogin, type TeamLogin, type TeamNode, type TeamState } from "../team";
 import TagInput from "./TagInput";
 import { fieldNames, NoteField, TeamLoginField } from "./TeamChange";
 import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
@@ -160,7 +160,7 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Of a node in a team list: what is not in the form of personal ones. */
-  const [shared, setShared] = useState<{ before: TeamNode | null; folderLogin: TeamLogin; domains: string[] } | null>(null);
+  const [shared, setShared] = useState<{ before: TeamNode | null; folderLogin: TeamLogin; domains: string[]; shared: SharedLogin[] } | null>(null);
   const [login, setLogin] = useState<TeamLogin | null>(null);
   const [note, setNote] = useState("");
 
@@ -446,7 +446,7 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
               ))}
             </datalist>
 
-            {team && shared && <TeamLoginField value={login} inherited={shared.folderLogin} domains={shared.domains} onChange={markDirty(setLogin)} />}
+            {team && shared && <TeamLoginField value={login} inherited={shared.folderLogin} domains={shared.domains} logins={shared.shared} onChange={markDirty(setLogin)} />}
 
             {!team && (
               <Field<string | null> label={t("color.label")} value={s.color ?? "inherit"} inherited={inh.color ?? null} fallback={null} onChange={set("color")}>

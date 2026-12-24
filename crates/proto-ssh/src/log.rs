@@ -34,6 +34,11 @@ impl AnsiStripper {
         Self::default()
     }
 
+    /// The line that is not complete yet.
+    pub fn line(&self) -> &[u8] {
+        &self.line
+    }
+
     /// Feed raw terminal output; returns the plain text of every completed line.
     pub fn feed(&mut self, input: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();

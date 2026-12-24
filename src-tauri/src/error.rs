@@ -155,6 +155,21 @@ pub enum AppError {
     /// The user name for a host of a list is that of a domain account.
     #[error("the user name of a list cannot contain a domain")]
     TeamUserName,
+    /// A shared login must not leave the program or be shown.
+    #[error("the password of a shared login is not shown and not given to other programs")]
+    TeamHidden,
+    /// The person is not in the group of the shared login.
+    #[error("no access to the shared login \"{0}\"")]
+    TeamNoAccess(String),
+    /// The list names a shared login that does not exist.
+    #[error("the shared login of this host is not in the list any more")]
+    TeamNoShared,
+    /// The list was not read for too long.
+    #[error("the team list was not read for more than {0} days")]
+    TeamOffline(u32),
+    /// The terminal does not ask for a password.
+    #[error("the terminal does not ask for a password")]
+    NoPasswordPrompt,
     /// A team host wants the person's account in a domain that has no entry.
     #[error("there is no login for the domain {0}")]
     TeamDomain(String),
@@ -296,6 +311,9 @@ impl AppError {
                 TeamError::LastAdmin => "team_last_admin",
                 TeamError::Changed(_) => "team_changed",
                 TeamError::Gone => "team_gone",
+                TeamError::NoAccess => "team_no_access",
+                TeamError::InUse => "team_still_used",
+                TeamError::DomainUser => "team_domain_user",
                 TeamError::Store(StoreError::NotFound(_)) => "team_store_missing",
                 TeamError::Store(StoreError::Denied(_)) => "team_store_denied",
                 TeamError::Store(StoreError::Login) => "team_store_login",
@@ -307,6 +325,11 @@ impl AppError {
             Self::TeamServerFolder => "team_server_folder",
             Self::TeamAccount(_) => "team_account",
             Self::TeamUserName => "team_user_name",
+            Self::TeamHidden => "team_hidden",
+            Self::TeamNoAccess(_) => "team_no_access",
+            Self::TeamNoShared => "team_no_shared",
+            Self::TeamOffline(_) => "team_offline",
+            Self::NoPasswordPrompt => "no_password_prompt",
             Self::TeamDomain(_) => "team_domain",
             Self::TeamAddress { .. } => "team_address",
             Self::Io(_) => "io",
@@ -381,6 +404,8 @@ impl Serialize for AppError {
         }
         match self {
             Self::TeamDomain(domain) => st.serialize_field("domain", domain)?,
+            Self::TeamNoAccess(name) => st.serialize_field("name", name)?,
+            Self::TeamOffline(days) => st.serialize_field("days", days)?,
             _ => st.skip_field("domain")?,
         }
         st.end()

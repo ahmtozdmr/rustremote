@@ -17,8 +17,10 @@ pub mod merge;
 pub mod record;
 pub mod request;
 pub mod roster;
+pub mod shared;
 pub mod store;
 pub mod sync;
+pub mod usage;
 
 pub use doc::{
     Conflict, Decision, Member, Policy, TeamDoc, TeamLogin, TeamNode, TeamNodeKind, Trashed,
@@ -30,5 +32,7 @@ pub use keys::{PublicKey, SecretKey, SigningSeed};
 pub use record::RevId;
 pub use request::{Received, Request, Wish};
 pub use roster::{Admin, Roster, RosterPin};
+pub use shared::{Group, Keys, SealCard, SealSeed, SharedForm, SharedLogin};
 pub use store::{Place, Store, StoreEntry, StoreError};
 pub use sync::{Head, Past, RefreshReport, TeamList};
+pub use usage::Use;

@@ -18,6 +18,7 @@ mod error;
 mod folder_export;
 mod link;
 mod login;
+mod password_prompt;
 mod portable;
 mod secret_clipboard;
 mod session_log;
@@ -147,6 +148,7 @@ pub fn run() {
             commands::terminal::terminal_open,
             commands::terminal::ssh_trust_host,
             commands::terminal::terminal_write,
+            commands::terminal::terminal_send_password,
             commands::terminal::terminal_resize,
             commands::terminal::terminal_set_log,
             commands::terminal::session_close,
@@ -220,6 +222,13 @@ pub fn run() {
             commands::team_edit::team_settings,
             commands::team_edit::team_ask_join,
             commands::team_edit::team_server_script,
+            commands::team_shared::team_group_save,
+            commands::team_shared::team_group_delete,
+            commands::team_shared::team_person_groups,
+            commands::team_shared::team_shared_save,
+            commands::team_shared::team_shared_delete,
+            commands::team_shared::team_relock,
+            commands::team_shared::team_usage,
             commands::settings::get_settings,
             commands::settings::app_info,
             commands::logs::log_frontend_error,

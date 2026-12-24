@@ -14,8 +14,9 @@ use zeroize::Zeroizing;
 use crate::doc::{short, Member, TeamDoc, FORMAT};
 use crate::edit::{Edit, KEEP_REQUEST};
 use crate::error::{Result, TeamError};
-use crate::keys::{PublicKey, SigningSeed};
+use crate::keys::PublicKey;
 use crate::record::{open, seal, Kind, RevId};
+use crate::shared::{Keys, SealCard};
 use crate::store::{Place, Store, StoreError};
 use crate::sync::TeamList;
 
@@ -37,6 +38,9 @@ pub enum Wish {
         /// Their name. Anybody can write any name: the code of the key has to be
         /// compared.
         name: String,
+        /// Key for shared passwords.
+        #[serde(default)]
+        card: Option<SealCard>,
     },
     /// To change something.
     Propose {
@@ -86,16 +90,19 @@ fn fresh(at: i64, now: i64) -> bool {
 }
 
 /// Read the content of a request file.
-fn parse(json: &[u8]) -> Result<Request> {
+fn parse(from: PublicKey, json: &[u8]) -> Result<Request> {
     let mut request: Request = serde_json::from_slice(json)?;
     if request.needs > FORMAT {
         return Err(TeamError::Newer);
     }
     match &mut request.wish {
-        Wish::Join { name } => {
+        Wish::Join { name, card } => {
             *name = short(name, 200);
             if name.is_empty() {
                 return Err(TeamError::BadContent("name".into()));
+            }
+            if card.is_some_and(|card| !card.belongs_to(from)) {
+                return Err(TeamError::BadSignature);
             }
         }
         Wish::Propose { note, edits } => {
@@ -112,22 +119,17 @@ fn parse(json: &[u8]) -> Result<Request> {
 impl TeamList {
     /// Sign and encrypt a request. Returns the name of the file, the file, and
     /// the list that remembers it as sent.
-    pub fn ask(
-        &self,
-        signer: &SigningSeed,
-        wish: Wish,
-        now: i64,
-    ) -> Result<(String, Vec<u8>, Self)> {
+    pub fn ask(&self, me: &Keys, wish: Wish, now: i64) -> Result<(String, Vec<u8>, Self)> {
         let request = Request {
             needs: FORMAT,
             at: now,
             wish,
         };
         let json = Zeroizing::new(serde_json::to_vec(&request)?);
-        let request = parse(&json)?;
+        let request = parse(me.public(), &json)?;
         let json = Zeroizing::new(serde_json::to_vec(&request)?);
         let time = u64::try_from(now).map_err(|_| TeamError::BadContent("time".into()))?;
-        let file = seal(Kind::Request, self.id, time, &self.key, signer, &json)?;
+        let file = seal(Kind::Request, self.id, time, &self.key, &me.sign, &json)?;
         let id = RevId::of(time, &file);
         let mut list = self.clone();
         list.requests.sent.insert(id, request);
@@ -170,7 +172,7 @@ impl TeamList {
                     continue;
                 }
                 let read = open(Kind::Request, self.id, &self.key, &file).and_then(|opened| {
-                    let request = parse(&opened.content)?;
+                    let request = parse(opened.signer, &opened.content)?;
                     if opened.rev != id.rev || u64::try_from(request.at) != Ok(id.rev) {
                         return Err(TeamError::NotAFile);
                     }
@@ -196,9 +198,8 @@ impl TeamList {
 
     /// Forget what is answered or too old.
     pub(crate) fn sweep_requests(&mut self, now: i64) {
-        let doc = self.doc();
-        let (decided, members) = match doc {
-            Some(doc) => (doc.decided.clone(), doc.members.clone()),
+        let (decided, members, cards) = match self.doc() {
+            Some(doc) => (doc.decided.clone(), doc.members.clone(), doc.cards.clone()),
             None => Default::default(),
         };
         let old = |id: &RevId| i64::try_from(id.rev).is_ok_and(|at| !fresh(at, now));
@@ -208,7 +209,12 @@ impl TeamList {
         self.requests.inbox.retain(|id, received| {
             let known = members.contains_key(&received.from)
                 || admins.iter().any(|admin| admin.key == received.from);
-            let settled = known && matches!(received.request.wish, Wish::Join { .. });
+            let settled = match received.request.wish {
+                Wish::Join { card, .. } => {
+                    known && (card.is_none() || cards.contains_key(&received.from))
+                }
+                Wish::Propose { .. } => false,
+            };
             !old(id) && !decided.contains_key(id) && !settled
         });
     }
@@ -222,7 +228,10 @@ impl TeamList {
         let all = self.requests.inbox.iter();
         all.filter(|(id, _)| !doc.decided.contains_key(id))
             .filter(|(_, received)| match received.request.wish {
-                Wish::Join { .. } => !doc.members.contains_key(&received.from),
+                Wish::Join { card, .. } => {
+                    let new = card.is_some() && !doc.cards.contains_key(&received.from);
+                    new || !doc.members.contains_key(&received.from)
+                }
                 Wish::Propose { .. } => doc.members.contains_key(&received.from),
             })
             .map(|(id, received)| (*id, received))
@@ -246,10 +255,11 @@ impl TeamDoc {
         }
         if ok {
             match &received.request.wish {
-                Wish::Join { name } => {
-                    let name = name.clone();
-                    self.members
-                        .insert(received.from, Member { name, since: now });
+                Wish::Join { name, card } => {
+                    let (name, since) = (name.clone(), now);
+                    let made = Member { name, since };
+                    self.members.entry(received.from).or_insert(made);
+                    self.cards.extend(card.map(|card| (received.from, card)));
                 }
                 Wish::Propose { edits, .. } => {
                     for edit in edits {

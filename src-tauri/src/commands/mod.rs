@@ -21,6 +21,7 @@ pub mod smart_folder;
 pub mod smb;
 pub mod team;
 pub mod team_edit;
+pub mod team_shared;
 pub mod terminal;
 pub mod tree;
 pub mod update;

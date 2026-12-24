@@ -4,7 +4,7 @@ import { errorText } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
-import { MANY_HOSTS, nodeDiff, type FieldDiff, type TeamChange, type TeamLogin } from "../team";
+import { MANY_HOSTS, nodeDiff, type FieldDiff, type SharedLogin, type TeamChange, type TeamLogin } from "../team";
 import { LABELS } from "./nodeFields";
 import { input } from "./settingsForm";
 
@@ -34,14 +34,18 @@ const FIELDS: Record<string, string> = {
 /** Stored the other way round than the label says. */
 const NEGATED = new Set(["rdp_no_nla", "rdp_no_sound"]);
 
-export function loginText(login: TeamLogin | null | undefined): string {
+export function loginText(login: TeamLogin | null | undefined, logins: SharedLogin[]): string {
   if (!login) return t("team.login_folder");
+  if (login.kind === "shared") {
+    const name = logins.find((one) => one.id === login.login)?.name;
+    return name === undefined ? t("shared.gone") : t("shared.login_kind", { name });
+  }
   if (login.kind === "domain") return t("team.login_kind_domain", { domain: login.domain });
   return login.username ? t("team.login_kind_user", { user: login.username }) : t("team.login_kind_own");
 }
 
-function valueText(field: string, value: unknown): string {
-  if (field === "login") return loginText(value as TeamLogin | null);
+function valueText(field: string, value: unknown, logins: SharedLogin[]): string {
+  if (field === "login") return loginText(value as TeamLogin | null, logins);
   if (field === "folder") return value ? String(value) : t("team.top");
   if (field === "web_ignore_cert_errors" && typeof value === "boolean") return t(value ? "team.cert_ignored" : "team.cert_checked");
   if (value === null || value === "") return "–";
@@ -55,7 +59,7 @@ const fieldName = (field: string) => (FIELDS[field] ? t(FIELDS[field]!) : field)
 export const fieldNames = (fields: FieldDiff[]) => fields.map((d) => fieldName(d.field)).join(", ");
 
 /** One changed folder or host: what it is about and every field that differs. */
-export function ChangeView({ change, before, after }: { change: TeamChange; before?: string; after?: string }) {
+export function ChangeView({ change, logins, before, after }: { change: TeamChange; logins: SharedLogin[]; before?: string; after?: string }) {
   const { old, new: next } = change;
   const what = !old ? "team.change_new" : !next ? "team.change_delete" : "team.change_edit";
   const diff = next ? nodeDiff(change) : [];
@@ -84,8 +88,8 @@ export function ChangeView({ change, before, after }: { change: TeamChange; befo
             {diff.map((d) => (
               <tr key={d.field} data-field={d.field} className="align-top">
                 <td className="w-28 pr-2 text-slate-500">{fieldName(d.field)}</td>
-                {old && <td className={`select-text break-words pr-2 text-slate-400 ${before ? "" : "line-through"}`}>{valueText(d.field, d.old)}</td>}
-                <td className="select-text break-words text-slate-100">{valueText(d.field, d.new)}</td>
+                {old && <td className={`select-text break-words pr-2 text-slate-400 ${before ? "" : "line-through"}`}>{valueText(d.field, d.old, logins)}</td>}
+                <td className="select-text break-words text-slate-100">{valueText(d.field, d.new, logins)}</td>
               </tr>
             ))}
           </tbody>
@@ -167,21 +171,33 @@ export function NoteField({ value, onChange }: { value: string; onChange: (note:
 }
 
 /** Login of a host or folder of a list: whose account is used. */
-export function TeamLoginField({ value, inherited, domains, onChange }: { value: TeamLogin | null; inherited: TeamLogin; domains: string[]; onChange: (login: TeamLogin | null) => void }): ReactNode {
+export function TeamLoginField({ value, inherited, domains, logins, onChange }: { value: TeamLogin | null; inherited: TeamLogin; domains: string[]; logins: SharedLogin[]; onChange: (login: TeamLogin | null) => void }): ReactNode {
   const kind = value?.kind ?? "folder";
   const pick = (next: string) => {
     if (next === "folder") onChange(null);
     else if (next === "domain") onChange({ kind: "domain", domain: domains[0] ?? "" });
+    else if (next === "shared") onChange({ kind: "shared", login: logins[0]?.id ?? "" });
     else onChange({ kind: "own", username: null });
   };
   return (
     <div className={`space-y-1 border-l-2 pl-2 ${value ? "border-sky-500" : "border-transparent"}`}>
       <span className="text-slate-400">{t("team.login")}</span>
       <select className={input} aria-label={t("team.login")} value={kind} onChange={(e) => pick(e.target.value)}>
-        <option value="folder">{`${t("team.login_folder")} (${loginText(inherited)})`}</option>
+        <option value="folder">{`${t("team.login_folder")} (${loginText(inherited, logins)})`}</option>
         <option value="own">{t("team.login_kind_own")}</option>
         <option value="domain">{t("team.login_kind_account")}</option>
+        {(logins.length > 0 || kind === "shared") && <option value="shared">{t("shared.login_choice")}</option>}
       </select>
+      {value?.kind === "shared" && (
+        <select className={input} aria-label={t("shared.login_choice")} value={value.login} onChange={(e) => onChange({ kind: "shared", login: e.target.value })}>
+          {!logins.some((one) => one.id === value.login) && <option value={value.login}>{t("shared.gone")}</option>}
+          {logins.map((one) => (
+            <option key={one.id} value={one.id}>
+              {`${one.name}${one.username ? ` (${one.username})` : ""} · ${one.group}`}
+            </option>
+          ))}
+        </select>
+      )}
       {value?.kind === "own" && (
         <input className={input} autoComplete="off" spellCheck={false} aria-label={t("team.login_user")} placeholder={t("team.login_user")} value={value.username ?? ""} onChange={(e) => onChange({ kind: "own", username: e.target.value || null })} />
       )}
@@ -195,7 +211,7 @@ export function TeamLoginField({ value, inherited, domains, onChange }: { value:
           </datalist>
         </>
       )}
-      <p className="text-xs text-slate-500">{t("team.login_hint")}</p>
+      <p className="text-xs text-slate-500">{t(kind === "shared" ? "shared.login_hint" : "team.login_hint")}</p>
     </div>
   );
 }

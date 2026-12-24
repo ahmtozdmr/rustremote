@@ -14,6 +14,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::commands::native_rdp::NativeTabs;
+use crate::commands::terminal::TerminalPrompt;
 use crate::commands::web::WebTabs;
 use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
@@ -31,6 +32,8 @@ pub enum DisplayHandle {
 pub struct SessionEntry {
     /// Terminal backend (SSH tabs).
     pub terminal: Option<SshTerminal>,
+    /// What `terminal` is connected to and what it asks for (SSH tabs).
+    pub prompt: Option<Arc<TerminalPrompt>>,
     /// Log file switch of `terminal`.
     pub log: Option<Arc<TerminalLog>>,
     /// Remote desktop backend (RDP / VNC tabs).

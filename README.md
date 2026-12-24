@@ -104,7 +104,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Settings inherited from folders: user name, password, protocol and protocol options.
 - The search box below the tree shows the chosen host in its folder; `Ctrl+K` opens the command palette from anywhere.
 - Host counts in the tree and on folders.
-- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; administrators change it, others can propose changes, and what was deleted can be restored. [How it works and its limits](docs/team-list.md).
+- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; administrators change it, others can propose changes, and what was deleted can be restored. Passwords of accounts that exist once per device (iDRAC, storage) can be shared with groups of people, who connect with them without seeing them. [How it works and its limits](docs/team-list.md).
 - Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
@@ -130,6 +130,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Broadcast: send a command or your typing to several SSH tabs.
 - A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
+- When a terminal asks for a password (`sudo`, `su`), a button types the stored password of the host. It does not show in the terminal or the session log.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
@@ -165,7 +166,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 
 ### Where your passwords are
 
-- **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)). A team list leaves your computer only if you found one: it holds hosts, never your passwords, and is encrypted and signed before it is written ([design and limits](docs/team-list.md)).
+- **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)). The one exception is a team list, if you found one: it holds hosts and, if its administrators enter them, shared passwords for devices, never your own. It is encrypted and signed before it is written, and shared passwords are encrypted again for the people who may use them ([design and limits](docs/team-list.md)).
 - **Encrypted with AES-256-GCM.** Every password has its own random nonce and is bound to its entry, so changed or swapped data is refused. The key is derived from your master password with Argon2id (64 MiB memory, 3 passes, 4 lanes, random salt). The master password itself is never stored.
 - **Encrypted as a whole:** the device password list with its addresses and users, and the command vault.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.

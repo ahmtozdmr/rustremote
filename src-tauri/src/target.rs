@@ -98,6 +98,8 @@ pub struct Endpoint {
     pub web_ignore_cert_errors: bool,
     /// Fill the login form of embedded web tabs.
     pub web_auto_login: bool,
+    /// The password must stay inside this program, see [`Login::secrecy`].
+    pub hidden: bool,
     /// Entries of the device list to choose from; see [`Login::choices`].
     pub choices: Vec<DeviceLogin>,
 }
@@ -111,6 +113,14 @@ impl Endpoint {
     /// Whether no usable password is known.
     pub fn no_password(&self) -> bool {
         self.password.as_deref().is_none_or(|p| p.is_empty())
+    }
+
+    /// Fails for a login that must not leave this program.
+    pub fn not_hidden(self) -> AppResult<Self> {
+        if self.hidden {
+            return Err(AppError::TeamHidden);
+        }
+        Ok(self)
     }
 
     /// Fails while the device list has several logins and none was chosen.
@@ -147,9 +157,10 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         resolved,
         password,
         choices,
+        secrecy,
         ..
     } = login;
-    Endpoint {
+    let mut endpoint = Endpoint {
         protocol: resolved.protocol,
         host,
         port,
@@ -166,8 +177,19 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         web_engine: resolved.web_engine,
         web_ignore_cert_errors: resolved.web_ignore_cert_errors,
         web_auto_login: resolved.web_auto_login,
+        hidden: secrecy.is_hidden(),
         choices,
+    };
+    if endpoint.hidden {
+        // `mstsc.exe` gets its password through the command line of another
+        // program, and nobody could type it into a browser.
+        if endpoint.rdp_mode == RdpMode::ExternalMstsc {
+            endpoint.rdp_mode = RdpMode::EmbeddedNative;
+        }
+        endpoint.web_engine = WebEngine::EmbeddedWebView;
+        endpoint.web_auto_login = true;
     }
+    endpoint
 }
 
 /// Resolve a target and complete it with what the person typed or chose. Fails

@@ -20,16 +20,17 @@ use tauri::{AppHandle, Manager as _, State};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+use crate::commands::team_shared::{shared_dtos, SharedDto};
 use crate::commands::terminal::accept_host_key;
 use crate::commands::tree::parse_id;
 use crate::dto::{TreeDto, TreeNodeDto};
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState, TeamProblem};
-use crate::team::store::{AnyStore, SftpLogin, SftpStore};
+use crate::team::store::{request_folder, AnyStore, SftpLogin, SftpStore};
 use crate::team::{
     accept_address, changed_address, delete_own_login, forget_list, full_tree, identity, list_ids,
     load_list, load_lists, need_identity, own_login, save_list, save_own_login, save_sftp_login,
-    sftp_login, with_own_login, OwnLogin, Prefs,
+    sftp_login, usage, with_own_login, Identity, OwnLogin, Prefs,
 };
 
 /// An administrator, for comparing on the telephone.
@@ -78,6 +79,15 @@ pub struct TeamListDto {
     /// Hosts and folders with a second version, to be settled by an
     /// administrator.
     conflicts: usize,
+    /// The shared logins; `open` says which ones this person can use.
+    shared: Vec<SharedDto>,
+    /// This person is known, but the list lacks the key for shared passwords:
+    /// they have to ask again.
+    no_key: bool,
+    /// The next save of an administrator makes the locks fit again.
+    unfit: bool,
+    /// Connections to the hosts of the list are reported.
+    usage_log: bool,
     problem: Option<TeamProblem>,
 }
 
@@ -159,22 +169,23 @@ fn complete(
     node.has_credential = stored.contains(&node.id);
     let host = parse_id(&node.id).ok().and_then(|id| full.team_host(id));
     if let Some(host) = host {
+        node.shared_login = matches!(host.login, TeamLogin::Shared { .. });
         node.username = match &host.login {
             TeamLogin::Own { username } => username.clone(),
             TeamLogin::Domain { domain } => Some(format!("{domain}\\")),
+            TeamLogin::Shared { login } => full
+                .list(host.list)
+                .and_then(|list| list.doc()?.shared.get(login))
+                .map(|shared| shared.username.clone()),
         };
     }
-}
-
-fn my_key(vault: &rustremote_storage::Vault) -> AppResult<Option<PublicKey>> {
-    Ok(identity(vault)?.map(|me| me.sign.public()))
 }
 
 pub(crate) async fn state_of(state: &AppState) -> AppResult<TeamStateDto> {
     let problems = state.team_problems().clone();
     with_vault(state.vault_slot(), move |vault| {
         let me = identity(vault)?;
-        let my_key = me.as_ref().map(|me| me.sign.public());
+        let my_key = me.as_ref().map(|me| me.public());
         let mut lists = Vec::new();
         for list in load_lists(vault)? {
             let account = match list.location {
@@ -203,6 +214,12 @@ pub(crate) async fn state_of(state: &AppState) -> AppResult<TeamStateDto> {
                     0
                 },
                 conflicts: list.doc().map_or(0, |doc| doc.conflicts.len()),
+                shared: shared_dtos(&list, my_key),
+                no_key: list.doc().zip(my_key).is_some_and(|(doc, me)| {
+                    doc.members.contains_key(&me) && !doc.cards.contains_key(&me)
+                }),
+                unfit: list.doc().is_some_and(|doc| doc.unfit(list.id)),
+                usage_log: list.doc().is_some_and(|doc| doc.policy.usage_log),
                 problem: problems.get(&list.id).cloned(),
             });
         }
@@ -229,16 +246,69 @@ async fn look(
     me: Option<PublicKey>,
 ) -> Result<RefreshReport, TeamError> {
     let store = AnyStore::open(&list.location, login).await?;
-    let result = async {
-        let report = list.refresh(&store, now()).await?;
-        if me.is_some_and(|me| list.is_admin(me)) {
-            list.read_requests(&store, now()).await?;
-        }
-        Ok(report)
-    }
-    .await;
+    let result = look_at(list, &store, me).await;
     store.close().await;
     result
+}
+
+async fn look_at(
+    list: &mut TeamList,
+    store: &AnyStore,
+    me: Option<PublicKey>,
+) -> Result<RefreshReport, TeamError> {
+    let report = list.refresh(store, now()).await?;
+    if me.is_some_and(|me| list.is_admin(me)) {
+        list.read_requests(store, now()).await?;
+    }
+    Ok(report)
+}
+
+/// Report which hosts were opened. Without a place to write there is no report;
+/// that is no reason to stop anybody from working.
+async fn report(
+    list: &TeamList,
+    store: &AnyStore,
+    me: &Identity,
+    account: Option<&SftpLogin>,
+    uses: &[(Uuid, i64)],
+) -> Result<(), TeamError> {
+    let doc = list.doc().ok_or(TeamError::NothingUsable)?;
+    if !doc.policy.usage_log {
+        // Switched off in the meantime.
+        return Ok(());
+    }
+    let (name, file) = list.report(&me.keys, usage::named(doc, uses), now())?;
+    let place = Place::From(request_folder(account, &me.public().code()));
+    store.prepare(&place).await?;
+    Ok(store.add(&place, &name, &file).await?)
+}
+
+/// A list with what is needed to bring it up to date.
+struct Due {
+    list: TeamList,
+    login: Option<SftpLogin>,
+    uses: Vec<(Uuid, i64)>,
+}
+
+/// Bring one list up to date. Also returns whether its uses were reported.
+async fn bring_up(
+    due: &mut Due,
+    me: Option<&Identity>,
+) -> (Result<RefreshReport, TeamError>, bool) {
+    let store = match AnyStore::open(&due.list.location, due.login.clone()).await {
+        Ok(store) => store,
+        Err(err) => return (Err(err.into()), false),
+    };
+    let result = look_at(&mut due.list, &store, me.map(Identity::public)).await;
+    let mut reported = false;
+    if let (Ok(_), Some(me), false) = (&result, me, due.uses.is_empty()) {
+        match report(&due.list, &store, me, due.login.as_ref(), &due.uses).await {
+            Ok(()) => reported = true,
+            Err(err) => tracing::warn!("team list {}: no report: {err}", due.list.id),
+        }
+    }
+    store.close().await;
+    (result, reported)
 }
 
 /// What to remember about a look at the store. The text of an error is the
@@ -270,20 +340,28 @@ pub async fn team_refresh(state: State<'_, AppState>) -> AppResult<TeamStateDto>
     let (me, lists) = with_vault(state.vault_slot(), |vault| {
         let lists = load_lists(vault)?
             .into_iter()
-            .map(|list| Ok((sftp_login(vault, list.id)?, list)))
+            .map(|list| {
+                Ok(Due {
+                    login: sftp_login(vault, list.id)?,
+                    uses: usage::due(vault, list.id, now())?,
+                    list,
+                })
+            })
             .collect::<AppResult<Vec<_>>>()?;
-        Ok((my_key(vault)?, lists))
+        Ok((identity(vault)?, lists))
     })
     .await?;
+    let my_key = me.as_ref().map(Identity::public);
     let mut looks = JoinSet::new();
-    for (login, mut list) in lists {
+    for mut due in lists {
+        let me = me.clone();
         looks.spawn(async move {
-            let result = look(&mut list, login, me).await;
-            (list, result)
+            let result = bring_up(&mut due, me.as_ref()).await;
+            (due, result)
         });
     }
     while let Some(done) = looks.join_next().await {
-        let (list, result) = done?;
+        let (Due { mut list, uses, .. }, (result, reported)) = done?;
         let (id, failed) = (list.id, result.is_err());
         match problem_of(result) {
             Some(problem) => {
@@ -295,12 +373,19 @@ pub async fn team_refresh(state: State<'_, AppState>) -> AppResult<TeamStateDto>
             }
         }
         if failed {
-            continue;
+            // Not reached for too long: the shared passwords go until it is.
+            let shut = my_key.is_some_and(|me| list.shut_out(me, now()));
+            if !shut || !list.strip() {
+                continue;
+            }
         }
         with_vault(state.vault_slot(), move |vault| {
             // Left or locked in the meantime.
             if vault.is_unlocked() && list_ids(vault)?.contains(&id) {
                 save_list(vault, &list)?;
+                if reported {
+                    usage::reported(vault, id, &uses)?;
+                }
             }
             Ok(())
         })
@@ -414,7 +499,7 @@ pub async fn team_create(
         let me = need_identity(vault, &my_name)?;
         let tree = vault.load_tree()?;
         let fill = |doc: &mut TeamDoc| doc.copy_from(&tree, &picked, None).map(|_| ());
-        Ok(TeamList::found(&name, &me.name, &me.sign, at, now(), fill)?)
+        Ok(TeamList::found(&name, &me.name, &me.keys, at, now(), fill)?)
     })
     .await?;
     let store = AnyStore::open(&location, login.clone()).await?;
@@ -470,7 +555,7 @@ pub async fn team_invite(
     let invite = with_vault(state.vault_slot(), move |vault| {
         let list = load_list(vault, id)?;
         let me = identity(vault)?.ok_or(TeamError::NotAdmin)?;
-        if !list.is_admin(me.sign.public()) {
+        if !list.is_admin(me.public()) {
             return Err(TeamError::NotAdmin.into());
         }
         Ok(Invite::to(&list)?)
@@ -600,7 +685,10 @@ pub async fn team_join(
     };
     let (location, login) = place(typed, key, &state).await?;
     let mut list = TeamList::invited(invite, location);
-    let me = with_vault(state.vault_slot(), |vault| my_key(vault)).await?;
+    let me = with_vault(state.vault_slot(), |vault| {
+        Ok(identity(vault)?.map(|me| me.public()))
+    })
+    .await?;
     look(&mut list, login.clone(), me).await?;
     keep(list, login, &state).await?;
     state_of(&state).await
@@ -618,7 +706,10 @@ pub async fn team_move(
     let (location, login) = place(to, None, &state).await?;
     let mut list = with_vault(state.vault_slot(), move |vault| load_list(vault, id)).await?;
     list.location = location;
-    let me = with_vault(state.vault_slot(), |vault| my_key(vault)).await?;
+    let me = with_vault(state.vault_slot(), |vault| {
+        Ok(identity(vault)?.map(|me| me.public()))
+    })
+    .await?;
     look(&mut list, login.clone(), me).await?;
     keep(list, login, &state).await?;
     state_of(&state).await
@@ -653,6 +744,19 @@ pub struct TeamHostDto {
     domain_ready: bool,
     /// The address the login was used for, if it is another one now.
     old_address: Option<String>,
+    /// The shared login, if the host has one.
+    shared: Option<SharedHostDto>,
+}
+
+/// Shared login of a host as the person sees it.
+#[derive(Debug, Serialize)]
+pub struct SharedHostDto {
+    name: String,
+    username: String,
+    /// Why it cannot be used now: the code of the error, `None` = it can.
+    problem: Option<&'static str>,
+    /// Goes with `team_offline`.
+    days: u32,
 }
 
 /// Details of a team host for the properties panel.
@@ -670,13 +774,27 @@ pub async fn team_host_get(id: String, state: State<'_, AppState>) -> AppResult<
                 .domain_credentials()?
                 .iter()
                 .any(|entry| entry.has_name(domain)),
-            TeamLogin::Own { .. } => false,
+            TeamLogin::Own { .. } | TeamLogin::Shared { .. } => false,
         };
         let description = tree.get(id).and_then(|node| match &node.kind {
             rustremote_core::NodeKind::Connection(conn) => conn.description.clone(),
             rustremote_core::NodeKind::Folder(_) => None,
         });
+        let shared = match &host.login {
+            TeamLogin::Shared { login } => {
+                let doc = tree.list(host.list).and_then(TeamList::doc);
+                let known = doc.and_then(|doc| doc.shared.get(login));
+                Some(SharedHostDto {
+                    name: known.map_or(String::new(), |shared| shared.name.clone()),
+                    username: known.map_or(String::new(), |shared| shared.username.clone()),
+                    problem: tree.login(vault, id).err().map(|err| err.code()),
+                    days: doc.map_or(0, |doc| doc.policy.offline_days),
+                })
+            }
+            _ => None,
+        };
         Ok(TeamHostDto {
+            shared,
             list: host.list.to_string(),
             login: host.login.clone(),
             description,

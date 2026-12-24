@@ -104,7 +104,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
 - Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
 - Ağaçta ve klasörlerde host sayıları.
-- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yöneticiler değiştirir, diğerleri değişiklik önerebilir, silinenler geri alınabilir. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
+- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yöneticiler değiştirir, diğerleri değişiklik önerebilir, silinenler geri alınabilir. Cihazda tek olan hesapların (iDRAC, depolama) şifreleri gruplarla paylaşılabilir; kişiler şifreyi görmeden bağlanır. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
@@ -130,6 +130,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
 - Sekme açmadan birden çok hostta komut: hostları seçim, klasör, akıllı klasör veya kuralla belirleyin, adres, kullanıcı ve komut listesine bakıp onaylayın. Onaydan önce hiçbir hosta bağlanılmaz. Riskli komutta host sayısı yazılır ve önce tek hostta denenebilir. Tablo her hostun sonucunu gösterir, aynı çıktıları birleştirir ve CSV olarak kaydedilebilir.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir, silinebilir ve dosya olarak başkasına verilebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
+- Terminal şifre sorunca (`sudo`, `su`) bir düğme hostun kayıtlı şifresini yazar. Şifre terminalde ve oturum kaydında görünmez.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
@@ -165,7 +166,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 ### Şifreleriniz nerede
 
-- **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)). Bilgisayarınızdan yalnızca, oluşturursanız, ekip listesi çıkar: içinde hostlar vardır, şifreleriniz hiçbir zaman yoktur ve yazılmadan önce şifrelenip imzalanır ([tasarım ve sınırlar](docs/team-list.md)).
+- **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)). Tek istisna, oluşturursanız, ekip listesidir: içinde hostlar ve yöneticileri yazarsa cihazların ortak şifreleri vardır, sizin şifreleriniz hiçbir zaman yoktur. Liste yazılmadan önce şifrelenip imzalanır, ortak şifreler ayrıca yalnızca onları kullanabilecek kişiler için şifrelenir ([tasarım ve sınırlar](docs/team-list.md)).
 - **AES-256-GCM ile şifreli.** Her şifrenin kendi rastgele nonce değeri vardır ve şifre kendi kaydına bağlıdır; değiştirilen veya yeri değiştirilen veri reddedilir. Anahtar, ana şifrenizden Argon2id ile türetilir (64 MiB bellek, 3 geçiş, 4 hat, rastgele salt). Ana şifrenin kendisi hiçbir yere yazılmaz.
 - **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi ve komut kasası.
 - **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar ve SSH anahtar parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.

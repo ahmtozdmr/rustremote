@@ -325,8 +325,11 @@ pub async fn recent_list(state: State<'_, AppState>) -> AppResult<Vec<RecentEntr
 pub async fn recent_record(id: String, state: State<'_, AppState>) -> AppResult<Vec<RecentEntry>> {
     let id = parse_id(&id)?;
     with_vault(state.vault_slot(), move |vault| {
-        if full_tree(vault)?.team_host(id).is_some() {
-            Prefs::connected(vault, id, chrono::Utc::now().timestamp_millis())?;
+        let tree = full_tree(vault)?;
+        if tree.team_host(id).is_some() {
+            let now = chrono::Utc::now();
+            Prefs::connected(vault, id, now.timestamp_millis())?;
+            crate::team::usage::note(vault, &tree, id, now.timestamp())?;
         } else {
             vault.record_recent(id)?;
         }

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use rustremote_core::{NodeId, Settings};
 use rustremote_storage::Vault;
 use rustremote_team::{
-    Conflict, Edit, Happened, Past, Place, PublicKey, Received, RevId, Store as _, TeamDoc,
+    Conflict, Edit, Happened, Past, Place, Policy, PublicKey, Received, RevId, Store as _, TeamDoc,
     TeamError, TeamList, TeamLogin, TeamNode, TeamNodeKind, Wish,
 };
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::commands::node::{check_management, parent_resolved, CredentialState, NodeDetail};
 use crate::commands::team::{keep, now, parse_list, state_of, TeamStateDto};
+use crate::commands::team_shared::{group_dtos, group_ids, shared_dtos, GroupDto, SharedDto};
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
@@ -28,13 +29,15 @@ use crate::team::{full_tree, identity, load_list, need_identity, sftp_login, Ide
 
 /// Revisions shown as history.
 const HISTORY: usize = 30;
+/// Longest time a member can go without a look at the store.
+const MAX_OFFLINE_DAYS: u32 = 365;
 /// Changes named for each of them.
 const NAMED: usize = 6;
 
 /// File of a change, the list after it, and what the change returned.
 type Made<T> = Result<(String, Vec<u8>, TeamList, T), TeamError>;
 
-fn uuid(raw: &str) -> AppResult<Uuid> {
+pub(crate) fn uuid(raw: &str) -> AppResult<Uuid> {
     parse_id(raw).map(|id| id.0)
 }
 
@@ -70,7 +73,7 @@ fn mine(vault: &Vault, id: Uuid) -> AppResult<Mine> {
 /// Change the list `id` as an administrator: bring it up to date, make the
 /// change and add the new file. After a refused change the newer state is kept,
 /// so that the person sees what has happened.
-async fn change<T>(
+pub(crate) async fn change<T>(
     state: &AppState,
     id: Uuid,
     make: impl FnOnce(&TeamList, &Identity) -> Made<T>,
@@ -103,14 +106,14 @@ async fn change<T>(
 }
 
 /// Change only the content.
-async fn edit<T>(
+pub(crate) async fn edit<T>(
     state: &AppState,
     id: Uuid,
     make: impl FnOnce(&mut TeamDoc, &str, i64) -> Result<T, TeamError>,
 ) -> AppResult<T> {
     change(state, id, |list, me| {
         let at = now();
-        list.edit(&me.sign, at, |doc| make(doc, &me.name, at))
+        list.edit(&me.keys, at, |doc| make(doc, &me.name, at))
     })
     .await
 }
@@ -120,8 +123,8 @@ async fn ask(state: &AppState, id: Uuid, wish: Wish) -> AppResult<()> {
     let _one = state.team_guard().lock().await;
     let Mine { list, login, me } =
         with_vault(state.vault_slot(), move |vault| mine(vault, id)).await?;
-    let (name, file, next) = list.ask(&me.sign, wish, now())?;
-    let place = Place::From(request_folder(login.as_ref(), &me.sign.public().code()));
+    let (name, file, next) = list.ask(&me.keys, wish, now())?;
+    let place = Place::From(request_folder(login.as_ref(), &me.public().code()));
     let store = AnyStore::open(&list.location, login).await?;
     let sent = async {
         store.prepare(&place).await?;
@@ -151,6 +154,8 @@ pub struct TeamNodeDto {
     before: Option<TeamNode>,
     /// Domains this person has a login for, as suggestions.
     domains: Vec<String>,
+    /// The shared logins of the list.
+    shared: Vec<SharedDto>,
 }
 
 /// A folder or host of a list, or with `parent` an empty one to fill in.
@@ -214,6 +219,7 @@ pub async fn team_node_get(
             folder_login,
             before,
             domains,
+            shared: shared_dtos(&known, None),
         })
     })
     .await
@@ -505,11 +511,50 @@ pub struct RequestDto {
     join: bool,
     note: String,
     changes: Vec<ChangeDto>,
+    /// Shared logins that would be sent to another place than now.
+    sends: Vec<SendDto>,
+}
+
+/// A host that would get a shared login.
+#[derive(Debug, Serialize)]
+pub struct SendDto {
+    host: String,
+    /// Where it is.
+    address: String,
+    login: String,
+}
+
+/// What accepting `edits` would send where. Changes that cannot be made any
+/// more are an error of their own once somebody accepts them.
+fn sends(doc: &TeamDoc, edits: &[Edit]) -> Vec<SendDto> {
+    let mut after = doc.clone();
+    for edit in edits {
+        if after.apply(edit.clone(), "", 0, false).is_err() {
+            break;
+        }
+    }
+    let sent = doc.newly_sent(&after).into_iter();
+    sent.filter_map(|(id, login)| {
+        let node = after.nodes.get(&id)?;
+        let TeamNodeKind::Host { host, .. } = &node.kind else {
+            return None;
+        };
+        Some(SendDto {
+            host: node.name.clone(),
+            address: host.clone(),
+            login: doc.shared.get(&login)?.name.clone(),
+        })
+    })
+    .collect()
 }
 
 fn request_dto(doc: &TeamDoc, id: RevId, received: &Received) -> RequestDto {
+    let sends = match &received.request.wish {
+        Wish::Join { .. } => Vec::new(),
+        Wish::Propose { edits, .. } => sends(doc, edits),
+    };
     let (join, name, note, changes) = match &received.request.wish {
-        Wish::Join { name } => (true, name.clone(), String::new(), Vec::new()),
+        Wish::Join { name, .. } => (true, name.clone(), String::new(), Vec::new()),
         Wish::Propose { note, edits } => {
             let change = |edit: &Edit| {
                 let current = doc.nodes.get(&edit.id);
@@ -539,6 +584,7 @@ fn request_dto(doc: &TeamDoc, id: RevId, received: &Received) -> RequestDto {
         join,
         note,
         changes,
+        sends,
     }
 }
 
@@ -563,6 +609,12 @@ pub struct PersonDto {
     admin: bool,
     /// It is this person.
     me: bool,
+    /// Groups of shared logins they are in; an administrator can use all.
+    groups: Vec<String>,
+    /// Their program has given a key for shared passwords.
+    has_key: bool,
+    /// Shared logins whose password they could know.
+    knows: Vec<String>,
 }
 
 /// Something that was deleted.
@@ -599,6 +651,10 @@ pub struct TeamDetailsDto {
     people: Vec<PersonDto>,
     trash: Vec<TrashDto>,
     sent: Vec<SentDto>,
+    /// Groups of shared logins, for administrators.
+    groups: Vec<GroupDto>,
+    /// See [`rustremote_team::Policy::offline_days`].
+    offline_days: u32,
 }
 
 fn details(list: &TeamList, me: Option<PublicKey>) -> AppResult<TeamDetailsDto> {
@@ -611,6 +667,18 @@ fn details(list: &TeamList, me: Option<PublicKey>) -> AppResult<TeamDetailsDto> 
     let person = |key: PublicKey, name: String, admin: bool| PersonDto {
         code: key.code(),
         me: me == Some(key),
+        groups: doc
+            .groups
+            .iter()
+            .filter(|(_, group)| group.members.contains(&key))
+            .map(|(id, _)| id.to_string())
+            .collect(),
+        has_key: doc.cards.contains_key(&key),
+        knows: doc
+            .known_by(key)
+            .iter()
+            .filter_map(|id| Some(doc.shared.get(id)?.name.clone()))
+            .collect(),
         key,
         name,
         admin,
@@ -670,6 +738,12 @@ fn details(list: &TeamList, me: Option<PublicKey>) -> AppResult<TeamDetailsDto> 
         people,
         trash: doc.trash_tops().into_iter().filter_map(deleted).collect(),
         sent: sent.collect(),
+        groups: if is_admin {
+            group_dtos(doc)
+        } else {
+            Vec::new()
+        },
+        offline_days: doc.policy.offline_days,
     })
 }
 
@@ -678,7 +752,7 @@ fn details(list: &TeamList, me: Option<PublicKey>) -> AppResult<TeamDetailsDto> 
 pub async fn team_details(list: String, state: State<'_, AppState>) -> AppResult<TeamDetailsDto> {
     let list = parse_list(&list)?;
     with_vault(state.vault_slot(), move |vault| {
-        let me = identity(vault)?.map(|me| me.sign.public());
+        let me = identity(vault)?.map(|me| me.public());
         details(&load_list(vault, list)?, me)
     })
     .await
@@ -803,20 +877,27 @@ pub async fn team_settle(
     state_of(&state).await
 }
 
-/// Answer a request.
+/// Answer a request. `groups` are the groups of shared logins for somebody who
+/// asks to join.
 #[tauri::command]
 pub async fn team_answer(
     list: String,
     request: String,
     accept: bool,
+    groups: Vec<String>,
     state: State<'_, AppState>,
 ) -> AppResult<TeamStateDto> {
     let (list, request) = (parse_list(&list)?, rev(&request)?);
+    let groups = group_ids(&groups)?;
     change(&state, list, |list, me| {
         let received = list.requests.inbox.get(&request).ok_or(TeamError::Gone)?;
         let at = now();
-        list.edit(&me.sign, at, |doc| {
-            doc.answer(request, received, accept, &me.name, at)
+        list.edit(&me.keys, at, |doc| {
+            doc.answer(request, received, accept, &me.name, at)?;
+            if accept && !groups.is_empty() {
+                doc.set_groups(received.from, &groups)?;
+            }
+            Ok(())
         })
     })
     .await?;
@@ -835,9 +916,9 @@ pub async fn team_set_admin(
     change(&state, list, |list, me| {
         let at = now();
         if admin {
-            return list.add_admin(&me.sign, key, at);
+            return list.add_admin(&me.keys, key, at);
         }
-        list.remove_admin(&me.sign, key, at)
+        list.remove_admin(&me.keys, key, at)
     })
     .await?;
     state_of(&state).await
@@ -852,7 +933,7 @@ pub async fn team_member_remove(
 ) -> AppResult<TeamStateDto> {
     let list = parse_list(&list)?;
     change(&state, list, |list, me| {
-        list.remove_person(&me.sign, key, now())
+        list.remove_person(&me.keys, key, now())
     })
     .await?;
     state_of(&state).await
@@ -864,6 +945,8 @@ pub async fn team_settings(
     list: String,
     name: String,
     proposals: bool,
+    offline_days: u32,
+    usage_log: bool,
     state: State<'_, AppState>,
 ) -> AppResult<TeamStateDto> {
     let list = parse_list(&list)?;
@@ -872,7 +955,11 @@ pub async fn team_settings(
     }
     edit(&state, list, |doc, _, _| {
         doc.name = name;
-        doc.policy.proposals = proposals;
+        doc.policy = Policy {
+            proposals,
+            offline_days: offline_days.min(MAX_OFFLINE_DAYS),
+            usage_log,
+        };
         Ok(())
     })
     .await?;
@@ -892,7 +979,9 @@ pub async fn team_ask_join(
         need_identity(vault, &my_name)
     })
     .await?;
-    ask(&state, list, Wish::Join { name: me.name }).await?;
+    let card = Some(me.keys.card()?);
+    let name = me.name;
+    ask(&state, list, Wish::Join { name, card }).await?;
     state_of(&state).await
 }
 
@@ -911,7 +1000,7 @@ mod tests {
     use super::*;
     use rustremote_core::Inheritable;
     use rustremote_team::sync::Location;
-    use rustremote_team::SigningSeed;
+    use rustremote_team::Keys;
 
     fn form(name: &str, host: &str, login: Option<TeamLogin>) -> TeamNodeInput {
         TeamNodeInput {
@@ -958,8 +1047,8 @@ mod tests {
     }
 
     /// A list of `admin` with a proposal of somebody who is a member.
-    fn list_with_proposal(admin: &SigningSeed) -> TeamList {
-        let member = SigningSeed::generate();
+    fn list_with_proposal(admin: &Keys) -> TeamList {
+        let member = Keys::generate();
         let place = Location::Folder { path: "/x".into() };
         let (list, _, _) = TeamList::found("Net", "A", admin, place, 1, |doc| {
             let name = "Mehmet".to_owned();
@@ -993,7 +1082,7 @@ mod tests {
 
     #[test]
     fn administrators_see_what_a_proposal_changes_now() {
-        let admin = SigningSeed::generate();
+        let admin = Keys::generate();
         let list = list_with_proposal(&admin);
         let me = Some(admin.public());
         let shown = details(&list, me).unwrap();

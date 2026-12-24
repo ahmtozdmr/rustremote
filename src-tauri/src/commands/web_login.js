@@ -1,9 +1,12 @@
-// Fills in the login form of a web tab. `u` and `p` are added by `web.rs`.
+// Fills in the login form of a web tab. `u`, `p` and `hide` are added by `web.rs`.
 //
 // Only pages of the connection's own origin are touched: the page itself and
 // frames of the same origin (HPE iLO has its form in one). A frame of another
 // site cannot be read from here and never gets the login.
-function (u, p) {
+//
+// With `hide` the password is one the person must not see: it stays dots, also
+// if the page has a button that shows it, and leaves the form after the login.
+function (u, p, hide) {
   if (window.__rustremoteAutoLogin) return;
   window.__rustremoteAutoLogin = true;
   var KEY = "__rustremote_autologin_" + location.host;
@@ -89,6 +92,22 @@ function (u, p) {
     });
   }
 
+  function keepHidden(pass) {
+    var doc = pass.ownerDocument, win = doc.defaultView;
+    // Runs before the page is drawn again.
+    new win.MutationObserver(function () {
+      if (pass.type !== "password") pass.type = "password";
+    }).observe(pass, { attributes: true, attributeFilter: ["type"] });
+    // The eye that Edge draws into password fields.
+    try {
+      var sheet = new win.CSSStyleSheet();
+      sheet.insertRule("input::-ms-reveal { display: none !important; }");
+      doc.adoptedStyleSheets = list(doc.adoptedStyleSheets).concat(sheet);
+    } catch (e) {}
+    // The page has read it by then; it stays if the login was refused.
+    setTimeout(function () { setVal(pass, ""); }, 3000);
+  }
+
   function attempt(win) {
     var special = realm(win);
     if (special === false) return false;
@@ -105,6 +124,7 @@ function (u, p) {
     });
     var user = users[users.length - 1];
     if (user) setVal(user, special ? special.user : u);
+    if (hide) keepHidden(pass);
     setVal(pass, p);
     try { sessionStorage.setItem(KEY, "1"); } catch (e) {}
     setTimeout(function () {

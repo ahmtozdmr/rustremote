@@ -127,11 +127,11 @@ impl Invite {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::SigningSeed;
+    use crate::shared::Keys;
 
     #[test]
     fn an_invitation_opens_only_with_its_code() {
-        let admin = SigningSeed::generate();
+        let admin = Keys::generate();
         let location = Location::Folder {
             path: "Z:\\liste-klasoru".into(),
         };
