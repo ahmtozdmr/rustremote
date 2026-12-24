@@ -75,7 +75,7 @@ pub struct UpdateInfo {
     store: bool,
     /// Whether the app can download and install it by itself.
     in_app: InApp,
-    /// Files that fit this copy (portable zip or installers).
+    /// Files that fit this copy (portable zip, installers or the Ubuntu package).
     packages: Vec<Package>,
     /// The user chose to skip this version.
     dismissed: bool,
@@ -188,7 +188,7 @@ fn evaluate(
         packages: release
             .assets
             .iter()
-            .filter(|a| is_matching_package(&a.name, portable))
+            .filter(|a| is_matching_package(&a.name, portable, cfg!(windows)))
             .filter(|a| is_repository_url(&a.browser_download_url))
             .map(|a| Package {
                 name: a.name.clone(),
@@ -423,6 +423,7 @@ mod tests {
                 file("RustRemote-Portable-0.2.1-x64.zip"),
                 file("RustRemote_0.2.1_x64_en-US.msi"),
                 file("RustRemote_0.2.1_x64-setup.exe"),
+                file("RustRemote_0.2.1_amd64.deb"),
             ],
         })
     }
@@ -439,13 +440,16 @@ mod tests {
             .unwrap();
         assert_eq!(update.latest_version.as_deref(), Some("0.2.1"));
         assert_eq!(update.release_url, format!("{REPO}/tag/v0.2.1"));
-        assert_eq!(update.packages.len(), 1);
-        assert!(update.packages[0].name.ends_with(".zip"));
+        if cfg!(windows) {
+            assert_eq!(update.packages.len(), 1);
+            assert!(update.packages[0].name.ends_with(".zip"));
+        }
         assert!(!update.dismissed);
         let installed = evaluate(&r, "0.2.0", false, InApp::Ready, Some("0.2.1"))
             .unwrap()
             .unwrap();
-        assert_eq!(installed.packages.len(), 2);
+        let expected = if cfg!(windows) { 2 } else { 1 };
+        assert_eq!(installed.packages.len(), expected);
         assert!(installed.dismissed);
         // A skipped older version does not hide this one.
         let next = evaluate(&r, "0.2.0", false, InApp::Ready, Some("0.2.0"))
@@ -509,7 +513,9 @@ mod tests {
             Err(CheckError::BadAnswer)
         );
         let mut json = answer("v0.2.1");
-        json["assets"][0]["browser_download_url"] = "https://example.com/x.zip".into();
+        for asset in json["assets"].as_array_mut().unwrap() {
+            asset["browser_download_url"] = "https://example.com/x.zip".into();
+        }
         let update = evaluate(&release(&json), "0.2.0", true, InApp::Ready, None)
             .unwrap()
             .unwrap();

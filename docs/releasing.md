@@ -34,6 +34,17 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 
 `npm run build` still raises the version by itself. Do not use it between steps 2 and 3.
 
+## The Ubuntu package (beta)
+
+The workflow does not build the `.deb`. Build it on Ubuntu 22.04 (a package built on 24.04 does not start on 22.04), from the commit of the release:
+
+```bash
+npm run setup
+npx tauri build --bundles deb
+```
+
+Install and open `target/release/bundle/deb/RustRemote_X.Y.Z_amd64.deb` on Ubuntu 22.04 and 24.04, then attach it to the draft release before publishing. Keep the file name: the update notice on Linux links to the `.deb` of the release.
+
 ## On your own computer
 
 `npm run build`, then `scripts\build-portable.ps1 -SkipBuild`, as described in the [README](../README.md#building-from-source).
