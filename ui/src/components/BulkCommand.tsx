@@ -1,12 +1,15 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type CommandLibrary, type ConfirmedHost, type PlannedHost, type RunMode, type SmartFolder, type Tree, type TreeNode } from "../api";
+import { api, errorText, type CommandLibrary, type ConfirmedHost, type PlannedHost, type RunMode, type SavedCommand, type SmartFolder, type Tree, type TreeNode } from "../api";
 import { canRun, looksLikeDevice, modeFor, outcomeOf, repeated, sameOutput, shortText, toCsv, type Outcome } from "../bulkRun";
 import { clearBulkRun, continueBulkRun, dropHeld, startBulkRun, stopBulkRun, useBulkRun, type BulkRun, type RunOptions, type RunRow } from "../bulkRunStore";
-import { commandParams, fillCommand, hasShellCharacters, missingParams, riskyPart, type CommandValues } from "../commands";
+import { readyCommands } from "../commandPacks";
+import { commandParams, commandSections, copyText, DEVICE_KINDS, fillCommand, hasShellCharacters, listText, missingParams, riskyPart, type CommandValues } from "../commands";
+import { deviceKinds } from "../deviceKind";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
+import { packShown, type PackChoices } from "../packs";
 import { hostsOf } from "../selection";
 import { smartHosts } from "../smartFolder";
 import CopyButton from "./CopyButton";
@@ -26,6 +29,8 @@ interface Props {
   start: BulkCommandStart;
   tree: Tree;
   library: CommandLibrary;
+  /** Ready-made packs that are switched on or off. */
+  packChoices: PackChoices;
   smart: SmartFolder[];
   onClose: () => void;
 }
@@ -79,7 +84,7 @@ export function Frame({ title, side, onClose, children, footer }: { title: strin
 }
 
 /** Choose a command and hosts, confirm the list, watch the results. */
-export default function BulkCommand({ start, tree, library, smart, onClose }: Props) {
+export default function BulkCommand({ start, tree, library, packChoices, smart, onClose }: Props) {
   useLang();
   const run = useBulkRun();
   const [view, setView] = useState<"form" | "review" | "results">(start.results || run?.running || run?.held ? "results" : "form");
@@ -145,6 +150,7 @@ export default function BulkCommand({ start, tree, library, smart, onClose }: Pr
       ids={ids}
       tree={tree}
       library={library}
+      packChoices={packChoices}
       smart={smart}
       hasResults={!!run}
       onResults={() => setView("results")}
@@ -157,12 +163,85 @@ export default function BulkCommand({ start, tree, library, smart, onClose }: Pr
   );
 }
 
-function Compose({ form, setForm, ids, tree, library, smart, hasResults, onResults, onClose, onReview }: {
+const duration = (secs: number) => (secs < 60 ? t("run.seconds", { n: secs }) : t("run.minutes", { n: secs / 60 }));
+
+interface ChooserProps {
+  library: CommandLibrary;
+  packChoices: PackChoices;
+  /** Device types of the chosen hosts. */
+  kinds: ReadonlySet<string>;
+  /** Text of the command that will be sent. */
+  chosen: string;
+  onChoose: (command: SavedCommand) => void;
+}
+
+/** The saved and the ready-made commands; a click takes one over. */
+function Chooser({ library, packChoices, kinds, chosen, onChoose }: ChooserProps) {
+  const lang = useLang();
+  const [query, setQuery] = useState("");
+  /** Opened or closed by hand; the others follow the hosts. */
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const parts = useMemo(() => {
+    const kindOf = (group: string) => DEVICE_KINDS.find((k) => k.title === group)?.id ?? "-";
+    const sections = (commands: SavedCommand[]) => commandSections(commands, [], "", query, (group) => kinds.has(kindOf(group)));
+    const ready = DEVICE_KINDS.filter((k) => packShown(packChoices, k, kinds.has(k.id))).flatMap((k) => readyCommands(k.id));
+    return [
+      { title: "command.own", sections: sections(library.commands) },
+      { title: "command.packs", sections: sections(ready) },
+    ].filter((p) => p.sections.length > 0);
+  }, [library, packChoices, kinds, query, lang]);
+  return (
+    <div className="flex min-h-40 flex-1 flex-col gap-1">
+      <label className="shrink-0 space-y-1">
+        <span className="text-slate-400">{t("run.choose")}</span>
+        <input className={input} type="search" placeholder={t("run.choose_search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <div data-chooser className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-slate-800 text-xs">
+        {parts.length === 0 && <p className="px-3 py-2 text-slate-500">{t("command.no_match")}</p>}
+        {parts.map(({ title, sections }) => (
+          <section key={title}>
+            <h3 className="px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t(title)}</h3>
+            {sections.map(({ group, fits, commands }) => {
+              const key = `${title}/${group}`;
+              const open = query.trim() ? true : (folded[key] ?? fits);
+              return (
+                <div key={key}>
+                  <button type="button" aria-expanded={open} className="flex w-full items-center gap-1.5 px-2 py-1 text-left hover:bg-slate-800/60" onClick={() => setFolded((f) => ({ ...f, [key]: !open }))}>
+                    <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "▼" : "▶"}</span>
+                    <span className="truncate font-medium">{group || t("command.no_group")}</span>
+                    <span className="tabular-nums text-slate-500">{commands.length}</span>
+                    {fits && <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("run.fits")}</span>}
+                  </button>
+                  {open &&
+                    commands.map((c) => (
+                      <div key={c.id} className={`flex items-center pr-4 hover:bg-slate-800 ${c.command === chosen ? "bg-slate-800/70" : ""}`}>
+                        <button type="button" data-choose aria-pressed={c.command === chosen} title={c.command} className="min-w-0 flex-1 py-1 pl-6 pr-1 text-left" onClick={() => onChoose(c)}>
+                          <span className="block truncate">
+                            {c.name}
+                            {(c.risky || riskyPart(c.command)) && <span className="text-amber-400"> ⚠</span>}
+                          </span>
+                          <code className="block truncate text-[11px] text-slate-500">{listText(c.command)}</code>
+                        </button>
+                        <CopyButton text={copyText(c.command, null)} onMissing={() => onChoose(c)} />
+                      </div>
+                    ))}
+                </div>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Compose({ form, setForm, ids, tree, library, packChoices, smart, hasResults, onResults, onClose, onReview }: {
   form: Form;
   setForm: (change: (form: Form) => Form) => void;
   ids: string[];
   tree: Tree;
   library: CommandLibrary;
+  packChoices: PackChoices;
   smart: SmartFolder[];
   hasResults: boolean;
   onResults: () => void;
@@ -181,11 +260,12 @@ function Compose({ form, setForm, ids, tree, library, smart, hasResults, onResul
   const missing = missingParams(form.text, values).filter((name) => params.some((p) => p.name === name));
   const ready = !!form.text.trim() && hosts.length > 0 && missing.length === 0 && rule === form.rule;
 
-  const groups = useMemo(() => {
-    const map = new Map<string, CommandLibrary["commands"]>();
-    for (const c of library.commands) map.set(c.group, [...(map.get(c.group) ?? []), c]);
-    return [...map].sort(([a], [b]) => a.localeCompare(b));
-  }, [library]);
+  /** Kinds of the chosen hosts: their commands come first. */
+  const kinds = useMemo(() => {
+    const known = deviceKinds(tree);
+    return new Set(hosts.map((h) => known.get(h.id)?.id ?? ""));
+  }, [tree, hosts]);
+  const copy = form.text.trim() ? copyText(form.text, null, values) : null;
 
   async function review() {
     if (!ready || busy) return;
@@ -246,40 +326,25 @@ function Compose({ form, setForm, ids, tree, library, smart, hasResults, onResul
       }
     >
       <div className="grid min-h-0 flex-1 gap-5 md:grid-cols-2">
-        <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
-          <label className={label}>
-            <span className={caption}>{t("run.from_vault")}</span>
-            <select
-              className={input}
-              value={library.commands.find((c) => c.command === form.text)?.id ?? ""}
-              onChange={(e) => {
-                const command = library.commands.find((c) => c.id === e.target.value);
-                if (command) patch({ text: command.command, values: {}, marked: command.risky });
-              }}
-            >
-              <option value="">{t("run.own_command")}</option>
-              {groups.map(([group, commands]) => (
-                <optgroup key={group} label={group || t("command.no_group")}>
-                  {commands.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          <label className={label}>
-            <span className={caption}>{t("command.text")}</span>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+          <Chooser library={library} packChoices={packChoices} kinds={kinds} chosen={form.text} onChoose={(c) => patch({ text: c.command, values: {}, marked: c.risky })} />
+          <div className="shrink-0 space-y-1">
+            <div className="flex h-6 items-center justify-between">
+              <label htmlFor="run-text" className={caption}>
+                {t("run.text")}
+              </label>
+              {copy !== null && <CopyButton text={copy} label={t("common.copy")} />}
+            </div>
             <textarea
-              className={`${input} h-28 resize-y font-mono text-xs`}
+              id="run-text"
+              className={`${input} h-20 resize-y font-mono text-xs`}
               value={form.text}
               spellCheck={false}
               autoFocus={!form.text}
               placeholder={"uptime\nshow version"}
               onChange={(e) => patch({ text: e.target.value, marked: form.marked && !!e.target.value.trim() })}
             />
-          </label>
+          </div>
           {params.map((p) => (
             <label key={p.name} className="flex items-center gap-2">
               <span className={`w-28 shrink-0 truncate ${caption}`}>{p.name}</span>
@@ -298,39 +363,42 @@ function Compose({ form, setForm, ids, tree, library, smart, hasResults, onResul
             </label>
           ))}
           {hasShellCharacters(values) && <p className="text-xs text-amber-400">{t("command.shell_hint")}</p>}
-          <div className="grid grid-cols-3 gap-3">
-            <label className={label}>
-              <span className={caption}>{t("run.parallel")}</span>
-              <select className={input} value={form.parallel} onChange={(e) => patch({ parallel: Number(e.target.value) })}>
-                {PARALLEL.map((n) => (
-                  <option key={n} value={n}>
-                    {t("bulk.hosts", { n })}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={label}>
-              <span className={caption}>{t("run.timeout")}</span>
-              <select className={input} value={form.timeoutSecs} onChange={(e) => patch({ timeoutSecs: Number(e.target.value) })}>
-                {TIMEOUTS.map((n) => (
-                  <option key={n} value={n}>
-                    {n < 60 ? t("run.seconds", { n }) : t("run.minutes", { n: n / 60 })}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={label}>
-              <span className={caption}>{t("run.mode")}</span>
-              <select className={input} value={form.mode} onChange={(e) => patch({ mode: e.target.value as RunMode })}>
-                {MODES.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {t(`run.mode_${mode}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="text-xs leading-relaxed text-slate-500">{t("run.mode_hint")}</p>
+          <details className="shrink-0">
+            <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">{t("run.options", { n: form.parallel, time: duration(form.timeoutSecs) })}</summary>
+            <div className="mt-2 grid grid-cols-3 gap-3">
+              <label className={label}>
+                <span className={caption}>{t("run.parallel")}</span>
+                <select className={input} value={form.parallel} onChange={(e) => patch({ parallel: Number(e.target.value) })}>
+                  {PARALLEL.map((n) => (
+                    <option key={n} value={n}>
+                      {t("bulk.hosts", { n })}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={label}>
+                <span className={caption}>{t("run.timeout")}</span>
+                <select className={input} value={form.timeoutSecs} onChange={(e) => patch({ timeoutSecs: Number(e.target.value) })}>
+                  {TIMEOUTS.map((n) => (
+                    <option key={n} value={n}>
+                      {duration(n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={label}>
+                <span className={caption}>{t("run.mode")}</span>
+                <select className={input} value={form.mode} onChange={(e) => patch({ mode: e.target.value as RunMode })}>
+                  {MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {t(`run.mode_${mode}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">{t("run.mode_hint")}</p>
+          </details>
         </div>
 
         <div className="flex min-h-0 flex-col gap-3">
@@ -363,7 +431,7 @@ function Compose({ form, setForm, ids, tree, library, smart, hasResults, onResul
           <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-slate-800">
             <p role="status" className="border-b border-slate-800 px-3 py-1.5 text-xs text-slate-400">
               {t("run.found", { n: hosts.length })}
-              {found.length > hosts.length && ` ${t("run.not_ssh", { n: found.length - hosts.length })}`}
+              {found.length > hosts.length && <span className="block text-slate-500">{t("run.not_ssh", { n: found.length - hosts.length })}</span>}
             </p>
             <ul className="min-h-0 flex-1 overflow-y-auto px-3 py-1.5 text-xs">
               {hosts.map((host) => (

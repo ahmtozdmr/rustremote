@@ -3,7 +3,7 @@ import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
 import type { CommandValues } from "../commands";
 import type { PackChoices } from "../packs";
-import CommandPanel, { type CommandTarget } from "./CommandPanel";
+import CommandPanel, { type CommandNear, type CommandTarget } from "./CommandPanel";
 import { IpCalcForm } from "./IpCalc";
 import NetTools, { type NetTool } from "./NetTools";
 import { PortTestForm } from "./PortTest";
@@ -41,7 +41,11 @@ interface Props {
   commandTarget: CommandTarget | null;
   /** Run a command of the vault on several hosts. */
   onMany: (command: { text: string; values: CommandValues; risky: boolean }) => void;
+  commandNear: CommandNear | null;
   commandPick: { id: string } | null;
+  /** The command vault instead of the tools. */
+  vaultOpen: boolean;
+  onVault: (open: boolean) => void;
   onCommand: (text: string, run: boolean) => SendResult | Promise<SendResult>;
   packChoices: PackChoices;
   onPackChoices: (next: PackChoices) => void;
@@ -88,8 +92,11 @@ export default function ToolsPanel({
   library,
   onLibrary,
   commandTarget,
+  commandNear,
   onMany,
   commandPick,
+  vaultOpen,
+  onVault,
   onCommand,
   packChoices,
   onPackChoices,
@@ -97,8 +104,18 @@ export default function ToolsPanel({
   onFirewall,
 }: Props) {
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
+  if (vaultOpen)
+    return (
+      <div className="min-h-0 flex-1">
+        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} near={commandNear} onSend={onCommand} onMany={onMany} pick={commandPick} packChoices={packChoices} onPackChoices={onPackChoices} onClose={() => onVault(false)} />
+      </div>
+    );
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
+      <button type="button" data-open-vault className="block w-full rounded-md border border-slate-700 px-3 py-1.5 text-left hover:border-slate-600 hover:bg-slate-800" onClick={() => onVault(true)}>
+        <span className="block">{t("command.title")}</span>
+        <span className="block text-xs text-slate-500">{t("command.tools_hint")}</span>
+      </button>
       <div className="space-y-3">
         <Fold id="quick" title={t("app.quick")} first>
           <QuickConnectForm stacked onConnect={onConnect} />
@@ -182,9 +199,6 @@ export default function ToolsPanel({
             </button>
           </div>
         )}
-      </section>
-      <section className="-mx-3 h-[32rem] border-t border-slate-800">
-        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} onSend={onCommand} onMany={onMany} pick={commandPick} packChoices={packChoices} onPackChoices={onPackChoices} />
       </section>
     </div>
   );

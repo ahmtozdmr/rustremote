@@ -1,15 +1,17 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open as openFile, save as saveFile } from "@tauri-apps/plugin-dialog";
 import { api, confirmDelete, errorText, type CommandLibrary, type SavedCommand } from "../api";
 import {
   commandParams,
   commandSections,
+  copyText,
   defaultWords,
   DEVICE_KINDS,
   type DeviceKind,
   fillCommand,
   groupFits,
   hasShellCharacters,
+  listText,
   missingParams,
   newFromFile,
   parseCommandList,
@@ -18,12 +20,12 @@ import {
   type CommandHost,
   type CommandValues,
 } from "../commands";
-import { packCommands, PACKS, sameCommands, type SameTopic } from "../commandPacks";
+import { packCommands, readyCommands, sameCommands, type SameTopic } from "../commandPacks";
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { exportName } from "../fileName";
 import { kindSpeaks } from "../deviceKind";
-import { t } from "../i18n";
+import { t, useLang } from "../i18n";
 import { CATEGORIES, packIsOn, packShown, type PackChoices } from "../packs";
 import CopyButton from "./CopyButton";
 import PackSwitches from "./PackSwitches";
@@ -41,14 +43,21 @@ export interface CommandTarget {
   kind: string | null;
 }
 
+/** Host of the tab in front, also when nothing can be sent there: its commands come first. */
+export interface CommandNear extends Pick<CommandTarget, "text" | "kind"> {
+  /** A remote desktop: commands can only be copied. */
+  rdp: boolean;
+}
+
 /** Whether ready-made commands of a kind are for this host: its own kind counts before its names. */
-const packFits = (pack: DeviceKind | undefined, target: CommandTarget | null) => !!pack && (kindSpeaks(target?.kind, pack) ?? groupFits(pack.words, target?.text ?? ""));
+const packFits = (pack: DeviceKind | undefined, near: CommandNear | null) => !!pack && (kindSpeaks(near?.kind, pack) ?? groupFits(pack.words, near?.text ?? ""));
 
 interface Props {
   library: CommandLibrary;
   onLibrary: (library: CommandLibrary) => void;
   /** Null while no connected terminal is in front. */
   target: CommandTarget | null;
+  near: CommandNear | null;
   onSend: (text: string, run: boolean) => SendResult | Promise<SendResult>;
   /** Run it on several hosts; secrets are not passed on. */
   onMany?: (command: { text: string; values: CommandValues; risky: boolean }) => void;
@@ -89,13 +98,16 @@ interface GroupDraft {
 }
 
 /** The command vault: beside a terminal, and in the sidebar's Tools view. */
-export default function CommandPanel({ library, onLibrary, target, onSend, onMany, pick, packChoices, onPackChoices, onClose }: Props) {
+export default function CommandPanel({ library, onLibrary, target, near, onSend, onMany, pick, packChoices, onPackChoices, onClose }: Props) {
+  const lang = useLang();
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   /** Sections opened or closed by hand; the others follow the host. */
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [packs, setPacks] = useState(false);
+  /** Null until one is chosen: the ready-made commands while there are no others. */
+  const [tab, setTab] = useState<"own" | "ready" | null>(null);
+  const packs = tab ? tab === "ready" : library.commands.length === 0;
   /** The switches inside the ready-made commands. */
   const [choosing, setChoosing] = useState(false);
   const [groupDraft, setGroupDraft] = useState<GroupDraft | null>(null);
@@ -105,17 +117,17 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   const [note, setNote] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
 
-  const hostText = target?.text ?? "";
+  const hostText = near?.text ?? "";
   const sections = useMemo(() => commandSections(library.commands, library.groups, hostText, query, (group) => {
         // Only for the groups of the ready-made commands; what the user calls a group stays with its words.
         const pack = library.groups.some((g) => g.name === group) ? undefined : DEVICE_KINDS.find((k) => k.title === group);
-        return pack ? kindSpeaks(target?.kind, pack) : null;
-      }), [library, hostText, target?.kind, query]);
+        return pack ? kindSpeaks(near?.kind, pack) : null;
+      }), [library, hostText, near?.kind, query]);
   const anyFits = sections.some((s) => s.fits);
   const same = useMemo(() => {
     const { topics, makers } = sameCommands(query);
-    const shown = (kind: string) => makers.includes(kind) || DEVICE_KINDS.some((k) => k.id === kind && packShown(packChoices, k, packFits(k, target)));
-    const place = (kind: string) => (packFits(DEVICE_KINDS.find((k) => k.id === kind), target) ? 0 : makers.includes(kind) ? 1 : 2);
+    const shown = (kind: string) => makers.includes(kind) || DEVICE_KINDS.some((k) => k.id === kind && packShown(packChoices, k, packFits(k, near)));
+    const place = (kind: string) => (packFits(DEVICE_KINDS.find((k) => k.id === kind), near) ? 0 : makers.includes(kind) ? 1 : 2);
     const order = (a: { kind: string }, b: { kind: string }) =>
       place(a.kind) - place(b.kind) || DEVICE_KINDS.findIndex((k) => k.id === a.kind) - DEVICE_KINDS.findIndex((k) => k.id === b.kind);
     return topics
@@ -124,7 +136,16 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
         return { ...topic, commands: commands.filter((c) => shown(c.kind)), hidden: commands.filter((c) => !shown(c.kind)) };
       })
       .filter((topic) => topic.commands.length > 0);
-  }, [query, packChoices, hostText, target?.kind]);
+  }, [query, packChoices, hostText, near?.kind]);
+  /** The ready-made commands that the search leaves, by device type. */
+  const ready = useMemo(() => {
+    const kinds = DEVICE_KINDS.filter((k) => packShown(packChoices, k, packFits(k, near)));
+    const found = new Map(commandSections(kinds.flatMap((k) => readyCommands(k.id)), [], "", query).map((s) => [s.group, s.commands]));
+    return kinds
+      .map((kind) => ({ kind, fits: packFits(kind, near), commands: found.get(kind.title) ?? [], missing: packCommands(kind.id, library.commands).length }))
+      .filter((p) => p.commands.length > 0)
+      .sort((a, b) => Number(b.fits) - Number(a.fits));
+  }, [library, packChoices, hostText, near?.kind, query, lang]);
   const isOpen = (group: string, fits: boolean) => (query.trim() ? true : (folded[group] ?? (fits || !anyFits)));
 
   useEffect(() => {
@@ -135,12 +156,14 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
     setDraft(null);
     setGroupDraft(null);
     setIncoming(null);
-    setPacks(false);
+    setTab("own");
     setFolded((f) => ({ ...f, [command.group]: true }));
     setOpenId(command.id);
   }, [pick]);
   useEffect(() => {
-    if (openId) list.current?.querySelector(`[data-command="${openId}"]`)?.scrollIntoView({ block: "nearest" });
+    if (!openId) return;
+    const id = CSS.escape(openId);
+    list.current?.querySelector(`[data-command="${id}"], [data-ready="${id}"]`)?.scrollIntoView({ block: "nearest" });
   }, [openId, pick]);
 
   useEscape(
@@ -150,12 +173,11 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
       else if (groupDraft) setGroupDraft(null);
       else if (incoming) setIncoming(null);
       else if (packs && choosing) setChoosing(false);
-      else if (packs) setPacks(false);
       else if (query) setQuery("");
       else if (openId) setOpenId(null);
       else return false;
     },
-    !!(draft || groupDraft || incoming || packs || query || openId),
+    !!(draft || groupDraft || incoming || (packs && choosing) || query || openId),
   );
 
   async function change(call: () => Promise<CommandLibrary>): Promise<boolean> {
@@ -173,6 +195,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   async function save(next: Draft) {
     if (await change(() => api.commandSave([{ ...next, description: next.description || null }]))) {
       setDraft(null);
+      setTab("own");
       setOpenId(next.id);
       setFolded((f) => ({ ...f, [next.group.trim()]: true }));
     }
@@ -204,7 +227,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
     });
     if (!saved) return;
     setGroupDraft(null);
-    setPacks(false);
+    setTab("own");
     setQuery("");
     setFolded((f) => ({ ...f, [name]: true }));
   }
@@ -239,7 +262,6 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
       const file = await api.commandFileRead(path);
       setDraft(null);
       setGroupDraft(null);
-      setPacks(false);
       setIncoming(file);
     } catch (err) {
       setError(errorText(err));
@@ -255,6 +277,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
     if (!saved) return;
     const groups = [...new Set(added.commands.map((c) => c.group))];
     setIncoming(null);
+    setTab("own");
     setQuery("");
     setNote(t("command.file_added", { n: added.commands.length, group: groups.join(", ") }));
     setFolded((f) => ({ ...f, ...Object.fromEntries(groups.map((g) => [g, true])) }));
@@ -263,6 +286,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   async function addPack(kind: string) {
     const commands = packCommands(kind, library.commands);
     const title = DEVICE_KINDS.find((k) => k.id === kind)?.title ?? kind;
+    setTab("ready");
     if (await change(() => api.commandSave(commands))) {
       setNote(t("command.pack_added", { n: commands.length, group: title }));
       setFolded((f) => ({ ...f, [title]: true }));
@@ -270,14 +294,22 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   }
 
   const groupNames = useMemo(() => {
-    const names = new Set([...library.commands.map((c) => c.group).filter(Boolean), ...DEVICE_KINDS.filter((k) => packShown(packChoices, k, packFits(k, target))).map((k) => k.title)]);
+    const names = new Set([...library.commands.map((c) => c.group).filter(Boolean), ...DEVICE_KINDS.filter((k) => packShown(packChoices, k, packFits(k, near))).map((k) => k.title)]);
     return [...names].sort((a, b) => a.localeCompare(b));
-  }, [library, packChoices, hostText, target?.kind]);
+  }, [library, packChoices, hostText, near?.kind]);
   const newCommand = (group = sections.find((s) => s.fits)?.group ?? "") => {
     setNote(null);
     setGroupDraft(null);
     setIncoming(null);
     setDraft({ id: crypto.randomUUID(), name: "", command: "", description: "", group, risky: false });
+  };
+  const show = (id: "own" | "ready") => {
+    setTab(id);
+    setChoosing(false);
+    setIncoming(null);
+    setDraft(null);
+    setGroupDraft(null);
+    setNote(null);
   };
   const editGroup = (old: string | null) => {
     setNote(null);
@@ -286,6 +318,9 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
     const words = old === null ? [] : (library.groups.find((g) => g.name === old)?.words ?? defaultWords(old));
     setGroupDraft({ old, name: old ?? "", words: words.join(", "), list: "" });
   };
+
+  const off = DEVICE_KINDS.filter((k) => !packIsOn(packChoices, k)).length;
+  const row = (command: SavedCommand): RowProps => ({ command, target, onSend, onMany, open: openId === command.id, onOpen: (open) => setOpenId(open ? command.id : null) });
 
   return (
     <div className="flex h-full min-h-0 flex-col text-sm">
@@ -297,32 +332,16 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
           </button>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2">
-        <button type="button" className={plain} onClick={() => newCommand()}>
-          + {t("command.new")}
-        </button>
-        <button type="button" className={plain} title={t("command.group_new_hint")} onClick={() => editGroup(null)}>
-          + {t("command.group_new")}
-        </button>
-        <button
-          type="button"
-          aria-pressed={packs && !draft && !groupDraft && !incoming}
-          className={`${plain} ${packs && !draft && !groupDraft && !incoming ? "bg-slate-700" : ""}`}
-          title={t("command.packs_hint")}
-          onClick={() => {
-            setPacks((p) => !p || !!draft || !!groupDraft || !!incoming);
-            setChoosing(false);
-            setIncoming(null);
-            setDraft(null);
-            setGroupDraft(null);
-            setNote(null);
-          }}
-        >
-          {t("command.packs")}
-        </button>
-        <button type="button" className={plain} title={t("command.file_open_hint")} onClick={() => void readFile()}>
-          {t("command.file_open")}
-        </button>
+      <div role="group" aria-label={t("command.title")} data-command-tabs className="mx-2 mt-2 flex shrink-0 rounded-md border border-slate-700 p-0.5 text-xs">
+        {(["own", "ready"] as const).map((id) => {
+          const on = packs === (id === "ready");
+          const count = id === "ready" ? ready.reduce((n, p) => n + p.commands.length, 0) : sections.reduce((n, s) => n + s.commands.length, 0);
+          return (
+            <button key={id} type="button" aria-pressed={on} className={`flex-1 truncate rounded px-2 py-1 ${on ? "bg-slate-700 font-medium" : "text-slate-400 hover:text-slate-200"}`} onClick={() => show(id)}>
+              {t(id === "ready" ? "command.packs" : "command.own")} <span className="tabular-nums text-slate-500">{count}</span>
+            </button>
+          );
+        })}
       </div>
       {error && <p className="mt-2 shrink-0 select-text bg-red-950 px-2 py-1 text-xs text-red-300">{error}</p>}
       {note && <p className="mt-2 shrink-0 select-text break-words bg-emerald-950 px-2 py-1 text-xs text-emerald-300">{note}</p>}
@@ -341,19 +360,20 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
         />
       ) : incoming ? (
         <Incoming file={incoming} library={library} onAdd={(added) => void addIncoming(added)} onCancel={() => setIncoming(null)} />
-      ) : packs ? (
-        <Packs
-          library={library}
-          target={target}
-          choices={packChoices}
-          onChoices={onPackChoices}
-          choosing={choosing}
-          onChoosing={setChoosing}
-          onAdd={(kind) => void addPack(kind)}
-        />
+      ) : packs && choosing ? (
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 text-xs">
+          <p className="text-slate-400">{t("pack.text")}</p>
+          <button type="button" className={primary} onClick={() => setChoosing(false)}>
+            {t("pack.back")}
+          </button>
+          <PackSwitches choices={packChoices} onChange={onPackChoices} />
+        </div>
       ) : (
         <>
-          <div className="shrink-0 space-y-1 p-2">
+          <div className="shrink-0 space-y-1.5 p-2">
+            <p data-guide className="text-xs text-slate-400">
+              {target ? t("command.guide_run", { title: target.title, host: target.host.host }) : t(near?.rdp ? "command.guide_rdp" : "command.guide_copy")}
+            </p>
             <input
               className={field}
               type="search"
@@ -363,21 +383,35 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <p className="truncate text-[11px] text-slate-500">
-              {target ? t("command.target", { title: target.title, host: target.host.host }) : t("command.no_target")}
-            </p>
+            <div className="flex flex-wrap gap-1">
+              {packs ? (
+                <button type="button" className={plain} title={t("command.packs_hint")} onClick={() => setChoosing(true)}>
+                  {off > 0 ? t("pack.choose_off", { n: off }) : t("pack.choose")}
+                </button>
+              ) : (
+                <>
+                  <button type="button" className={plain} onClick={() => newCommand()}>
+                    + {t("command.new")}
+                  </button>
+                  <button type="button" className={plain} title={t("command.group_new_hint")} onClick={() => editGroup(null)}>
+                    + {t("command.group_new")}
+                  </button>
+                  <button type="button" className={plain} title={t("command.file_open_hint")} onClick={() => void readFile()}>
+                    {t("command.file_open")}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
           <div ref={list} className="min-h-0 flex-1 overflow-y-auto pb-2">
-            {library.commands.length === 0 && (
-              <div className="space-y-2 px-3 py-2 text-xs text-slate-400">
-                <p>{t("command.empty")}</p>
-                <button type="button" className={primary} onClick={() => setPacks(true)}>
-                  {t("command.packs_open")}
-                </button>
-              </div>
+            {packs ? (
+              <Packs packs={ready} searching={!!query.trim()} none={off === DEVICE_KINDS.length} row={row} onAdd={(kind) => void addPack(kind)} />
+            ) : library.commands.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-slate-400">{t("command.empty")}</p>
+            ) : (
+              sections.length === 0 && same.length === 0 && <p className="px-3 py-2 text-xs text-slate-500">{t("command.no_match")}</p>
             )}
-            {library.commands.length > 0 && sections.length === 0 && same.length === 0 && <p className="px-3 py-2 text-xs text-slate-500">{t("command.no_match")}</p>}
-            {sections.map(({ group, fits, commands }) => {
+            {!packs && sections.map(({ group, fits, commands }) => {
               const open = isOpen(group, fits);
               return (
                 <section key={group} className="border-t border-slate-800/70">
@@ -391,7 +425,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
                       <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "▼" : "▶"}</span>
                       <span className="truncate font-medium">{group || t("command.no_group")}</span>
                       <span className="shrink-0 tabular-nums text-slate-500">{commands.length}</span>
-                      {fits && <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("command.fits")}</span>}
+                      {fits && <Fits />}
                     </button>
                     <button type="button" className={action} title={t("command.add_here")} aria-label={t("command.add_here")} onClick={() => newCommand(group)}>
                       +
@@ -404,35 +438,13 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
                   </div>
                   {open &&
                     commands.map((command) => (
-                      <div key={command.id} data-command={command.id} className={openId === command.id ? "bg-slate-800/50" : ""}>
-                        <button
-                          type="button"
-                          aria-expanded={openId === command.id}
-                          className="block w-full px-2 py-1 pl-6 text-left hover:bg-slate-800"
-                          title={command.command}
-                          onClick={() => setOpenId(openId === command.id ? null : command.id)}
-                        >
-                          <span className="flex items-center gap-1 text-xs">
-                            <span className="truncate">{command.name}</span>
-                            {(command.risky || riskyPart(command.command)) && (
-                              <span className="shrink-0 text-amber-400" title={t("command.risky")}>
-                                ⚠
-                              </span>
-                            )}
-                          </span>
-                          {openId !== command.id && <code className="block truncate text-[11px] text-slate-500">{command.command}</code>}
-                        </button>
-                        {openId === command.id && (
-                          <Runner
-                            command={command}
-                            target={target}
-                            onSend={onSend}
-                            onMany={onMany}
-                            onSame={() => setQuery(command.command)}
-                            onEdit={() => setDraft({ ...command, description: command.description ?? "" })}
-                            onDelete={() => void remove(command)}
-                          />
-                        )}
+                      <div key={command.id} data-command={command.id} className={rowClass(openId === command.id)}>
+                        <CommandRow
+                          {...row(command)}
+                          onSame={() => setQuery(command.command)}
+                          onEdit={() => setDraft({ ...command, description: command.description ?? "" })}
+                          onDelete={() => void remove(command)}
+                        />
                       </div>
                     ))}
                 </section>
@@ -442,7 +454,7 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
               <section data-same className="border-t border-slate-800/70">
                 <p className="px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t("command.same")}</p>
                 {same.map((topic, i) => (
-                  <Counterparts key={topic.id} topic={topic} startOpen={i === 0} openId={openId} onOpen={setOpenId} target={target} onSend={onSend} onMany={onMany} />
+                  <Counterparts key={topic.id} topic={topic} startOpen={i === 0} near={near} row={row} />
                 ))}
               </section>
             )}
@@ -453,18 +465,69 @@ export default function CommandPanel({ library, onLibrary, target, onSend, onMan
   );
 }
 
+interface RowProps extends Omit<RunnerProps, "copyAsked"> {
+  /** What the list shows for it; missing = its name. */
+  label?: ReactNode;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}
+
+const rowClass = (open: boolean) => `relative ${open ? "bg-slate-800/50" : ""}`;
+
+/** One command in a list, with its copy button. A click opens it below. Stands in an element with `rowClass`. */
+function CommandRow({ label, open, onOpen, ...runner }: RowProps) {
+  const { command, target } = runner;
+  /** The copy button was used while a value is missing. */
+  const [copyAsked, setCopyAsked] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        className={`block w-full px-2 py-1 pl-6 text-left hover:bg-slate-800 ${open ? "" : "pr-10"}`}
+        title={command.command}
+        onClick={() => {
+          setCopyAsked(false);
+          onOpen(!open);
+        }}
+      >
+        <span className="flex items-center gap-1.5 text-xs">
+          {label ?? <span className="truncate">{command.name}</span>}
+          {(command.risky || riskyPart(command.command)) && (
+            <span className="shrink-0 text-amber-400" title={t("command.risky")}>
+              ⚠
+            </span>
+          )}
+        </span>
+        {!open && <code className="block truncate text-[11px] text-slate-500">{listText(command.command)}</code>}
+      </button>
+      {open ? (
+        <Runner {...runner} copyAsked={copyAsked} />
+      ) : (
+        <CopyButton
+          text={copyText(command.command, target?.host ?? null, remembered.get(command.id))}
+          className="absolute right-2 top-1 rounded bg-slate-900/80 px-1.5 py-1 text-xs text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+          onMissing={() => {
+            setCopyAsked(true);
+            onOpen(true);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 interface CounterpartsProps {
   topic: SameTopic & { hidden: SameTopic["commands"] };
   startOpen: boolean;
-  openId: string | null;
-  onOpen: (id: string | null) => void;
-  target: CommandTarget | null;
-  onSend: Props["onSend"];
-  onMany: Props["onMany"];
+  near: CommandNear | null;
+  row: (command: SavedCommand) => RowProps;
 }
 
+const Fits = () => <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("command.fits")}</span>;
+
 /** One topic (`ARP table`) and the command of every maker for it. */
-function Counterparts({ topic, startOpen, openId, onOpen, target, onSend, onMany }: CounterpartsProps) {
+function Counterparts({ topic, startOpen, near, row }: CounterpartsProps) {
   const [toggled, setToggled] = useState<boolean | null>(null);
   const [all, setAll] = useState(false);
   const open = toggled ?? startOpen;
@@ -476,23 +539,16 @@ function Counterparts({ topic, startOpen, openId, onOpen, target, onSend, onMany
       </button>
       {open &&
         [...topic.commands, ...(all ? topic.hidden : [])].map(({ kind, command }) => (
-          <div key={command.id} data-maker={kind} className={openId === command.id ? "bg-slate-800/50" : ""}>
-            <button
-              type="button"
-              aria-expanded={openId === command.id}
-              className="block w-full px-2 py-1 pl-6 text-left hover:bg-slate-800"
-              title={command.command}
-              onClick={() => onOpen(openId === command.id ? null : command.id)}
-            >
-              <span className="flex items-center gap-1.5 text-xs">
-                <span className="truncate">{command.group}</span>
-                {packFits(DEVICE_KINDS.find((k) => k.id === kind), target) && (
-                  <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("command.fits")}</span>
-                )}
-              </span>
-              {openId !== command.id && <code className="block truncate text-[11px] text-sky-300">{command.command}</code>}
-            </button>
-            {openId === command.id && <Runner command={command} target={target} onSend={onSend} onMany={onMany} />}
+          <div key={command.id} data-maker={kind} className={rowClass(row(command).open)}>
+            <CommandRow
+              {...row(command)}
+              label={
+                <>
+                  <span className="truncate">{command.group}</span>
+                  {packFits(DEVICE_KINDS.find((k) => k.id === kind), near) && <Fits />}
+                </>
+              }
+            />
           </div>
         ))}
       {open && topic.hidden.length > 0 && (
@@ -514,10 +570,12 @@ interface RunnerProps {
   /** Missing for commands that are not in the vault. */
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Opened by its copy button, which needs something first. */
+  copyAsked: boolean;
 }
 
-/** Parameters, preview and the two ways to send one command. */
-function Runner({ command, target, onSend, onMany, onSame, onEdit, onDelete }: RunnerProps) {
+/** Parameters, preview and the ways to use one command. */
+function Runner({ command, target, onSend, onMany, onSame, onEdit, onDelete, copyAsked }: RunnerProps) {
   const params = useMemo(() => commandParams(command.command), [command.command]);
   /** Typed here; what is not typed comes from the connection or the default. */
   const [typed, setTyped] = useState<CommandValues>(() => remembered.get(command.id) ?? {});
@@ -530,6 +588,7 @@ function Runner({ command, target, onSend, onMany, onSame, onEdit, onDelete }: R
   const values: CommandValues = Object.fromEntries(params.map((p) => [p.name, typed[p.name] ?? startValue(p, target?.host ?? null)]));
   const missing = missingParams(command.command, values);
   const text = fillCommand(command.command, values);
+  const copy = copyText(command.command, target?.host ?? null, typed);
   const danger = riskyPart(text);
   const hasSame = useMemo(() => !!onSame && !command.command.includes("\n") && sameCommands(command.command).topics.length > 0, [command.command, !onSame]);
   const question = JSON.stringify([target?.key, text]);
@@ -542,6 +601,19 @@ function Runner({ command, target, onSend, onMany, onSame, onEdit, onDelete }: R
   // A secret or address typed for one host does not go to the next one.
   const forHost = (values: CommandValues) => Object.fromEntries(params.filter((p) => !p.secret && !p.from && values[p.name] !== undefined).map((p) => [p.name, values[p.name]]));
   useEffect(() => setTyped(forHost), [target?.key]);
+
+  /** Why it cannot be copied yet. */
+  function askCopy() {
+    const secret = params.some((p) => p.secret);
+    setHint(t(secret ? "command.copy_secret" : "command.copy_missing"));
+    if (!secret) form.current?.querySelector<HTMLInputElement>(`[name="${CSS.escape(missing[0])}"]`)?.focus();
+  }
+  useEffect(() => {
+    if (copyAsked) askCopy();
+  }, [copyAsked]);
+  useEffect(() => {
+    if (hint) form.current?.scrollIntoView({ block: "nearest" });
+  }, [hint]);
 
   function type(name: string, value: string, secret: boolean) {
     const next = { ...typed, [name]: value };
@@ -597,9 +669,10 @@ function Runner({ command, target, onSend, onMany, onSame, onEdit, onDelete }: R
           />
         </label>
       ))}
-      <pre className="max-h-40 select-text overflow-auto whitespace-pre-wrap break-all rounded border border-slate-800 bg-slate-950 p-1.5 font-mono text-[11px] text-slate-200">
-        {fillCommand(command.command, values, true)}
-      </pre>
+      <div className="flex items-start rounded border border-slate-800 bg-slate-950">
+        <pre className="max-h-40 min-w-0 flex-1 select-text overflow-auto whitespace-pre-wrap break-all p-1.5 font-mono text-[11px] text-slate-200">{fillCommand(command.command, values, true)}</pre>
+        {target && <CopyButton text={copy} onMissing={askCopy} className="rounded px-1.5 py-1.5 text-xs text-slate-400 hover:text-slate-100" />}
+      </div>
       {params.some((p) => p.secret) && <p className="text-[11px] text-amber-400">{t("command.secret_hint")}</p>}
       {hasShellCharacters(values) && <p className="text-[11px] text-amber-400">{t("command.shell_hint")}</p>}
       {hint && <p className="text-[11px] text-amber-400">{hint}</p>}
@@ -624,35 +697,46 @@ function Runner({ command, target, onSend, onMany, onSame, onEdit, onDelete }: R
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-1">
-          {onEdit && (
-            <button type="button" className={action} onClick={onEdit}>
-              {t("command.edit")}
-            </button>
+        <div className="space-y-1">
+          <div className="flex flex-wrap gap-1">
+            {target ? (
+              <>
+                <button type="submit" className={primary} onClick={(e) => again(e) && e.preventDefault()}>
+                  {danger || command.risky ? "⚠ " : ""}
+                  {t("command.run")}
+                </button>
+                <button type="button" className={plain} title={t("command.insert_hint")} onClick={(e) => again(e) || void send(false)}>
+                  {t("command.insert")}
+                </button>
+              </>
+            ) : (
+              <CopyButton text={copy} onMissing={askCopy} label={t("common.copy")} className={primary} />
+            )}
+            {onMany && (
+              <button type="button" className={plain} title={t("run.many_hint")} onClick={() => onMany({ text: command.command, values: forHost(typed), risky: command.risky })}>
+                {t("run.many")}
+              </button>
+            )}
+          </div>
+          {(onEdit || onDelete || hasSame) && (
+            <div className="-ml-1.5 flex flex-wrap gap-1">
+              {onEdit && (
+                <button type="button" className={action} onClick={onEdit}>
+                  {t("command.edit")}
+                </button>
+              )}
+              {onDelete && (
+                <button type="button" className={action} onClick={onDelete}>
+                  {t("common.delete")}
+                </button>
+              )}
+              {hasSame && (
+                <button type="button" className={action} title={t("command.same_hint")} onClick={onSame}>
+                  {t("command.same_open")}
+                </button>
+              )}
+            </div>
           )}
-          {onDelete && (
-            <button type="button" className={action} onClick={onDelete}>
-              {t("common.delete")}
-            </button>
-          )}
-          {onSame && hasSame && (
-            <button type="button" className={action} title={t("command.same_hint")} onClick={onSame}>
-              {t("command.same_open")}
-            </button>
-          )}
-          <span className="mr-auto text-slate-400">{!params.some((p) => p.secret) && missing.length === 0 && <CopyButton text={text} />}</span>
-          {onMany && (
-            <button type="button" className={plain} title={t("run.many_hint")} onClick={() => onMany({ text: command.command, values: forHost(typed), risky: command.risky })}>
-              {t("run.many")}
-            </button>
-          )}
-          <button type="button" className={plain} disabled={!target} title={t("command.insert_hint")} onClick={(e) => again(e) || void send(false)}>
-            {t("command.insert")}
-          </button>
-          <button type="submit" className={primary} disabled={!target} onClick={(e) => again(e) && e.preventDefault()}>
-            {danger || command.risky ? "⚠ " : ""}
-            {t("command.run")}
-          </button>
         </div>
       )}
     </form>
@@ -903,72 +987,72 @@ function Incoming({ file, library, onAdd, onCancel }: IncomingProps) {
 }
 
 interface PacksProps {
-  library: CommandLibrary;
-  target: CommandTarget | null;
-  choices: PackChoices;
-  onChoices: (next: PackChoices) => void;
-  choosing: boolean;
-  onChoosing: (on: boolean) => void;
+  packs: { kind: DeviceKind; fits: boolean; commands: SavedCommand[]; missing: number }[];
+  searching: boolean;
+  /** Every device type is switched off. */
+  none: boolean;
+  row: (command: SavedCommand) => RowProps;
   onAdd: (kind: string) => void;
 }
 
 /** The ready-made commands by category, only the device types that are switched on. */
-function Packs({ library, target, choices, onChoices, choosing, onChoosing, onAdd }: PacksProps) {
-  const off = DEVICE_KINDS.filter((k) => !packIsOn(choices, k)).length;
-  const sections = CATEGORIES.map((category) => ({
-    category,
-    packs: DEVICE_KINDS.filter((k) => k.category === category && packShown(choices, k, packFits(k, target)))
-      .map((kind) => ({ kind, fits: packFits(kind, target), commands: PACKS.find((p) => p.kind === kind.id)?.commands ?? [], missing: packCommands(kind.id, library.commands) }))
-      .sort((a, b) => Number(b.fits) - Number(a.fits)),
-  }))
+function Packs({ packs, searching, none, row, onAdd }: PacksProps) {
+  /** Opened or closed by hand; the others follow the host. */
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const sections = CATEGORIES.map((category) => ({ category, packs: packs.filter((p) => p.kind.category === category) }))
     .filter((s) => s.packs.length > 0)
     .sort((a, b) => Number(b.packs[0].fits) - Number(a.packs[0].fits));
   return (
-    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 text-xs">
-      <p className="text-slate-400">{t(choosing ? "pack.text" : "command.packs_text")}</p>
-      <button type="button" className={choosing ? primary : plain} onClick={() => onChoosing(!choosing)}>
-        {choosing ? t("pack.back") : off > 0 ? t("pack.choose_off", { n: off }) : t("pack.choose")}
-      </button>
-      {choosing && <PackSwitches choices={choices} onChange={onChoices} />}
-      {!choosing && sections.length === 0 && <p className="text-slate-500">{t("pack.none")}</p>}
-      {!choosing &&
-        sections.map(({ category, packs }) => (
-          <section key={category} data-category={category} className="space-y-1.5">
-            <h3 className="pt-1 text-[11px] uppercase tracking-wide text-slate-500">{t(`pack.${category}`)}</h3>
-            {packs.map(({ kind, fits, commands, missing }) => (
-              <details key={kind.id} data-pack={kind.id} className="group/pack rounded-md border border-slate-800">
-                <summary className="flex cursor-pointer items-center gap-1.5 px-2 py-1.5 hover:bg-slate-800/60">
-                  <span className="w-2.5 shrink-0 text-[9px] text-slate-500 group-open/pack:rotate-90">▶</span>
+    <div className="space-y-2 px-2 text-xs">
+      <p className="px-1 text-slate-500">{t(sections.length > 0 ? "command.packs_text" : none ? "pack.none" : "command.no_match")}</p>
+      {sections.map(({ category, packs }) => (
+        <section key={category} data-category={category} className="space-y-1.5">
+          <h3 className="pt-1 text-[11px] uppercase tracking-wide text-slate-500">{t(`pack.${category}`)}</h3>
+          {packs.map(({ kind, fits, commands, missing }) => {
+            const open = searching || (folded[kind.id] ?? fits);
+            return (
+              <details key={kind.id} data-pack={kind.id} open={open} className="rounded-md border border-slate-800">
+                <summary
+                  className="flex cursor-pointer items-center gap-1.5 px-2 py-1.5 hover:bg-slate-800/60"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setFolded((f) => ({ ...f, [kind.id]: !open }));
+                  }}
+                >
+                  <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "\u25bc" : "\u25b6"}</span>
                   <span className="truncate font-medium" title={kind.models}>
                     {kind.title}
                   </span>
                   <span className="tabular-nums text-slate-500">{commands.length}</span>
-                  {fits && <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("command.fits")}</span>}
+                  {fits && <Fits />}
                   <button
                     type="button"
                     className={`${plain} ml-auto shrink-0`}
-                    disabled={missing.length === 0}
+                    title={t("command.pack_add_hint")}
+                    disabled={missing === 0}
                     onClick={(e) => {
                       e.preventDefault();
+                      e.stopPropagation();
                       onAdd(kind.id);
                     }}
                   >
-                    {missing.length === 0 ? t("command.pack_done") : t("command.pack_add", { n: missing.length })}
+                    {missing === 0 ? t("command.pack_done") : t("command.pack_add", { n: missing })}
                   </button>
                 </summary>
-                <ul className="space-y-1 border-t border-slate-800 px-2 py-1.5">
-                  {commands.map((c) => (
-                    <li key={c.command}>
-                      {c.name}
-                      <code className="block select-text break-all text-[11px] text-slate-500">{c.command}</code>
-                      {c.description && <span className="block text-[11px] text-slate-500">{c.description}</span>}
-                    </li>
-                  ))}
-                </ul>
+                {open && (
+                  <div className="border-t border-slate-800 py-1">
+                    {commands.map((command) => (
+                      <div key={command.id} data-ready={command.id} className={rowClass(row(command).open)}>
+                        <CommandRow {...row(command)} />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </details>
-            ))}
-          </section>
-        ))}
+            );
+          })}
+        </section>
+      ))}
     </div>
   );
 }

@@ -4,11 +4,13 @@ import { test } from "node:test";
 import {
   commandParams,
   commandSections,
+  copyText,
   defaultWords,
   DEVICE_KINDS,
   fillCommand,
   groupFits,
   hasShellCharacters,
+  listText,
   matchesWord,
   missingParams,
   newFromFile,
@@ -73,6 +75,24 @@ test("the preview hides secrets and shows what is missing", () => {
   assert.ok(!shown.includes("gizli") && !shown.endsWith("x"));
   assert.ok(shown.startsWith("login {{user}} \u2022\u2022"));
   assert.equal(commandParams("{{passive}} {{pinned}} {{compass}}").some((p) => p.secret), false);
+});
+
+test("a command is copied as it would run; without a value or with a secret it is not", () => {
+  const host = { host: "10.0.0.5", user: "root", port: "2222" };
+  assert.equal(copyText("df -h", null), "df -h");
+  assert.equal(copyText("tail -n {{lines=50}} x", null), "tail -n 50 x");
+  assert.equal(copyText("tail -n {{lines=50}} x", null, { lines: "9" }), "tail -n 9 x");
+  assert.equal(copyText("ping {{host}}", host), "ping 10.0.0.5");
+  assert.equal(copyText("ping {{host}}", null), null, "nothing is known about the host");
+  assert.equal(copyText("docker logs {{container}}", host), null);
+  assert.equal(copyText("docker logs {{container}}", host, { container: "web" }), "docker logs web");
+  assert.equal(copyText("mysql -p{{password}}", host, { password: "x" }), null);
+  assert.equal(copyText("mysql -p{{password=y}}", host), null);
+});
+
+test("a list shows what a PowerShell command does, not how it is started", () => {
+  assert.equal(listText('powershell -NoProfile -Command "Get-Volume"'), "Get-Volume");
+  for (const command of ["ipconfig /all", 'powershell -File "x.ps1"', 'powershell -NoProfile -Command "a" -b "c"']) assert.equal(listText(command), command);
 });
 
 test("shell characters in values are noticed", () => {
