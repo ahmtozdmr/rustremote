@@ -172,7 +172,7 @@ impl Default for Policy {
     fn default() -> Self {
         Self {
             proposals: true,
-            offline_days: 7,
+            offline_days: 30,
             usage_log: false,
         }
     }
@@ -617,6 +617,15 @@ mod tests {
             settings,
             ..Connection::default()
         }
+    }
+
+    #[test]
+    fn a_list_keeps_the_offline_limit_it_was_saved_with() {
+        let days = |text: &str| serde_json::from_str::<Policy>(text).unwrap().offline_days;
+        let saved = r#"{"proposals":true,"offline_days":7,"usage_log":false}"#;
+        assert_eq!(days(saved), 7);
+        // Saved before there were shared passwords.
+        assert_eq!(days(r#"{"proposals":true}"#), 30);
     }
 
     #[test]
