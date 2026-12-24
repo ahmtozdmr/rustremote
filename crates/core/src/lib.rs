@@ -24,6 +24,7 @@ pub mod smb;
 pub mod tags;
 pub mod tree;
 pub mod update;
+pub mod workspace;
 
 pub use app_settings::AppSettings;
 pub use command::{CommandGroup, CommandLibrary, SavedCommand};
@@ -37,3 +38,4 @@ pub use protocol::Protocol;
 pub use settings::{ResolvedSettings, Settings};
 pub use smart_folder::SmartFolder;
 pub use tree::{Connection, ConnectionTree, Folder, Node, NodeKind};
+pub use workspace::{Layout, Workspace};

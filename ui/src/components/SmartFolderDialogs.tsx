@@ -14,12 +14,16 @@ const LISTED = 200;
 /** Tags offered as buttons. */
 const OFFERED = 24;
 
-function Dialog({ title, width, error, busy, disabled, onSubmit, onClose, children }: {
+export function Dialog({ title, width, error, busy, disabled, submit, extra, onSubmit, onClose, children }: {
   title: string;
   width: string;
   error: string | null;
   busy: boolean;
   disabled?: boolean;
+  /** Text of the main button instead of "Save". */
+  submit?: string;
+  /** Left of the buttons. */
+  extra?: ReactNode;
   onSubmit: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -38,11 +42,12 @@ function Dialog({ title, width, error, busy, disabled, onSubmit, onClose, childr
         {children}
         {error && <p className="text-red-400">{error}</p>}
         <div className="flex justify-end gap-2">
+          {extra}
           <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 hover:bg-slate-800">
             {t("common.cancel_btn")}
           </button>
           <button type="submit" disabled={busy || disabled} className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50">
-            {t("common.save")}
+            {submit ?? t("common.save")}
           </button>
         </div>
       </form>

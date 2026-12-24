@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -19,6 +19,7 @@ import PasswordReveal from "./components/PasswordReveal";
 import PortTestDialog from "./components/PortTest";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
+import WorkspaceDialog from "./components/WorkspaceDialog";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
 import { endSplash, setSplashSound } from "./splash";
@@ -51,6 +52,7 @@ import { useNativeRdp, useSmbShares } from "./platform";
 import { useTabDrag } from "./tabDrag";
 import { barBox, changeSplit, joinTabs, paneBox, partnerOf, ratioAt, splitOf, swapped, turned, withoutTabs, type Split, type SplitDirection } from "./split";
 import { moveInGroup, stableOrder } from "./tabOrder";
+import { filterLayout, layoutOf, openTabFor } from "./workspaces";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { COLOR_NAMES, markText, markTint, tone } from "./colors";
 import { NodeIcon } from "./icons";
@@ -105,8 +107,8 @@ interface EditedFile {
   draft: Draft | null;
 }
 
-/** Menus of the top bar and (`split`) the status bar; `anchor` is the button they hang from. */
-type Popover = { kind: "main" | "new" | "tabs" | "theme" | "split"; anchor: HTMLElement; x: number; y: number };
+/** Menus of the top bar and (`split`, `workspaces`) the status bar; `anchor` is the button they hang from. */
+type Popover = { kind: "main" | "new" | "tabs" | "theme" | "split" | "workspaces"; anchor: HTMLElement; x: number; y: number };
 
 type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
@@ -255,6 +257,12 @@ export default function App() {
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [smartMenu, setSmartMenu] = useState<{ view: SmartView; x: number; y: number } | null>(null);
+  /** Tabs saved under a name. */
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  /** Workspace being changed; `workspace: null` = a new one. */
+  const [workspaceEdit, setWorkspaceEdit] = useState<{ workspace: Workspace | null } | null>(null);
+  /** Counts up to stop a layout that is still opening its tabs. */
+  const layoutRun = useRef(0);
   const closeSmartMenu = useCallback(() => setSmartMenu(null), []);
   /** Smart folder being changed; `folder: null` = a new one. */
   const [smartEdit, setSmartEdit] = useState<{ folder: SmartFolder | null } | null>(null);
@@ -476,39 +484,42 @@ export default function App() {
   useEffect(() => {
     if (!status?.unlocked) {
       setLibrary(NO_COMMANDS);
+      setWorkspaces([]);
       setCommandPick(null);
       forgetCommandValues();
       return;
     }
+    let current = true;
     api
       .treeLoad()
       .then(async (loaded) => {
         setTree(loaded);
         api.recentList().then(setRecent).catch(() => undefined);
         if (settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
-          const byId = new Map(loaded.nodes.map((n) => [n.id, n]));
-          for (const id of await api.lastSessionGet()) {
-            const node = byId.get(id);
-            // Two SSH tabs of one host were opened on purpose.
-            if (node) void openNode(node, { another: node.protocol === "ssh" });
-          }
+          await openLayout(await api.lastSessionGet(), new Map(loaded.nodes.map((n) => [n.id, n])), 0);
         }
       })
       .catch((err) => setError(errorText(err)))
       .finally(() => {
-        restoredRef.current = true;
+        // Locked meanwhile: the empty tab bar must not replace the stored one after unlocking.
+        if (current) restoredRef.current = true;
       });
     api.commandList().then(setLibrary).catch((err) => setError(errorText(err)));
-    // openNode is stable (its deps never change).
+    api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));
+    return () => {
+      current = false;
+    };
+    // openLayout only touches setters, refs and stable functions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.unlocked]);
 
-  // Remember open connection tabs for "restore last sessions".
+  // Remember open connection tabs and their splits for "restore last sessions"; a pane edge once it is let go.
+  const layoutNow = useMemo(() => layoutOf(tabs, splits, activeTab), [tabs, splits, activeTab]);
+  const layoutText = JSON.stringify(layoutNow);
   useEffect(() => {
-    if (!status?.unlocked || !restoredRef.current) return;
-    const ids = tabs.flatMap((t) => (t.target.kind === "node" && !t.target.management ? [t.target.id] : []));
-    api.lastSessionSet(ids).catch(() => undefined);
-  }, [tabs, status?.unlocked]);
+    if (!status?.unlocked || !restoredRef.current || dragging) return;
+    api.lastSessionSet(JSON.parse(layoutText) as Layout).catch(() => undefined);
+  }, [layoutText, dragging, status?.unlocked]);
 
   // Auto-lock after the configured idle time.
   useEffect(() => {
@@ -726,7 +737,7 @@ export default function App() {
     {
     // Measured once: the tab list's button goes away when the tabs fit again.
     const { left, top, bottom } = anchor.getBoundingClientRect();
-    setPopover((p) => (p?.kind === kind ? null : { kind, anchor, x: left, y: kind === "split" ? top - 4 : bottom + 4 }));
+    setPopover((p) => (p?.kind === kind ? null : { kind, anchor, x: left, y: kind === "split" || kind === "workspaces" ? top - 4 : bottom + 4 }));
   };
   useEffect(() => {
     if (tabs.length === 0) setPopover((p) => (p?.kind === "tabs" ? null : p));
@@ -1124,6 +1135,65 @@ export default function App() {
     } finally {
       opening.current.delete(key);
     }
+  }
+
+  /**
+   * Open the tabs of a layout with their splits. Tabs that are open already are
+   * used, others stay as they are. Returns how many hosts no longer exist.
+   */
+  async function openLayout(layout: Layout, nodes: Map<string, TreeNode>, delay: number): Promise<number> {
+    const run = ++layoutRun.current;
+    const wanted = filterLayout(layout, (tab) => nodes.get(tab.node)?.isFolder === false);
+    const keys: (string | null)[] = [];
+    const taken = new Set<string>();
+    for (const entry of wanted.tabs) {
+      const node = nodes.get(entry.node)!;
+      const open = openTabFor(tabsRef.current, entry, taken);
+      let key = open?.key ?? null;
+      if (open) {
+        if (entry.sftp && !open.sftpOpen) patchTab(open.key, { sftpOpen: true });
+        if (open.status === "closed" || open.status === "error") restartTab(open.key);
+      } else if (entry.management) {
+        if (node.management) key = await openTarget({ kind: "node", id: node.id, management: true }, t("management.tab", { title: node.name }), "web");
+      } else {
+        key = await openTarget({ kind: "node", id: node.id }, node.name, node.protocol, entry.sftp);
+      }
+      // Locked meanwhile, or another layout was chosen.
+      if (run !== layoutRun.current) return 0;
+      keys.push(key);
+      if (key) taken.add(key);
+      const at = keys.length - 1;
+      const split = wanted.splits.find((s) => Math.max(s.first, s.second) === at);
+      const first = split && keys[split.first];
+      const second = split && keys[split.second];
+      // The host may have another protocol by now.
+      if (first && second && [first, second].every((k) => tabsRef.current.some((tb) => tb.key === k && canSplit(tb)))) {
+        setSplits((prev) => joinTabs(prev, first, second, split.direction, split.ratio));
+      }
+      if (!open && delay > 0 && at < wanted.tabs.length - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (run !== layoutRun.current) return 0;
+      }
+    }
+    const front = (wanted.active !== null && keys[wanted.active]) || keys.filter((key) => key !== null).at(-1);
+    if (front) focusTab(front);
+    return layout.tabs.length - wanted.tabs.length;
+  }
+
+  async function openWorkspace(workspace: Workspace) {
+    const missing = await openLayout(workspace.layout, nodesById, OPEN_ALL_DELAY_MS);
+    if (missing > 0) setNotice(t("workspace.missing", { name: workspace.name, n: missing }));
+  }
+
+  /** Menu of the workspaces: open one, save the open tabs, change one. */
+  function workspaceItems(): (MenuItem | "separator")[] {
+    const edit = workspaces.map((workspace): MenuItem => ({ label: workspace.name, run: () => setWorkspaceEdit({ workspace }) }));
+    return [
+      ...workspaces.map((workspace): MenuItem => ({ label: workspace.name, hint: t("workspace.tabs", { n: workspace.layout.tabs.length }), run: () => void openWorkspace(workspace) })),
+      ...(workspaces.length > 0 ? (["separator"] as const) : []),
+      { label: t("workspace.save_open"), disabled: layoutNow.tabs.length === 0, run: () => setWorkspaceEdit({ workspace: null }) },
+      ...(edit.length > 0 ? [{ label: t("workspace.edit"), run: () => undefined, submenu: edit }] : []),
+    ];
   }
 
   /** The built-in client cannot talk to this server and the Windows RDP control can: the host opens with it from now on. */
@@ -1682,6 +1752,7 @@ export default function App() {
 
   function lock() {
     restoredRef.current = false;
+    layoutRun.current++;
     // Unsaved edits come back after unlocking; their session is closed by then.
     const draft = editedDraft.current?.() ?? null;
     setEdited((now) => (now && draft ? { ...now, draft } : null));
@@ -1700,6 +1771,7 @@ export default function App() {
     setTabMenu(null);
     setSmartMenu(null);
     setSmartEdit(null);
+    setWorkspaceEdit(null);
     setTagsOf(null);
     setPageOf(null);
     setProxmoxAt(null);
@@ -1710,7 +1782,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || smartEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || smartEdit || workspaceEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1798,11 +1870,15 @@ export default function App() {
     for (const c of library.commands) {
       items.push({ id: `c-${c.id}`, group: c.group || t("palette.group_vault"), label: c.name, hint: c.command, run: () => showCommands(c.id) });
     }
+    for (const w of workspaces) {
+      items.push({ id: `w-${w.id}`, group: t("workspace.one"), label: w.name, hint: t("workspace.tabs", { n: w.layout.tabs.length }), run: () => void openWorkspace(w) });
+    }
     const actions: [string, string, () => void][] = [
       ["quick", t("palette.quick"), () => setOverlay("quick")],
       ["new-conn", t("palette.new_conn"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: false })],
       ["new-folder", t("palette.new_folder"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: true })],
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
+      ...(layoutNow.tabs.length > 0 ? [["save-workspace", t("workspace.save_open"), () => setWorkspaceEdit({ workspace: null })] as [string, string, () => void]] : []),
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
       ["import", t("palette.import"), () => openImport(null)],
@@ -1829,12 +1905,15 @@ export default function App() {
         return [
           ...create,
           "separator",
+          { label: t("workspace.menu"), run: () => undefined, submenu: workspaceItems() },
           { label: t("menu.import_export"), run: () => openImport(null) },
           { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
         ];
+      case "workspaces":
+        return workspaceItems();
       case "split":
         return active && canSplit(active) ? splitItems(active) : [];
       case "tabs":
@@ -2154,6 +2233,22 @@ export default function App() {
             <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-600">
               <p>{t("app.empty_hint")}</p>
               <p className="text-sm">{t("app.empty_keys")}</p>
+              {workspaces.length > 0 && (
+                <div className="mt-6 flex max-h-[40%] max-w-xl flex-wrap justify-center gap-2 overflow-y-auto" role="group" aria-label={t("workspace.menu")}>
+                  {workspaces.map((workspace) => (
+                    <button
+                      key={workspace.id}
+                      type="button"
+                      className="flex items-center gap-2 rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:border-sky-600 hover:bg-slate-900"
+                      onClick={() => void openWorkspace(workspace)}
+                    >
+                      <ChromeIcon name="workspaces" size={14} />
+                      <span className="max-w-56 truncate">{workspace.name}</span>
+                      <span className="text-xs text-slate-500">{t("workspace.tabs", { n: workspace.layout.tabs.length })}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {sessions.map((tab) => {
@@ -2295,6 +2390,7 @@ export default function App() {
         onSftp={() => active && void toggleSftp(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
+        workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
       />
 
       {editor && (
@@ -2340,7 +2436,7 @@ export default function App() {
           key={popover.kind}
           x={popover.x}
           y={popover.y}
-          above={popover.kind === "split"}
+          above={popover.kind === "split" || popover.kind === "workspaces"}
           items={popover.kind === "theme" ? undefined : popoverItems(popover.kind)}
           footer={popover.kind === "main" ? `RustRemote ${version}` : undefined}
           anchor={popover.anchor}
@@ -2361,6 +2457,17 @@ export default function App() {
             if (!smartEdit.folder) smart.setFolderOpen(id, true);
           }}
           onClose={() => setSmartEdit(null)}
+        />
+      )}
+      {workspaceEdit && (
+        <WorkspaceDialog
+          workspace={workspaceEdit.workspace}
+          list={workspaces}
+          current={layoutNow}
+          unsaved={tabs.length - layoutNow.tabs.length}
+          nodes={nodesById}
+          onSaved={setWorkspaces}
+          onClose={() => setWorkspaceEdit(null)}
         />
       )}
       {tagsOf && <TagDialog node={tagsOf} tags={tagNames} onSaved={setTree} onClose={() => setTagsOf(null)} />}
@@ -2405,8 +2512,9 @@ export default function App() {
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
       {overlay === "import" && <ImportDialog tree={tree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next) => {
         setTree(next);
-        // A backup brings its smart folders.
+        // A backup brings its smart folders and workspaces.
         void smart.reload();
+        api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));
       }} />}
       {overlay === "palette" && <CommandPalette items={paletteItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
     </div>

@@ -107,6 +107,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
+- Çalışma alanları: açık sekmeleri "Sabah kontrolü" gibi bir adla kaydedin, sonra sıraları, bölünmüş terminalleri ve SFTP panelleriyle birlikte açın. Durum çubuğundan, menüden, başlangıç sayfasından veya `Ctrl+K` ile açılır.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.

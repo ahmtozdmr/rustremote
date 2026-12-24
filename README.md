@@ -107,6 +107,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
+- Workspaces: save the open tabs under a name such as "Morning check" and open them together later, with their order, split terminals and SFTP panels. They open from the status bar, the menu, the start page or `Ctrl+K`.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
 - Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.

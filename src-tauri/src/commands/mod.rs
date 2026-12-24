@@ -24,3 +24,4 @@ pub mod tree;
 pub mod update;
 pub mod vault;
 pub mod web;
+pub mod workspace;

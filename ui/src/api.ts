@@ -78,6 +78,29 @@ export interface TreeNode {
   ownTags: string[];
 }
 
+/** One tab of a layout. */
+export interface LayoutTab {
+  node: string;
+  /** The host's management page instead of its own connection. */
+  management: boolean;
+  /** The SFTP panel is open. */
+  sftp: boolean;
+}
+
+/** Tabs in their order; `first`, `second` and `active` are positions in `tabs`. */
+export interface Layout {
+  tabs: LayoutTab[];
+  splits: { first: number; second: number; direction: "row" | "column"; ratio: number }[];
+  active: number | null;
+}
+
+/** Tabs opened together under one name. */
+export interface Workspace {
+  id: string;
+  name: string;
+  layout: Layout;
+}
+
 /** A saved rule that lists the matching hosts, see smartFolder.ts. */
 export interface SmartFolder {
   id: string;
@@ -795,6 +818,9 @@ export const api = {
   smartFolderList: () => invoke<SmartFolder[]>("smart_folder_list"),
   smartFolderSave: (folder: SmartFolder) => invoke<SmartFolder[]>("smart_folder_save", { folder }),
   smartFolderDelete: (id: string) => invoke<SmartFolder[]>("smart_folder_delete", { id }),
+  workspaceList: () => invoke<Workspace[]>("workspace_list"),
+  workspaceSave: (workspace: Workspace) => invoke<Workspace[]>("workspace_save", { workspace }),
+  workspaceDelete: (id: string) => invoke<Workspace[]>("workspace_delete", { id }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
   /** Write a UI error to the app log. */
@@ -832,8 +858,8 @@ export const api = {
   smbDisconnectHost: (host: string) => invoke<{ closed: number; kept: string[] }>("smb_disconnect_host", { host }),
   getSettings: () => invoke<AppSettings>("get_settings"),
   updateSettings: (settings: AppSettings) => invoke<AppSettings>("update_settings", { settings }),
-  lastSessionGet: () => invoke<string[]>("last_session_get"),
-  lastSessionSet: (ids: string[]) => invoke<void>("last_session_set", { ids }),
+  lastSessionGet: () => invoke<Layout>("last_session_get"),
+  lastSessionSet: (layout: Layout) => invoke<void>("last_session_set", { layout }),
   changePassword: (oldPassword: string, newPassword: string) =>
     invoke<void>("vault_change_password", { oldPassword, newPassword }),
 
