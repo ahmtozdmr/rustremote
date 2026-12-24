@@ -3,6 +3,7 @@ import { api, errorText, type PortResult } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import { useMovable } from "../useMovable";
 import CopyButton from "./CopyButton";
 
 const COMMON_PORTS = [22, 80, 443, 445, 3389, 1433, 3306];
@@ -117,10 +118,12 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
 
 export default function PortTestDialog({ title, host, port, onClose }: { title: string; host: string; port: number | null; onClose: () => void }) {
   useLayer(ESC.dialog, onClose);
+  const { box, style, title: titleBar } = useMovable();
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onClick={onClose}>
-      <div role="dialog" aria-label={t("port.title")} onClick={(e) => e.stopPropagation()} className="w-[24rem] rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
-        <div className="mb-3 flex items-center gap-2">
+    // The press counts, not the click: moving the window or marking a result may end out here.
+    <div className="fixed inset-0 z-30 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
+      <div ref={box} style={style} role="dialog" aria-label={t("port.title")} onMouseDown={(e) => e.stopPropagation()} className="w-[24rem] rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+        <div {...titleBar} className="-mx-5 -mt-5 flex cursor-move touch-none select-none items-center gap-2 px-5 pb-3 pt-5">
           <h2 className="min-w-0 flex-1 truncate font-semibold">
             {t("port.title")} <span className="font-normal text-slate-500">{title}</span>
           </h2>
