@@ -4,8 +4,7 @@ import { ChromeIcon } from "../chromeIcons";
 import { getLang, t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
 import { useCapture } from "../captureStore";
-import { useConfigRun } from "../configRunStore";
-import { useDaily, useDailyRun } from "../dailyBackupStore";
+import { useConfigDone, useConfigList, useConfigRun } from "../configListStore";
 import { useReadRun, type ReadRun } from "../deviceReadStore";
 import { useNet } from "../netRunStore";
 import { sumUp } from "../monitor";
@@ -63,10 +62,8 @@ interface Props {
   onBreak: () => void;
   /** Show the command running on several hosts. */
   onBulkRun: () => void;
-  /** Show the backup of device configurations. */
-  onConfigRun: () => void;
-  /** Show the daily backup of device configurations. */
-  onDaily: () => void;
+  /** Show the backup of device configurations: the run, or what the daily one has found. */
+  onConfig: (what: "run" | "changes" | "failed") => void;
   /** Show the reading of devices for a check or the inventory. */
   onReadRun: (purpose: ReadRun["info"]["purpose"]) => void;
   /** Show the devices whose tables are being read. */
@@ -203,17 +200,19 @@ function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
   );
 }
 
-/** The daily backup: while it runs, and afterwards only what is new. */
-function DailyButton({ onClick }: { onClick: () => void }) {
-  const daily = useDaily();
-  const run = useDailyRun();
-  if (!daily?.enabled) return null;
-  const changed = daily.unseen.length;
-  if (!run?.running && changed === 0 && !daily.unseenProblem) return null;
-  const look = run?.running ? "bg-sky-900/60 text-sky-200" : "bg-amber-900 text-amber-200";
+/** The backup of device configurations: while it runs, when it is done, and what the daily one has found. */
+function ConfigButton({ onClick }: { onClick: Props["onConfig"] }) {
+  const list = useConfigList();
+  const run = useConfigRun();
+  const done = useConfigDone();
+  const changed = list?.unseen.length ?? 0;
+  const news = changed > 0 || !!list?.unseenProblem;
+  if (!run?.running && !news && !done) return null;
+  const look = run?.running ? "bg-sky-900/60 text-sky-200" : news ? "bg-amber-900 text-amber-200" : "bg-slate-800 text-slate-300";
+  const text = run && (run.running || !news) ? t("config.status_bar", { done: run.rows.filter((r) => r.report).length, n: run.rows.length }) : changed > 0 ? t("daily.status_changed", { n: changed }) : t("daily.status_problem");
   return (
-    <button type="button" data-status-daily className={`rounded px-1.5 leading-4 tabular-nums ${look} hover:brightness-125`} title={t(run?.running ? "daily.status_running_hint" : "daily.status_hint")} onClick={onClick}>
-      {run?.running ? t("daily.status_running", { done: run.rows.filter((r) => r.report).length, n: run.rows.length }) : changed > 0 ? t("daily.status_changed", { n: changed }) : t("daily.status_problem")}
+    <button type="button" data-status-config className={`rounded px-1.5 leading-4 tabular-nums ${look} hover:brightness-125`} title={t(run?.running || !news ? "config.status_bar_hint" : "daily.status_hint")} onClick={() => onClick(run?.running || !news ? "run" : changed > 0 ? "changes" : "failed")}>
+      {text}
     </button>
   );
 }
@@ -228,11 +227,10 @@ function Trace({ past }: { past: (number | null)[] }) {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onDaily, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
+export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfig, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
   useLang();
   const { fresh } = useLook();
   const run = useBulkRun();
-  const configs = useConfigRun();
   const read = useReadRun();
   const { run: net } = useNet();
   const capture = useCapture();
@@ -301,17 +299,7 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
             {t("run.status_bar", { done: run.rows.filter((r) => r.result).length, n: run.rows.length })}
           </button>
         )}
-        {configs && (
-          <button
-            type="button"
-            className={`rounded px-1.5 leading-4 tabular-nums ${configs.running ? "bg-sky-900/60 text-sky-200" : "bg-slate-800 text-slate-300"} hover:brightness-125`}
-            title={t("config.status_bar_hint")}
-            onClick={onConfigRun}
-          >
-            {t("config.status_bar", { done: configs.rows.filter((r) => r.report).length, n: configs.rows.length })}
-          </button>
-        )}
-        <DailyButton onClick={onDaily} />
+        <ConfigButton onClick={onConfig} />
         {team && <TeamAge {...team} onClick={onTeam} />}
         {read && (
           <button

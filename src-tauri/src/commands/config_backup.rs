@@ -1,24 +1,21 @@
 //! Backup of the configurations of switches and firewalls, and what changed.
 //!
-//! The person confirms the devices and their kind; the command comes from here,
-//! so nothing but the one reading command of that kind can be sent. The text
-//! goes into the vault and not to the UI, which asks for one when it shows it.
+//! The UI names the device and its kind; the command comes from the core, so
+//! nothing but the one reading command of that kind can be sent. The text goes
+//! into the vault and not to the UI, which asks for one when it shows it. The
+//! runs are in `config_daily`.
 
-use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use rustremote_core::device_config::{diff_configs, ConfigDiff, ConfigKind, ConfigState};
 use rustremote_proto_ssh::RunLimits;
 use rustremote_storage::device_configs::{ConfigVersion, NewConfig, StoredConfig};
-use rustremote_storage::{StorageError, Vault};
-use serde::{Deserialize, Serialize};
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager as _, State};
+use rustremote_storage::Vault;
+use serde::Serialize;
+use tauri::State;
 use uuid::Uuid;
 
-use super::bulk_run::{on_every_host, ConfirmedHost, HostResult, ModeDto};
-use super::config_daily;
+use super::bulk_run::HostResult;
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
@@ -31,30 +28,6 @@ pub(super) const LIMITS: RunLimits = RunLimits {
 };
 /// Lines of an answer that is no configuration, to see what the device said.
 const ANSWER_LINES: usize = 8;
-
-/// A device the person has confirmed.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ConfirmedDevice {
-    pub(super) id: String,
-    pub(super) host: String,
-    port: u16,
-    username: String,
-    pub(super) kind: ConfigKind,
-}
-
-impl ConfirmedDevice {
-    /// The device as a host of a run that types `command`.
-    pub(super) fn with(&self, command: String) -> ConfirmedHost {
-        ConfirmedHost {
-            id: self.id.clone(),
-            host: self.host.clone(),
-            port: self.port,
-            username: self.username.clone(),
-            command,
-            mode: ModeDto::Shell,
-        }
-    }
-}
 
 /// What came of one device.
 #[derive(Debug, Default, Serialize)]
@@ -74,6 +47,8 @@ pub struct DeviceReport {
     /// The beginning of an answer that is no configuration, or what was asked.
     pub(super) answer: Option<String>,
     pub(super) error: Option<AppError>,
+    /// Why there is no configuration, in one word; the list keeps it.
+    pub(super) problem: Option<&'static str>,
     /// From connecting to the end.
     pub(super) ms: u64,
 }
@@ -94,14 +69,6 @@ pub enum ConfigBackupEvent {
         /// What came of it.
         result: Box<DeviceReport>,
     },
-}
-
-/// To find a device again when its host is finished.
-pub(super) fn by_id(devices: Vec<ConfirmedDevice>) -> Arc<HashMap<String, ConfirmedDevice>> {
-    let pairs = devices
-        .into_iter()
-        .map(|device| (device.id.clone(), device));
-    Arc::new(pairs.collect())
 }
 
 /// The beginning of an answer, to see what the device said.
@@ -200,57 +167,6 @@ pub(super) async fn report(
         .unwrap_or_else(|err| failed("not_stored", None, Some(err)))
     };
     DeviceReport { ms, ..report }
-}
-
-/// Read the configuration of the devices the person has confirmed, `parallel` at
-/// a time, and store what changed. Each result comes as an event. Stopped like a
-/// command on several hosts, with which it shares the one place.
-#[tauri::command]
-pub async fn config_backup_start(
-    devices: Vec<ConfirmedDevice>,
-    parallel: usize,
-    on_event: Channel<ConfigBackupEvent>,
-    app: AppHandle,
-) -> AppResult<()> {
-    let state = app.state::<AppState>();
-    with_vault(state.vault_slot(), |vault| {
-        // Said before anything is sent, not once per device after it.
-        if vault.is_passwordless()? {
-            return Err(StorageError::MasterPasswordRequired.into());
-        }
-        Ok(())
-    })
-    .await?;
-    let hosts = devices
-        .iter()
-        .map(|device| device.with(device.kind.command().to_owned()))
-        .collect();
-    tracing::info!("backing up the configuration of {} devices", devices.len());
-    let devices = by_id(devices);
-    let starts = on_event.clone();
-    let started = move |id| starts.send(ConfigBackupEvent::Started { id }).is_ok();
-    let for_results = app.clone();
-    let finished = move |host: ConfirmedHost, result: HostResult| {
-        let (app, on_event) = (for_results.clone(), on_event.clone());
-        let device = devices.get(&host.id).cloned();
-        async move {
-            let Some(device) = device else { return };
-            let id = device.id.clone();
-            let state = app.state::<AppState>();
-            let result = report(id.clone(), device.host, device.kind, result, &state).await;
-            if result.version.is_some() {
-                let (node, now) = (id.clone(), chrono::Utc::now().timestamp());
-                let noted = with_vault(state.vault_slot(), move |vault| {
-                    config_daily::note_read(vault, &node, now)
-                });
-                // Then the daily backup reads it once more.
-                let _ = noted.await;
-            }
-            let result = Box::new(result);
-            let _ = on_event.send(ConfigBackupEvent::Finished { id, result });
-        }
-    };
-    on_every_host(hosts, parallel, LIMITS, &app, started, finished).await
 }
 
 /// Every stored configuration without its text, the newest first.

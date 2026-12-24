@@ -4,6 +4,7 @@
 //! and only read. The answers go into the vault as they came.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rustremote_core::device_config::ConfigKind;
@@ -18,12 +19,44 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager as _, State};
 use uuid::Uuid;
 
-use super::bulk_run::{on_every_host, ConfirmedHost, HostResult};
-use super::config_backup::{by_id, first_lines, ConfirmedDevice};
+use super::bulk_run::{on_every_host, ConfirmedHost, HostResult, ModeDto};
+use super::config_backup::first_lines;
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
 use crate::team::full_tree;
+
+/// A device the person has confirmed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConfirmedDevice {
+    id: String,
+    host: String,
+    port: u16,
+    username: String,
+    kind: ConfigKind,
+}
+
+impl ConfirmedDevice {
+    /// The device as a host of a run that types `command`.
+    fn with(&self, command: String) -> ConfirmedHost {
+        ConfirmedHost {
+            id: self.id.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            username: self.username.clone(),
+            command,
+            mode: ModeDto::Shell,
+        }
+    }
+}
+
+/// To find a device again when its host is finished.
+fn by_id(devices: Vec<ConfirmedDevice>) -> Arc<HashMap<String, ConfirmedDevice>> {
+    let pairs = devices
+        .into_iter()
+        .map(|device| (device.id.clone(), device));
+    Arc::new(pairs.collect())
+}
 
 /// For all commands of one device together.
 const LIMITS: RunLimits = RunLimits {

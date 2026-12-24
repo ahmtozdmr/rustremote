@@ -422,10 +422,12 @@ export interface DeviceReport {
   /** What the device wrote or asked instead. */
   answer: string | null;
   error: AppError | null;
+  /** The failure in one word, as the list keeps it. */
+  problem: DailyTried["problem"];
   ms: number;
 }
 
-/** What came of a device in the daily backup. */
+/** What came of a device in the list the last time. */
 export interface DailyTried {
   /** When it was read, in Unix seconds. */
   readAt: number | null;
@@ -436,13 +438,14 @@ export interface DailyTried {
   again: boolean;
 }
 
-/** The daily backup of device configurations: its settings and what it did. */
+/** The devices whose configuration is backed up and what came of them. */
 export interface DailyBackup {
+  /** They are read once a day by themselves. */
   enabled: boolean;
-  /** Folders and hosts switched on or off, see `isChosen`. */
+  /** Folders and hosts that are in the list or left out, see `isChosen`. */
   marks: Record<string, boolean>;
   tried: Record<string, DailyTried>;
-  /** Devices with a change nobody has looked at yet. */
+  /** Devices in which the daily run found a change nobody has looked at yet. */
   unseen: string[];
   /** There is a new problem somebody has to do something about. */
   unseenProblem: boolean;
@@ -1446,21 +1449,17 @@ export const api = {
     return invoke<void>("net_read_start", { devices, scope, parallel, onEvent: channel });
   },
   /** Read and store configurations; ends when every device is finished. `bulkRunStop` stops it. */
-  configBackupStart: (devices: ConfirmedDevice[], parallel: number, onEvent: (event: ConfigBackupEvent) => void) => {
-    const channel = new Channel<ConfigBackupEvent>();
-    channel.onmessage = onEvent;
-    return invoke<void>("config_backup_start", { devices, parallel, onEvent: channel });
-  },
   configDailyGet: () => invoke<DailyBackup>("config_daily_get"),
   configDailySet: (enabled: boolean, marks: Readonly<Record<string, boolean>>) => invoke<DailyBackup>("config_daily_set", { enabled, marks }),
   configDailySeen: () => invoke<DailyBackup>("config_daily_seen"),
-  /** Read and store configurations as part of the daily backup. `byHand`: somebody is there, so the key of a new host may be trusted. */
+  /** Read and store configurations. `byHand`: somebody is there, so the key of a new host may be trusted; else it is the daily run. */
   configDailyStart: (devices: { id: string; kind: ConfigKind }[], parallel: number, byHand: boolean, onEvent: (event: ConfigBackupEvent) => void) => {
     const channel = new Channel<ConfigBackupEvent>();
     channel.onmessage = onEvent;
     return invoke<void>("config_daily_start", { devices, parallel, byHand, onEvent: channel });
   },
-  configDailyStop: () => invoke<void>("config_daily_stop"),
+  /** `rest`: the daily run does not start by itself again today. */
+  configDailyStop: (rest: boolean) => invoke<void>("config_daily_stop", { rest }),
   /** The newest first. */
   configBackupList: () => invoke<ConfigVersion[]>("config_backup_list"),
   configBackupText: (id: string) => invoke<string>("config_backup_text", { id }),

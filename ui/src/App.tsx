@@ -63,8 +63,7 @@ import { installEscape, useEscape } from "./escape";
 import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
-import { configRunning } from "./configRunStore";
-import { checkDaily, forgetDaily, loadDaily } from "./dailyBackupStore";
+import { checkDaily, configRunning, forgetConfigList, loadConfigList } from "./configListStore";
 import { readRunning } from "./deviceReadStore";
 import { forgetNet, netRunning } from "./netRunStore";
 import { isIp } from "./netTables";
@@ -798,13 +797,13 @@ export default function App() {
   treeRef.current = tree;
   useEffect(() => {
     if (!status?.unlocked) return;
-    void loadDaily().catch(() => undefined);
+    void loadConfigList().catch(() => undefined);
     const timer = window.setInterval(() => {
-      if (!(bulkRunning() || configRunning() || readRunning() || netRunning() || captureRunning())) void checkDaily(treeRef.current);
+      if (!(bulkRunning() || readRunning() || netRunning() || captureRunning())) void checkDaily(treeRef.current);
     }, 60_000);
     return () => {
       window.clearInterval(timer);
-      forgetDaily();
+      forgetConfigList();
     };
   }, [status?.unlocked]);
 
@@ -2242,7 +2241,7 @@ export default function App() {
     if (ids.length > 0) return manyItems(ids);
     return [
       { label: t("where.main_menu"), run: () => setNetWhere({}) },
-      { label: t("config.main_menu"), run: () => setConfigBackup({ ids, stored: true }) },
+      { label: t("config.main_menu"), run: () => setConfigBackup({ ids }) },
       ...readingItems(ids),
     ];
   }
@@ -2254,7 +2253,7 @@ export default function App() {
 
   /** Folders stand for the hosts in them. */
   const manyItems = (ids: string[]): MenuItem[] => [
-    { label: t("config.menu_many"), run: () => setConfigBackup({ ids, stored: false }) },
+    { label: t("config.menu_many"), run: () => setConfigBackup({ ids }) },
     ...readingItems(ids),
     { label: t("where.menu_many"), run: () => setNetWhere({ ids }) },
   ];
@@ -2798,10 +2797,10 @@ export default function App() {
       ["calc", t("calc.title"), () => setCalc("")],
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
-      ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
-      ["config-search", t("config.search_all"), () => setConfigBackup({ ids: [], stored: true, tab: "search" })],
-      ["config-audit", t("config.audit_all"), () => setConfigBackup({ ids: [], stored: true, tab: "audit" })],
-      ["config-daily", t("daily.title"), () => setConfigBackup({ ids: [], tab: "daily" })],
+      ["config", t("config.title"), () => setConfigBackup({ ids: [] })],
+      ["config-search", t("config.search_all"), () => setConfigBackup({ ids: [], tab: "search" })],
+      ["config-audit", t("config.audit_all"), () => setConfigBackup({ ids: [], tab: "audit" })],
+      ["config-daily", t("daily.title"), () => setConfigBackup({ ids: [] })],
       ["check", t("check.title"), () => setDeviceRead({ show: "check", ids: [] })],
       ["inventory", t("inv.title"), () => setDeviceRead({ show: "inventory", ids: [] })],
       ["where", t("where.title"), () => setNetWhere({})],
@@ -3433,8 +3432,7 @@ export default function App() {
         onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onCapture={() => setPacketCapture({ id: null })}
-        onConfigRun={() => setConfigBackup({ ids: [], results: true })}
-        onDaily={() => setConfigBackup({ ids: [], tab: "daily" })}
+        onConfig={(what) => setConfigBackup({ ids: [], tab: what === "changes" ? "changes" : "list", failed: what === "failed" })}
         onReadRun={(purpose) => setDeviceRead({ show: purpose === "inventory" ? "inventory" : "check", ids: [], results: true })}
         onNetRun={() => setNetWhere({})}
         onNetTool={(kind) => setNetTool({ kind })}
@@ -3505,7 +3503,7 @@ export default function App() {
           onClose={() => setPortsOf(null)}
         />
       )}
-      {configBackup && <ConfigBackup key={configBackup.tab} start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
+      {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
       {deviceRead?.show === "check" && <DeviceCheck ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {deviceRead?.show === "inventory" && <Inventory ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
@@ -3515,7 +3513,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog teamAdmin={!!team?.lists.some((list) => list.isAdmin)} settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onDaily={() => { setOverlay(null); setConfigBackup({ ids: [], tab: "daily" }); }} onClose={() => setOverlay(null)} />
+        <SettingsDialog teamAdmin={!!team?.lists.some((list) => list.isAdmin)} settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onConfig={() => { setOverlay(null); setConfigBackup({ ids: [] }); }} onClose={() => setOverlay(null)} />
       )}
       {update?.store && updateOpen && (
         <StoreUpdateDialog

@@ -24,7 +24,6 @@ interface Props {
   go: (n: number) => string;
   /** Something is still missing to start. */
   blocked?: boolean;
-  side?: ReactNode;
   children?: ReactNode;
   onGo: (devices: ConfirmedDevice[], names: ReadonlyMap<string, string>) => void;
   onBack?: () => void;
@@ -32,7 +31,7 @@ interface Props {
 }
 
 /** The devices, their kind and what they will be sent, before anything is. */
-export default function DevicePlan({ title, ids, tree, commands, fixed, note, go, blocked, side, children, onGo, onBack, onClose }: Props) {
+export default function DevicePlan({ title, ids, tree, commands, fixed, note, go, blocked, children, onGo, onBack, onClose }: Props) {
   const whole = ids.length === 0;
   const [scope, setScope] = useState<Scope>(null);
   const scopes = useMemo(() => (whole ? scopesOf(tree, guessKinds(tree, tree.nodes.filter(canRun)).keys(), null) : null), [tree, whole]);
@@ -150,7 +149,6 @@ export default function DevicePlan({ title, ids, tree, commands, fixed, note, go
     <Frame
       title={title}
       onClose={onClose}
-      side={side}
       footer={
         <>
           <p className={`mr-auto text-xs ${error ? "select-text text-red-400" : "text-slate-500"}`}>{error ?? note}</p>
