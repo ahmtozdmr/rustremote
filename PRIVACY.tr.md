@@ -23,7 +23,7 @@ Parolalar AES-256-GCM ile şifrelenir, anahtar ana parolanızdan türetilir. Uyg
 ## Uygulamanın gönderdikleri
 
 - **Bağlandığınız sunuculara:** bağlantının gerektirdikleri, örneğin o sunucunun kullanıcı adı ve parolası.
-- **Listenizdeki sunuculara:** çevrimiçi olup olmadıklarını görmek için bir TCP bağlantısı, yanıt gelmezse bir ping. Ayarlar > Genel'den kapatılabilir.
+- **Listenizdeki sunuculara:** çevrimiçi olup olmadıklarını görmek için bir TCP bağlantısı, yanıt gelmezse bir ping. Bir hosta tıkladığınızda veya kontrol istediğinizde yapılır. Ayarlar > Genel'de açarsanız ekranda görünen hostlar için kendiliğinden de yapılır.
 - **Günlük yapılandırma yedeği için seçtiğiniz switch ve güvenlik duvarlarına:** kayıtlı kullanıcı adı ve parolayla bir SSH girişi ve tek bir okuma komutu, uygulama ve kasa açıkken günde bir kez. Ulaşılamayan cihaz saatte bir yeniden denenir. Siz açana kadar kapalıdır.
 - **Canlı izlediğiniz sunuculara:** birkaç saniyede bir ping, yanıt gelmezse bir TCP bağlantısı. Yalnızca canlı izleme sürerken.
 - **Adını verdiğiniz tek bir cihaza:** seçtiğiniz klasördeki dosyalar, TFTP ile şifresiz. Yalnızca geçici dosya sunucusu açıkken.

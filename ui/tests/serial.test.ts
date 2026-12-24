@@ -22,7 +22,7 @@ test("serial hosts are not checked over the network", () => {
   const node = (id: string, protocol: string, host: string) => ({ id, parent: "f", isFolder: false, children: [], protocol, host, port: null }) as unknown as TreeNode;
   const folder = { id: "f", parent: null, isFolder: true, children: ["a", "b"], host: null } as unknown as TreeNode;
   const nodes = [folder, node("a", "ssh", "10.0.0.1"), node("b", "serial", "COM3")];
-  assert.deepEqual(dueHosts(nodes, ["a", "b"], new Map(), 1000, 0).map((n) => n.id), ["a"]);
+  assert.deepEqual(dueHosts(nodes, new Map(), 1000, 0).map((n) => n.id), ["a"]);
   assert.equal(folderHealth(nodes, {}).get("f")?.total, 1);
   assert.equal(hostSum(nodes.slice(1), {}).total, 1);
 });

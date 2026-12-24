@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { RecentEntry, Tree, TreeNode } from "../api";
 import { markText, tone } from "../colors";
-import { canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
+import { allChecked, anyChecked, canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { ChromeIcon } from "../chromeIcons";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
@@ -25,6 +25,8 @@ interface Props {
   counts: Map<string, number>;
   /** Check results of the hosts below each folder. */
   health: Map<string, FolderHealth>;
+  /** The hosts whose rows are on screen, once scrolling pauses. */
+  onRows: (ids: string[]) => void;
   onSelect: (id: string) => void;
   /** Click with Ctrl (`add`) or Shift (`range`). */
   onPick: (id: string, how: { add: boolean; range: boolean }) => void;
@@ -199,6 +201,18 @@ export default function TreeView(props: Props) {
     const at = id ? rows.findIndex((row) => row.kind === "node" && row.node.id === id) : -1;
     if (at >= 0 && (at < shown.first || at >= shown.end)) drawn.push(at);
   }
+
+  // Without the rows drawn ahead of scrolling; a hidden tree has no height.
+  const seen = height > 0 ? rowsBetween(offsets, top, top + height) : { first: 0, end: 0 };
+  const seenKey = rows
+    .slice(seen.first, seen.end)
+    .flatMap((row) => ((row.kind === "node" || row.kind === "quick") && !row.node.isFolder ? [row.node.id] : []))
+    .join(",");
+  const { onRows } = props;
+  useEffect(() => {
+    const timer = window.setTimeout(() => onRows(seenKey ? seenKey.split(",") : []), 300);
+    return () => window.clearTimeout(timer);
+  }, [seenKey, onRows]);
 
   function toggleQuick(section: QuickSection) {
     setQuickCollapsed((prev) => {
@@ -529,7 +543,7 @@ function Chevron({ open, fresh }: { open: boolean; fresh: boolean }) {
   );
 }
 
-const REASON_COLORS = { service: "text-amber-400", down: "text-red-400" };
+const REASON_COLORS = { service: "text-amber-400", down: "text-red-400", silent: "text-slate-500" };
 
 /** Right end of a host's row: the protocol, or what is wrong, and the dot. One column, so a dead host stands out. */
 function StateColumn({ node, state }: { node: TreeNode; state: HostState | undefined }) {
@@ -547,30 +561,36 @@ function StateColumn({ node, state }: { node: TreeNode; state: HostState | undef
   );
 }
 
+/** What the checks of a group of hosts found, one line for each kind of result. */
+export function sumLines(health: FolderHealth): string[] {
+  const parts = [t("tree.sum_online", { n: health.online, total: health.total })];
+  if (health.service > 0) parts.push(t("tree.sum_service", { n: health.service }));
+  if (health.down > 0) parts.push(t("tree.sum_down", { n: health.down }));
+  if (health.silent > 0) parts.push(t("tree.sum_silent", { n: health.silent }));
+  const unchecked = health.total - health.online - health.service - health.down - health.silent;
+  if (unchecked > 0) parts.push(t("tree.sum_unchecked", { n: unchecked }));
+  return parts;
+}
+
 /** Hosts below a folder; a closed one also tells how many are online and whether one is not. */
 function FolderCount({ count, health }: { count: number; health: FolderHealth | undefined }) {
-  const answers = health ? health.online + health.service + health.down : 0;
   const base = "ml-auto shrink-0 pl-1 text-[10px] tabular-nums";
-  if (!health || answers === 0) {
+  if (!health || (!anyChecked(health) && health.silent === 0)) {
     return (
       <span className={`${base} text-slate-600`} title={t("tree.host_count", { n: count })}>
         {count}
       </span>
     );
   }
-  const parts = [t("tree.sum_online", { n: health.online, total: health.total })];
-  if (health.service > 0) parts.push(t("tree.sum_service", { n: health.service }));
-  if (health.down > 0) parts.push(t("tree.sum_down", { n: health.down }));
-  if (answers < health.total) parts.push(t("tree.sum_unchecked", { n: health.total - answers }));
   const color = health.down > 0 ? "font-semibold text-red-400" : health.service > 0 ? "font-semibold text-amber-400" : "text-slate-500";
   return (
-    <span className={`${base} ${color}`} title={parts.join("\n")}>
-      {health.online}/{health.total}
+    <span className={`${base} ${color}`} title={sumLines(health).join("\n")}>
+      {allChecked(health) ? `${health.online}/${health.total}` : count}
     </span>
   );
 }
 
-const DOT_COLORS = { online: "bg-emerald-500", service: "bg-amber-500", down: "bg-red-500" };
+const DOT_COLORS = { online: "bg-emerald-500", service: "bg-amber-500", down: "bg-red-500", silent: "bg-slate-500" };
 
 /** Online / offline / unknown dot: on the icon corner, or `inline` in a text row. */
 export function StatusDot({ state, inline = false }: { state: HostState | undefined; inline?: boolean }) {

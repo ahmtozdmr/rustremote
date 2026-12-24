@@ -368,12 +368,12 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   <Check checked={draft.general.confirm_on_close} onChange={(v) => patch("general", { confirm_on_close: v })} />
                 </Row>
                 <Row label={t("settings.host_status")} hint={t("settings.host_status.hint")}>
-                  <Check checked={draft.general.host_status_auto} onChange={(v) => patch("general", { host_status_auto: v })} />
+                  <Check checked={draft.general.host_check_auto} onChange={(v) => patch("general", { host_check_auto: v })} />
                 </Row>
                 <Row label={t("settings.host_interval")} hint={t("settings.host_interval.hint")}>
                   <select
                     className={input}
-                    disabled={!draft.general.host_status_auto}
+                    disabled={!draft.general.host_check_auto}
                     value={draft.general.host_status_interval_secs}
                     onChange={(e) => patch("general", { host_status_interval_secs: Number(e.target.value) })}
                   >

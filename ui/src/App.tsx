@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
-import TreeView from "./components/TreeView";
+import TreeView, { sumLines } from "./components/TreeView";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import SessionLogs from "./components/SessionLogs";
@@ -69,7 +69,7 @@ import { isIp } from "./netTables";
 import { captureRunning, dropCapture } from "./captureStore";
 import { configKind, deviceKinds, kindsVersion, nameKind, netKind, onKinds, pageKind, rememberKinds, serverKind, type FoundKind } from "./deviceKind";
 import { FIREWALL_KINDS } from "./firewall";
-import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
+import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, forgetOld, hostSum, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
 import { hostsAt, macForms, readAddress, type Address } from "./address";
@@ -1042,42 +1042,18 @@ export default function App() {
   }, [activeTab]);
   const panelTarget = useMemo<EditorTarget | null>(() => (selected ? { mode: "edit", id: selected } : null), [selected]);
 
-  // Host online/offline dots: hosts whose folders are all expanded.
-  const visibleHostIds = useMemo(() => {
-    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
-    const out: string[] = [];
-    const walk = (ids: string[]) => {
-      for (const id of ids) {
-        const n = byId.get(id);
-        if (!n) continue;
-        if (n.isFolder) {
-          if (n.expanded) walk(n.children);
-        } else if (canCheck(n)) out.push(id);
-      }
-    };
-    walk(tree.roots);
-    // Favorites, recent hosts and those of open smart folders show a dot too, even inside collapsed folders.
-    const seen = new Set(out);
-    for (const id of [...tree.nodes.filter((n) => n.isFavorite).map((n) => n.id), ...recent.map((r) => r.nodeId), ...smart.shownHosts.map((n) => n.id)]) {
-      const n = byId.get(id);
-      if (!seen.has(id) && n && canCheck(n)) {
-        seen.add(id);
-        out.push(id);
-      }
-    }
-    return out;
-  }, [tree, recent, smart.shownHosts]);
   /**
-   * Check these hosts now. `showChecking`: grey dots until the answer comes,
-   * for a check the user asked for.
+   * Check these hosts now. `asked`: by the user, so their dots are grey until
+   * the answer comes, and networks that did not answer lately are asked again.
    */
-  const checkHosts = useCallback(async (nodes: TreeNode[], showChecking: boolean) => {
-    if (nodes.length === 0) return;
+  const checkHosts = useCallback(async (nodes: TreeNode[], asked: boolean, onAnswers?: () => void) => {
+    const results: Record<string, HostState> = {};
+    if (nodes.length === 0) return results;
     const records = checks.current;
     const targets = new Map(nodes.map((n) => [n.id, checkTarget(n)]));
     const ids = [...targets.keys()];
     for (const node of nodes) checkStarted(records, node);
-    if (showChecking) setHostStatus((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, "checking" as const])) }));
+    if (asked) setHostStatus((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, "checking" as const])) }));
     // Hundreds of answers in a moment become a few redraws.
     let answers: Record<string, HostState> = {};
     let timer = 0;
@@ -1088,12 +1064,13 @@ export default function App() {
       answers = {};
       // A lock meanwhile starts new records; its cleared dots stay cleared.
       if (records === checks.current) setHostStatus((prev) => ({ ...prev, ...now }));
+      onAnswers?.();
     };
     try {
-      await api.probeBatch(ids, (r) => {
+      await api.probeBatch(ids, asked, (r) => {
         if (!checkEnded(records, r.nodeId, r.state === "online", Date.now(), targets.get(r.nodeId))) return;
-        answers[r.nodeId] = { state: r.state, latencyMs: r.latencyMs };
-        if (!timer) timer = window.setTimeout(show, 100);
+        results[r.nodeId] = answers[r.nodeId] = { state: r.state, latencyMs: r.latencyMs };
+        if (!timer) timer = window.setTimeout(show, ids.length > 200 ? 500 : 100);
       });
     } catch {
       // Locked meanwhile or another transient error: the dots go back to grey.
@@ -1107,6 +1084,7 @@ export default function App() {
       for (const id of waiting) delete next[id];
       return next;
     });
+    return results;
   }, []);
 
   const selectNode = useCallback(
@@ -1158,24 +1136,35 @@ export default function App() {
     if (unlocked && settingsLoaded && language === null) void saveLanguage(detectLang());
   }, [unlocked, settingsLoaded, language, saveLanguage]);
   const autoProbeMs =
-    settings.general.host_status_auto && settings.general.host_status_interval_secs > 0
+    settings.general.host_check_auto && settings.general.host_status_interval_secs > 0
       ? settings.general.host_status_interval_secs * 1000
       : 0;
-  // Search results may sit in closed folders; while shown they count as visible.
-  const filterKey = searchMatches.filter((n) => !n.isFolder).slice(0, MAX_ROWS).map((n) => n.id).join(",");
-  const visibleKey = `${visibleHostIds.join(",")},${filterKey}`;
-  /** Check every host whose time has come; only while unlocked and the window has focus. */
+  /** Hosts whose rows are on screen in the tree. */
+  const rowsShown = useRef<string[]>([]);
+  // The rows of the quick search below the tree are on screen too.
+  const found = useMemo(() => searchMatches.filter((n) => !n.isFolder).slice(0, MAX_ROWS), [searchMatches]);
+  const hostsOnScreen = useCallback(() => {
+    const rows = rowsShown.current.flatMap((id) => nodesById.get(id) ?? []);
+    return [...new Set([...rows, ...found])].filter(canCheck);
+  }, [nodesById, found]);
+  /** Check the hosts on screen whose time has come; only while unlocked and the window has focus. */
   const checkDue = useCallback(() => {
     if (!unlocked || !autoProbeMs || !document.hasFocus()) return;
-    const due = dueHosts(tree.nodes, visibleKey.split(","), checks.current, autoProbeMs, Date.now());
-    void checkHosts(due, false);
-  }, [unlocked, autoProbeMs, tree, visibleKey, checkHosts]);
+    void checkHosts(dueHosts(hostsOnScreen(), checks.current, autoProbeMs, Date.now()), false);
+  }, [unlocked, autoProbeMs, hostsOnScreen, checkHosts]);
+  const showRows = useCallback(
+    (ids: string[]) => {
+      rowsShown.current = ids;
+      checkDue();
+    },
+    [checkDue],
+  );
   useEffect(() => {
     if (unlocked) return;
     checks.current = new Map();
     setHostStatus({});
   }, [unlocked]);
-  // Also runs when the tree changes, so new hosts and opened folders are checked right away.
+  // Also runs when the tree changes, so new hosts are checked right away.
   useEffect(() => {
     checkDue();
     const timer = window.setInterval(checkDue, CHECK_TICK_MS);
@@ -1185,14 +1174,42 @@ export default function App() {
       window.removeEventListener("focus", checkDue);
     };
   }, [checkDue]);
-  const refreshStatus = () => {
-    const visible = new Set(visibleKey.split(","));
-    const hosts = tree.nodes.filter(canCheck);
-    void checkHosts(hosts.filter((n) => visible.has(n.id) && !checks.current.get(n.id)?.running), true);
-    // The hidden ones follow in their turn.
-    for (const node of hosts) if (!visible.has(node.id) && !checks.current.get(node.id)?.running) checks.current.delete(node.id);
-    checkDue();
-  };
+  // A green dot from this morning says nothing about now.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const old = forgetOld(checks.current, Date.now());
+      if (old.length === 0) return;
+      setHostStatus((prev) => {
+        const next = { ...prev };
+        for (const id of old) delete next[id];
+        return next;
+      });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const refreshStatus = () => void checkHosts(hostsOnScreen().filter((n) => !checks.current.get(n.id)?.running), true);
+  /** The check of a whole folder or of all hosts that is running. */
+  const [checkRun, setCheckRun] = useState<{ done: number; total: number } | null>(null);
+  async function checkAll(hosts: TreeNode[], name: string) {
+    const nodes = hosts.filter(canCheck);
+    if (nodes.length === 0 || checkRun) return;
+    const records = checks.current;
+    const done = () => nodes.filter((n) => !records.get(n.id)?.running).length;
+    setCheckRun({ done: 0, total: nodes.length });
+    const results = await checkHosts(nodes, true, () => setCheckRun({ done: done(), total: nodes.length }));
+    setCheckRun(null);
+    if (records !== checks.current) return;
+    const sum = hostSum(nodes, results);
+    // Stopped: no sum to tell.
+    if (sum.online + sum.service + sum.down + sum.silent < sum.total) return;
+    setNotice(`${name}: ${sumLines(sum).join(", ")}`);
+  }
+  /** Starts the check of these hosts, or stops the one that is running. */
+  function checkItem(hosts: TreeNode[], name: string): MenuItem {
+    if (checkRun) return { label: t("hostcheck.stop", { n: checkRun.done, total: checkRun.total }), run: () => void api.probeStop() };
+    const nodes = hosts.filter(canCheck);
+    return { label: t("hostcheck.menu"), disabled: nodes.length === 0, run: () => void checkAll(nodes, name) };
+  }
 
   const selectedNode = tree.nodes.find((n) => n.id === selected) ?? null;
   useEffect(installEscape, []);
@@ -2562,6 +2579,7 @@ export default function App() {
     const items: (MenuItem | "separator")[] = [
       { label: t("menu.open_all"), disabled: none, run: () => void openAll(inside, node.name) },
       { label: t("run.menu"), disabled: !inside.some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
+      checkItem(inside, node.name),
       watchItem(inside),
       ...networkItem([node.id], inside),
       "separator",
@@ -2625,6 +2643,7 @@ export default function App() {
     closeFileServer(false);
     setPageOf(null);
     setImportAt(null);
+    void api.probeStop();
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
 
@@ -2922,6 +2941,7 @@ export default function App() {
           hostStatus={hostStatus}
           counts={folderCounts}
           health={health}
+          onRows={showRows}
           onSelect={selectNode}
           onPick={(id, how) => setSelection((now) => pick(tree, now, id, how))}
           onOpen={(node) => void openNode(node)}
@@ -3182,6 +3202,8 @@ export default function App() {
               recent={recent}
               workspaces={workspaces}
               hostStatus={hostStatus}
+              checking={checkRun}
+              onCheck={() => (checkRun ? void api.probeStop() : void checkAll(tree.nodes, t("start.all_hosts")))}
               onOpen={(node) => void openNode(node)}
               onWorkspace={(workspace) => void openWorkspace(workspace)}
               onReveal={revealInTree}

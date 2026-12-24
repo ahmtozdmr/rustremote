@@ -53,8 +53,10 @@ pub struct GeneralSettings {
     pub confirm_on_close: bool,
     /// Show a protocol badge (SSH, RDP, ...) on each tab.
     pub tab_show_protocol: bool,
-    /// Periodically TCP-probe the visible hosts in the tree.
-    pub host_status_auto: bool,
+    /// Check the hosts on screen by themselves. The setting was called
+    /// `host_status_auto` and on by default up to 0.3.0; under its new name it
+    /// is off in every vault until somebody turns it on.
+    pub host_check_auto: bool,
     /// Seconds between automatic host checks (`0` = manual only).
     pub host_status_interval_secs: u32,
     /// UI language code (`en`, `tr`, ...); `None` until chosen on first run.
@@ -85,7 +87,7 @@ impl Default for GeneralSettings {
             restore_sessions: false,
             confirm_on_close: true,
             tab_show_protocol: false,
-            host_status_auto: true,
+            host_check_auto: false,
             host_status_interval_secs: 60,
             language: None,
             check_updates_on_startup: true,
@@ -456,6 +458,19 @@ mod tests {
         let n = s.normalized();
         assert_eq!(n.commands.packs.len(), 500);
         assert!(!n.commands.packs.contains_key("<b>"));
+    }
+
+    #[test]
+    fn hosts_are_not_checked_by_themselves_unless_turned_on() {
+        assert!(!AppSettings::default().general.host_check_auto);
+        // The old default was on and is in every saved vault; it was no choice.
+        let old = r#"{"general":{"host_status_auto":true,"host_status_interval_secs":30}}"#;
+        let loaded: AppSettings = serde_json::from_str(old).unwrap();
+        assert!(!loaded.general.host_check_auto);
+        assert_eq!(loaded.general.host_status_interval_secs, 30);
+        let on = r#"{"general":{"host_check_auto":true}}"#;
+        let loaded: AppSettings = serde_json::from_str(on).unwrap();
+        assert!(loaded.general.host_check_auto);
     }
 
     #[test]
