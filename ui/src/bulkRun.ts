@@ -4,7 +4,10 @@ import type { HostResult, RunMode, Tree, TreeNode } from "./api";
 import { DEVICE_KINDS, groupFits } from "./commands.ts";
 
 /** Device types with a command line of their own instead of a shell. */
-const CLI_KINDS = ["huawei", "juniper", "cisco", "fortigate", "paloalto"];
+const CLI_KINDS = [
+  ...["huawei", "juniper", "cisco", "fortigate", "paloalto"],
+  ...["nexus", "asa", "arubacx", "procurve", "arubawlan", "comware", "arista", "dellos", "extreme", "ruckus", "alcatel"],
+];
 const CLI_WORDS = DEVICE_KINDS.filter((k) => CLI_KINDS.includes(k.id)).flatMap((k) => k.words);
 
 /** Hosts a command can go to: SSH connections with an address. */

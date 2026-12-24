@@ -130,11 +130,27 @@ const RISKY: RegExp[] = [
   /\b(drop\s+(database|table|schema|index|role|user|view)|truncate\s+table|delete\s+from|update\s+\S+\s+set|alter\s+(table|system|role|database)|pg_terminate_backend|pg_cancel_backend|dropdb|dropuser|pg_dropcluster|pg_ctlcluster\s+\S+\s+\S+\s+(stop|restart))\b/i,
   // Huawei, Cisco, Juniper, FortiGate, Palo Alto
   /^\s*(system-view|configure|conf(igure)?\s+t(erminal)?|edit\s+(exclusive|private)|config\s+\S+)\b/im,
-  /^\s*(undo|reload|restart|reset|erase|format|no|clear)\s+\S/im,
+  // `no page` and `no paging` only show the output in one piece.
+  /^\s*(undo|reload|restart|reset|erase|format|no(?!\s+pag(e|ing)\s*$)|clear)\s+\S/im,
   /^\s*(reload|commit|write\s+(erase|memory)|copy\s+\S+\s+(startup-config|running-config))\b/im,
   /^\s*(delete|set\s+deviceconfig|set\s+(interfaces|protocols|routing-options|security|system|vlans|network|rulebase|policies))\b/im,
   /\brequest\s+(system\s+(reboot|halt|power-off|zeroize|software|private-data-reset)|restart|shutdown|high-availability\s+state\s+suspend)\b/i,
   /\bexecute\s+(reboot|shutdown|factoryreset\w*|formatlogdisk|erase-disk|restore|ha\s+(failover|disconnect))\b/i,
+  // MikroTik, Check Point, pfSense
+  /^\s*\/[a-z][^\n]*[\s/](remove|disable|reset|reset-\w+|reboot|shutdown)\b/im,
+  /\b(cpstop|cprestart|fw\s+unloadlocal|clusterXL_admin\s+down|pfctl\s+(-\S+\s+)*-(d|F))\b/,
+  // Windows, Kubernetes
+  /(?<![-\w])(restart|stop|remove|clear|disable|uninstall|format|reset)-(computer|service|process|item|itemproperty|content|eventlog|volume|disk|partition|vm|netadapter|netipaddress|netroute|windowsfeature|localuser|ad\w+|cluster\w*|website|webapppool|smbshare|scheduledtask)\b/i,
+  /\bkubectl\b[^\n|]*\s(delete|drain|cordon|scale|replace|patch|taint|rollout\s+(restart|undo))\b/,
+  /\bhelm\s+(-\S+\s+)*(uninstall|delete|rollback)\b/,
+  // Server hardware
+  /\bracadm\b[^\n]*\s(serveraction\s+(powerdown|powercycle|hardreset|graceshutdown)|racreset\w*|clrsel|systemerase|storage\s+(deletevd|init|resetconfig))\b/i,
+  /\bipmitool\b[^\n]*\s(power\s+(off|cycle|reset|soft)|sel\s+clear|[mb]mc\s+reset|mc\s+reset)\b/,
+  /\b(nvme\s+(format|sanitize)|mdadm\b[^\n]*\s--(stop|fail|remove|zero-superblock))\b/,
+  // Redis, MongoDB, MySQL
+  /\bredis-cli\b[^\n]*\s(flushall|flushdb|del|unlink|replicaof|slaveof|config\s+set)\b/i,
+  /\.\s*(drop|dropDatabase|dropUser|deleteOne|deleteMany|updateMany|shutdownServer|stepDown)\s*\(/,
+  /\b((stop|reset)\s+(slave|replica|master)|purge\s+binary\s+logs)\b/i,
   /\bdiag(nose)?\s+(sys\s+(kill|session\s+clear|ha\s+reset-uptime)|vpn\s+ike\s+gateway\s+clear)\b/i,
 ];
 
@@ -157,30 +173,60 @@ export function riskyPart(text: string): string | null {
 export interface DeviceKind {
   id: string;
   title: string;
+  /** Models or systems it is for; the same in every language. */
+  models?: string;
+  category: "network" | "system" | "database";
   /** In the name or folder of a host, or in how its SSH server names itself. */
   words: string[];
+  /** Its ready-made commands are hidden until the user switches them on. */
+  off?: boolean;
 }
 
 export const DEVICE_KINDS: DeviceKind[] = [
-  { id: "proxmox", title: "Proxmox / Ceph", words: ["proxmox", "pve", "ceph", "pbs"] },
-  { id: "docker", title: "Docker", words: ["docker", "container", "konteyner"] },
-  { id: "linux", title: "Ubuntu / Debian", words: ["ubuntu", "debian", "linux"] },
-  { id: "postgres", title: "PostgreSQL", words: ["postgres", "postgresql", "pgsql", "pg", "db", "database", "veritabani"] },
-  { id: "esxi", title: "VMware ESXi", words: ["esxi", "esx", "vmware"] },
-  { id: "nutanix", title: "Nutanix", words: ["nutanix", "ahv", "cvm", "ntnx"] },
-  { id: "huawei", title: "Huawei", words: ["huawei", "vrp", "cloudengine"] },
-  { id: "juniper", title: "Juniper", words: ["juniper", "junos", "srx"] },
-  { id: "cisco", title: "Cisco", words: ["cisco", "nexus", "catalyst"] },
-  { id: "fortigate", title: "FortiGate", words: ["fortigate", "fortinet", "forti", "fgt", "fortios"] },
-  { id: "paloalto", title: "Palo Alto", words: ["paloalto", "palo", "panos"] },
+  { id: "huawei", title: "Huawei", models: "VRP, S, CloudEngine", category: "network", words: ["huawei", "vrp", "cloudengine"] },
+  { id: "juniper", title: "Juniper", models: "Junos: EX, QFX, SRX, MX", category: "network", words: ["juniper", "junos", "srx"] },
+  { id: "cisco", title: "Cisco", models: "IOS, IOS XE: Catalyst", category: "network", words: ["cisco", "nexus", "catalyst"] },
+  { id: "fortigate", title: "FortiGate", models: "FortiOS", category: "network", words: ["fortigate", "fortinet", "forti", "fgt", "fortios"] },
+  { id: "paloalto", title: "Palo Alto", models: "PAN-OS", category: "network", words: ["paloalto", "palo", "panos"] },
+  { id: "nexus", title: "Cisco Nexus", models: "NX-OS: 3000, 5000, 7000, 9000", category: "network", words: ["nexus", "nxos", "n9k", "n7k", "n5k", "n3k"], off: true },
+  { id: "asa", title: "Cisco ASA", models: "ASA, Firepower", category: "network", words: ["asa", "firepower", "ftd"], off: true },
+  { id: "arubacx", title: "Aruba CX", models: "AOS-CX: 6000, 6100, 6200, 6300, 6400, 8000", category: "network", words: ["arubacx", "aoscx", "aos-cx", "aruba"], off: true },
+  { id: "procurve", title: "HPE / Aruba ProCurve", models: "2530, 2540, 2920, 2930, 3810, 5400R", category: "network", words: ["procurve", "aruba", "mocana"], off: true },
+  { id: "arubawlan", title: "Aruba Wi-Fi", models: "ArubaOS controller", category: "network", words: ["arubaos", "aruba"], off: true },
+  { id: "comware", title: "HPE / H3C Comware", models: "5130, 5140, 5500, 5900", category: "network", words: ["comware", "h3c"], off: true },
+  { id: "arista", title: "Arista", models: "EOS", category: "network", words: ["arista", "eos", "veos"], off: true },
+  { id: "dellos", title: "Dell OS10", models: "PowerSwitch", category: "network", words: ["dellos", "os10", "powerswitch", "force10"], off: true },
+  { id: "extreme", title: "Extreme", models: "EXOS, Switch Engine", category: "network", words: ["extreme", "exos"], off: true },
+  { id: "ruckus", title: "Ruckus / Brocade ICX", models: "FastIron: ICX 7150, 7250, 7450", category: "network", words: ["ruckus", "icx", "brocade", "fastiron"], off: true },
+  { id: "alcatel", title: "Alcatel-Lucent OmniSwitch", models: "AOS 8: 6360, 6560, 6860, 6900", category: "network", words: ["alcatel", "omniswitch"], off: true },
+  { id: "mikrotik", title: "MikroTik", models: "RouterOS", category: "network", words: ["mikrotik", "routeros", "routerboard", "rosssh"], off: true },
+  { id: "checkpoint", title: "Check Point", models: "Gaia", category: "network", words: ["checkpoint", "check-point", "gaia"], off: true },
+  { id: "pfsense", title: "pfSense / OPNsense", category: "network", words: ["pfsense", "opnsense"], off: true },
+  { id: "proxmox", title: "Proxmox / Ceph", category: "system", words: ["proxmox", "pve", "ceph", "pbs"] },
+  { id: "docker", title: "Docker", category: "system", words: ["docker", "container", "konteyner"] },
+  { id: "kubernetes", title: "Kubernetes", category: "system", words: ["kubernetes", "k8s", "k3s", "rke", "kube"], off: true },
+  { id: "linux", title: "Ubuntu / Debian", category: "system", words: ["ubuntu", "debian", "linux"] },
+  { id: "rhel", title: "Red Hat / Rocky / Alma", category: "system", words: ["rhel", "redhat", "rocky", "alma", "almalinux", "centos", "fedora"], off: true },
+  { id: "windows", title: "Windows Server", category: "system", words: ["windows", "winsrv", "win"], off: true },
+  { id: "esxi", title: "VMware ESXi", category: "system", words: ["esxi", "esx", "vmware"] },
+  { id: "nutanix", title: "Nutanix", category: "system", words: ["nutanix", "ahv", "cvm", "ntnx"] },
+  { id: "hardware", title: "IPMI / SMART (Linux)", category: "system", words: ["hardware", "donanim", "ipmi"] },
+  { id: "idrac", title: "Dell iDRAC", category: "system", words: ["idrac", "drac", "poweredge"] },
+  { id: "postgres", title: "PostgreSQL", category: "database", words: ["postgres", "postgresql", "pgsql", "pg", "db", "database", "veritabani"] },
+  { id: "mysql", title: "MySQL / MariaDB", category: "database", words: ["mysql", "mariadb", "galera"], off: true },
+  { id: "mssql", title: "Microsoft SQL Server", category: "database", words: ["mssql", "sqlserver", "sql"], off: true },
+  { id: "redis", title: "Redis", category: "database", words: ["redis", "valkey"], off: true },
+  { id: "mongodb", title: "MongoDB", category: "database", words: ["mongodb", "mongo"], off: true },
 ];
 
 const tokens = (text: string) => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** Words that tie a group to hosts, unless the user chose others for it. */
 export function defaultWords(group: string): string[] {
+  const exact = DEVICE_KINDS.find((k) => fold(k.title) === fold(group.trim()));
+  if (exact) return [...exact.words];
   const own = tokens(group);
-  const kinds = DEVICE_KINDS.filter((k) => fold(k.title) === fold(group.trim()) || own.some((w) => k.words.includes(w)));
+  const kinds = DEVICE_KINDS.filter((k) => own.some((w) => k.words.includes(w)));
   return [...new Set([...kinds.flatMap((k) => k.words), ...(kinds.length > 0 ? [] : own)])];
 }
 
@@ -259,7 +305,9 @@ export function newFromFile(file: CommandLibrary, library: CommandLibrary): Comm
 }
 
 /** `---(more)---`, `--More--`, `---- More ----`, `<--- More --->` and what may follow them. */
-const MORE = /^<?-{2,}\s*\(?more\b[^-]*-{2,}>?(\s*\(\d+%\))?(\s*,.*|\s+or\s.*)?$/i;
+const MORE = /^<?-{2,}\s*\(?more\b[^-]*-{2,}>?(\s*\(\d+%\))?(\s*,.*|\s+or\s.*|\s*\(q\)\s*quit.*)?$/i;
+/** Extreme, Alcatel-Lucent, MikroTik, and the banner of Aruba and HPE switches. */
+const OTHER_PAGERS = /^(press <space> to continue or <q> to quit:?|more\? \[next screen .*\]|-- \[q quit\|.*\]|press any key to continue\W*)$/i;
 /** The last line of `less`, which systemctl, journalctl, git and Palo Alto use too. */
 const LESS = /^(lines \d+(-\d+)?(\/\d+)?(\s+(\d+%|\(END\)))?|\(END\))$/;
 
@@ -269,5 +317,5 @@ const LESS = /^(lines \d+(-\d+)?(\/\d+)?(\s+(\d+%|\(END\)))?|\(END\))$/;
  */
 export function waitsForKey(line: string, fullScreen: boolean): boolean {
   const text = line.trim();
-  return MORE.test(text) || LESS.test(text) || (fullScreen && (text === ":" || text.endsWith("(END)")));
+  return MORE.test(text) || OTHER_PAGERS.test(text) || LESS.test(text) || (fullScreen && (text === ":" || text.endsWith("(END)")));
 }

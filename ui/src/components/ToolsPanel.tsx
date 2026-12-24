@@ -1,6 +1,7 @@
 import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
 import type { CommandValues } from "../commands";
+import type { PackChoices } from "../packs";
 import CommandPanel, { type CommandTarget } from "./CommandPanel";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
@@ -39,6 +40,8 @@ interface Props {
   onMany: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   commandPick: { id: string } | null;
   onCommand: (text: string, run: boolean) => SendResult;
+  packChoices: PackChoices;
+  onPackChoices: (next: PackChoices) => void;
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
@@ -58,6 +61,8 @@ export default function ToolsPanel({
   onMany,
   commandPick,
   onCommand,
+  packChoices,
+  onPackChoices,
 }: Props) {
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
@@ -140,7 +145,7 @@ export default function ToolsPanel({
         )}
       </section>
       <section className="-mx-3 h-[32rem] border-t border-slate-800">
-        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} onSend={onCommand} onMany={onMany} pick={commandPick} />
+        <CommandPanel library={library} onLibrary={onLibrary} target={commandTarget} onSend={onCommand} onMany={onMany} pick={commandPick} packChoices={packChoices} onPackChoices={onPackChoices} />
       </section>
     </div>
   );

@@ -95,6 +95,21 @@ fn is_pager(line: &str) -> bool {
             .is_some_and(|w| w.eq_ignore_ascii_case("more"))
         && word[4..].contains("--")
         || is_less(line)
+        || is_worded_pager(line)
+}
+
+/// Pagers without dashes: Extreme and Alcatel-Lucent.
+fn is_worded_pager(line: &str) -> bool {
+    let text = line.trim().to_lowercase();
+    text.starts_with("press <space> to continue") || text.starts_with("more? [next screen")
+}
+
+/// The end of the banner of HPE and Aruba switches. Only before the first
+/// prompt: later it may be the confirmation of something.
+fn is_banner_stop(line: &str) -> bool {
+    line.trim()
+        .to_lowercase()
+        .starts_with("press any key to continue")
 }
 
 /// `lines 1-23`, the last line of `less` on Palo Alto and Junos shells.
@@ -213,9 +228,10 @@ impl Cli {
             let line = self.screen.current();
             let fresh = known.is_none_or(|(_, ends)| self.screen.ends() > ends);
             // What the line means if nothing follows for a while.
+            let paged = is_pager(&line) || known.is_none() && is_banner_stop(&line);
             let (quiet, pager) = match known {
-                _ if is_pager(&line) && self.paged == Some(self.screen.ends()) => (None, false),
-                _ if is_pager(&line) => (Some(PAGER_QUIET), true),
+                _ if paged && self.paged == Some(self.screen.ends()) => (None, false),
+                _ if paged => (Some(PAGER_QUIET), true),
                 _ if !fresh => (None, false),
                 Some((prompt, _)) if line == prompt => (Some(PROMPT_QUIET), false),
                 Some((prompt, _)) if same_device(&line, prompt_name(prompt)) => {
@@ -469,6 +485,10 @@ mod tests {
             "<--- More --->",
             "lines 1-23",
             "lines 1-23/90 (END)",
+            "-- MORE --, next page: Space, next line: Enter, quit: Control-C",
+            "--More-- (q) quit (u) pageup (/) search (n) repeat",
+            "Press <SPACE> to continue or <Q> to quit:",
+            "More? [next screen <sp>, next line <cr>, filter pattern </>, quit </q>]",
         ] {
             assert!(is_pager(line) && !is_prompt(line), "{line}");
         }
@@ -494,7 +514,14 @@ mod tests {
         ] {
             assert!(is_question(line) && !is_prompt(line), "{line}");
         }
-        for line in ["", "####", "more or less", "Interface up", "lines of code"] {
+        for line in [
+            "",
+            "####",
+            "more or less",
+            "Interface up",
+            "lines of code",
+            "Press any key to continue",
+        ] {
             assert!(!is_prompt(line) && !is_pager(line), "{line}");
         }
     }
@@ -566,6 +593,7 @@ mod tests {
                 }
                 "reload" => return "Proceed with reload? [confirm]".into(),
                 "hang" => return "working\r\n".into(),
+                "wait" => return "Press any key to continue".into(),
                 _ => "% Invalid input\r\n",
             };
             format!("{text}{}", self.prompt)
@@ -653,7 +681,7 @@ mod tests {
             got: Arc::clone(&got),
             line: String::new(),
             prompt: "sw1#",
-            paging: false,
+            paging: greeting.contains("any key"),
         };
         tokio::spawn(async move {
             let _ = device.run_on_socket(config, &listener).await;
@@ -726,6 +754,19 @@ mod tests {
             output.text,
             "sw1#show long\none\ntwo\nsw1#configure\nsw1(config)#show version\nVersion 1.2\nUptime 3 days"
         );
+    }
+
+    #[tokio::test]
+    async fn a_banner_that_waits_for_a_key_gets_one_before_the_first_command_only() {
+        let greeting = "ArubaOS-Switch\r\n\r\nPress any key to continue";
+        let (result, got) = run_on(false, greeting, "show version", RunMode::Shell).await;
+        let output = result.unwrap();
+        assert_eq!(output.end, RunEnd::Done(None));
+        assert_eq!(got, ["key ' '", "show version"]);
+        assert_eq!(output.text, "Version 1.2\nUptime 3 days");
+        let (result, got) = run_on(false, LOGIN, "wait", RunMode::Shell).await;
+        assert_eq!(result.unwrap().end, RunEnd::Timeout);
+        assert_eq!(got, ["wait"], "after a command it may be a confirmation");
     }
 
     #[tokio::test]

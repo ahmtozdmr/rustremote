@@ -3,6 +3,8 @@
 //! Every struct uses `#[serde(default)]`, so settings saved by an older build
 //! (missing fields) or a newer one (unknown fields are ignored) still load.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Theme used when nothing (or something unusable) is stored.
@@ -214,6 +216,18 @@ impl Default for BackupSettings {
     }
 }
 
+/// Command vault.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommandSettings {
+    /// Ready-made packs the user switched on or off, by the id of the pack or of
+    /// a whole category (`ui/src/packs.ts`). Missing = the default of the UI.
+    pub packs: BTreeMap<String, bool>,
+}
+
+/// Far more than there are packs.
+const MAX_PACK_CHOICES: usize = 500;
+
 /// All application preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -232,6 +246,8 @@ pub struct AppSettings {
     pub logging: LoggingSettings,
     /// Automatic backups.
     pub backup: BackupSettings,
+    /// Command vault.
+    pub commands: CommandSettings,
 }
 
 impl AppSettings {
@@ -249,10 +265,10 @@ impl AppSettings {
             *interval = (*interval).clamp(15, 3600);
         }
         self.security.auto_lock_minutes = self.security.auto_lock_minutes.min(24 * 60);
-        if !is_theme_id(&self.general.theme) {
+        if !is_plain_id(&self.general.theme) {
             self.general.theme = DEFAULT_THEME.into();
         }
-        if !is_theme_id(&self.terminal.theme) {
+        if !is_plain_id(&self.terminal.theme) {
             self.terminal.theme.clear();
         }
         // Language codes are short lowercase tags such as "en" or "tr".
@@ -274,6 +290,12 @@ impl AppSettings {
         {
             self.logging.dir = None;
         }
+        let mut room = MAX_PACK_CHOICES;
+        self.commands.packs.retain(|id, _| {
+            let keep = room > 0 && is_plain_id(id);
+            room -= usize::from(keep);
+            keep
+        });
         self.backup.keep = self.backup.keep.clamp(1, 365);
         if self
             .backup
@@ -292,8 +314,8 @@ impl AppSettings {
     }
 }
 
-/// Theme ids are short snake_case names.
-fn is_theme_id(id: &str) -> bool {
+/// Ids of themes and command packs are short snake_case names.
+fn is_plain_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -380,6 +402,28 @@ mod tests {
             assert_eq!(n.general.theme, DEFAULT_THEME);
             assert_eq!(n.terminal.theme, "");
         }
+    }
+
+    #[test]
+    fn command_pack_choices_are_kept_and_junk_is_dropped() {
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.commands.packs.is_empty());
+        let json = r#"{"commands":{"packs":{"network":false,"arista":true,"future_pack":true}}}"#;
+        let s = serde_json::from_str::<AppSettings>(json)
+            .unwrap()
+            .normalized();
+        assert_eq!(s.commands.packs.len(), 3);
+        assert_eq!(s.commands.packs.get("network"), Some(&false));
+
+        let mut s = AppSettings::default();
+        for i in 0..2_000 {
+            s.commands.packs.insert(format!("pack{i}"), true);
+        }
+        s.commands.packs.insert("<b>".into(), true);
+        s.commands.packs.insert("x".repeat(65), true);
+        let n = s.normalized();
+        assert_eq!(n.commands.packs.len(), 500);
+        assert!(!n.commands.packs.contains_key("<b>"));
     }
 
     #[test]
