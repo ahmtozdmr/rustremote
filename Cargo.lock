@@ -5122,7 +5122,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-app"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -5160,7 +5160,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-core"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5171,7 +5171,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-crypto"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-importer"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -5202,7 +5202,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-rdp"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "ironrdp",
  "ironrdp-rdpsnd-native",
@@ -5221,7 +5221,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-serial"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "rustremote-core",
  "serialport",
@@ -5232,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-ssh"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "libc",
  "rand 0.10.5",
@@ -5251,7 +5251,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-tftp"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
@@ -5260,7 +5260,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-vnc"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5272,7 +5272,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proxmox"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "reqwest",
  "rustls",
@@ -5289,7 +5289,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-storage"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -5305,7 +5305,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-team"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
