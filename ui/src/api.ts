@@ -270,6 +270,73 @@ export interface HostResult {
 
 export type BulkRunEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: HostResult };
 
+/** Firewalls that can say which rule some traffic hits. */
+export type FirewallKind = "fortigate" | "paloalto" | "juniper";
+export type Transport = "tcp" | "udp" | "icmp";
+
+/** Traffic to ask a firewall about; the fields are text as typed. */
+export interface PolicyQuery {
+  source: string;
+  sourcePort: number;
+  destination: string;
+  destinationPort: number;
+  protocol: Transport;
+  /** Incoming interface (FortiGate) or source zone. */
+  from: string;
+  to: string;
+  vdom: string;
+}
+
+/** The firewall as shown to the person; Rust refuses it if it has changed since. */
+export type FirewallTarget = Pick<PlannedHost, "id" | "host" | "port" | "username">;
+
+export interface PolicyAnswer {
+  verdict: "allow" | "deny" | "matched" | "no_rule" | "unclear";
+  rule: string | null;
+  action: string | null;
+}
+
+/** A FortiGate rule as the newest configuration backup has it. */
+export interface StoredRule {
+  name: string | null;
+  action: string;
+  disabled: boolean;
+  lines: string[];
+  /** Unix seconds. */
+  checkedAt: number;
+}
+
+export interface QueryResult {
+  state: HostResult["state"];
+  answer: PolicyAnswer | null;
+  text: string;
+  question: string | null;
+  stored: StoredRule | null;
+}
+
+export interface CaptureRequest {
+  interface: string;
+  filter: string;
+  count: number;
+  vdom: string;
+}
+
+export interface CaptureResult {
+  state: HostResult["state"];
+  /** To save the packets; null without any. */
+  id: string | null;
+  packets: number;
+  /** The first of them; `at` in microseconds since 1970. */
+  listed: { at: number; interface: string; direction: "in" | "out" | null; summary: string }[];
+  broken: number;
+  cut: number;
+  dropped: number;
+  truncated: boolean;
+  /** Lines that were not understood. */
+  other: string[];
+  question: string | null;
+}
+
 /** Device families whose configuration can be backed up. */
 export type ConfigKind = "huawei" | "juniper" | "cisco" | "fortigate" | "paloalto";
 
@@ -1308,6 +1375,22 @@ export const api = {
   inventoryList: () => invoke<InventoryDevice[]>("inventory_list"),
   inventoryOutput: (node: string) => invoke<DeviceAnswer[]>("inventory_output", { node }),
   inventoryDelete: (nodes: string[]) => invoke<void>("inventory_delete", { nodes }),
+  /** The command as Rust makes it; nothing is sent. */
+  firewallQueryCommand: (kind: FirewallKind, query: PolicyQuery) => invoke<string>("firewall_query_command", { kind, query }),
+  /** `command` is the one that was shown; Rust sends no other. */
+  firewallQueryRun: (firewall: FirewallTarget, kind: FirewallKind, query: PolicyQuery, command: string) => invoke<QueryResult>("firewall_query_run", { firewall, kind, query, command }),
+  /** Stops a question or a capture. */
+  firewallStop: () => invoke<void>("firewall_stop"),
+  captureCommand: (request: CaptureRequest) => invoke<string>("capture_command", { request }),
+  captureRun: (firewall: FirewallTarget, request: CaptureRequest, seconds: number, command: string, onPackets: (count: number) => void) => {
+    const channel = new Channel<number>();
+    channel.onmessage = onPackets;
+    return invoke<CaptureResult>("capture_run", { firewall, request, seconds, command, onPackets: channel });
+  },
+  captureSave: (id: string, path: string) => invoke<void>("capture_save", { id, path }),
+  /** Open the saved file with the program for it. */
+  captureOpen: (id: string) => invoke<void>("capture_open", { id }),
+  captureClear: () => invoke<void>("capture_clear"),
   /** Take the last change to several hosts back; what was edited since then stays. */
   bulkUndo: () => invoke<{ tree: Tree; restored: number }>("bulk_undo"),
   /** Own or inherited password of a connection (`null` = none). Show briefly, never store. */
@@ -1605,6 +1688,18 @@ const ERROR_TEXT: Record<string, string> = {
   file_changed: "error.file_changed",
   bulk_run_busy: "error.bulk_run_busy",
   host_changed: "error.host_changed",
+  firewall_busy: "error.firewall_busy",
+  firewall_source: "error.firewall_source",
+  firewall_destination: "error.firewall_destination",
+  firewall_families: "error.firewall_families",
+  firewall_ipv4_only: "error.firewall_ipv4_only",
+  firewall_port: "error.firewall_port",
+  firewall_interface: "error.firewall_interface",
+  firewall_zones: "error.firewall_zones",
+  firewall_name: "error.firewall_name",
+  firewall_tcp_udp_only: "error.firewall_tcp_udp_only",
+  firewall_filter: "error.firewall_filter",
+  firewall_count: "error.firewall_count",
   management_address: "error.management_address",
   proxmox_login: "error.proxmox_login",
   proxmox_second_factor: "error.proxmox_second_factor",

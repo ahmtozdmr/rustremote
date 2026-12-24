@@ -23,6 +23,8 @@ pub mod id;
 pub mod inherit;
 pub mod management;
 pub mod net_tables;
+pub mod packet_capture;
+pub mod policy_lookup;
 pub mod ports;
 pub mod protocol;
 pub mod serial;

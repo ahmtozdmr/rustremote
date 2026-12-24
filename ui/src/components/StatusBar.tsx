@@ -3,6 +3,7 @@ import { api, type KeyExchange, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { getLang, t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
+import { useCapture } from "../captureStore";
 import { useConfigRun } from "../configRunStore";
 import { useReadRun, type ReadRun } from "../deviceReadStore";
 import { useNet } from "../netRunStore";
@@ -64,6 +65,8 @@ interface Props {
   onNetRun: () => void;
   /** Show the live monitoring or the file server. */
   onNetTool: (kind: "monitor" | "tftp") => void;
+  /** Show the packet capture that runs or waits to be saved. */
+  onCapture: () => void;
   /** Session logs of the host in the active SSH tab; `on`: this tab is being logged. Null for other tabs. */
   logs: { on: boolean; onOpen: () => void } | null;
   /** Age of the team lists; null without any. */
@@ -188,12 +191,13 @@ function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onReadRun, onNetRun, onNetTool, logs, team, onTeam, split, workspaces }: Props) {
+export default function StatusBar({ tab, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
   useLang();
   const run = useBulkRun();
   const configs = useConfigRun();
   const read = useReadRun();
   const { run: net } = useNet();
+  const capture = useCapture();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.line ? `${tab.host} · ${tab.line}` : tab.port ? `${tab.host}:${tab.port}` : tab.host);
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
@@ -281,6 +285,16 @@ export default function StatusBar({ tab, terminal, tabCount, broadcast, password
           </button>
         )}
         <NetToolButtons onNetTool={onNetTool} />
+        {capture && (
+          <button
+            type="button"
+            className={`rounded px-1.5 leading-4 tabular-nums ${capture.running ? "bg-sky-900/60 text-sky-200" : "bg-slate-800 text-slate-300"} hover:brightness-125`}
+            title={t("cap.status_bar_hint")}
+            onClick={onCapture}
+          >
+            {t("cap.status_bar", { n: capture.packets })}
+          </button>
+        )}
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
         {update && (

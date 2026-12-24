@@ -14,6 +14,8 @@ import DeviceCheck from "./components/DeviceCheck";
 import Inventory from "./components/Inventory";
 import NetWhere, { type NetWhereStart } from "./components/NetWhere";
 import { PortPanel, PortWindow } from "./components/PortTable";
+import FirewallQuery, { type FirewallQueryStart } from "./components/FirewallQuery";
+import PacketCapture from "./components/PacketCapture";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import WindowedPane from "./components/WindowedPane";
@@ -56,6 +58,9 @@ import { configRunning } from "./configRunStore";
 import { readRunning } from "./deviceReadStore";
 import { forgetNet, netRunning } from "./netRunStore";
 import { isIp } from "./netTables";
+import { captureRunning, dropCapture } from "./captureStore";
+import { guessKinds } from "./configBackup";
+import { FIREWALL_KINDS } from "./firewall";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
@@ -332,6 +337,8 @@ export default function App() {
   const [netWhere, setNetWhere] = useState<NetWhereStart | null>(null);
   /** Device whose ports are shown in a window. */
   const [portsOf, setPortsOf] = useState<string | null>(null);
+  const [firewallQuery, setFirewallQuery] = useState<FirewallQueryStart | null>(null);
+  const [packetCapture, setPacketCapture] = useState<{ id: string | null } | null>(null);
   /** Window with the session logs; `host: null` = of every host. */
   const [sessionLogs, setSessionLogs] = useState<{ host: string | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -581,7 +588,7 @@ export default function App() {
             return;
           }
         }
-        if (bulkRunning() || configRunning() || readRunning()) {
+        if (bulkRunning() || configRunning() || readRunning() || captureRunning()) {
           const quit = await ask(t("run.quit_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
           if (!quit) {
             event.preventDefault();
@@ -701,7 +708,7 @@ export default function App() {
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
       const pasting = tabsRef.current.some((tb) => tb.paste?.phase === "waiting" && Date.now() - tb.paste.sentAt < PASTE_WAIT_MS);
-      if (bulkRunning() || configRunning() || readRunning() || netRunning() || fileServerSending() || pasting) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || pasting) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -1898,6 +1905,12 @@ export default function App() {
     setPortTest({ title, ...servicePort(host, port, protocol) });
   }
 
+  /** After a port test that timed out: ask a firewall about that port. */
+  function askFirewall(destination: string, port: number) {
+    setPortTest(null);
+    setFirewallQuery({ id: null, destination, port });
+  }
+
   const sharePath = (host: string, share: string) => `\\\\${host}${share && `\\${share}`}`;
 
   /** Open a share in File Explorer; asks for a login when none is stored or the stored one is refused. */
@@ -2076,7 +2089,7 @@ export default function App() {
     ];
     if (ids.length > 0) {
       const where: MenuItem[] = one ? [] : [{ label: t("where.menu_many"), run: () => setNetWhere({ ids }) }];
-      return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading, ...where];
+      return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading, ...where, ...(one ? firewallItems(nodesById.get(ids[0]!)!) : [])];
     }
     return [
       { label: t("where.main_menu"), run: () => setNetWhere({}) },
@@ -2127,6 +2140,16 @@ export default function App() {
     }
   }
 
+  /** Only on hosts that look like a firewall; for the others there is Ctrl+K. */
+  function firewallItems(node: TreeNode): MenuItem[] {
+    if (!tree || !canRun(node)) return [];
+    const kind = guessKinds(tree, [node]).get(node.id);
+    const items: MenuItem[] = [];
+    if (FIREWALL_KINDS.some((k) => k === kind)) items.push({ label: t("fw.menu"), run: () => setFirewallQuery({ id: node.id }) });
+    if (kind === "fortigate") items.push({ label: t("cap.menu"), run: () => setPacketCapture({ id: node.id }) });
+    return items;
+  }
+
   function tabMenuItems(tab: Tab): (MenuItem | "separator")[] {
     const keys = tabGroups.flatMap((g) => g.tabs.map((tb) => tb.key));
     const at = keys.indexOf(tab.key);
@@ -2175,7 +2198,7 @@ export default function App() {
       if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
       else items.push(...split);
     }
-    if (node && !page) items.push(...pageItems(node));
+    if (node && !page) items.push(...pageItems(node), ...firewallItems(node));
     if (node) items.push(colorItem(node));
     items.push(
       "separator",
@@ -2201,13 +2224,15 @@ export default function App() {
   /** Menu of an address selected in the terminal. */
   function addressItems(address: Address): (MenuItem | "separator")[] {
     const copy = (text: string): MenuItem => ({ label: text, hint: t("common.copy"), run: () => void copyText(text) });
-    if (address.kind === "mac") return macForms(address.mac).map(copy);
+    /** Port of the switch it is plugged in at. */
+    const where = (query: string): MenuItem => ({ label: t("where.menu"), run: () => setNetWhere({ query }) });
+    if (address.kind === "mac") return [...macForms(address.mac).map(copy), "separator", where(macForms(address.mac)[0]!)];
     const { ip, port, network } = address;
     const items: (MenuItem | "separator")[] = hostsAt(tree.nodes, ip)
       .slice(0, 5)
       .map((node) => ({ label: t("ip.connect", { name: node.name }), hint: protocolTag(node.protocol), run: () => void openNode(node) }));
     if (items.length > 0) items.push("separator");
-    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port }) }, { label: t("calc.title"), run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) });
+    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port }) }, { label: t("calc.title"), run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) }, where(ip));
     return items;
   }
 
@@ -2443,6 +2468,9 @@ export default function App() {
     setNetWhere(null);
     setPortsOf(null);
     forgetNet();
+    setFirewallQuery(null);
+    setPacketCapture(null);
+    dropCapture();
     setSessionLogs(null);
     dropHeld();
     setBulkDone(null);
@@ -2469,7 +2497,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -2509,13 +2537,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !editor && !overlay && !teamOpen && !teamEditor && !teamDelete && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !editor && !overlay && !teamOpen && !teamEditor && !teamDelete && !renaming && !isTyping()) {
         e.preventDefault();
         if (!nodesById.get(selected)?.team) void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !teamOpen && !teamEditor && !teamDelete) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !teamOpen && !teamEditor && !teamDelete) {
         e.preventDefault();
         const node = nodesById.get(selected);
         if (picked.size > 0 && pickedTeam) setNotice(t("team.no_edit"));
@@ -2538,7 +2566,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, netTool, deviceRead, netWhere, portsOf, sessionLogs, editor, activeTab, overlay, teamOpen, teamEditor, teamDelete, team, pickedTeam, nodesById, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, firewallQuery, packetCapture, netTool, deviceRead, netWhere, portsOf, sessionLogs, editor, activeTab, overlay, teamOpen, teamEditor, teamDelete, team, pickedTeam, nodesById, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
@@ -2550,6 +2578,7 @@ export default function App() {
     { id: "template", run: () => setNetTool({ kind: "template" }) },
     { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
   ];
+  const chosenFirewall = selectedNode && picked.size === 0 && canRun(selectedNode) ? selectedNode.id : null;
   const paletteItems: PaletteItem[] = (() => {
     const items: PaletteItem[] = [];
     for (const node of tree.nodes) {
@@ -2587,6 +2616,8 @@ export default function App() {
       ["check", t("check.title"), () => setDeviceRead({ show: "check", ids: [] })],
       ["inventory", t("inv.title"), () => setDeviceRead({ show: "inventory", ids: [] })],
       ["where", t("where.title"), () => setNetWhere({})],
+      ["firewall-query", t("fw.title"), () => setFirewallQuery({ id: chosenFirewall })],
+      ["packet-capture", t("cap.title"), () => setPacketCapture({ id: chosenFirewall })],
       ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
@@ -2705,6 +2736,7 @@ export default function App() {
             commandTarget={commandTarget}
             commandPick={commandPick}
             onCommand={sendCommand}
+            onFirewall={askFirewall}
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
             packChoices={settings.commands.packs}
             onPackChoices={changePacks}
@@ -2789,7 +2821,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={ownTree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -3150,6 +3182,7 @@ export default function App() {
         onSftp={() => active && void toggleSftp(active)}
         onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
+        onCapture={() => setPacketCapture({ id: null })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
         onReadRun={(purpose) => setDeviceRead({ show: purpose === "inventory" ? "inventory" : "check", ids: [], results: true })}
         onNetRun={() => setNetWhere({})}
@@ -3222,6 +3255,8 @@ export default function App() {
       {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
       {deviceRead?.show === "check" && <DeviceCheck ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {deviceRead?.show === "inventory" && <Inventory ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
+      {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
+      {packetCapture && tree && <PacketCapture start={packetCapture} tree={tree} onClose={() => setPacketCapture(null)} />}
       {sessionLogs && <SessionLogs host={sessionLogs.host} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
@@ -3356,7 +3391,7 @@ export default function App() {
           onClose={() => setRollbackOf(null)}
         />
       )}
-      {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
+      {portTest && <PortTestDialog {...portTest} onFirewall={askFirewall} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
       {shareLogin && (
         <SmbLoginDialog

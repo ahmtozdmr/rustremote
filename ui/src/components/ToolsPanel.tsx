@@ -45,6 +45,8 @@ interface Props {
   packChoices: PackChoices;
   onPackChoices: (next: PackChoices) => void;
   netTools: NetTool[];
+  /** Ask a firewall about a port that timed out. */
+  onFirewall: (host: string, port: number) => void;
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
@@ -67,6 +69,7 @@ export default function ToolsPanel({
   packChoices,
   onPackChoices,
   netTools,
+  onFirewall,
 }: Props) {
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
@@ -81,7 +84,7 @@ export default function ToolsPanel({
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("port.title")}</h2>
-        <PortTestForm />
+        <PortTestForm onFirewall={onFirewall} />
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("nettools.title")}</h2>

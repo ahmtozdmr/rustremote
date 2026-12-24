@@ -82,6 +82,8 @@ const PAGER_QUIET: Duration = Duration::from_millis(60);
 const QUESTION_QUIET: Duration = Duration::from_millis(1_500);
 /// Longest wait for the first prompt.
 const LOGIN_LIMIT: Duration = Duration::from_secs(20);
+/// Longest wait for the prompt after a capture was told to end.
+const INTERRUPT_LIMIT: Duration = Duration::from_secs(3);
 /// Processes left in the background keep the channel open after the command.
 const AFTER_EXIT: Duration = Duration::from_secs(1);
 /// Wide and high, so that devices neither wrap nor page if they honour it.
@@ -202,6 +204,15 @@ struct Cli {
     /// could already answer the question after it.
     paged: Option<usize>,
     stop: watch::Receiver<bool>,
+    follow: Option<Follow>,
+}
+
+/// How far a command that prints until it is told to end has come.
+pub struct Follow {
+    /// The lines that count, such as the first one of a packet.
+    pub counts: fn(&str) -> bool,
+    /// Their number so far.
+    pub count: watch::Sender<usize>,
 }
 
 impl Cli {
@@ -211,8 +222,16 @@ impl Cli {
             () = stopped(&mut self.stop) => Heard::Stopped,
             msg = self.channel.wait() => match msg {
                 Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
+                    let from = self.screen.lines().len();
                     self.screen.feed(&data);
                     self.last = Instant::now();
+                    if let Some(follow) = &self.follow {
+                        let new = &self.screen.lines()[from..];
+                        let new = new.iter().filter(|line| (follow.counts)(line)).count();
+                        if new > 0 {
+                            follow.count.send_modify(|count| *count += new);
+                        }
+                    }
                     Heard::Output
                 }
                 Some(ChannelMsg::Close | ChannelMsg::Eof) | None => Heard::Closed,
@@ -241,6 +260,8 @@ impl Cli {
                 _ if paged => (Some(PAGER_QUIET), true),
                 _ if !fresh => (None, false),
                 Some((prompt, _)) if line == prompt => (Some(PROMPT_QUIET), false),
+                // Printed traffic can look like anything, also like a question.
+                Some(_) if self.follow.is_some() => (None, false),
                 Some((prompt, _)) if same_device(&line, prompt_name(prompt)) => {
                     (Some(NEW_PROMPT_QUIET), false)
                 }
@@ -268,6 +289,21 @@ impl Cli {
     }
 }
 
+impl Cli {
+    /// Ctrl+C, and the rest of the output up to the prompt.
+    async fn interrupt(&mut self, prompt: &str) {
+        // Stopping has done its part; it must not cut the rest off as well.
+        let (_keep, stop) = watch::channel(false);
+        self.stop = stop;
+        let ends = self.screen.ends();
+        self.last = Instant::now();
+        if self.channel.data(&b"\x03"[..]).await.is_ok() {
+            let limit = Instant::now() + INTERRUPT_LIMIT;
+            let _ = self.until_prompt(Some((prompt, ends)), limit).await;
+        }
+    }
+}
+
 fn failed(err: russh::Error) -> ProtoSshError {
     ProtoSshError::Ssh(err.to_string())
 }
@@ -287,18 +323,38 @@ impl SshSession {
         // Known by now: the server has answered on a channel.
         let device = self.server_id().is_some_and(is_network_device);
         if mode == RunMode::Shell || (mode == RunMode::Auto && device) {
-            return run_shell(channel, command, limits, stop).await;
+            return run_shell(channel, command, limits, stop, None).await;
         }
         match run_exec(channel, command, limits, deadline, stop.clone()).await? {
             Some(output) => Ok(output),
             // Refused, so it did not run: the only case where it is sent again.
             None if mode == RunMode::Auto => {
-                run_shell(self.open_channel().await?, command, limits, stop).await
+                run_shell(self.open_channel().await?, command, limits, stop, None).await
             }
             None => Err(ProtoSshError::Ssh(
                 "the server does not run commands directly".into(),
             )),
         }
+    }
+
+    /// Type one `command` that prints until it is done, like a packet capture.
+    /// When the time is up or `stop` becomes `true` it gets Ctrl+C, so that it
+    /// does not go on by itself; what was read until then is returned.
+    pub async fn capture(
+        &self,
+        command: &str,
+        limits: RunLimits,
+        stop: watch::Receiver<bool>,
+        follow: Follow,
+    ) -> Result<RunOutput> {
+        run_shell(
+            self.open_channel().await?,
+            command,
+            limits,
+            stop,
+            Some(follow),
+        )
+        .await
     }
 }
 
@@ -380,6 +436,7 @@ async fn run_shell(
     command: &str,
     limits: RunLimits,
     stop: watch::Receiver<bool>,
+    follow: Option<Follow>,
 ) -> Result<RunOutput> {
     channel
         .request_pty(false, "vt100", COLS, ROWS, 0, 0, &[])
@@ -392,6 +449,7 @@ async fn run_shell(
         last: Instant::now(),
         paged: None,
         stop,
+        follow,
     };
     let output = |cli: &Cli, from: usize, only: Option<&str>, end| RunOutput {
         text: transcript(&cli.screen, from, only),
@@ -453,6 +511,9 @@ async fn run_shell(
         match answer {
             Ok(next) => prompt = next,
             Err(other) => {
+                if cli.follow.is_some() && matches!(other, RunEnd::Timeout | RunEnd::Stopped) {
+                    cli.interrupt(&prompt).await;
+                }
                 end = other;
                 break;
             }
@@ -594,6 +655,7 @@ mod tests {
         line: String,
         prompt: &'static str,
         paging: bool,
+        sniffing: bool,
     }
 
     impl server::Server for Device {
@@ -622,6 +684,10 @@ mod tests {
                 "reload" => return "Proceed with reload? [confirm]".into(),
                 "hang" => return "working\r\n".into(),
                 "wait" => return "Press any key to continue".into(),
+                "sniff" => {
+                    self.sniffing = true;
+                    return "0x0000 aa\r\nsw2#\r\n0x0000 bb\r\nPassword:".into();
+                }
                 _ => "% Invalid input\r\n",
             };
             format!("{text}{}", self.prompt)
@@ -676,6 +742,10 @@ mod tests {
                     self.note(&format!("key {c:?}"));
                     self.paging = false;
                     session.data(id, format!("\r          \rtwo\r\n{}", self.prompt))?;
+                } else if self.sniffing {
+                    self.note(&format!("key {c:?}"));
+                    self.sniffing = false;
+                    session.data(id, format!("^C\r\n2 packets\r\n{}", self.prompt))?;
                 } else if c == '\r' {
                     let line = std::mem::take(&mut self.line);
                     self.note(&line);
@@ -710,6 +780,7 @@ mod tests {
             line: String::new(),
             prompt: "sw1#",
             paging: greeting.contains("any key"),
+            sniffing: false,
         };
         tokio::spawn(async move {
             let _ = device.run_on_socket(config, &listener).await;
@@ -730,7 +801,21 @@ mod tests {
             max_output: 10_000,
         };
         let (_keep, stop) = watch::channel(false);
-        let result = session.run(command, mode, limits, stop).await;
+        let result = if command == "sniff" {
+            let (count, seen) = watch::channel(0);
+            let counts = |line: &str| line.starts_with("0x0000");
+            let limits = RunLimits {
+                timeout: Duration::from_millis(1_800),
+                ..limits
+            };
+            let result = session
+                .capture(command, limits, stop, Follow { counts, count })
+                .await;
+            assert_eq!(*seen.borrow(), 2);
+            result
+        } else {
+            session.run(command, mode, limits, stop).await
+        };
         let got = got.lock().unwrap().clone();
         (result, got)
     }
@@ -796,6 +881,19 @@ mod tests {
         let (result, got) = run_on(false, LOGIN, "wait", RunMode::Shell).await;
         assert_eq!(result.unwrap().end, RunEnd::Timeout);
         assert_eq!(got, ["wait"], "after a command it may be a confirmation");
+    }
+
+    #[tokio::test]
+    async fn a_capture_is_ended_with_one_key_and_keeps_what_it_printed() {
+        let (result, got) = run_on(false, LOGIN, "sniff", RunMode::Shell).await;
+        let output = result.unwrap();
+        // Neither the other prompt nor the word that looks like a question ended it.
+        assert_eq!(output.end, RunEnd::Timeout);
+        assert_eq!(got, ["sniff", "key '\\u{3}'"]);
+        assert_eq!(
+            output.text,
+            "0x0000 aa\nsw2#\n0x0000 bb\nPassword:^C\n2 packets"
+        );
     }
 
     #[tokio::test]

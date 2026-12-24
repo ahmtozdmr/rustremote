@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use rustremote_core::Protocol;
 use rustremote_proto_ssh::{
-    ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig,
+    Follow, ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig,
 };
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
@@ -241,11 +241,13 @@ async fn config_for(
     .await
 }
 
-async fn run_one(
+/// Send one host its command. With `follow` it prints until it is told to end.
+pub(super) async fn run_one(
     host: &ConfirmedHost,
     tree: &Arc<FullTree>,
     limits: RunLimits,
     mut stop: watch::Receiver<bool>,
+    follow: Option<Follow>,
     state: &AppState,
 ) -> AppResult<HostResult> {
     let connect = async {
@@ -268,10 +270,18 @@ async fn run_one(
     };
     // A server that stops answering must not hold the run, and with it the
     // automatic lock of the vault, for ever.
-    let output = tokio::select! {
-        output = session.run(&host.command, mode, limits, stopping) => {
-            output.map(HostResult::from)
+    let run = async {
+        match follow {
+            Some(follow) => {
+                session
+                    .capture(&host.command, limits, stopping, follow)
+                    .await
+            }
+            None => session.run(&host.command, mode, limits, stopping).await,
         }
+    };
+    let output = tokio::select! {
+        output = run => output.map(HostResult::from),
         () = tokio::time::sleep(limits.timeout + ANSWER_TIMEOUT) => {
             Ok(HostResult::without_output("timeout", None))
         }
@@ -338,7 +348,7 @@ where
                         state.stop_bulk_run();
                     }
                     let start = Instant::now();
-                    let mut result = run_one(&host, &tree, limits, stop.clone(), &state)
+                    let mut result = run_one(&host, &tree, limits, stop.clone(), None, &state)
                         .await
                         .unwrap_or_else(|err| HostResult::without_output("error", Some(err)));
                     result.ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
