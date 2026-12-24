@@ -5135,6 +5135,7 @@ dependencies = [
  "rustremote-proto-rdp",
  "rustremote-proto-serial",
  "rustremote-proto-ssh",
+ "rustremote-proto-tftp",
  "rustremote-proto-vnc",
  "rustremote-proxmox",
  "rustremote-storage",
@@ -5234,12 +5235,22 @@ dependencies = [
  "russh-sftp",
  "rustremote-core",
  "serde",
+ "socket2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
  "windows",
  "zeroize",
+]
+
+[[package]]
+name = "rustremote-proto-tftp"
+version = "0.2.4"
+dependencies = [
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

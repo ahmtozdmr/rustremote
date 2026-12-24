@@ -20,6 +20,9 @@ zeroize = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+socket2 = { workspace = true }
+
 [dev-dependencies]
 rand = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

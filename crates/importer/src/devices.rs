@@ -411,6 +411,14 @@ impl DeviceTable {
         }
     }
 
+    /// All cells of the rows that are not empty, for tables that are no device
+    /// list; `None` where the sheet shows something else than what is stored.
+    pub fn cells(&self) -> Vec<Vec<Option<String>>> {
+        let cell = |c: &Cell| (!c.unusable).then(|| c.text.trim().to_owned());
+        let row = |row: &Row| row.cells.iter().map(cell).collect();
+        self.rows.iter().map(row).collect()
+    }
+
     fn data(&self) -> &[Row] {
         &self.rows[self.header.map_or(0, |h| h + 1)..]
     }

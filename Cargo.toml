@@ -9,6 +9,7 @@ members = [
     "crates/proto-rdp",
     "crates/proto-vnc",
     "crates/proto-serial",
+    "crates/proto-tftp",
     "crates/proxmox",
     "crates/team",
     "src-tauri",
@@ -24,6 +25,7 @@ default-members = [
     "crates/proto-rdp",
     "crates/proto-vnc",
     "crates/proto-serial",
+    "crates/proto-tftp",
     "crates/proxmox",
     "crates/team",
 ]
@@ -44,6 +46,7 @@ rustremote-proto-ssh = { path = "crates/proto-ssh" }
 rustremote-proto-rdp = { path = "crates/proto-rdp" }
 rustremote-proto-vnc = { path = "crates/proto-vnc" }
 rustremote-proto-serial = { path = "crates/proto-serial" }
+rustremote-proto-tftp = { path = "crates/proto-tftp" }
 rustremote-proxmox = { path = "crates/proxmox" }
 rustremote-team = { path = "crates/team" }
 rustremote-importer = { path = "crates/importer" }
@@ -90,6 +93,8 @@ russh = { version = "0.67", default-features = false, features = [
     "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1",
 ] }
 russh-sftp = "4.0"
+# Ping on Linux; the version tokio already uses.
+socket2 = "0.6"
 # Host keys of the SSH test servers.
 rand = "0.10"
 

@@ -6,8 +6,8 @@
 
 use rustremote_core::config_search::AuditRules;
 use rustremote_core::{
-    CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool, NodeId,
-    SmartFolder, Workspace,
+    CommandLibrary, ConfigTemplate, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool,
+    NodeId, SmartFolder, Workspace,
 };
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
@@ -129,6 +129,9 @@ pub struct BackupPayload {
     /// Rules for configurations. Missing in old files.
     #[serde(default)]
     pub audit_rules: AuditRules,
+    /// Templates of device configurations. Missing in old files.
+    #[serde(default)]
+    pub config_templates: Vec<ConfigTemplate>,
 }
 
 /// How much a backup holds, to compare a written file with what went into it.
@@ -154,6 +157,8 @@ pub struct BackupCounts {
     pub external_tools: usize,
     /// The person's own rules for configurations.
     pub audit_rules: usize,
+    /// Templates of device configurations.
+    pub config_templates: usize,
 }
 
 impl BackupPayload {
@@ -171,6 +176,7 @@ impl BackupPayload {
             workspaces: self.workspaces.len(),
             external_tools: self.external_tools.len(),
             audit_rules: self.audit_rules.own.len(),
+            config_templates: self.config_templates.len(),
         }
     }
 
@@ -290,6 +296,7 @@ mod tests {
             workspaces: Vec::new(),
             external_tools: Vec::new(),
             audit_rules: AuditRules::default(),
+            config_templates: Vec::new(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

@@ -458,6 +458,7 @@ pub(crate) fn restore_backup(
     super::smart_folder::restore(vault, &payload.smart_folders)?;
     super::tool::restore(vault, &payload.external_tools)?;
     super::config_audit::restore(vault, &payload.audit_rules)?;
+    super::config_template::restore(vault, &payload.config_templates)?;
     let mut restored = payload.tree.clone();
     let mut own_logins = Vec::new();
     let to_hosts = plan == BackupDefaults::Folder && !defaults_fit_a_folder(payload)?;
@@ -878,6 +879,12 @@ mod tests {
             console: true,
         };
         from.set_external_tools(vec![tool.clone()]).unwrap();
+        let template = rustremote_core::ConfigTemplate {
+            id: Uuid::new_v4(),
+            name: "Access".into(),
+            text: "sysname {{ad}}".into(),
+        };
+        from.set_config_templates(vec![template.clone()]).unwrap();
 
         let mut to = open();
         let payload = from.backup_payload().unwrap();
@@ -886,6 +893,7 @@ mod tests {
         }
         assert_eq!(to.smart_folders().unwrap(), [folder], "once");
         assert_eq!(to.external_tools().unwrap(), [tool], "once");
+        assert_eq!(to.config_templates().unwrap(), [template], "once");
         let tree = to.load_tree().unwrap();
         let tags: Vec<_> = tree
             .nodes()
@@ -898,6 +906,7 @@ mod tests {
         assert_eq!(part.tree.effective_tags(host).unwrap().len(), 2);
         assert!(part.smart_folders.is_empty());
         assert!(part.external_tools.is_empty());
+        assert!(part.config_templates.is_empty());
     }
 
     #[test]

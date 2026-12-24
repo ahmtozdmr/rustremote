@@ -8,6 +8,7 @@ pub mod health;
 mod icmp;
 pub mod log;
 pub mod login;
+pub mod monitor;
 pub mod reach;
 pub mod reconnect;
 mod remote_copy;

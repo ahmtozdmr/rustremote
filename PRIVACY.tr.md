@@ -11,6 +11,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. H
 - Oluşturduğunuz veya içe aktardığınız bağlantılar: adlar, adresler, kullanıcı adları, ayarlar ve parolalar.
 - Yedeklediğiniz ağ cihazı yapılandırmaları, şifreli olarak. Bunun için ana parola gerekir.
 - Envanter ve değişiklik öncesi/sonrası için ağ cihazlarından okuduklarınız ile kendi denetim kurallarınız, şifreli olarak.
+- Yapılandırma şablonlarınız, parolalar gibi şifreli olarak.
 - Komutlarınız, son bağlantılar, SSH sunucu anahtarı parmak izleri ve uygulama ayarları.
 - Sorun giderme için uygulama günlüğü. Sunucu adları ve adresler içerebilir, parola içermez. Uygulama bunu hiçbir yere göndermez.
 - Sekmelerde açtığınız web sayfalarının çerezlerini tutan tarayıcı profilleri ve uzak masaüstü oturumlarının geçici dosyaları.
@@ -22,6 +23,8 @@ Parolalar AES-256-GCM ile şifrelenir, anahtar ana parolanızdan türetilir. Uyg
 
 - **Bağlandığınız sunuculara:** bağlantının gerektirdikleri, örneğin o sunucunun kullanıcı adı ve parolası.
 - **Listenizdeki sunuculara:** çevrimiçi olup olmadıklarını görmek için bir TCP bağlantısı, yanıt gelmezse bir ping. Ayarlar > Genel'den kapatılabilir.
+- **Canlı izlediğiniz sunuculara:** birkaç saniyede bir ping, yanıt gelmezse bir TCP bağlantısı. Yalnızca canlı izleme sürerken.
+- **Adını verdiğiniz tek bir cihaza:** seçtiğiniz klasördeki dosyalar, TFTP ile şifresiz. Yalnızca geçici dosya sunucusu açıkken.
 - **GitHub'a:** günde en fazla bir kez yeni sürüm sorgusu. GitHub, IP adresinizi ve uygulama sürümünü görür ([GitHub gizlilik bildirimi](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). Ayarlar > Genel'den kapatılabilir. Microsoft Store sürümü bu sorguyu yapmaz.
 
 Arayüz, Windows'un bir parçası olan Microsoft Edge WebView2 ile çizilir; onun ayrı bir [gizlilik bildirimi](https://privacy.microsoft.com/privacystatement) vardır. Uygulamayı Microsoft Store'dan kurarsanız Microsoft kurulumla ilgili verileri aynı bildirime göre işler ve geliştiriciye kurulum sayısı ve çökme raporları gibi istatistikler gösterebilir.

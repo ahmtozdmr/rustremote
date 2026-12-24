@@ -8,6 +8,7 @@ use rustremote_core::bulk::BulkUndo;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_serial::SerialTerminal;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
+use rustremote_proto_tftp::Stop;
 use rustremote_proto_vnc::VncSession;
 use rustremote_proxmox::Inventory;
 use rustremote_storage::Vault;
@@ -130,6 +131,8 @@ pub struct AppState {
     log_search: Arc<AtomicU64>,
     team: AsyncMutex<()>,
     team_problems: Mutex<HashMap<Uuid, TeamProblem>>,
+    monitors: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+    tftp: Mutex<Option<watch::Sender<Stop>>>,
 }
 
 /// Why the last look at the store of a team list failed.
@@ -197,6 +200,44 @@ impl AppState {
         if let Some(stop) = self.lock_bulk_run().as_ref() {
             stop.send_replace(true);
         }
+    }
+
+    /// Hosts of the live monitoring by the id the UI gave them.
+    pub fn monitors(&self) -> MutexGuard<'_, HashMap<String, tokio::task::AbortHandle>> {
+        self.monitors
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn lock_tftp(&self) -> MutexGuard<'_, Option<watch::Sender<Stop>>> {
+        self.tftp
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Claim the one place for a file server; `None` while another one runs.
+    /// [`Self::tftp_ended`] gives it back.
+    pub fn start_tftp(&self) -> Option<watch::Receiver<Stop>> {
+        let mut slot = self.lock_tftp();
+        if slot.is_some() {
+            return None;
+        }
+        let (tx, rx) = watch::channel(Stop::No);
+        *slot = Some(tx);
+        Some(rx)
+    }
+
+    /// Stop the file server, if there is one. A stop is never taken back.
+    pub fn stop_tftp(&self, how: Stop) {
+        if let Some(stop) = self.lock_tftp().as_ref() {
+            let next = how.max(*stop.borrow());
+            stop.send_replace(next);
+        }
+    }
+
+    /// The file server has closed its port.
+    pub fn tftp_ended(&self) {
+        self.lock_tftp().take();
     }
 
     /// Start a search in the session logs and stop the one before it. The result

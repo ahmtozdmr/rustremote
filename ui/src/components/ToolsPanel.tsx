@@ -4,6 +4,7 @@ import type { CommandValues } from "../commands";
 import type { PackChoices } from "../packs";
 import CommandPanel, { type CommandTarget } from "./CommandPanel";
 import { IpCalcForm } from "./IpCalc";
+import NetTools, { type NetTool } from "./NetTools";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
 import type { SendResult } from "./TerminalView";
@@ -43,6 +44,7 @@ interface Props {
   onCommand: (text: string, run: boolean) => SendResult | Promise<SendResult>;
   packChoices: PackChoices;
   onPackChoices: (next: PackChoices) => void;
+  netTools: NetTool[];
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
@@ -64,6 +66,7 @@ export default function ToolsPanel({
   onCommand,
   packChoices,
   onPackChoices,
+  netTools,
 }: Props) {
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
@@ -79,6 +82,10 @@ export default function ToolsPanel({
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("port.title")}</h2>
         <PortTestForm />
+      </section>
+      <section className="border-t border-slate-800 pt-4">
+        <h2 className={heading}>{t("nettools.title")}</h2>
+        <NetTools tools={netTools} />
       </section>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("broadcast.button")}</h2>
