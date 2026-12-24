@@ -1277,6 +1277,15 @@ const dict: Dict = {
   "terminal.reconnected": "reconnected, {time}",
   "backup.checked": "Opened and checked: {hosts} hosts, {folders} folders",
   "backup.unreadable": "The backup was written but could not be opened again, so it cannot be relied on. Check the folder and the disk, and try again.",
+  "window.move": "Move to a window of its own",
+  "window.back": "Back to the main window",
+  "window.to_front": "Bring the window to the front",
+  "window.elsewhere": "{title} is in a window of its own.",
+  "window.tab_hint": "In a window of its own, click to bring it to the front",
+  "window.broadcast": "Broadcast",
+  "window.failed": "{title} could not be moved to its own window: {error}",
+  "help.window.title": "A terminal on the second monitor",
+  "help.window.text": "Drag an SSH tab out of the window, or right-click it and choose Move to a window of its own. The session goes on without a break. The tab stays in the main window: click it to find the window again. Closing the window does not end the connection, the terminal comes back to the main window.",
 };
 
 export default dict;

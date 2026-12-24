@@ -2,6 +2,15 @@
 // `crates/core/src/colors.rs`. The tones are fixed, so "red" is the same red in
 // every theme; text and backgrounds are mixed with the colours of the theme.
 import type { CSSProperties } from "react";
+import type { TabStatus } from "./components/TerminalView";
+
+/** Class of the dot that shows the state of a tab. */
+export const STATUS_DOT: Record<TabStatus, string> = {
+  connecting: "bg-amber-400",
+  connected: "bg-emerald-400",
+  closed: "bg-slate-500",
+  error: "bg-red-500",
+};
 
 const TONES: Record<string, string> = {
   red: "#ef4444",

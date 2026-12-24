@@ -496,6 +496,7 @@ pub async fn display_open(
         SessionEntry {
             terminal: None,
             log: None,
+            output: None,
             display: Some(handle),
             ssh: None,
             sftp: None,

@@ -7,5 +7,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: { port: 5173, strictPort: true },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    // The main window, and the window of a single tab.
+    rollupOptions: { input: ["index.html", "tab.html"] },
+  },
 });

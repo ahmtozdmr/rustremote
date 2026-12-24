@@ -108,6 +108,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
 - Çalışma alanları: açık sekmeleri "Sabah kontrolü" gibi bir adla kaydedin, sonra sıraları, bölünmüş terminalleri ve SFTP panelleriyle birlikte açın. Durum çubuğundan, menüden, başlangıç sayfasından veya `Ctrl+K` ile açılır.
+- SSH sekmesini kendi penceresine alma, örneğin ikinci monitör için: sekme menüsünden veya sekmeyi pencerenin dışına sürükleyerek. Bağlantı ve çalışan program sürer. Pencere kapanınca terminal geri gelir.
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
@@ -266,7 +267,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - SSH agent ile giriş desteklenmez.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz. Okuma izni olmayan dosya `sudo` ile de açılamaz.
-- Yalnızca SSH terminalleri yan yana gösterilebilir, aynı anda iki tane.
+- Yalnızca SSH terminalleri yan yana gösterilebilir, aynı anda iki tane. Kendi penceresine de yalnızca SSH sekmeleri alınabilir.
 - Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
 
 ## Teknik ayrıntılar

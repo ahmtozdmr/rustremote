@@ -108,6 +108,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
 - Workspaces: save the open tabs under a name such as "Morning check" and open them together later, with their order, split terminals and SFTP panels. They open from the status bar, the menu, the start page or `Ctrl+K`.
+- An SSH tab in its own window, for example on a second monitor: from the tab menu, or by dragging the tab out of the window. The connection and the running program go on. Closing the window brings the terminal back.
 - One tab per host: clicking an open host again switches to its tab. For SSH, a second tab can be opened from the right-click menu.
 - Opening all connections of a folder at once.
 - Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.
@@ -266,7 +267,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Login with an SSH agent is not supported.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
 - SFTP transfers do not carry over permissions and dates. A file that the login may not read cannot be opened with `sudo` either.
-- Only SSH terminals can be shown side by side, two at a time.
+- Only SSH terminals can be shown side by side, two at a time, and only SSH tabs can move to a window of their own.
 - A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
 
 ## Under the hood

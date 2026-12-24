@@ -1277,6 +1277,15 @@ const dict: Dict = {
   "terminal.reconnected": "yeniden bağlandı, {time}",
   "backup.checked": "Açılıp denendi: {hosts} host, {folders} klasör",
   "backup.unreadable": "Yedek yazıldı ama yeniden açılamadı, bu dosyaya güvenilemez. Klasörü ve diski kontrol edip yeniden deneyin.",
+  "window.move": "Ayrı pencereye al",
+  "window.back": "Ana pencereye geri al",
+  "window.to_front": "Pencereyi öne getir",
+  "window.elsewhere": "{title} ayrı bir pencerede.",
+  "window.tab_hint": "Ayrı pencerede, öne getirmek için tıklayın",
+  "window.broadcast": "Çoklu komut",
+  "window.failed": "{title} ayrı pencereye alınamadı: {error}",
+  "help.window.title": "Terminal ikinci monitörde",
+  "help.window.text": "Bir SSH sekmesini pencerenin dışına sürükleyin veya sağ tıklayıp Ayrı pencereye al'ı seçin. Oturum kesilmeden sürer. Sekme ana pencerede kalır; tıklayınca ayrı pencere öne gelir. Ayrı pencereyi kapatmak bağlantıyı kesmez, terminal ana pencereye geri döner.",
 };
 
 export default dict;

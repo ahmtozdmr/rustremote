@@ -7,21 +7,26 @@ export interface TabDrag {
   group: string;
   /** Gap of the group the tab would go to; null where a drop changes nothing. */
   index: number | null;
+  /** The pointer is outside the window: a drop there opens a window. */
+  out: boolean;
 }
 
 /** Distance from the end of the strip at which it starts to scroll, and its speed per frame. */
 const EDGE_PX = 28;
 const SCROLL_PX = 7;
+/** Distance from the edge of the page, more than the title bar is high. */
+const OUT_PX = 48;
 
 /**
  * Dragging tabs with pointer events. A press only becomes a drag after a few
  * pixels, so clicks, double clicks, the tab menu and the buttons on a tab work
- * as before. Esc cancels. `onDrop` gets the keys the gap `index` refers to.
+ * as before. Esc cancels. `onDrop` gets the keys the gap `index` refers to;
+ * `onOut` is a drop outside the window, for tabs that `canLeave`.
  */
-export function useTabDrag(onDrop: (key: string, group: string[], index: number) => void) {
+export function useTabDrag(onDrop: (key: string, group: string[], index: number) => void, canLeave: (key: string) => boolean, onOut: (key: string) => void) {
   const [drag, setDrag] = useState<TabDrag | null>(null);
-  const drop = useRef(onDrop);
-  drop.current = onDrop;
+  const drop = useRef({ onDrop, canLeave, onOut });
+  drop.current = { onDrop, canLeave, onOut };
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
 
@@ -31,10 +36,12 @@ export function useTabDrag(onDrop: (key: string, group: string[], index: number)
     stop.current?.();
     const tab = e.currentTarget;
     const strip = tab.closest<HTMLElement>("[role=tablist]");
-    if (!strip || keys.length < 2) return;
+    const mayLeave = drop.current.canLeave(key);
+    if (!strip || (keys.length < 2 && !mayLeave)) return;
     const { pointerId, clientX: startX, clientY: startY } = e;
     let phase: "pressed" | "dragging" | "cancelled" = "pressed";
     let x = startX;
+    let out = false;
     let frame = 0;
     let target: { keys: string[]; index: number } | null = null;
 
@@ -48,14 +55,14 @@ export function useTabDrag(onDrop: (key: string, group: string[], index: number)
         shown.map((item) => item.box),
         x,
       );
-      const moves = at >= 0 && index !== at && index !== at + 1;
+      const moves = !out && at >= 0 && index !== at && index !== at + 1;
       target = moves ? { keys: shown.map((item) => item.k), index } : null;
       const next = moves ? index : null;
-      setDrag((now) => (now?.key === key && now.index === next ? now : { key, group, index: next }));
+      setDrag((now) => (now?.key === key && now.index === next && now.out === out ? now : { key, group, index: next, out }));
     };
     const tick = () => {
       const { left, right } = strip.getBoundingClientRect();
-      const by = x < left + EDGE_PX ? -SCROLL_PX : x > right - EDGE_PX ? SCROLL_PX : 0;
+      const by = out ? 0 : x < left + EDGE_PX ? -SCROLL_PX : x > right - EDGE_PX ? SCROLL_PX : 0;
       if (by !== 0) {
         const before = strip.scrollLeft;
         strip.scrollLeft += by;
@@ -81,6 +88,7 @@ export function useTabDrag(onDrop: (key: string, group: string[], index: number)
       // Released where the page could not see it.
       if ((ev.buttons & 1) === 0) return cleanUp();
       x = ev.clientX;
+      out = mayLeave && (x < -OUT_PX || x > window.innerWidth + OUT_PX || ev.clientY < -OUT_PX || ev.clientY > window.innerHeight + OUT_PX);
       if (phase === "pressed") {
         if (!isDrag(x - startX, ev.clientY - startY)) return;
         phase = "dragging";
@@ -93,6 +101,7 @@ export function useTabDrag(onDrop: (key: string, group: string[], index: number)
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const landed = phase === "dragging" ? target : null;
+      const left = phase === "dragging" && out;
       if (phase !== "pressed") {
         // The release is no click on the tab.
         const swallow = (click: MouseEvent) => {
@@ -103,7 +112,8 @@ export function useTabDrag(onDrop: (key: string, group: string[], index: number)
         window.setTimeout(() => window.removeEventListener("click", swallow, true));
       }
       cleanUp();
-      if (landed) drop.current(key, landed.keys, landed.index);
+      if (left) drop.current.onOut(key);
+      else if (landed) drop.current.onDrop(key, landed.keys, landed.index);
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || phase !== "dragging") return;

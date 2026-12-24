@@ -9,6 +9,7 @@ import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
+import WindowedPane from "./components/WindowedPane";
 import FileEditor, { type Draft, type Sudo } from "./components/FileEditor";
 import DisplayView from "./components/DisplayView";
 import QuickConnect from "./components/QuickConnect";
@@ -49,15 +50,17 @@ import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, hostsOf, pick, single, type Selection } from "./selection";
 import { openAction } from "./sessions";
 import { hasTransfers, mayStop } from "./stopTransfers";
+import { bareHandover, type Handover } from "./handover";
+import { answered, BACK_EVENT, listenHere, onReport, order, sendToWindow, windowTitle, type FromTab, type TerminalCallbacks, type WindowTab } from "./tabWindows";
 import { useNativeRdp, useSmbShares } from "./platform";
 import { useTabDrag } from "./tabDrag";
 import { barBox, changeSplit, joinTabs, paneBox, partnerOf, ratioAt, splitOf, swapped, turned, withoutTabs, type Split, type SplitDirection } from "./split";
 import { moveInGroup, stableOrder } from "./tabOrder";
 import { filterLayout, layoutOf, openTabFor } from "./workspaces";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
-import { COLOR_NAMES, markText, markTint, tone } from "./colors";
+import { COLOR_NAMES, markText, markTint, STATUS_DOT, tone } from "./colors";
 import { NodeIcon } from "./icons";
-import { detectLang, setLang, t, useLang } from "./i18n";
+import { detectLang, getLang, setLang, t, useLang } from "./i18n";
 
 interface Tab {
   key: string;
@@ -87,6 +90,8 @@ interface Tab {
   stale: boolean;
   /** RDP mode chosen from the host's menu for this tab; the saved mode otherwise. */
   rdpMode?: RdpMode;
+  /** The terminal is in a window of its own. */
+  windowed: boolean;
 }
 
 /** A host whose shares are opened in File Explorer. */
@@ -119,13 +124,6 @@ const MENU_TAGS = 20;
 const NO_COMMANDS: CommandLibrary = { commands: [], groups: [] };
 const DEFAULT_PORT: Partial<Record<Protocol, number>> = { ssh: 22, sftp: 22, rdp: 3389, vnc: 5900 };
 const DISPLAY_PROTOCOLS: Protocol[] = ["rdp", "vnc"];
-
-const STATUS_DOT: Record<TabStatus, string> = {
-  connecting: "bg-amber-400",
-  connected: "bg-emerald-400",
-  closed: "bg-slate-500",
-  error: "bg-red-500",
-};
 
 /** Without red, so a red group is always one the user has marked. */
 const GROUP_COLORS = [
@@ -197,7 +195,13 @@ function servicePort(host: string, port: number | null, protocol: Protocol): { h
 }
 
 /** Only SSH terminals can share the tab area. */
-const canSplit = (tab: Tab) => tab.protocol === "ssh";
+const canSplit = (tab: Tab) => tab.protocol === "ssh" && !tab.windowed;
+
+/** Only SSH terminals can move to another window, once there is one to move. */
+const canLeave = (tab: Tab) => canSplit(tab) && !!tab.sessionId && (tab.status === "connected" || tab.status === "closed");
+
+/** A window that does not give its terminal back by then is closed without asking. */
+const BACK_LIMIT_MS = 6000;
 
 /** Give the keyboard to a terminal in view, or to the login it is asking for. */
 function focusPane(key: string) {
@@ -247,6 +251,10 @@ export default function App() {
   const [library, setLibrary] = useState<CommandLibrary>(NO_COMMANDS);
   /** Connected terminals by tab. */
   const terminals = useRef(new Map<string, TerminalHandle>());
+  /** Tabs on their way to a window. */
+  const leaving = useRef(new Set<string>());
+  /** Terminals that came back from a window, until their view has opened. */
+  const handovers = useRef(new Map<string, Handover>());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** The last change to several hosts, while it can be taken back. */
@@ -788,7 +796,11 @@ export default function App() {
   const tabGroups = useMemo(() => groupTabs(tabs, nodesById), [tabs, nodesById]);
   // The sessions are drawn in an order of their own: sorting the tabs must not touch them.
   const sessions = useMemo(() => stableOrder(tabs), [tabs]);
-  const { drag: tabDrag, onPointerDown: pressTab } = useTabDrag((key, group, index) => setTabs((prev) => moveInGroup(prev, group, key, index)));
+  const { drag: tabDrag, onPointerDown: pressTab } = useTabDrag(
+    (key, group, index) => setTabs((prev) => moveInGroup(prev, group, key, index)),
+    (key) => tabsRef.current.some((tb) => tb.key === key && canLeave(tb)),
+    (key) => void moveToWindow(key, true),
+  );
   // Selecting a tab (history, tab list, new connection) opens its collapsed group.
   const tabGroupsRef = useRef(tabGroups);
   tabGroupsRef.current = tabGroups;
@@ -1083,6 +1095,7 @@ export default function App() {
       resolution: null,
       stale: false,
       rdpMode,
+      windowed: false,
     };
     // At once, not with the next render: a second click must find it.
     tabsRef.current = [...tabsRef.current, tab];
@@ -1094,6 +1107,7 @@ export default function App() {
   /** Bring a tab to the front and into view, also when its group is collapsed. */
   const focusTab = useCallback((key: string) => {
     setActiveTab(key);
+    if (tabsRef.current.some((tb) => tb.key === key && tb.windowed)) void api.tabWindowFocus(key).catch(() => undefined);
     const group = tabGroupsRef.current.find((g) => g.tabs.some((tb) => tb.key === key));
     if (group) setCollapsedGroups((prev) => (prev.has(group.id) ? new Set([...prev].filter((id) => id !== group.id)) : prev));
     window.setTimeout(() => document.querySelector(`[data-tab-key="${key}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }), 50);
@@ -1272,6 +1286,148 @@ export default function App() {
     }
   }
 
+  function tabColor(tab: Tab): string | null {
+    return (tab.target.kind === "node" && nodesById.get(tab.target.id)?.color) || null;
+  }
+
+  function addressOf(tab: Tab): string {
+    const at = tab.target.kind === "node" ? nodesById.get(tab.target.id) : tab.target;
+    return at?.host ? (at.port ? `${at.host}:${at.port}` : at.host) : "";
+  }
+
+  /** What the window of a tab has to know. */
+  function windowTab(tab: Tab): WindowTab {
+    const { title, target, status: state, sessionId, attempt, log, logPath } = tab;
+    return {
+      title,
+      address: addressOf(tab),
+      color: tabColor(tab),
+      target,
+      status: state,
+      sessionId,
+      attempt,
+      log,
+      logPath,
+      broadcast: !broadcastTargets.includes(tab) ? "off" : broadcast.mirror ? "mirror" : "on",
+      lang: getLang(),
+      theme: themeDef,
+      windowTheme,
+      prefs: termPrefs,
+    };
+  }
+
+  /** What a terminal reports about its tab, from this window or from its own. */
+  const terminalCallbacks = (key: string): TerminalCallbacks => ({
+    onStatus: (s) => patchTab(key, { status: s }),
+    onSession: (sessionId) => patchTab(key, sessionId ? { sessionId } : { sessionId, logPath: null }),
+    onInput: (data) => mirrorInput(key, data),
+    onSftpSupport: (sftpSupported) => patchTab(key, { sftpSupported }),
+    onServerId: (serverId) => patchTab(key, { serverId }),
+    onWeakCrypto: (weakCrypto) => patchTab(key, { weakCrypto }),
+    onLog: (logPath) => patchTab(key, { logPath }),
+  });
+
+  /** Move the terminal of an SSH tab to a window of its own; its session goes on. `atPointer`: dropped there. */
+  async function moveToWindow(key: string, atPointer = false) {
+    const tab = tabsRef.current.find((tb) => tb.key === key);
+    const terminal = terminals.current.get(key);
+    if (!tab || !canLeave(tab) || !terminal || leaving.current.has(key)) return;
+    leaving.current.add(key);
+    try {
+      const handover = await terminal.release();
+      try {
+        await api.tabWindowOpen(key, windowTitle(tab.title), windowTab(tab), handover, atPointer);
+      } catch (err) {
+        await terminal.resume().catch(() => undefined);
+        throw err;
+      }
+      const now = tabsRef.current.find((tb) => tb.key === key);
+      if (!now || now.attempt !== tab.attempt) {
+        // Closed or connected again in the meantime.
+        void api.sessionClose(handover.sessionId);
+        void api.tabWindowClose(key, false);
+        return;
+      }
+      const order = tabGroupsRef.current.flatMap((g) => g.tabs);
+      const at = order.findIndex((tb) => tb.key === key);
+      const here = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find((tb) => !tb.windowed);
+      const next = partnerOf(splitsRef.current, key) ?? here?.key;
+      setSplits((prev) => withoutTabs(prev, [key]));
+      const moved = (list: Tab[]) => list.map((tb): Tab => (tb.key === key ? { ...tb, windowed: true } : tb));
+      tabsRef.current = moved(tabsRef.current);
+      setTabs(moved);
+      if (next) setActiveTab((cur) => (cur === key ? next : cur));
+    } catch (err) {
+      setError(t("window.failed", { title: tab.title, error: errorText(err) }));
+    } finally {
+      leaving.current.delete(key);
+    }
+  }
+
+  /** Ask the window of a tab for its terminal; one that hangs is closed. */
+  async function takeBack(key: string) {
+    await order(key, { type: "back" }).catch(() => undefined);
+    window.setTimeout(() => tabsRef.current.some((tb) => tb.key === key && tb.windowed) && void cameBack(key), BACK_LIMIT_MS);
+  }
+
+  /** The window of a tab is closing or gone: the terminal goes on here. */
+  async function cameBack(key: string) {
+    // Closed at once: its tab is still being moved there.
+    if (leaving.current.has(key)) return void window.setTimeout(() => void cameBack(key), 100);
+    const left = await api.tabWindowTake(key).catch(() => null);
+    const tab = tabsRef.current.find((tb) => tb.key === key);
+    if (!tab?.windowed) return;
+    const running = tab.sessionId && (tab.status === "connected" || tab.status === "closed") ? bareHandover(tab.sessionId, tab.status === "closed") : null;
+    const handover = left ?? running;
+    // Without a session, for example during the login, the tab connects again.
+    if (handover) handovers.current.set(key, handover);
+    const moved = (list: Tab[]) => list.map((tb): Tab => (tb.key === key ? { ...tb, windowed: false } : tb));
+    tabsRef.current = moved(tabsRef.current);
+    setTabs(moved);
+    setActiveTab(key);
+    void api.tabWindowClose(key, true).catch(() => undefined);
+  }
+
+  function fromTab(message: FromTab) {
+    const { key } = message;
+    if (message.type === "sent") return answered(message.id, message.result);
+    if (message.type === "active") {
+      lastActivity.current = Date.now();
+      return;
+    }
+    if (message.type === "tree") {
+      api.treeLoad().then(setTree).catch(() => undefined);
+      return;
+    }
+    if (message.type === "reconnect") {
+      const tab = tabsRef.current.find((tb) => tb.key === key);
+      if (tab) void reconnectTab(tab);
+      return;
+    }
+    (terminalCallbacks(key)[message.type] as (value: unknown) => void)(message.value);
+  }
+  const windowEvents = useRef({ fromTab, cameBack });
+  windowEvents.current = { fromTab, cameBack };
+  useEffect(() => {
+    const stopReports = onReport((message) => windowEvents.current.fromTab(message));
+    const back = listenHere<string>(BACK_EVENT, (key) => void windowEvents.current.cameBack(key));
+    return () => {
+      stopReports();
+      back.stop();
+    };
+  }, []);
+  // A closed tab takes its window along.
+  const inWindows = useRef(new Map<string, string | null>());
+  useEffect(() => {
+    const open = new Set(tabs.map((tb) => tb.key));
+    for (const [key, sessionId] of inWindows.current) {
+      if (open.has(key)) continue;
+      if (sessionId) void api.sessionClose(sessionId).catch(() => undefined);
+      void api.tabWindowClose(key, false).catch(() => undefined);
+    }
+    inWindows.current = new Map(tabs.flatMap((tb) => (tb.windowed ? [[tb.key, tb.sessionId]] : [])));
+  }, [tabs]);
+
   function toggleFavorite(node: TreeNode) {
     void run(() => api.setFavorite(node.id, !node.isFavorite));
   }
@@ -1351,6 +1507,16 @@ export default function App() {
     return [
       { label: t("split.row"), run: () => undefined, submenu: partners("row") },
       { label: t("split.column"), run: () => undefined, submenu: partners("column") },
+    ];
+  }
+
+  /** Menu entries about the window of an SSH tab. */
+  function windowItems(tab: Tab): MenuItem[] {
+    if (tab.protocol !== "ssh") return [];
+    if (!tab.windowed) return [{ label: t("window.move"), disabled: !canLeave(tab), run: () => void moveToWindow(tab.key) }];
+    return [
+      { label: t("window.to_front"), run: () => focusTab(tab.key) },
+      { label: t("window.back"), run: () => void takeBack(tab.key) },
     ];
   }
 
@@ -1668,6 +1834,7 @@ export default function App() {
     if (broadcastTabs.includes(tab)) {
       items.push({ label: t(isPicked(picks, tab.key) ? "broadcast.leave_out" : "broadcast.take_in"), run: () => setPicks((prev) => togglePick(prev, tab.key, sshKeys)) });
     }
+    items.push(...windowItems(tab));
     if (canSplit(tab)) {
       const split = splitItems(tab);
       if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
@@ -1685,7 +1852,10 @@ export default function App() {
     return items;
   }
 
-  const sendCommand = (text: string, run: boolean) => (commandTarget && terminals.current.get(commandTarget.key)?.send(text, run)) ?? "closed";
+  const sendCommand = (text: string, run: boolean) => {
+    if (activeTerminal?.windowed) return sendToWindow(activeTerminal.key, text, run);
+    return (commandTarget && terminals.current.get(commandTarget.key)?.send(text, run)) ?? "closed";
+  };
 
   /** The command vault: beside the terminal, without one in the sidebar. */
   function showCommands(id?: string) {
@@ -1927,7 +2097,8 @@ export default function App() {
       case "workspaces":
         return workspaceItems();
       case "split":
-        return active && canSplit(active) ? splitItems(active) : [];
+        if (!active) return [];
+        return canSplit(active) ? [...splitItems(active), "separator", ...windowItems(active)] : windowItems(active);
       case "tabs":
         return tabGroups.flatMap((g) =>
           g.tabs.map((tb) => ({ label: tb.title, hint: g.label || undefined, checked: tb.key === activeTab, run: () => focusTab(tb.key), remove: { label: t("tabs.close_named", { name: tb.title }), run: () => closeTab(tb.key) } })),
@@ -1941,11 +2112,6 @@ export default function App() {
   if (!status.unlocked)
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
-  const tabColor = (tab: Tab) => (tab.target.kind === "node" ? nodesById.get(tab.target.id)?.color : null);
-  const addressOf = (tab: Tab) => {
-    const at = tab.target.kind === "node" ? nodesById.get(tab.target.id) : tab.target;
-    return at?.host ? (at.port ? `${at.host}:${at.port}` : at.host) : "";
-  };
   /** Width the command vault takes from every terminal. */
   const vaultWidth = commandsOpen ? commandsWidth : 0;
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
@@ -2141,7 +2307,7 @@ export default function App() {
                       role="tab"
                       aria-selected={activeTab === tab.key}
                       title={tab.title}
-                      onClick={() => setActiveTab(tab.key)}
+                      onClick={() => (tab.windowed ? focusTab(tab.key) : setActiveTab(tab.key))}
                       onPointerDown={(e) => pressTab(e, tab.key, group.id, group.tabs.map((tb) => tb.key))}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -2154,7 +2320,7 @@ export default function App() {
                           : activeSplit && splitOf(splits, tab.key) === activeSplit
                             ? "bg-slate-950/50 text-slate-300 hover:bg-slate-800"
                             : "text-slate-400 hover:bg-slate-800"
-                      } ${tabDrag?.key === tab.key ? "cursor-grabbing opacity-60 ring-1 ring-inset ring-sky-500" : "cursor-pointer"}`}
+                      } ${tabDrag?.key === tab.key ? `cursor-grabbing ring-1 ring-inset ${tabDrag.out ? "bg-sky-500/30 ring-sky-300" : "opacity-60 ring-sky-500"}` : "cursor-pointer"}`}
                       style={markTint(tabColor(tab))}
                     >
                       {tabColor(tab) && <span className="pointer-events-none absolute inset-x-1 top-0 h-[3px] rounded-b" style={{ backgroundColor: tone(tabColor(tab)) ?? undefined }} />}
@@ -2175,6 +2341,11 @@ export default function App() {
                         <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
                       )}
                       <span className="max-w-40 truncate">{tab.title}</span>
+                      {tab.windowed && (
+                        <span role="img" aria-label={t("window.tab_hint")} title={t("window.tab_hint")} className="shrink-0 text-sky-400">
+                          <ChromeIcon name="window" size={12} />
+                        </span>
+                      )}
                       {splitOf(splits, tab.key) && (
                         <span role="img" aria-label={t("split.tab_hint", { title: tabs.find((tb) => tb.key === partnerOf(splits, tab.key))?.title ?? "" })} title={t("split.tab_hint", { title: tabs.find((tb) => tb.key === partnerOf(splits, tab.key))?.title ?? "" })} className="shrink-0 text-slate-500">
                           <ChromeIcon name={splitOf(splits, tab.key)?.direction === "column" ? "splitColumn" : "splitRow"} size={12} />
@@ -2341,26 +2512,24 @@ export default function App() {
                       setNotice(t("app.opened_external", { title: tab.title, program }));
                     }}
                   />
+                ) : tab.windowed ? (
+                  <WindowedPane tabKey={tab.key} tab={windowTab(tab)} onBack={() => void takeBack(tab.key)} />
                 ) : (
                   <TerminalView
+                    {...terminalCallbacks(tab.key)}
                     attempt={tab.attempt}
+                    handover={handovers.current.get(tab.key)}
                     target={tab.target}
                     visible={shown}
                     active={isActive}
                     exposed={isActive && !covered}
                     prefs={termPrefs}
                     log={tab.log}
-                    onStatus={(s) => patchTab(tab.key, { status: s })}
-                    onSession={(sessionId) => patchTab(tab.key, sessionId ? { sessionId } : { sessionId, logPath: null })}
-                    onInput={(data) => mirrorInput(tab.key, data)}
-                    onSftpSupport={(sftpSupported) => patchTab(tab.key, { sftpSupported })}
-                    onServerId={(serverId) => patchTab(tab.key, { serverId })}
                     onHandle={(handle) => {
+                      handovers.current.delete(tab.key);
                       if (handle) terminals.current.set(tab.key, handle);
                       else terminals.current.delete(tab.key);
                     }}
-                    onWeakCrypto={(weakCrypto) => patchTab(tab.key, { weakCrypto })}
-                    onLog={(logPath) => patchTab(tab.key, { logPath })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
                     onTree={setTree}
                   />
@@ -2411,7 +2580,7 @@ export default function App() {
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
-        split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
+        split={active?.protocol === "ssh" ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
         workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
       />
 

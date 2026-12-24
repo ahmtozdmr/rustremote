@@ -19,6 +19,7 @@ pub mod settings;
 pub mod sftp;
 pub mod smart_folder;
 pub mod smb;
+pub mod tab_window;
 pub mod terminal;
 pub mod tree;
 pub mod update;

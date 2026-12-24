@@ -38,7 +38,7 @@ interface Props {
   /** Run a command of the vault on several hosts. */
   onMany: (command: { text: string; values: CommandValues; risky: boolean }) => void;
   commandPick: { id: string } | null;
-  onCommand: (text: string, run: boolean) => SendResult;
+  onCommand: (text: string, run: boolean) => SendResult | Promise<SendResult>;
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
