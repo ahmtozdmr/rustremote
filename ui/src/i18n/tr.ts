@@ -1431,7 +1431,7 @@ const dict: Dict = {
   "tools.add_first": "Araç ekle…",
   "tools.new": "Yeni araç",
   "tools.edit_title": "Aracı düzenle",
-  "tools.intro": "Bir hostun veya sekmesinin sağ tık menüsünden başlatılan kendi programlarınız.",
+  "tools.intro": "Bir hostun veya sekmesinin sağ tık menüsünden başlatılan kendi programlarınız. Tracert orada hep hazırdır.",
   "tools.samples": "Hazır örnekler:",
   "tools.program": "Program",
   "tools.browse": "Seç…",
@@ -1455,7 +1455,7 @@ const dict: Dict = {
   "error.tool_unsafe": "Program başlatılmadı: bu değişkenin değerinde başka bir şey çalıştırabilecek karakterler var.",
   "error.program_not_found": "Program bulunamadı. Harici araçlar penceresinde tam yoluyla seçin.",
   "help.tools.title": "Harici araçlar",
-  "help.tools.text": "Ana menüdeki Harici araçlar ile tracert, WinBox veya Wireshark gibi kendi programlarınızı ekleyin. Her hostun ve sekmesinin sağ tık menüsünde görünürler; hostun adresi, portu ve kullanıcı adı programa verilir. Şifre hiçbir zaman verilmez.",
+  "help.tools.text": "Bir hostun veya sekmesinin sağ tık menüsündeki Harici araçlar, Tracert'i komut penceresinde başlatır. WinBox veya Wireshark gibi kendi programlarınızı ana menüdeki Harici araçlar ile ekleyin. Aynı yerde görünürler; hostun adresi, portu ve kullanıcı adı programa verilir. Şifre hiçbir zaman verilmez.",
 };
 
 export default dict;

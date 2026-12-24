@@ -13,7 +13,6 @@ export interface ToolSample {
 
 /** Starting points for the form. A program without a path has to be on the PATH, or is chosen by the user. */
 export const TOOL_SAMPLES: ToolSample[] = [
-  { name: "Tracert", program: "tracert", args: "{{host}}", console: true },
   { name: "Ping", program: "ping", args: "-t {{host}}", console: true },
   { name: "WinBox", program: "winbox64.exe", args: "{{host}} {{user=admin}}", console: false },
   { name: "PuTTY", program: "putty.exe", args: "-ssh {{user}}@{{host}} -P {{port}}", console: false },
