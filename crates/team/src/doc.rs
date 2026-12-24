@@ -15,14 +15,15 @@ use crate::error::{Result, TeamError};
 use crate::keys::PublicKey;
 use crate::record::RevId;
 use crate::roster::Roster;
+use crate::shared::{Group, Lock, SealCard, SharedLogin};
 
 /// Newest content this version understands. A list that uses something newer
 /// says so in `needs`, and older versions keep the last list they understood.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 const MAX_NODES: usize = 50_000;
 const MAX_MEMBERS: usize = 10_000;
-const MAX_NAME: usize = 200;
+pub(crate) const MAX_NAME: usize = 200;
 const MAX_HOST: usize = 2000;
 /// Distance between two neighbours, so that a move changes only the moved node.
 pub(crate) const ORDER_STEP: i64 = 1 << 20;
@@ -45,6 +46,11 @@ pub enum TeamLogin {
     Domain {
         /// Name of the domain, nothing else.
         domain: String,
+    },
+    /// An account that exists once on the device, see [`crate::shared`].
+    Shared {
+        /// Id of the shared login.
+        login: Uuid,
     },
 }
 
@@ -154,11 +160,20 @@ pub struct Decision {
 pub struct Policy {
     /// Members may propose changes.
     pub proposals: bool,
+    /// Days without a look at the store after which members lose the shared
+    /// passwords until the next one; 0 = never.
+    pub offline_days: u32,
+    /// Everybody's program reports which hosts of the list were opened.
+    pub usage_log: bool,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Self { proposals: true }
+        Self {
+            proposals: true,
+            offline_days: 7,
+            usage_log: false,
+        }
     }
 }
 
@@ -195,6 +210,18 @@ pub struct TeamDoc {
     /// Rules.
     #[serde(default)]
     pub policy: Policy,
+    /// Keys the shared passwords are locked to, by person.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cards: BTreeMap<PublicKey, SealCard>,
+    /// Who may use which shared logins.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub groups: BTreeMap<Uuid, Group>,
+    /// Keys of the groups.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub locks: BTreeMap<Uuid, Lock>,
+    /// The shared logins.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shared: BTreeMap<Uuid, SharedLogin>,
 }
 
 #[derive(Deserialize)]
@@ -253,7 +280,7 @@ impl TeamNode {
                     self.login = None;
                 }
             }
-            None => {}
+            Some(TeamLogin::Shared { .. }) | None => {}
         }
     }
 }
@@ -289,6 +316,7 @@ impl TeamDoc {
         for member in self.members.values_mut() {
             member.name = short(&member.name, MAX_NAME);
         }
+        self.clean_shared();
     }
 
     /// The tree must hang together.
@@ -300,6 +328,7 @@ impl TeamDoc {
         if self.members.len() > MAX_MEMBERS {
             return bad("too many people");
         }
+        self.check_shared()?;
         for (id, node) in &self.nodes {
             let mut up = node.parent;
             let mut steps = 0;

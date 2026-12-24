@@ -1,11 +1,12 @@
 # Team lists: design and limits
 
-A team list is a set of folders and hosts that several people use and that administrators change and others may propose changes to. This page describes how it is stored and protected, and what it does **not** protect against. The code is in `crates/team` (format, no I/O) and `src-tauri/src/team` (stores and vault). It has not been audited by anyone outside the project.
+A team list is a set of folders and hosts that several people use and that administrators change and others may propose changes to. This page describes how it is stored and protected, and what it does **not** protect against. The code is in `crates/team` (format, no I/O) and `src-tauri/src/team` (stores and vault). It has not been audited by anyone outside the project; have that done before real passwords of a company go into a list.
 
 ## Goals
 
 - Everybody sees the same hosts; a change by an administrator reaches everybody.
 - The place of the files (a synced SharePoint library, a network folder, an SFTP server) does not have to be trusted: whoever can only read or write files there can neither read the list nor change it unnoticed.
+- Passwords of accounts that exist once per device can be shared with the people who need them, without the program showing them.
 - The personal vault and the team data stay apart. Nothing personal gets into a list, and a list cannot make the program use a personal password somewhere else.
 - No server program of our own.
 
@@ -18,6 +19,7 @@ liste/0000000007-<32 hex digits>.rrteam
       revision   first half of the SHA-256 of the file
 istekler/<account or short code>/1766546400-<32 hex digits>.rrask
                                  time       hash
+istekler/<account or short code>/1766546400-<32 hex digits>.rruse   (only if the list asks for reports)
 ```
 
 The program never changes or deletes a file of the store. Requests that are answered or older than 60 days are ignored; whoever looks after the store may delete them.
@@ -33,7 +35,8 @@ A file is a signed envelope around encrypted content:
 | Encryption | AES-256-GCM with the random 256-bit key of the list, a random nonce for every file; the fields of the envelope are associated data |
 | Signature | Ed25519 (`ed25519-dalek`, strict verification) over the envelope with a context text in front; checked before anything is decrypted |
 | Content of a revision | deflate-compressed JSON: name, folders, hosts, how each host is logged in to, the administrators, the members, what was deleted, open conflicts, answers to requests |
-| Content of a request | the same way of packing: a name (asking to join) or the changes with a note (a proposal) |
+| Shared passwords | encrypted once more for the people who may use them, see [Shared passwords](#shared-passwords) |
+| Content of a request | the same way of packing: a name and the public key for shared passwords (asking to join), or the changes with a note (a proposal) |
 
 The names of the files show how many revisions there are, their size and when they were written. Everything else, also names and addresses of hosts, is encrypted.
 
@@ -55,11 +58,40 @@ If two administrators change the list of administrators at the same moment, two 
 |---|---|---|
 | Reader | has the invitation and its code | see and use the hosts |
 | Member | asked to join; an administrator compared the short code by telephone and accepted | also propose changes, if the list allows proposals |
-| Administrator | made one by an administrator | change everything, answer requests, restore, invite |
+| Administrator | made one by an administrator | change everything, answer requests, restore, invite, use and look at every shared password |
 
 The short code (60 bits) stands for the public signing key of the computer. Names are what people call themselves; the code is what counts. Roles are enforced by signatures: a change that is not signed by an administrator is not accepted by any computer, whatever the program that wrote it. That nobody deletes or withholds files is up to the permissions of the store (below).
 
 A proposal contains the entries before and after. An administrator sees the difference before accepting, is told if the entry has changed since, and signs the new revision with their own key. Until then nobody's list changes. An answer stays in the list for 90 days so that the person sees it.
+
+## Shared passwords
+
+These are for accounts that exist once per device, such as iDRAC or a storage system. Domain accounts are personal and refused here. Every shared login (name, user name, password) is in a **group**; the administrators say which members are in it. Administrators can use every group.
+
+**Keys.** Beside the signing key everybody has an X25519 key pair in their vault. The public half goes out with the request to join, signed with the signing key. The short code compared by telephone stands for the signing key, so it covers this key too: nobody can put a key of their own in somebody's place.
+
+**Encryption.** Inside the content that every reader of the list can open, a password is encrypted again:
+
+```text
+password --AES-256-GCM--> under the key of its group ("lock"), bound to list, login, version and lock
+lock     --HPKE---------> once for every person who may use the group, bound to list, group, lock and person
+```
+
+HPKE is [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180) in base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM, from the crate `hpke`. Passwords are padded to steps of 64 bytes, so their length does not show. Whoever has the list but is not in the group sees that a login exists, its name, its user name and who changed it when.
+
+**Taking the right away.** When somebody leaves a group or the list, the next save makes a new lock and encrypts the passwords of the group under it. The person never had that key. They may still know the passwords from before, so the program remembers who could know which one, names these logins when a person is removed, and shows the hint until the password is set anew. Changing it on the device is up to the administrators; the program does not do that.
+
+If one administrator removes somebody while another sets a new password, the merged list can carry the new password under the old lock for a short time. The program notices that the locks do not fit the groups, says so, and the next save of an administrator puts it right. The person removed counts as somebody who could know that password.
+
+**Two new passwords at the same time.** One counts, and the login says that another administrator has set a different one.
+
+**Use.** The password is read when a connection is opened and goes into SSH, SFTP, RDP, VNC, the login form of an embedded web page or the opening of a file share. The program does not show it to members and does not copy it. It is not given to `mstsc.exe` or an external browser, also not for administrators, who may look at it. In a web page the field stays dots even if the page has a button to show it, and it is emptied after the login. A password typed into a terminal at a prompt (`sudo`, `enable`) with the button "Send stored password" is taken out of the output for the next ten seconds.
+
+**Offline.** If a computer has not read the list for longer than the list allows (7 days unless changed, 0 = no limit), the shared passwords cannot be used there and are removed from its copy until the list is read again. Administrators are exempt, so that a lost store does not lock everybody out of the devices.
+
+**Proposals.** A member could propose to give a host a shared login, or to change its address, and so have the password sent to a machine of their own. The administrator sees a warning that names the login and the address before accepting.
+
+**Reports.** A list can ask for reports about who opened which host and when; this is off unless an administrator turns it on, and members see that it is on. The program writes them, signed and encrypted, to the person's folder in `istekler`, a few times a day at most. They depend on the program of the person and are no proof; the logs of the devices are.
 
 ## Two people save at the same time
 
@@ -103,15 +135,22 @@ The list says for every host (or folder) **which kind** of login counts. The kin
 |---|---|---|
 | Own login | what the person stored for this host, else their device password for exactly this address | the program asks |
 | Domain account | the person's own entry for that domain | an error that names the domain |
+| Shared login | the password of the list, if the person is in its group | an error that names the login |
 
-The default login of the personal tree is never used for a team host. Both kinds are bound to the address they were used for: if the list gives a host another address, port or protocol, the password is not sent until the person has compared both and agreed.
+The default login of the personal tree is never used for a team host. The first two kinds are bound to the address they were used for: if the list gives a host another address, port or protocol, the password is not sent until the person has compared both and agreed.
+
+A shared login has no such question: whoever can change the address in the list, an administrator, can read that password anyway.
 
 When hosts are copied into a list, passwords, key files, colours and the default login stay behind. A user name set on a host becomes a suggestion, unless it belongs to a domain.
 
 ## What it does not protect against
 
+- **People who may use a shared password.** Hidden means hidden on the screen. The password is on their computer and is sent to the device, so somebody who tries hard enough can get at it: with a debugger, with a server they control, with a small program that echoes what is typed into a terminal. If that is not acceptable for an account, give people accounts of their own on the device instead.
+- **Passwords somebody has seen.** Removing a person does not change a password on a device.
+- **The offline limit** is a help, not a guarantee. Somebody who keeps a copy of the vault file and knows how can use the passwords in it. Close the VPN and the account first when somebody leaves.
+- **Web pages that ask in a window of the browser** (HTTP basic authentication) are not filled in.
 - **An administrator.** They can point a host to any address and add other administrators. The question about a changed address is a help against mistakes and against a stolen administrator key, not a proof.
-- **People who had access.** Removing a member or an administrator ends their right to propose or change, at once and on every computer that reads the new revision. The key of the list is not changed. With access to the store they can read later revisions too, that is names and addresses, not passwords. Take away their access to the folder or server; for a full cut, found a new list.
+- **People who had access.** Removing a member or an administrator ends their right to propose or change, at once and on every computer that reads the new revision. The key of the list is not changed. With access to the store they can read later revisions too, that is names, addresses and the names of shared logins, not their passwords. Take away their access to the folder or server; for a full cut, found a new list.
 - **A lost invitation together with its code.** Whoever has both and can reach the store can read the list. They cannot change it.
 - **Withheld changes.** Whoever controls the store can delete new files or keep them back. The program cannot tell this from "nothing has changed". The status bar shows when the store was last read, and the window about team lists shows when the list was last changed.
 - **Requests that disappear.** Whoever can write to `istekler` can delete requests in it, and everybody who has the key of the list can read a request whose file they can open. A request that never arrives looks like one that was never sent.

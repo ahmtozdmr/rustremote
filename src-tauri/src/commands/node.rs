@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
-use crate::login::{node_login, DomainMiss, PasswordSource};
+use crate::login::{node_login, DomainMiss, PasswordSource, Secrecy};
 use crate::state::{with_vault, AppState};
 use crate::target::TypedLogin;
 use crate::team::{self, full_tree, own_login};
@@ -537,6 +537,9 @@ fn node_password(
     id: NodeId,
 ) -> AppResult<Option<(Zeroizing<String>, PasswordSource)>> {
     let login = full_tree(vault)?.login(vault, id)?;
+    if login.secrecy == Secrecy::Hidden {
+        return Err(AppError::TeamHidden);
+    }
     Ok(login.password.zip(login.source))
 }
 

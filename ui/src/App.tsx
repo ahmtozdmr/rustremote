@@ -1757,6 +1757,9 @@ export default function App() {
     }
   }
 
+  /** Its password must not go to another program. */
+  const usesSharedLogin = (tab: Tab) => tab.target.kind === "node" && !!nodesById.get(tab.target.id)?.sharedLogin;
+
   /** The tab closes: its automatic reconnect would throw the mstsc session out again. */
   async function openInMstsc(tab: Tab) {
     if (!(await mayStop([tab.key], "tab"))) return;
@@ -1985,7 +1988,7 @@ export default function App() {
     const place = tab.target.kind === "node" ? node : tab.target;
     const host = page ? node?.managementUrl : place?.host;
     const items: (MenuItem | "separator")[] = [{ label: t("tabmenu.reconnect"), run: () => void reconnectTab(tab) }];
-    if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
+    if (tab.protocol === "rdp" && !node?.sharedLogin) items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = page ? null : place?.port;
     if (onNetwork(tab.protocol)) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
     if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
@@ -2053,6 +2056,8 @@ export default function App() {
 
   /** Hosts of a team list are among the selected rows: they cannot be changed together. */
   const pickedTeam = pickedIds.some((id) => nodesById.get(id)?.team);
+  /** The password of a shared login is only for the administrators of the list to see. */
+  const mayShowPassword = (node: TreeNode) => !node.sharedLogin || teamRight(node) === "edit";
   const teamRight = (node: TreeNode) => rightIn(team?.lists.find((list) => list.id === node.team));
 
   /** Change a team list; what comes back is the state after it. */
@@ -2155,7 +2160,7 @@ export default function App() {
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
         if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
-        items.push({ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") });
+        if (!node.sharedLogin) items.push({ label: t("menu.rdp_mstsc"), run: () => void openRdpWith(node, "external_mstsc") });
       }
       items.push("separator");
     } else {
@@ -2179,8 +2184,12 @@ export default function App() {
       items.push(
         "separator",
         { label: t("menu.copy_host"), disabled: !node.host, run: () => copyHost(node) },
-        { label: t("menu.copy_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void copyPassword(node) },
-        { label: t("menu.show_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) },
+        ...(mayShowPassword(node)
+          ? [
+              { label: t("menu.copy_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void copyPassword(node) },
+              { label: t("menu.show_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) },
+            ]
+          : []),
       );
       if (onNetwork(node.protocol)) {
         items.push(
@@ -2783,10 +2792,14 @@ export default function App() {
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
                     onTree={loginStored}
-                    onExternal={(program) => {
-                      closeTab(tab.key);
-                      setNotice(t("app.opened_external", { title: tab.title, program }));
-                    }}
+                    onExternal={
+                      usesSharedLogin(tab)
+                        ? undefined
+                        : (program) => {
+                            closeTab(tab.key);
+                            setNotice(t("app.opened_external", { title: tab.title, program }));
+                          }
+                    }
                   />
                 ) : DISPLAY_PROTOCOLS.includes(tab.protocol) ? (
                   <DisplayView
@@ -2800,7 +2813,7 @@ export default function App() {
                     rdpMode={tab.rdpMode}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onTree={loginStored}
-                    onOpenMstsc={tab.protocol === "rdp" ? () => void openInMstsc(tab) : undefined}
+                    onOpenMstsc={tab.protocol === "rdp" && !usesSharedLogin(tab) ? () => void openInMstsc(tab) : undefined}
                     onNativeWorked={() => void rememberNativeRdp(tab)}
                     onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
                     onExternal={(program) => {

@@ -159,7 +159,7 @@ pub async fn web_open_external(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
-    let ep = resolve_web(target, &state).await?;
+    let ep = resolve_web(target, &state).await?.not_hidden()?;
     open_external(&app, &ep)
 }
 
@@ -381,10 +381,15 @@ fn add_webview(
             "{WEBVIEW2_DEFAULT_ARGS} --ignore-certificate-errors"
         ));
     }
+    if ep.hidden {
+        // The page would show what is in its password field.
+        builder = builder.devtools(false);
+    }
     if ep.web_auto_login {
         if let Some(script) = auto_login_script(
             ep.username.as_deref(),
             ep.password.as_ref().map(|p| p.as_str()),
+            ep.hidden,
         ) {
             let script = Arc::new(script);
             let origin = url.origin();
@@ -474,8 +479,13 @@ pub async fn web_embed_close(
 
 /// Build the login-form filler. Values are JSON-encoded, so they cannot break
 /// out of the string literals. Returns `None` unless both a user name and a
-/// password are known: a half-filled form could lock the account.
-fn auto_login_script(username: Option<&str>, password: Option<&str>) -> Option<Zeroizing<String>> {
+/// password are known: a half-filled form could lock the account. With `hide`
+/// the password stays dots, whatever the page does, and is taken out again.
+fn auto_login_script(
+    username: Option<&str>,
+    password: Option<&str>,
+    hide: bool,
+) -> Option<Zeroizing<String>> {
     let username = username.filter(|u| !u.trim().is_empty())?;
     let password = password.filter(|p| !p.is_empty())?;
     let user = Zeroizing::new(serde_json::to_string(username).ok()?);
@@ -487,7 +497,7 @@ fn auto_login_script(username: Option<&str>, password: Option<&str>) -> Option<Z
     script.push_str(&user);
     script.push(',');
     script.push_str(&pass);
-    script.push_str(");");
+    script.push_str(if hide { ",true);" } else { ",false);" });
     Some(script)
 }
 
@@ -502,12 +512,12 @@ mod tests {
 
     #[test]
     fn auto_login_script_escapes_values_and_needs_user_and_password() {
-        assert!(auto_login_script(Some("admin"), None).is_none());
-        assert!(auto_login_script(Some("admin"), Some("")).is_none());
-        assert!(auto_login_script(None, Some("pw")).is_none());
-        assert!(auto_login_script(Some(" "), Some("pw")).is_none());
-        let script = auto_login_script(Some("ad\"min"), Some("p\"); alert(1); //")).unwrap();
-        assert!(script.ends_with(r#")("ad\"min","p\"); alert(1); //");"#));
+        assert!(auto_login_script(Some("admin"), None, false).is_none());
+        assert!(auto_login_script(Some("admin"), Some(""), false).is_none());
+        assert!(auto_login_script(None, Some("pw"), false).is_none());
+        assert!(auto_login_script(Some(" "), Some("pw"), false).is_none());
+        let script = auto_login_script(Some("ad\"min"), Some("p\"); alert(1); //"), true).unwrap();
+        assert!(script.ends_with(r#")("ad\"min","p\"); alert(1); //",true);"#));
     }
 
     #[test]

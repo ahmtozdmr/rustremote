@@ -12,7 +12,8 @@ interface Props {
   onStatus: (status: TabStatus) => void;
   onReconnect: () => void;
   /** Opened in the external browser instead. */
-  onExternal: (program: string) => void;
+  /** Missing: the page must stay in this program. */
+  onExternal?: (program: string) => void;
   /** Tree after the chosen user was saved for the host. */
   onTree?: (tree: Tree) => void;
 }
@@ -128,13 +129,15 @@ export default function WebTab({ target, visible, onStatus, onReconnect, onExter
               <button type="button" className="rounded-md px-3 py-1.5 hover:bg-red-900" onClick={onReconnect}>
                 {t("web.retry")}
               </button>
-              <button
-                type="button"
-                className="rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500"
-                onClick={() => void api.webOpenExternal(target).then(onExternal).catch((err) => setError(errorText(err)))}
-              >
-                {t("web.open_external")}
-              </button>
+              {onExternal && (
+                <button
+                  type="button"
+                  className="rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500"
+                  onClick={() => void api.webOpenExternal(target).then(onExternal).catch((err) => setError(errorText(err)))}
+                >
+                  {t("web.open_external")}
+                </button>
+              )}
             </div>
           </div>
         )}

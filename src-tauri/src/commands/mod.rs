@@ -25,6 +25,7 @@ pub mod smb;
 pub mod tab_window;
 pub mod team;
 pub mod team_edit;
+pub mod team_shared;
 pub mod terminal;
 pub mod tool;
 pub mod tree;

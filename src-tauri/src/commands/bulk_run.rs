@@ -417,7 +417,7 @@ mod tests {
         let locked_out = add("b", Protocol::Ssh, None);
         let other = add("c", Protocol::Rdp, Some(cref));
 
-        let tree = combine(tree, &[], &Prefs::default()).unwrap();
+        let tree = combine(tree, Vec::new(), &Prefs::default()).unwrap();
         let a = planned(&vault, &tree, ready.clone()).unwrap();
         assert_eq!(
             (a.host.as_str(), a.port, a.username.as_str(), a.problem),

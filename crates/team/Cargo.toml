@@ -10,6 +10,7 @@ rust-version.workspace = true
 base64 = { workspace = true }
 ed25519-dalek = { workspace = true }
 flate2 = { workspace = true }
+hpke = { workspace = true }
 rustremote-core = { workspace = true }
 rustremote-crypto = { workspace = true }
 serde = { workspace = true }

@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 
-use crate::doc::{Conflict, TeamDoc, TeamNode, Trashed};
+use crate::doc::{Conflict, Policy, TeamDoc, TeamNode, Trashed};
+use crate::keys::PublicKey;
+use crate::shared::{Group, Lock, SharedLogin};
 
 /// A revision and who saved it.
 #[derive(Clone, Copy)]
@@ -52,6 +54,122 @@ fn pick_map<K: Ord + Copy, V: Clone + PartialEq>(
     keys.into_iter()
         .filter_map(|key| Some((key, value(key)?)))
         .collect()
+}
+
+fn join_policy(base: Option<&Policy>, low: &Policy, high: &Policy) -> Policy {
+    Policy {
+        proposals: pick(base.map(|b| b.proposals), low.proposals, high.proposals).0,
+        offline_days: pick(
+            base.map(|b| b.offline_days),
+            low.offline_days,
+            high.offline_days,
+        )
+        .0,
+        usage_log: pick(base.map(|b| b.usage_log), low.usage_log, high.usage_log).0,
+    }
+}
+
+/// People are added and removed one by one. Without a base only those count
+/// whom both sides name: rather somebody asks for access than that somebody
+/// who was removed gets it back.
+fn join_groups(
+    base: Option<&BTreeMap<Uuid, Group>>,
+    low: &BTreeMap<Uuid, Group>,
+    high: &BTreeMap<Uuid, Group>,
+) -> BTreeMap<Uuid, Group> {
+    let mut out = pick_map(base, low, high, |_, high| high.clone());
+    for (id, group) in &mut out {
+        let (Some(l), Some(h)) = (low.get(id), high.get(id)) else {
+            continue;
+        };
+        let old = base.map(|base| base.get(id));
+        let name = old.flatten().map(|old| &old.name);
+        group.name = pick(name, &l.name, &h.name).0.clone();
+        let both = l.members.union(&h.members).copied();
+        let stays = |person: &PublicKey| {
+            let (l, h) = (l.members.contains(person), h.members.contains(person));
+            match old {
+                Some(old) => {
+                    let was = old.is_some_and(|old| old.members.contains(person));
+                    pick(Some(was), l, h).0
+                }
+                None => l && h,
+            }
+        };
+        group.members = both.filter(stays).collect();
+    }
+    out
+}
+
+/// Nothing is ever taken out of a lock, so both can be put together.
+fn join_locks(low: &BTreeMap<Uuid, Lock>, high: &BTreeMap<Uuid, Lock>) -> BTreeMap<Uuid, Lock> {
+    let mut out = low.clone();
+    for (id, lock) in high {
+        match out.get_mut(id) {
+            Some(known) if known.group == lock.group => {
+                let keys = lock.keys.iter().map(|(who, key)| (*who, key.clone()));
+                known.keys.extend(keys);
+            }
+            _ => {
+                out.insert(*id, lock.clone());
+            }
+        }
+    }
+    out
+}
+
+fn join_shared(
+    base: Option<&BTreeMap<Uuid, SharedLogin>>,
+    low: Side<'_>,
+    high: Side<'_>,
+) -> BTreeMap<Uuid, SharedLogin> {
+    let (l, h) = (&low.doc.shared, &high.doc.shared);
+    let ids: BTreeSet<Uuid> = l.keys().chain(h.keys()).copied().collect();
+    let mut out = BTreeMap::new();
+    for id in ids {
+        let old = base.and_then(|base| base.get(&id));
+        let login = match (l.get(&id), h.get(&id)) {
+            (Some(a), Some(b)) => {
+                let (version, both) = pick(old.map(SharedLogin::version), a.version(), b.version());
+                let (one, other) = if version == b.version() {
+                    (b, a)
+                } else {
+                    (a, b)
+                };
+                let mut login = one.clone();
+                login.name = pick(old.map(|old| &old.name), &a.name, &b.name).0.clone();
+                login.username = pick(old.map(|old| &old.username), &a.username, &b.username)
+                    .0
+                    .clone();
+                login.group = pick(old.map(|old| old.group), a.group, b.group).0;
+                if one.version() == other.version() {
+                    // The same password. A lock somebody has replaced does not
+                    // come back.
+                    if old.is_some_and(|old| old.lock() == one.lock()) {
+                        login.relock(other);
+                    }
+                    let known = other.known_to.iter();
+                    login
+                        .known_to
+                        .extend(known.map(|(who, name)| (*who, name.clone())));
+                }
+                if both {
+                    login.rival = Some(low.by.to_owned());
+                }
+                login
+            }
+            (Some(one), None) | (None, Some(one)) => {
+                // Deleted on the other side; what was changed here stays.
+                if old.is_some_and(|old| old.same(one)) {
+                    continue;
+                }
+                one.clone()
+            }
+            (None, None) => continue,
+        };
+        out.insert(id, login);
+    }
+    out
 }
 
 /// Join `low` and `high`, which have `base` in common. `None`: that revision
@@ -152,10 +270,32 @@ pub fn merge(base: Option<&TeamDoc>, low: Side<'_>, high: Side<'_>) -> TeamDoc {
             &h.decided,
             |_, high| high.clone(),
         ),
-        policy: pick(base.map(|base| &base.policy), &l.policy, &h.policy)
-            .0
-            .clone(),
+        policy: join_policy(base.map(|base| &base.policy), &l.policy, &h.policy),
+        cards: pick_map(
+            base.map(|base| &base.cards),
+            &l.cards,
+            &h.cards,
+            |_, high| *high,
+        ),
+        groups: join_groups(base.map(|base| &base.groups), &l.groups, &h.groups),
+        locks: join_locks(&l.locks, &h.locks),
+        shared: join_shared(base.map(|base| &base.shared), low, high),
     };
+    // A login somebody has kept keeps its group.
+    for login in out.shared.values() {
+        let known = [h, l].into_iter().chain(base);
+        let group = known
+            .into_iter()
+            .find_map(|doc| doc.groups.get(&login.group));
+        if let Some(group) = group {
+            out.groups.entry(login.group).or_insert_with(|| Group {
+                name: group.name.clone(),
+                members: BTreeSet::new(),
+            });
+        }
+    }
+    let used: BTreeSet<Uuid> = out.shared.values().map(SharedLogin::lock).collect();
+    out.locks.retain(|id, _| used.contains(id));
     let older: Vec<&TeamDoc> = base.into_iter().chain([l, h]).collect();
     out.mend(&older);
     out.conflicts.retain(|id, _| out.nodes.contains_key(id));
@@ -165,7 +305,7 @@ pub fn merge(base: Option<&TeamDoc>, low: Side<'_>, high: Side<'_>) -> TeamDoc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{Member, Policy};
+    use crate::doc::Member;
     use crate::keys::PublicKey;
 
     fn joined(base: &TeamDoc, a: &TeamDoc, b: &TeamDoc) -> TeamDoc {
@@ -316,7 +456,7 @@ mod tests {
         base.members.insert(a, member("a"));
         let (mut ali, mut veli) = (base.clone(), base.clone());
         ali.members.insert(b, member("b"));
-        ali.policy = Policy { proposals: false };
+        ali.policy.proposals = false;
         veli.members.remove(&a);
         veli.members.insert(c, member("c"));
         veli.name = "Net".into();

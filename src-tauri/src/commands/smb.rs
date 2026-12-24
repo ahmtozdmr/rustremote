@@ -167,6 +167,10 @@ pub async fn smb_open_share(
         resolve(vault, target)
     })
     .await?;
+    if endpoint.hidden && host_override.as_ref().is_some_and(|h| *h != endpoint.host) {
+        // A shared login is for the host the list names.
+        return Err(AppError::TeamHidden);
+    }
     let host = SmbHost::parse(host_override.as_deref().unwrap_or(&endpoint.host))?;
     check_port(&host, SMB_PORT, PORT_TIMEOUT).await?;
     let login = match typed.map_or_else(|| SmbLogin::stored(endpoint), Ok) {

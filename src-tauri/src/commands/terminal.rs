@@ -1,8 +1,8 @@
 //! SSH and serial terminal tabs. Output is streamed over a Tauri [`Channel`].
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use rustremote_core::app_settings::LoggingSettings;
 use rustremote_core::protocol::{SftpAccess, SshAuthMethod};
@@ -21,6 +21,7 @@ use zeroize::Zeroizing;
 
 use crate::dto::{LoginPromptDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
+use crate::password_prompt::PromptWatch;
 use crate::session_log::TerminalLog;
 use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
@@ -29,6 +30,26 @@ use crate::terminal_output::TerminalOutput;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const KEEPALIVE: Duration = Duration::from_secs(30);
 const SFTP_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Output that is kept back because it could be the start of the password that
+/// was just sent goes on after this time.
+const HOLD: Duration = Duration::from_millis(100);
+
+/// Of a running terminal: where its stored password is, and whether the
+/// terminal asks for one.
+pub struct TerminalPrompt {
+    /// `None` = the login has no stored password.
+    target: Option<TargetDto>,
+    host: String,
+    port: u16,
+    watch: Mutex<PromptWatch>,
+}
+
+impl TerminalPrompt {
+    fn watch(&self) -> MutexGuard<'_, PromptWatch> {
+        self.watch.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// Everything needed to start a terminal, resolved from the vault.
 enum Plan {
@@ -99,6 +120,12 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
             "{other:?} is not a terminal protocol"
         ))),
     }
+}
+
+/// Whether `ep` logs in with a password that is also one of the account; the
+/// one of a key file opens nothing else.
+fn has_password(ep: &Endpoint) -> bool {
+    matches!(ep.ssh_auth, SshAuthMethod::Password) && !ep.no_password()
 }
 
 /// Decide about the key of a host whose connection was refused because no key
@@ -257,10 +284,12 @@ pub async fn terminal_open(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
-    let (plan, logging) = with_vault(state.vault_slot(), move |vault| {
-        let endpoint = crate::target::resolve_with(vault, target, login)?;
+    let (plan, stored, logging) = with_vault(state.vault_slot(), move |vault| {
+        let typed = login.as_ref().is_some_and(|login| login.password.is_some());
+        let endpoint = crate::target::resolve_with(vault, target.clone(), login)?;
+        let stored = (!typed && has_password(&endpoint)).then_some(target);
         let plan = plan_for(endpoint, vault)?;
-        Ok((plan, vault.load_app_settings()?.logging))
+        Ok((plan, stored, vault.load_app_settings()?.logging))
     })
     .await?;
     let (cols, rows) = (cols.max(1), rows.max(1));
@@ -269,6 +298,12 @@ pub async fn terminal_open(
     match plan {
         Plan::Ssh { config, sftp } => {
             let host = config.host.clone();
+            let prompt = Arc::new(TerminalPrompt {
+                target: stored,
+                host: config.host.clone(),
+                port: config.port,
+                watch: Mutex::default(),
+            });
             let session = Arc::new(connect_and_ask(config, &on_event, &state).await?);
             let (terminal, mut events) =
                 session.open_terminal("xterm-256color", cols, rows).await?;
@@ -292,6 +327,7 @@ pub async fn terminal_open(
                 session_id,
                 SessionEntry {
                     terminal: Some(TabTerminal::Ssh(terminal)),
+                    prompt: Some(Arc::clone(&prompt)),
                     log: Some(Arc::clone(&file)),
                     output: Some(Arc::clone(&output)),
                     display: None,
@@ -313,7 +349,24 @@ pub async fn terminal_open(
                     .await;
             });
             tauri::async_runtime::spawn(async move {
-                while let Some(event) = events.recv().await {
+                let mut waiting = false;
+                loop {
+                    let next = if prompt.watch().holds() {
+                        tokio::time::timeout(HOLD, events.recv()).await
+                    } else {
+                        Ok(events.recv().await)
+                    };
+                    let event = match next {
+                        Ok(Some(
+                            TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes),
+                        )) => TerminalEvent::Data(prompt.watch().output(bytes, Instant::now())),
+                        // Nothing follows.
+                        Ok(Some(TerminalEvent::Eof)) | Err(_) => {
+                            TerminalEvent::Data(prompt.watch().flush())
+                        }
+                        Ok(Some(event)) => event,
+                        Ok(None) => break,
+                    };
                     if let Some(id) = unnamed
                         .take()
                         .and_then(|s| s.server_id().map(str::to_owned))
@@ -321,6 +374,7 @@ pub async fn terminal_open(
                         output.send(TerminalEventDto::ServerId { id }).await;
                     }
                     let dto = match event {
+                        TerminalEvent::Data(bytes) if bytes.is_empty() => continue,
                         TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes) => {
                             if let Some(failed) = log_output(&file, &bytes) {
                                 output.send(failed).await;
@@ -332,6 +386,13 @@ pub async fn terminal_open(
                         TerminalEvent::Closed => break,
                     };
                     output.send(dto).await;
+                    let waits = prompt.target.is_some() && prompt.watch().waits();
+                    if waits != waiting {
+                        waiting = waits;
+                        output
+                            .send(TerminalEventDto::PasswordPrompt { waiting })
+                            .await;
+                    }
                 }
                 if let Err(err) = file.end() {
                     tracing::warn!("ssh session log close failed: {err}");
@@ -354,6 +415,7 @@ pub async fn terminal_open(
                 session_id,
                 SessionEntry {
                     terminal: Some(TabTerminal::Serial(terminal)),
+                    prompt: None,
                     log: Some(Arc::clone(&file)),
                     output: Some(Arc::clone(&output)),
                     display: None,
@@ -513,6 +575,43 @@ pub async fn terminal_write(
     terminal.send(data.as_bytes()).await
 }
 
+/// Type the stored password of the connection at the password prompt the
+/// terminal shows. It is read from the vault now and does not reach the UI.
+#[tauri::command]
+pub async fn terminal_send_password(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let sid = parse_session(&session_id)?;
+    let terminal = state.terminal(sid).await?;
+    let sessions = state.sessions().lock().await;
+    let prompt = sessions.get(&sid).and_then(|entry| entry.prompt.clone());
+    drop(sessions);
+    let prompt = prompt.ok_or(AppError::SessionNotFound)?;
+    let target = prompt.target.clone().ok_or(AppError::NoPasswordPrompt)?;
+    let ep = with_vault(state.vault_slot(), move |vault| {
+        crate::target::resolve_with(vault, target, None)
+    })
+    .await?;
+    if (&ep.host, ep.port) != (&prompt.host, prompt.port) {
+        return Err(AppError::Invalid("the connection was changed".into()));
+    }
+    let password = ep
+        .password
+        .as_ref()
+        .filter(|_| has_password(&ep))
+        .ok_or(AppError::NoPasswordPrompt)?;
+    let typed = Zeroizing::new(format!("{}\r", password.as_str()));
+    {
+        let mut watch = prompt.watch();
+        if !watch.waits() {
+            return Err(AppError::NoPasswordPrompt);
+        }
+        watch.sent(password, Instant::now());
+    }
+    terminal.send(typed.as_bytes()).await
+}
+
 /// Resize the remote terminal.
 #[tauri::command]
 pub async fn terminal_resize(
@@ -547,10 +646,17 @@ pub async fn terminal_attach(
     on_event: Channel<TerminalEventDto>,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
-    state
-        .output(parse_session(&session_id)?)
-        .await?
-        .attach(on_event);
+    let sid = parse_session(&session_id)?;
+    let output = state.output(sid).await?;
+    let sessions = state.sessions().lock().await;
+    let prompt = sessions.get(&sid).and_then(|entry| entry.prompt.clone());
+    drop(sessions);
+    // Only changes are reported later; the new window may come in the middle of one.
+    if let Some(prompt) = prompt.filter(|prompt| prompt.target.is_some()) {
+        let waiting = prompt.watch().waits();
+        let _ = on_event.send(TerminalEventDto::PasswordPrompt { waiting });
+    }
+    output.attach(on_event);
     Ok(())
 }
 

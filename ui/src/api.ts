@@ -6,7 +6,7 @@ import type { Handover } from "./handover";
 import type { WindowTab } from "./tabWindows";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
-import type { TeamDetails, TeamHost, TeamLocation, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin } from "./team";
+import type { SharedLogin, TeamDetails, TeamHost, TeamLocation, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin, TeamUsage } from "./team";
 
 /** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
 export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web" | "serial";
@@ -103,6 +103,8 @@ export interface TreeNode {
   description: string | null;
   /** List of the team this node is from; missing on personal ones. */
   team?: string;
+  /** Logged in to with a shared login of a team, whose password is not shown. */
+  sharedLogin?: boolean;
 }
 
 /** One tab of a layout. */
@@ -456,6 +458,7 @@ export type PasswordSource =
   | { kind: "device"; name: string }
   | { kind: "folder"; name: string }
   | { kind: "domain"; name: string }
+  | { kind: "shared"; name: string }
   | { kind: "defaults" };
 
 /** The default login as typed; `password` null keeps the stored one. */
@@ -722,6 +725,7 @@ export interface TeamNodeDetail {
   before: TeamNode | null;
   /** Domains this person has a login for. */
   domains: string[];
+  shared: SharedLogin[];
 }
 
 export interface TeamNodeInput {
@@ -767,6 +771,8 @@ export type TerminalEvent =
   | { type: "weakCrypto"; algorithms: string[] }
   | ({ type: "keyExchange" } & KeyExchange)
   | { type: "portLost"; error: string }
+  /** The terminal asks for a password that is stored, or no longer does. */
+  | { type: "passwordPrompt"; waiting: boolean }
   | { type: "logStarted"; path: string }
   | { type: "logError"; error: string }
   /** The last event before the tab moves to another window. */
@@ -807,6 +813,10 @@ export interface AppError {
   newAddress?: string;
   /** With `team_domain`. */
   domain?: string;
+  /** With `team_no_access`. */
+  name?: string;
+  /** With `team_offline`. */
+  days?: number;
 }
 
 export function isAppError(err: unknown): err is AppError {
@@ -946,10 +956,22 @@ export const api = {
   teamGoBack: (list: string, revision: string) => invoke<TeamState>("team_go_back", { list, revision }),
   /** `other`: take the version that is not in the list. */
   teamSettle: (list: string, id: string, other: boolean) => invoke<TeamState>("team_settle", { list, id, other }),
-  teamAnswer: (list: string, request: string, accept: boolean) => invoke<TeamState>("team_answer", { list, request, accept }),
+  /** `groups`: of shared logins, for somebody who asks to join. */
+  teamAnswer: (list: string, request: string, accept: boolean, groups: string[]) => invoke<TeamState>("team_answer", { list, request, accept, groups }),
   teamSetAdmin: (list: string, key: string, admin: boolean) => invoke<TeamState>("team_set_admin", { list, key, admin }),
   teamMemberRemove: (list: string, key: string) => invoke<TeamState>("team_member_remove", { list, key }),
-  teamSettings: (list: string, name: string, proposals: boolean) => invoke<TeamState>("team_settings", { list, name, proposals }),
+  teamSettings: (list: string, name: string, proposals: boolean, offlineDays: number, usageLog: boolean) =>
+    invoke<TeamState>("team_settings", { list, name, proposals, offlineDays, usageLog }),
+  /** Add a group of shared logins (`id` null) or rename it. */
+  teamGroupSave: (list: string, id: string | null, name: string) => invoke<TeamState>("team_group_save", { list, id, name }),
+  teamGroupDelete: (list: string, id: string) => invoke<TeamState>("team_group_delete", { list, id }),
+  teamPersonGroups: (list: string, key: string, groups: string[]) => invoke<TeamState>("team_person_groups", { list, key, groups }),
+  /** `password` null keeps the one that is stored. */
+  teamSharedSave: (list: string, input: { id: string | null; group: string; name: string; username: string; password: string | null }) => invoke<TeamState>("team_shared_save", { list, input }),
+  teamSharedDelete: (list: string, id: string) => invoke<TeamState>("team_shared_delete", { list, id }),
+  /** Make the keys of the shared passwords fit the groups again. */
+  teamRelock: (list: string) => invoke<TeamState>("team_relock", { list }),
+  teamUsage: (list: string, days: number) => invoke<TeamUsage>("team_usage", { list, days }),
   /** Ask the administrators to confirm this person. */
   teamAskJoin: (list: string, myName: string) => invoke<TeamState>("team_ask_join", { list, myName }),
   /** Script for the SFTP server that gives everybody the access of their role. */
@@ -1092,6 +1114,8 @@ export const api = {
   },
   serialPorts: () => invoke<SerialPort[]>("serial_ports"),
   serialBreak: (sessionId: string) => invoke<void>("serial_break", { sessionId }),
+  /** Type the stored password at the prompt the terminal shows. */
+  terminalSendPassword: (sessionId: string) => invoke<void>("terminal_send_password", { sessionId }),
   /** Session logging of a running terminal; resolves to the log file while it is on. */
   terminalSetLog: (sessionId: string, enabled: boolean) => invoke<string | null>("terminal_set_log", { sessionId, enabled }),
   /** Session logs in the folder of the settings, newest first. */
@@ -1347,6 +1371,11 @@ const ERROR_TEXT: Record<string, string> = {
   team_server_folder: "error.team_server_folder",
   team_account: "error.team_account",
   team_user_name: "error.team_user_name",
+  team_hidden: "error.team_hidden",
+  team_no_shared: "error.team_no_shared",
+  team_still_used: "error.team_still_used",
+  team_domain_user: "error.team_domain_user",
+  no_password_prompt: "error.no_password_prompt",
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
@@ -1371,6 +1400,8 @@ export function errorText(err: unknown): string {
   if (isAppError(err)) {
     if (err.code === "team_domain") return t("error.team_domain", { domain: err.domain ?? "" });
     if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
+    if (err.code === "team_no_access") return t("error.team_no_access", { name: err.name ?? "" });
+    if (err.code === "team_offline") return t("error.team_offline", { days: err.days ?? 0 });
     const text = ERROR_TEXT[err.code];
     if (!text) return err.message;
     return DETAILED.test(err.code) ? `${t(text)}\n${err.message}` : t(text);

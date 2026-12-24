@@ -13,11 +13,12 @@ use zeroize::Zeroizing;
 
 use crate::doc::{Member, TeamDoc, FORMAT};
 use crate::error::{Result, TeamError};
-use crate::keys::{PublicKey, SecretKey, SigningSeed};
+use crate::keys::{PublicKey, SecretKey};
 use crate::merge::{merge, Side};
 use crate::record::{open, seal, Kind, RevId};
 use crate::request::Requests;
 use crate::roster::{Admin, Roster, RosterPin};
+use crate::shared::Keys;
 use crate::store::{Place, Store};
 
 /// How many revisions back a revision names what it contains. A save that was
@@ -25,6 +26,8 @@ use crate::store::{Place, Store};
 const WINDOW: u64 = 200;
 /// Files that were looked at and refused; they are not read again.
 const MAX_REFUSED: usize = 1000;
+/// Clocks are allowed to differ by a day.
+const DAY: i64 = 24 * 60 * 60;
 /// Files read in one go; more than that is no ordinary list.
 const MAX_READS: usize = 500;
 
@@ -101,6 +104,10 @@ pub struct TeamList {
     /// Requests to the administrators.
     #[serde(default)]
     pub requests: Requests,
+    /// The shared passwords were taken out of what is stored here; the files
+    /// have to be read again.
+    #[serde(default)]
+    stripped: bool,
     /// When the store was last read without an error.
     pub synced_at: Option<i64>,
 }
@@ -124,13 +131,13 @@ impl TeamList {
     pub fn found(
         name: &str,
         admin: &str,
-        signer: &SigningSeed,
+        me: &Keys,
         location: Location,
         now: i64,
         fill: impl FnOnce(&mut TeamDoc) -> Result<()>,
     ) -> Result<(Self, String, Vec<u8>)> {
         let id = Uuid::new_v4();
-        let roster = Roster::found(id, admin, signer);
+        let roster = Roster::found(id, admin, &me.sign);
         let mut list = Self {
             id,
             invited_as: name.to_owned(),
@@ -143,6 +150,7 @@ impl TeamList {
             joined: None,
             refused: BTreeSet::new(),
             requests: Requests::default(),
+            stripped: false,
             synced_at: Some(now),
         };
         let mut doc = TeamDoc {
@@ -151,7 +159,8 @@ impl TeamList {
             ..TeamDoc::default()
         };
         fill(&mut doc)?;
-        let (file_name, file, head) = list.seal(doc, signer, now)?;
+        doc.lock_up(id, me, None)?;
+        let (file_name, file, head) = list.seal(doc, me, now)?;
         list.heads = vec![head];
         Ok((list, file_name, file))
     }
@@ -170,6 +179,7 @@ impl TeamList {
             joined: None,
             refused: BTreeSet::new(),
             requests: Requests::default(),
+            stripped: false,
             synced_at: None,
         }
     }
@@ -207,17 +217,53 @@ impl TeamList {
         self.admins().iter().any(|admin| admin.key == key)
     }
 
+    /// Whether `who` may not use shared logins for now, because the store was
+    /// not reached for longer than the list allows. Somebody who was removed
+    /// would otherwise only have to stay away from it. An administrator is
+    /// never shut out: when the store is lost, the passwords are with them.
+    pub fn shut_out(&self, who: PublicKey, now: i64) -> bool {
+        let days = self.doc().map_or(0, |doc| doc.policy.offline_days);
+        let fresh = |at: i64| at <= now.saturating_add(DAY) && now < at + i64::from(days) * DAY;
+        let old = days != 0 && !self.synced_at.is_some_and(fresh);
+        (self.stripped || old) && !self.is_admin(who)
+    }
+
+    /// Take the shared passwords out of what is stored here. They come back
+    /// with the next look at the store. Returns whether there were any.
+    pub fn strip(&mut self) -> bool {
+        let joined = self.joined.as_mut().map(|joined| {
+            joined.complete = false;
+            &mut joined.doc
+        });
+        let docs = self
+            .heads
+            .iter_mut()
+            .map(|head| &mut head.doc)
+            .chain(joined);
+        let mut any = false;
+        for doc in docs {
+            any |= !doc.locks.is_empty();
+            doc.locks.clear();
+        }
+        self.stripped |= any;
+        any
+    }
+
     /// Change the list as an administrator. Returns the name of the new file,
     /// the file, the list as it is once the file is in the store, and what
     /// `change` returned.
     pub fn edit<T>(
         &self,
-        signer: &SigningSeed,
+        me: &Keys,
         now: i64,
         change: impl FnOnce(&mut TeamDoc) -> Result<T>,
     ) -> Result<(String, Vec<u8>, Self, T)> {
-        if !self.is_admin(signer.public()) {
+        if !self.is_admin(me.public()) {
             return Err(TeamError::NotAdmin);
+        }
+        if self.stripped {
+            // The passwords would be missing in the new revision.
+            return Err(TeamError::NothingUsable);
         }
         let mut doc = self.doc().cloned().ok_or(TeamError::NothingUsable)?;
         // A revision made before the last change of the administrators.
@@ -226,10 +272,11 @@ impl TeamList {
         }
         let out = change(&mut doc)?;
         doc.sweep(now);
-        let (name, file, head) = self.seal(doc, signer, now)?;
+        doc.lock_up(self.id, me, self.doc())?;
+        let (name, file, head) = self.seal(doc, me, now)?;
         let mut list = self.clone();
         list.roster = head.doc.roster.clone();
-        if !list.is_admin(signer.public()) {
+        if !list.is_admin(me.public()) {
             // Nobody would accept the file: its signer is out already.
             return Err(TeamError::LastAdmin);
         }
@@ -240,12 +287,7 @@ impl TeamList {
     }
 
     /// Sign and encrypt `doc` as the revision after everything known.
-    fn seal(
-        &self,
-        mut doc: TeamDoc,
-        signer: &SigningSeed,
-        now: i64,
-    ) -> Result<(String, Vec<u8>, Head)> {
+    fn seal(&self, mut doc: TeamDoc, me: &Keys, now: i64) -> Result<(String, Vec<u8>, Head)> {
         let rev = self
             .rev()
             .checked_add(1)
@@ -261,11 +303,11 @@ impl TeamList {
         doc.clean();
         doc.check()?;
         let json = Zeroizing::new(serde_json::to_vec(&doc)?);
-        let file = seal(Kind::List, self.id, rev, &self.key, signer, &json)?;
+        let file = seal(Kind::List, self.id, rev, &self.key, &me.sign, &json)?;
         let id = RevId::of(rev, &file);
         let head = Head {
             id,
-            signer: signer.public(),
+            signer: me.public(),
             doc,
         };
         Ok((id.file_name(), file, head))
@@ -330,13 +372,19 @@ impl TeamList {
             .iter()
             .flat_map(|head| head.doc.merged.iter().copied())
             .collect();
+        // To be read once more, for the passwords.
+        let mut again: BTreeSet<RevId> = match self.stripped {
+            true => found.keys().copied().collect(),
+            false => BTreeSet::new(),
+        };
         let (mut reads, mut problem) = (0, None);
         for id in names.into_iter().rev() {
             let newest = found.keys().next_back().map_or(0, |id| id.rev);
             if id.rev < next.min_rev || id.rev.saturating_add(WINDOW) < newest {
                 break;
             }
-            if found.contains_key(&id) || contained.contains(&id) || next.refused.contains(&id) {
+            let known = found.contains_key(&id) && !again.contains(&id);
+            if known || contained.contains(&id) || next.refused.contains(&id) {
                 continue;
             }
             reads += 1;
@@ -360,6 +408,7 @@ impl TeamList {
                 Ok(head) => {
                     contained.extend(head.doc.merged.iter().copied());
                     found.insert(id, head);
+                    again.remove(&id);
                 }
                 Err(TeamError::Newer) => report.newer = true,
                 Err(err) => {
@@ -384,6 +433,7 @@ impl TeamList {
                 None => TeamError::NothingUsable,
             });
         }
+        next.stripped = next.heads.iter().any(|head| again.contains(&head.id));
         next.join(store).await;
         next.sweep_requests(now);
         report.changed = next.doc() != self.doc();
@@ -487,42 +537,42 @@ impl TeamList {
     /// revision that does it would not count any more.
     pub fn remove_admin(
         &self,
-        signer: &SigningSeed,
+        me: &Keys,
         key: PublicKey,
         now: i64,
     ) -> Result<(String, Vec<u8>, Self, ())> {
-        self.edit(signer, now, |doc| {
+        self.edit(me, now, |doc| {
             let name = self.roster.name_of(key).ok_or(TeamError::Gone)?;
             let (name, since) = (name.to_owned(), now);
             doc.members.entry(key).or_insert(Member { name, since });
-            doc.roster.remove(self.id, key, signer)
+            doc.roster.remove(self.id, key, &me.sign)
         })
     }
 
     /// Remove somebody, whatever they were.
     pub fn remove_person(
         &self,
-        signer: &SigningSeed,
+        me: &Keys,
         key: PublicKey,
         now: i64,
     ) -> Result<(String, Vec<u8>, Self, ())> {
-        self.edit(signer, now, |doc| {
+        self.edit(me, now, |doc| {
             doc.members.remove(&key);
-            doc.roster.remove(self.id, key, signer)
+            doc.roster.remove(self.id, key, &me.sign)
         })
     }
 
     /// Make a member an administrator.
     pub fn add_admin(
         &self,
-        signer: &SigningSeed,
+        me: &Keys,
         key: PublicKey,
         now: i64,
     ) -> Result<(String, Vec<u8>, Self, ())> {
-        self.edit(signer, now, |doc| {
+        self.edit(me, now, |doc| {
             let member = doc.members.get(&key).ok_or(TeamError::Gone)?;
             let name = member.name.clone();
-            doc.roster.add(self.id, key, &name, signer)
+            doc.roster.add(self.id, key, &name, &me.sign)
         })
     }
 }
@@ -564,13 +614,13 @@ mod tests {
 
     struct Team {
         store: MemoryStore,
-        admin: SigningSeed,
+        admin: Keys,
         list: TeamList,
     }
 
     impl Team {
         async fn new() -> Self {
-            let admin = SigningSeed::generate();
+            let admin = Keys::generate();
             let place = Location::Folder { path: "/x".into() };
             let (list, name, file) = TeamList::found("Net", "A", &admin, place, 1, |doc| {
                 doc.nodes.insert(Uuid::new_v4(), host("one"));
@@ -586,7 +636,7 @@ mod tests {
             TeamList::invited(Invite::to(&self.list).unwrap(), self.list.location.clone())
         }
 
-        async fn save(&mut self, signer: &SigningSeed, change: impl FnOnce(&mut TeamDoc)) -> RevId {
+        async fn save(&mut self, signer: &Keys, change: impl FnOnce(&mut TeamDoc)) -> RevId {
             let mut doc = self.list.doc().unwrap().clone();
             change(&mut doc);
             let (name, file, head) = self.list.seal(doc, signer, 2).unwrap();
@@ -600,7 +650,7 @@ mod tests {
 
     impl Team {
         /// Save a change the way the program does.
-        async fn edit(&self, list: &mut TeamList, signer: &SigningSeed, name: &str) -> RevId {
+        async fn edit(&self, list: &mut TeamList, signer: &Keys, name: &str) -> RevId {
             let change = |doc: &mut TeamDoc| {
                 doc.nodes.insert(Uuid::new_v4(), host(name));
                 Ok(())
@@ -696,7 +746,7 @@ mod tests {
         member.refresh(&team.store, 1).await.unwrap();
 
         // A member knows the key of the list, but is no administrator.
-        let thief = SigningSeed::generate();
+        let thief = Keys::generate();
         let good = team.list.clone();
         team.save(&thief, |doc| doc.nodes.clear()).await;
         let report = member.refresh(&team.store, 2).await.unwrap();
@@ -707,7 +757,7 @@ mod tests {
 
         // With a list of administrators of their own.
         team.list = good.clone();
-        let own = Roster::found(team.list.id, "A", &thief);
+        let own = Roster::found(team.list.id, "A", &thief.sign);
         team.save(&thief, |doc| doc.roster = own).await;
         assert_eq!(member.refresh(&team.store, 4).await.unwrap().refused, 1);
         team.list = good;
@@ -738,9 +788,11 @@ mod tests {
     #[tokio::test]
     async fn a_removed_administrator_is_out() {
         let mut team = Team::new().await;
-        let (id, admin, second) = (team.list.id, team.admin.clone(), SigningSeed::generate());
+        let (id, admin, second) = (team.list.id, team.admin.clone(), Keys::generate());
         team.save(&admin, |doc| {
-            doc.roster.add(id, second.public(), "B", &admin).unwrap();
+            doc.roster
+                .add(id, second.public(), "B", &admin.sign)
+                .unwrap();
         })
         .await;
         let with_second = team.list.clone();
@@ -755,7 +807,7 @@ mod tests {
         assert_eq!(names(&member), ["one", "two"]);
 
         team.save(&admin, |doc| {
-            doc.roster.remove(id, second.public(), &admin).unwrap();
+            doc.roster.remove(id, second.public(), &admin.sign).unwrap();
         })
         .await;
         member.refresh(&team.store, 3).await.unwrap();
@@ -789,11 +841,13 @@ mod tests {
     }
 
     /// A list with two administrators and a member who has read it.
-    async fn two_admins() -> (Team, SigningSeed, TeamList, TeamList) {
+    async fn two_admins() -> (Team, Keys, TeamList, TeamList) {
         let mut team = Team::new().await;
-        let (id, admin, second) = (team.list.id, team.admin.clone(), SigningSeed::generate());
+        let (id, admin, second) = (team.list.id, team.admin.clone(), Keys::generate());
         team.save(&admin, |doc| {
-            doc.roster.add(id, second.public(), "B", &admin).unwrap();
+            doc.roster
+                .add(id, second.public(), "B", &admin.sign)
+                .unwrap();
         })
         .await;
         let (mut other, mut member) = (team.member(), team.member());
@@ -807,7 +861,7 @@ mod tests {
         let (team, second, mut two, mut member) = two_admins().await;
         let (admin, mut one) = (team.admin.clone(), team.list.clone());
         assert!(matches!(
-            member.edit(&SigningSeed::generate(), 5, |_| Ok(())),
+            member.edit(&Keys::generate(), 5, |_| Ok(())),
             Err(TeamError::NotAdmin)
         ));
         team.edit(&mut one, &admin, "from A").await;
@@ -897,7 +951,7 @@ mod tests {
     async fn members_ask_and_administrators_answer() {
         let (team, _, _, mut member) = two_admins().await;
         let (admin, mut list) = (team.admin.clone(), team.list.clone());
-        let me = SigningSeed::generate();
+        let me = Keys::generate();
         let send = |member: &TeamList, wish: Wish, now: i64| {
             let (name, file, next) = member.ask(&me, wish, now).unwrap();
             team.store.put(Place::From("mehmet".into()), &name, file);
@@ -920,6 +974,7 @@ mod tests {
         let day = 24 * 60 * 60;
         member = send(&member, propose(), 100 * day);
         let join = Wish::Join {
+            card: Some(me.card().unwrap()),
             name: " Mehmet\n".into(),
         };
         member = send(&member, join, 100 * day + 1);
@@ -931,6 +986,24 @@ mod tests {
         team.store
             .put(from(), &RevId::of(time, b"x").request_name(), b"y".to_vec());
         team.store.put(from(), "notes.txt", b"hello".to_vec());
+        // Somebody with the key for passwords of another person. The program
+        // does not even send that.
+        let wrong = Wish::Join {
+            name: "Veli".into(),
+            card: Some(me.card().unwrap()),
+        };
+        let (veli, at) = (Keys::generate(), 100 * day + 2);
+        assert!(member.ask(&veli, wrong.clone(), at).is_err());
+        let request = crate::Request {
+            needs: FORMAT,
+            at,
+            wish: wrong,
+        };
+        let json = serde_json::to_vec(&request).unwrap();
+        let (rev, key) = (at as u64, &member.key);
+        let file = seal(Kind::Request, member.id, rev, key, &veli.sign, &json).unwrap();
+        let name = RevId::of(rev, &file).request_name();
+        team.store.put(from(), &name, file);
 
         list.read_requests(&team.store, 100 * day + 5)
             .await
@@ -938,7 +1011,7 @@ mod tests {
         assert_eq!(list.requests.inbox.len(), 2);
         let (ask, received) = list.open_requests()[0];
         assert_eq!(list.open_requests().len(), 1);
-        assert!(matches!(&received.request.wish, Wish::Join { name } if name == "Mehmet"));
+        assert!(matches!(&received.request.wish, Wish::Join { name, .. } if name == "Mehmet"));
         assert_eq!(received.from, me.public());
         let received = received.clone();
         let answer = |list: &TeamList, ask, received: &Received, ok, now| {
@@ -984,7 +1057,7 @@ mod tests {
     async fn members_become_administrators_and_back() {
         let (team, second, mut two, mut member) = two_admins().await;
         let (admin, list) = (team.admin.clone(), team.list.clone());
-        let me = SigningSeed::generate();
+        let me = Keys::generate();
         assert!(list.add_admin(&admin, me.public(), 5).is_err());
         let made = list.edit(&admin, 5, |doc| {
             let name = "Mehmet".into();
@@ -1041,10 +1114,10 @@ mod tests {
     #[tokio::test]
     async fn only_revisions_of_the_list_are_shown_as_its_past() {
         let (team, _, _, member) = two_admins().await;
-        let thief = SigningSeed::generate();
+        let thief = Keys::generate();
         let mut forged = member.clone();
         let key = member.key.clone();
-        forged.roster = Roster::found(member.id, "A", &thief);
+        forged.roster = Roster::found(member.id, "A", &thief.sign);
         forged.heads[0].doc.roster = forged.roster.clone();
         let doc = forged.heads[0].doc.clone();
         let (name, file, head) = forged.seal(doc, &thief, 5).unwrap();
@@ -1057,5 +1130,151 @@ mod tests {
         assert_eq!(past.len(), 2);
         assert!(past.iter().all(|past| past.id != head.id));
         assert_eq!(member.key, key);
+    }
+
+    /// A list with a shared login that Mehmet may use, and his copy of it.
+    async fn with_password() -> (Team, TeamList, Keys, TeamList, Uuid) {
+        let team = Team::new().await;
+        let (admin, me) = (team.admin.clone(), Keys::generate());
+        let (group, login) = (Uuid::new_v4(), Uuid::new_v4());
+        let made = team.list.edit(&admin, DAY, |doc| {
+            let join = Wish::Join {
+                name: "Mehmet".into(),
+                card: Some(me.card().unwrap()),
+            };
+            let request = crate::Request {
+                needs: FORMAT,
+                at: 1,
+                wish: join,
+            };
+            let from = me.public();
+            let id = RevId::of(1, b"join");
+            doc.answer(id, &Received { from, request }, true, "A", 1)?;
+            doc.put_group(group, "iDRAC")?;
+            let form = crate::SharedForm {
+                group,
+                name: "root".into(),
+                username: "root".into(),
+                password: Some(rustremote_crypto::SecretString::new("calvin")),
+            };
+            doc.put_shared(team.list.id, &admin, login, form, "A", 1)?;
+            doc.set_groups(from, &[group].into())
+        });
+        let list = stored(&team, made, Place::List).await;
+        let mut member = team.member();
+        member.refresh(&team.store, DAY).await.unwrap();
+        (team, list, me, member, login)
+    }
+
+    fn password(list: &TeamList, who: &Keys, login: Uuid) -> Option<String> {
+        let found = list.doc().unwrap().open_shared(list.id, who, login);
+        found.ok().map(|password| password.expose().to_owned())
+    }
+
+    #[tokio::test]
+    async fn shared_passwords_reach_the_group_until_somebody_leaves() {
+        let (team, list, me, mut member, login) = with_password().await;
+        assert_eq!(password(&member, &me, login).as_deref(), Some("calvin"));
+        assert_eq!(password(&member, &Keys::generate(), login), None);
+        // An invitation alone opens the list, but no password.
+        assert_eq!(member.doc().unwrap().shared.len(), 1);
+
+        let made = list.remove_person(&team.admin, me.public(), 2 * DAY);
+        let list = stored(&team, made, Place::List).await;
+        assert_eq!(
+            password(&list, &team.admin, login).as_deref(),
+            Some("calvin")
+        );
+        assert_eq!(list.doc().unwrap().known_by(me.public()), [login]);
+        member.refresh(&team.store, 2 * DAY).await.unwrap();
+        assert_eq!(password(&member, &me, login), None);
+    }
+
+    #[tokio::test]
+    async fn passwords_go_when_the_store_was_not_seen_for_long() {
+        let (team, list, me, mut member, login) = with_password().await;
+        let (who, admin) = (me.public(), team.admin.public());
+        assert!(!member.shut_out(who, 8 * DAY - 1));
+        assert!(member.shut_out(who, 8 * DAY));
+        // A clock that is put back does not help either.
+        assert!(member.shut_out(who, -1));
+        assert!(!member.shut_out(who, 0));
+        assert!(!list.shut_out(admin, 100 * DAY));
+
+        assert!(member.strip());
+        assert!(!member.strip());
+        // With the clock put back they are still gone, and that is the reason.
+        assert!(member.shut_out(who, DAY));
+        assert_eq!(password(&member, &me, login), None);
+        assert_eq!(names(&member), ["one"]);
+        assert!(!format!("{:?}", member.heads).contains("Blob(80"));
+        // The file of the newest revision is away: it stays like that.
+        let name = member.heads[0].id.file_name();
+        let file = team.store.read(&Place::List, &name).await.unwrap();
+        team.store.delete(&name);
+        member.refresh(&team.store, 9 * DAY).await.unwrap();
+        assert_eq!(password(&member, &me, login), None);
+        team.store.put(Place::List, &name, file);
+        member.refresh(&team.store, 9 * DAY).await.unwrap();
+        assert_eq!(password(&member, &me, login).as_deref(), Some("calvin"));
+        assert!(!member.stripped && !member.shut_out(who, 9 * DAY));
+
+        // Nobody saves a list without the passwords.
+        let mut empty = list.clone();
+        assert!(empty.strip());
+        assert!(empty.edit(&team.admin, 9 * DAY, |_| Ok(())).is_err());
+        let made = list.edit(&team.admin, 9 * DAY, |doc| {
+            doc.policy.offline_days = 0;
+            Ok(())
+        });
+        assert!(!made.unwrap().2.shut_out(who, 100 * DAY));
+    }
+
+    #[tokio::test]
+    async fn both_sides_of_a_double_save_come_back() {
+        let (team, list, me, mut member, login) = with_password().await;
+        for name in ["x", "y"] {
+            team.edit(&mut list.clone(), &team.admin, name).await;
+        }
+        member.refresh(&team.store, DAY).await.unwrap();
+        assert_eq!(member.heads.len(), 2);
+        assert!(member.strip());
+        assert_eq!(names(&member), ["one", "x", "y"]);
+        assert_eq!(password(&member, &me, login), None);
+        member.refresh(&team.store, DAY).await.unwrap();
+        assert_eq!(password(&member, &me, login).as_deref(), Some("calvin"));
+        assert_eq!(names(&member), ["one", "x", "y"]);
+    }
+
+    #[tokio::test]
+    async fn reports_name_who_opened_what() {
+        let (team, list, me, member, _) = with_password().await;
+        let used = |name: &str, at: i64| crate::Use {
+            node: Uuid::nil(),
+            name: name.into(),
+            at,
+        };
+        let from = || Place::From("mehmet".into());
+        let send = |who: &Keys, uses: Vec<crate::Use>, now: i64| {
+            let (name, file) = member.report(who, uses, now).unwrap();
+            team.store.put(from(), &name, file);
+        };
+        send(&me, vec![used("old", 5), used("a", 10), used("b", 30)], 31);
+        send(&team.admin, vec![used("c", 20)], 32);
+        // Not a member, or not a report at all.
+        send(&Keys::generate(), vec![used("x", 20)], 33);
+        let bad = RevId::of(34, b"bad").usage_name();
+        team.store.put(from(), &bad, b"bad".to_vec());
+        let (found, more) = list.read_reports(&team.store, 10, 10).await.unwrap();
+        let shown: Vec<_> = found.iter().map(|(who, u)| (*who, &*u.name)).collect();
+        let (me, admin) = (me.public(), team.admin.public());
+        assert_eq!(shown, [(me, "b"), (admin, "c"), (me, "a")]);
+        assert!(!more);
+        let (found, more) = list.read_reports(&team.store, 10, 3).await.unwrap();
+        assert_eq!((found.len(), more), (1, true));
+        // Reports are no requests.
+        let mut list = list;
+        list.read_requests(&team.store, 40).await.unwrap();
+        assert!(list.requests.inbox.is_empty());
     }
 }

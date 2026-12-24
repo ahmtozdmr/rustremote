@@ -40,6 +40,8 @@ const MAX_CONTENT: u64 = 128 * 1024 * 1024;
 pub const LIST_EXT: &str = "rrteam";
 /// Ending of requests to the administrators.
 pub const REQUEST_EXT: &str = "rrask";
+/// Ending of reports about opened hosts.
+pub const USAGE_EXT: &str = "rruse";
 
 /// What a file is for. Part of the signature: one cannot pass as another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,9 @@ pub enum Kind {
     List = 1,
     /// A request, signed by whoever makes it. Its number is the time.
     Request = 2,
+    /// Hosts that were opened, signed by who opened them. Its number is the
+    /// time.
+    Usage = 3,
 }
 
 /// Name of a revision: its number and the start of the hash of its file.
@@ -77,6 +82,16 @@ impl RevId {
     /// File name of a request.
     pub fn request_name(&self) -> String {
         self.with_ext(REQUEST_EXT)
+    }
+
+    /// File name of a report about opened hosts.
+    pub fn usage_name(&self) -> String {
+        self.with_ext(USAGE_EXT)
+    }
+
+    /// The report a file name stands for.
+    pub fn parse_usage(name: &str) -> Option<Self> {
+        Self::parse_as(name, USAGE_EXT)
     }
 
     /// The revision a file name stands for; `None` for any other file.

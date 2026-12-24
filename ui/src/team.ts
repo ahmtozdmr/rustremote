@@ -35,6 +35,14 @@ export interface TeamList {
   requests: number;
   /** Folders and hosts with a second version. */
   conflicts: number;
+  /** Logins several people use without seeing the password. */
+  shared: SharedLogin[];
+  /** Known to the administrators, but without the key for shared passwords. */
+  noKey: boolean;
+  /** Somebody has a key for shared passwords they should not have, or lacks one, until the next save. */
+  unfit: boolean;
+  /** Connections to the hosts of the list are reported to the administrators. */
+  usageLog: boolean;
   admins: { name: string; code: string }[];
   /** Why the last look at the store failed. */
   problem: { code: string; message: string } | null;
@@ -50,7 +58,17 @@ export interface TeamState {
 }
 
 /** How a team host is logged in to. */
-export type TeamLogin = { kind: "own"; username?: string | null } | { kind: "domain"; domain: string };
+export type TeamLogin = { kind: "own"; username?: string | null } | { kind: "domain"; domain: string } | { kind: "shared"; login: string };
+
+export interface SharedLogin {
+  id: string;
+  name: string;
+  username: string;
+  /** Name of its group. */
+  group: string;
+  /** This person can use it. */
+  open: boolean;
+}
 
 export interface TeamHost {
   list: string;
@@ -62,6 +80,8 @@ export interface TeamHost {
   domainReady: boolean;
   /** The address the stored login was used for, if it is another one now. */
   oldAddress: string | null;
+  /** `problem`: code of the error that keeps it from being used now; `days` goes with it. */
+  shared: { name: string; username: string; problem: string | null; days: number } | null;
 }
 
 /** A folder or host as it is in the list. */
@@ -103,6 +123,8 @@ export interface TeamRequest {
   join: boolean;
   note: string;
   changes: TeamChange[];
+  /** Shared logins that would be sent to another place than now. */
+  sends: { host: string; address: string; login: string }[];
 }
 
 export interface TeamPerson {
@@ -111,6 +133,39 @@ export interface TeamPerson {
   code: string;
   admin: boolean;
   me: boolean;
+  /** Ids of the groups of shared logins they are in. */
+  groups: string[];
+  /** Their program has given a key for shared passwords. */
+  hasKey: boolean;
+  /** Names of the shared logins whose password they could know. */
+  knows: string[];
+}
+
+/** Shared logins used by the same people. Administrators can use every group. */
+export interface TeamGroup {
+  id: string;
+  name: string;
+  people: number;
+  logins: {
+    id: string;
+    group: string;
+    name: string;
+    username: string;
+    changedAt: number;
+    changedBy: string;
+    hosts: number;
+    /** People who may not use it any more but could have known the password. */
+    knownTo: string[];
+    /** Administrator who set another password at the same time. */
+    rival: string | null;
+  }[];
+}
+
+export interface TeamUsage {
+  /** The latest first. */
+  uses: { who: string; host: string; at: number }[];
+  /** Older ones were left out. */
+  more: boolean;
 }
 
 export interface TeamDetails {
@@ -120,6 +175,9 @@ export interface TeamDetails {
   trash: { id: string; name: string; isFolder: boolean; at: number; by: string }[];
   /** This person's own requests; `accepted` null = not answered yet. */
   sent: { id: string; at: number; join: boolean; note: string; names: string[]; accepted: boolean | null }[];
+  groups: TeamGroup[];
+  /** After so many days without a look at the list its shared passwords cannot be used; 0 = always. */
+  offlineDays: number;
 }
 
 export interface TeamPast {

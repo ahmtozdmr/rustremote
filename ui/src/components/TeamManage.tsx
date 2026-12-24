@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, confirmDelete, errorText } from "../api";
 import { getLang, t } from "../i18n";
-import type { TeamDetails, TeamList, TeamPast, TeamRequest, TeamState } from "../team";
+import type { TeamDetails, TeamGroup, TeamList, TeamPast, TeamPerson, TeamRequest, TeamState } from "../team";
 import CopyButton from "./CopyButton";
 import { input } from "./settingsForm";
 import { ChangeView } from "./TeamChange";
+import { SharedLogins, Usage } from "./TeamShared";
 
-const button = "rounded-md border border-slate-700 px-2.5 py-1 text-xs hover:bg-slate-800 disabled:opacity-50";
-const primary = "rounded-md bg-sky-700 px-2.5 py-1 text-xs text-white hover:bg-sky-600 disabled:opacity-50";
+export const button = "rounded-md border border-slate-700 px-2.5 py-1 text-xs hover:bg-slate-800 disabled:opacity-50";
+export const primary = "rounded-md bg-sky-700 px-2.5 py-1 text-xs text-white hover:bg-sky-600 disabled:opacity-50";
 const at = (unixSeconds: number) => new Date(unixSeconds * 1000).toLocaleString(getLang());
 
-type Tab = "todo" | "people" | "trash" | "history" | "rules" | "sent";
-type Act = (work: () => Promise<TeamState>) => Promise<boolean>;
+type Tab = "todo" | "people" | "shared" | "usage" | "trash" | "history" | "rules" | "sent";
+export type Act = (work: () => Promise<TeamState>) => Promise<boolean>;
 
 interface Props {
   list: TeamList;
@@ -57,6 +58,8 @@ export default function TeamManage({ list, revision, onState }: Props) {
     ? [
         ["todo", waiting ? `${t("team.tab_todo")} (${waiting})` : t("team.tab_todo")],
         ["people", t("team.tab_people")],
+        ["shared", t("shared.tab")],
+        ...(list.usageLog ? [["usage", t("shared.tab_usage")] as [Tab, string]] : []),
         ["trash", t("team.tab_trash")],
         ["history", t("team.tab_history")],
         ["rules", t("team.tab_rules")],
@@ -80,12 +83,16 @@ export default function TeamManage({ list, revision, onState }: Props) {
           <Todo list={list} details={details} act={act} />
         ) : tab === "people" ? (
           <People list={list} details={details} act={act} />
+        ) : tab === "shared" ? (
+          <SharedLogins list={list} details={details} act={act} />
+        ) : tab === "usage" ? (
+          <Usage list={list} />
         ) : tab === "trash" ? (
           <Trash list={list} details={details} act={act} />
         ) : tab === "history" ? (
           <History list={list} act={act} />
         ) : tab === "rules" ? (
-          <Rules list={list} act={act} />
+          <Rules list={list} details={details} act={act} />
         ) : (
           <Sent details={details} />
         )}
@@ -105,7 +112,7 @@ function Todo({ list, details, act }: { list: TeamList; details: TeamDetails; ac
       {conflicts.map(({ keptBy, otherBy, change }) => (
         <section key={change.id} data-conflict={change.id} className="space-y-2 rounded-md border border-amber-800 p-3">
           <p className="text-xs text-amber-200">{t(change.new ? "team.conflict" : "team.conflict_deleted", { kept: keptBy, other: otherBy })}</p>
-          <ChangeView change={change} before={keptBy} after={otherBy} />
+          <ChangeView change={change} logins={list.shared} before={keptBy} after={otherBy} />
           <div className="flex flex-wrap gap-2">
             <button type="button" className={button} onClick={() => void act(() => api.teamSettle(list.id, change.id, false))}>
               {t("team.keep_of", { name: keptBy })}
@@ -117,15 +124,16 @@ function Todo({ list, details, act }: { list: TeamList; details: TeamDetails; ac
         </section>
       ))}
       {requests.map((request) => (
-        <RequestView key={request.id} list={list} request={request} act={act} />
+        <RequestView key={request.id} list={list} request={request} groups={details.groups} act={act} />
       ))}
     </>
   );
 }
 
-function RequestView({ list, request, act }: { list: TeamList; request: TeamRequest; act: Act }) {
+function RequestView({ list, request, groups, act }: { list: TeamList; request: TeamRequest; groups: TeamGroup[]; act: Act }) {
   const [same, setSame] = useState(false);
-  const answer = (accept: boolean) => void act(() => api.teamAnswer(list.id, request.id, accept));
+  const [chosen, setChosen] = useState<string[]>([]);
+  const answer = (accept: boolean) => void act(() => api.teamAnswer(list.id, request.id, accept, chosen));
   return (
     <section data-request={request.id} className="space-y-2 rounded-md border border-slate-800 p-3">
       <p className="text-sm">
@@ -139,11 +147,29 @@ function RequestView({ list, request, act }: { list: TeamList; request: TeamRequ
             <input type="checkbox" className="mt-0.5" checked={same} onChange={(e) => setSame(e.target.checked)} />
             {t("team.compared", { name: request.name })}
           </label>
+          {groups.length > 0 && (
+            <fieldset className="text-xs">
+              <legend className="mb-1 text-slate-400">{t("shared.join_groups")}</legend>
+              <span className="flex flex-wrap gap-x-4 gap-y-1">
+                {groups.map((group) => (
+                  <label key={group.id} className="flex items-center gap-1.5">
+                    <input type="checkbox" data-join-group={group.name} checked={chosen.includes(group.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, group.id] : chosen.filter((id) => id !== group.id))} />
+                    {group.name}
+                  </label>
+                ))}
+              </span>
+            </fieldset>
+          )}
         </>
       )}
       {request.note && <p className="select-text whitespace-pre-wrap text-xs text-slate-300">“{request.note}”</p>}
       {request.changes.map((change) => (
-        <ChangeView key={change.id} change={change} />
+        <ChangeView key={change.id} change={change} logins={list.shared} />
+      ))}
+      {request.sends.map((send) => (
+        <p key={`${send.host} ${send.address}`} data-sends={send.host} className="text-xs text-amber-400">
+          {t("shared.sends", send)}
+        </p>
       ))}
       <div className="flex gap-2">
         <button type="button" className={primary} disabled={request.join && !same} onClick={() => answer(true)}>
@@ -159,8 +185,9 @@ function RequestView({ list, request, act }: { list: TeamList; request: TeamRequ
 
 function People({ list, details, act }: { list: TeamList; details: TeamDetails; act: Act }) {
   const admins = details.people.filter((person) => person.admin).length;
-  const remove = async (key: string, name: string) => {
-    if (await confirmDelete(t("team.person_remove_confirm", { name }))) await act(() => api.teamMemberRemove(list.id, key));
+  const remove = async ({ key, name, knows }: TeamPerson) => {
+    const left = knows.length > 0 ? `\n\n${t("shared.leaver_knows", { logins: knows.join(", ") })}` : "";
+    if (await confirmDelete(t("team.person_remove_confirm", { name }) + left)) await act(() => api.teamMemberRemove(list.id, key));
   };
   return (
     <>
@@ -179,7 +206,7 @@ function People({ list, details, act }: { list: TeamList; details: TeamDetails; 
                 <button type="button" className={button} onClick={() => void act(() => api.teamSetAdmin(list.id, person.key, !person.admin))}>
                   {t(person.admin ? "team.make_member" : "team.make_admin")}
                 </button>
-                <button type="button" className={`${button} text-red-400`} onClick={() => void remove(person.key, person.name)}>
+                <button type="button" className={`${button} text-red-400`} onClick={() => void remove(person)}>
                   {t("common.remove")}
                 </button>
               </>
@@ -266,10 +293,12 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Rules({ list, act }: { list: TeamList; act: Act }) {
+function Rules({ list, details, act }: { list: TeamList; details: TeamDetails; act: Act }) {
   const [name, setName] = useState(list.name);
   const [proposals, setProposals] = useState(list.proposals);
-  const changed = name.trim() !== list.name || proposals !== list.proposals;
+  const [days, setDays] = useState(String(details.offlineDays));
+  const [usageLog, setUsageLog] = useState(list.usageLog);
+  const changed = name.trim() !== list.name || proposals !== list.proposals || Number(days) !== details.offlineDays || usageLog !== list.usageLog;
   return (
     <>
       <Line label={t("team.name")}>
@@ -279,7 +308,17 @@ function Rules({ list, act }: { list: TeamList; act: Act }) {
         <input type="checkbox" checked={proposals} onChange={(e) => setProposals(e.target.checked)} />
         {t("team.allow_proposals")}
       </label>
-      <button type="button" className={primary} disabled={!changed || !name.trim()} onClick={() => void act(() => api.teamSettings(list.id, name, proposals))}>
+      <Line label={t("shared.offline_days")}>
+        <input className={`${input} block`} style={{ width: "6rem" }} inputMode="numeric" autoComplete="off" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, "").slice(0, 3))} />
+      </Line>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={usageLog} onChange={(e) => setUsageLog(e.target.checked)} />
+        <span>
+          {t("shared.usage_log")}
+          <span className="block text-xs text-slate-500">{t("shared.usage_log_hint")}</span>
+        </span>
+      </label>
+      <button type="button" className={primary} disabled={!changed || !name.trim()} onClick={() => void act(() => api.teamSettings(list.id, name, proposals, Number(days), usageLog))}>
         {t("team.save")}
       </button>
       {list.location.kind === "sftp" ? <ServerScript path={list.location.path} account={list.account ?? ""} /> : <p className="border-t border-slate-800 pt-3 text-xs text-slate-400">{t("team.folder_rights")}</p>}

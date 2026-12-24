@@ -46,6 +46,15 @@ pub enum TeamError {
     /// The folder or host is not in the list.
     #[error("this is not in the list any more")]
     Gone,
+    /// The person may not use the shared login.
+    #[error("no access to this shared login")]
+    NoAccess,
+    /// Something else in the list still needs it.
+    #[error("this is still in use")]
+    InUse,
+    /// A user of a domain is personal.
+    #[error("a domain account cannot be a shared login")]
+    DomainUser,
     /// The last administrator cannot be removed.
     #[error("a list needs at least one administrator")]
     LastAdmin,

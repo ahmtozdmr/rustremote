@@ -57,6 +57,9 @@ pub struct TreeNodeDto {
     pub own_tags: Vec<String>,
     /// Description of a connection.
     pub description: Option<String>,
+    /// Host of a team that is logged in to with a shared login.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared_login: bool,
 }
 
 /// Whole tree snapshot.
@@ -94,6 +97,7 @@ impl TreeDto {
                     ),
                 };
                 TreeNodeDto {
+                    shared_login: false,
                     id: node.id.to_string(),
                     parent: node.parent.map(|p| p.to_string()),
                     name: node.name.clone(),
@@ -205,6 +209,11 @@ pub enum TerminalEventDto {
         algorithm: String,
         /// Also holds against a future quantum computer.
         post_quantum: bool,
+    },
+    /// The terminal asks for a password that is stored, or no longer does.
+    PasswordPrompt {
+        /// [`terminal_send_password`](crate::commands::terminal::terminal_send_password) works now.
+        waiting: bool,
     },
     /// Session logging is on from the start (default for new tabs, or the
     /// tab's own choice after a reconnect).

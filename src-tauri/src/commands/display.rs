@@ -458,7 +458,11 @@ pub async fn display_open(
     state: State<'_, AppState>,
 ) -> AppResult<DisplayOpened> {
     let mut plan = with_vault(state.vault_slot(), move |vault| {
-        plan_for(crate::target::resolve_with(vault, target, login)?)
+        let mut endpoint = crate::target::resolve_with(vault, target, login)?;
+        if rdp_mode == Some(RdpMode::ExternalMstsc) {
+            endpoint = endpoint.not_hidden()?;
+        }
+        plan_for(endpoint)
     })
     .await?;
     if let Plan::Rdp(cfg) = &mut plan {
@@ -494,6 +498,7 @@ pub async fn display_open(
     state.sessions().lock().await.insert(
         session_id,
         SessionEntry {
+            prompt: None,
             terminal: None,
             log: None,
             output: None,
@@ -557,7 +562,7 @@ pub(crate) async fn rdp_config(
 #[tauri::command]
 pub async fn rdp_open_mstsc(target: TargetDto, state: State<'_, AppState>) -> AppResult<String> {
     let plan = with_vault(state.vault_slot(), move |vault| {
-        plan_for(crate::target::resolve(vault, target)?)
+        plan_for(crate::target::resolve(vault, target)?.not_hidden()?)
     })
     .await?;
     let Plan::Rdp(config) = plan else {

@@ -149,6 +149,9 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
   const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
   /** What the server asks while the login is running. */
   const [question, setQuestion] = useState<LoginQuestion | null>(null);
+  /** The terminal asks for the password that is stored. */
+  const [prompting, setPrompting] = useState(false);
+  const sessionRef = useRef<string | null>(null);
   /** Typed at the prompt and not stored; kept until the connection is up or has failed. */
   const oneTimeLogin = useRef<TypedLogin | null>(null);
   const lastAttempt = useRef(attempt);
@@ -355,7 +358,8 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
         if (!disposed) callbacks.current.onWeakCrypto?.(event.algorithms);
       } else if (event.type === "keyExchange") {
         if (!disposed) callbacks.current.onKeyExchange?.({ algorithm: event.algorithm, postQuantum: event.postQuantum });
-      } else if (event.type === "logStarted") {
+      } else if (event.type === "passwordPrompt") setPrompting(event.waiting);
+      else if (event.type === "logStarted") {
         if (!disposed) callbacks.current.onLog?.(event.path);
       } else if (event.type === "logError") {
         if (!disposed) callbacks.current.onLog?.(null);
@@ -364,6 +368,7 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
       else {
         ended = true;
         setSilent(false);
+        setPrompting(false);
         term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
         if (disposed) return;
         callbacks.current.onLog?.(null);
@@ -403,6 +408,7 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
         }
         begin();
         sessionId = id;
+        sessionRef.current = id;
         // The window or a panel may have changed the size during the login.
         if (term.cols !== cols || term.rows !== rows) void api.terminalResize(id, term.cols, term.rows).catch(() => undefined);
         setQuestion(null);
@@ -508,6 +514,8 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
         callbacks.current.onHandle?.(null);
       }
       setQuestion(null);
+      setPrompting(false);
+      sessionRef.current = null;
       // A closed tab cancels its login; an answered question is gone already.
       if (asked && !sessionId) void api.terminalAnswer(asked, null).catch(() => undefined);
     };
@@ -575,6 +583,17 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
     }
   }
 
+  async function sendPassword() {
+    if (!sessionRef.current) return;
+    setPrompting(false);
+    termRef.current?.focus();
+    try {
+      await api.terminalSendPassword(sessionRef.current);
+    } catch (err) {
+      onWarning?.(errorText(err));
+    }
+  }
+
   const changed = hostKey?.code === "host_key_changed";
   return (
     <div className="relative h-full w-full">
@@ -592,6 +611,17 @@ export default function TerminalView({ target, attempt, serial, handover, visibl
             search.term.focus();
           }}
         />
+      )}
+      {prompting && (
+        <button
+          type="button"
+          data-send-password
+          title={t("terminal.send_password_hint")}
+          className="absolute bottom-3 right-6 z-10 rounded-md border border-sky-700 bg-slate-900 px-2.5 py-1 text-xs text-sky-200 shadow hover:bg-slate-800"
+          onClick={() => void sendPassword()}
+        >
+          {t("terminal.send_password")}
+        </button>
       )}
       {link && (
         <div className="pointer-events-none absolute bottom-0 left-0 z-10 max-w-[80%] truncate rounded-tr-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-xs text-slate-300">

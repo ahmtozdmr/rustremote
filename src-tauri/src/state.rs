@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 use crate::commands::native_rdp::NativeTabs;
 use crate::commands::tab_window::TabWindows;
+use crate::commands::terminal::TerminalPrompt;
 use crate::commands::web::WebTabs;
 use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
@@ -71,6 +72,8 @@ impl TabTerminal {
 pub struct SessionEntry {
     /// Terminal backend (SSH and serial tabs).
     pub terminal: Option<TabTerminal>,
+    /// What `terminal` is connected to and what it asks for (SSH tabs).
+    pub prompt: Option<Arc<TerminalPrompt>>,
     /// Log file switch of `terminal`.
     pub log: Option<Arc<TerminalLog>>,
     /// Output of `terminal`, on its way to the window that shows it.

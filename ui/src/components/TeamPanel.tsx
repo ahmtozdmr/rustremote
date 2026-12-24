@@ -118,6 +118,16 @@ export default function TeamPanel({ node, list, revision, onState, right, onEdit
       )}
       {login?.kind === "domain" && node.protocol !== "serial" &&
         (host?.domainReady ? <p>{t("team.login_domain", { domain: login.domain })}</p> : <p className="text-amber-400">{t("team.login_domain_missing", { domain: login.domain })}</p>)}
+      {host?.shared && (
+        <div data-shared-login className="space-y-1">
+          <p>{t("shared.uses", { name: host.shared.name, user: host.shared.username || "–" })}</p>
+          {host.shared.problem ? (
+            <p className="whitespace-pre-line text-amber-400">{errorText({ code: host.shared.problem, message: host.shared.problem, name: host.shared.name, days: host.shared.days })}</p>
+          ) : (
+            <p className="text-slate-500">{t("shared.uses_hint")}</p>
+          )}
+        </div>
+      )}
       {login?.kind === "own" && node.protocol !== "serial" && (
         <form className="space-y-2" onSubmit={submit}>
           <p className="font-semibold">{t("team.login_own")}</p>
