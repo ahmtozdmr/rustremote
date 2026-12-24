@@ -57,7 +57,8 @@ const subscribe = (listener: () => void) => {
 };
 export const useMonitor = (): Monitor | null => useSyncExternalStore(subscribe, () => monitor);
 export const useAlerts = (): Alerts => useSyncExternalStore(subscribe, () => alerts);
-export const monitorRunning = (): boolean => !!monitor?.running;
+/** Outages are noted that nothing else keeps. */
+export const monitorRecord = (): boolean => !!monitor?.rows.some((row) => row.outages.some((outage) => outage.from !== row.since));
 export const monitorNow = (): Monitor | null => monitor;
 
 export function setAlerts(patch: Partial<Alerts>) {
@@ -150,9 +151,9 @@ export function setMonitorPace(secs: number) {
   if (monitor.running) void ask([...rows.values()].map((row) => row.target));
 }
 
-export function dropFromMonitor(id: string) {
-  rows.delete(id);
-  void api.monitorStop([id]).catch(() => undefined);
+export function dropFromMonitor(ids: string[]) {
+  for (const id of ids) rows.delete(id);
+  void api.monitorStop(ids).catch(() => undefined);
   if (rows.size === 0) return clearMonitor();
   draw();
 }

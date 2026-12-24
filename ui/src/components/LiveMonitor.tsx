@@ -1,6 +1,10 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type { TreeNode } from "../api";
 import { getLang, t, useLang } from "../i18n";
-import { allGone, average, downTime, durationText, eventLog, EVERY_SECS, lossText, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow, type RowState } from "../monitor";
+import { searchNodes } from "../search";
+import { useEscape } from "../escape";
+import { ESC } from "../escapeStack";
+import { allGone, average, downTime, durationText, eventLog, EVERY_SECS, looksLikeAddress, lossText, parseAddresses, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow, type MonitorTarget, type RowState } from "../monitor";
 import { clearMonitor, dropFromMonitor, setAlerts, setMonitorPace, startMonitor, stopMonitor, useAlerts, useMonitor } from "../monitorStore";
 import { danger, Frame, plain, primary, quiet } from "./BulkCommand";
 import { Check } from "./settingsForm";
@@ -12,7 +16,7 @@ const DOT: Record<RowState, string> = {
   waiting: "bg-slate-600",
 };
 /** Columns of the list; the chart is left out in a narrow window. */
-const GRID = "grid grid-cols-[0.75rem_minmax(8rem,1.4fr)_5.5rem_4.5rem_3.5rem_minmax(6rem,1fr)_minmax(8rem,1.2fr)_1.5rem] items-center gap-x-3 px-3";
+const GRID = "grid grid-cols-[0.75rem_minmax(8rem,1.4fr)_5.5rem_4.5rem_3.5rem_minmax(6rem,1fr)_minmax(8rem,1.2fr)_4.5rem] items-center gap-x-3 px-3";
 const LOG_SHOWN = 100;
 
 const clock = (at: number) => new Date(at).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -42,7 +46,7 @@ function history(row: MonitorRow, now: number): string {
 }
 
 /** `now` only changes for hosts that are down, so the others are not drawn every second. */
-const Row = memo(function Row({ row, now, running }: { row: MonitorRow; now: number; running: boolean }) {
+const Row = memo(function Row({ row, now }: { row: MonitorRow; now: number }) {
   const state = rowState(row);
   const { target, last } = row;
   const mean = average(row);
@@ -66,19 +70,114 @@ const Row = memo(function Row({ row, now, running }: { row: MonitorRow; now: num
       <span className={`tabular-nums ${row.lost > 0 ? "text-amber-400" : "text-slate-500"}`} title={t("monitor.loss_hint", { lost: row.lost, asked: row.asked })}>%{lossText(row)}</span>
       <Strip values={row.strip} />
       <span className={`truncate text-[11px] ${state === "down" ? "text-red-400" : "text-slate-400"}`} title={history(row, now)}>{history(row, now)}</span>
-      {running ? (
-        <button type="button" className="rounded px-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200" title={t("monitor.drop")} aria-label={t("monitor.drop_named", { name: target.name })} onClick={() => dropFromMonitor(target.id)}>
-          ×
-        </button>
-      ) : (
-        <span />
-      )}
+      <button type="button" data-monitor-drop className="justify-self-end rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-400 hover:border-slate-500 hover:bg-slate-800 hover:text-slate-200" title={t("monitor.drop_named", { name: target.name })} aria-label={t("monitor.drop_named", { name: target.name })} onClick={() => dropFromMonitor([target.id])}>
+        {t("monitor.drop")}
+      </button>
     </li>
   );
 });
 
+interface Choice {
+  key: string;
+  label: string;
+  detail: string;
+  targets: MonitorTarget[];
+  /** Already in the list. */
+  known: boolean;
+}
+const CHOICES = 8;
+
+/** Search field for saved hosts that also takes any address. */
+function AddHost({ nodes, targetsOf, watched, onAdd }: { nodes: TreeNode[]; targetsOf: Props["targetsOf"]; watched: ReadonlySet<string>; onAdd: Props["onAdd"] }) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const choices = useMemo((): Choice[] => {
+    const typed = text.trim();
+    const saved = targetsOf(searchNodes(nodes, typed).filter((node) => !node.isFolder)).slice(0, CHOICES).map((target): Choice => ({ key: target.id, label: target.name, detail: target.host, targets: [target], known: watched.has(target.id) }));
+    const targets = parseAddresses(typed);
+    if (targets.length === 0) return saved;
+    const label = t("monitor.add_address", { address: targets.length > 3 ? t("monitor.addresses", { n: targets.length }) : targets.map((target) => target.name).join(", ") });
+    const other: Choice = { key: "typed", label, detail: t("monitor.not_saved"), targets, known: targets.every((target) => watched.has(target.id)) };
+    // An address is meant as typed, unless a saved host has exactly this one.
+    const own = saved.some((choice) => choice.detail.toLowerCase() === typed.toLowerCase());
+    return looksLikeAddress(typed) && !own ? [other, ...saved] : [...saved, other];
+  }, [text, nodes, targetsOf, watched]);
+  const at = Math.min(index, Math.max(0, choices.length - 1));
+  const showing = open && text.trim() !== "";
+  useEscape(ESC.menu, () => setOpen(false), showing);
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView({ block: "nearest" });
+  }, [at, showing]);
+
+  function add(choice: Choice | undefined) {
+    if (!choice) return;
+    if (!choice.known) onAdd(choice.targets);
+    setText("");
+    setIndex(0);
+  }
+  return (
+    <div className="relative" onBlur={() => setOpen(false)}>
+      <input
+        autoFocus
+        data-monitor-add
+        role="combobox"
+        aria-expanded={showing}
+        aria-label={t("monitor.add")}
+        className="w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500"
+        placeholder={t("monitor.add")}
+        spellCheck={false}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setIndex(0);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") setIndex(Math.min(at + 1, choices.length - 1));
+          else if (e.key === "ArrowUp") setIndex(Math.max(at - 1, 0));
+          else if (e.key === "Enter") add(choices[at]);
+          else return;
+          e.preventDefault();
+        }}
+      />
+      {showing && (
+        <div ref={list} role="listbox" className="absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-y-auto rounded-md border border-slate-700 bg-slate-900 py-1 shadow-xl">
+          {choices.length === 0 && <p className="px-3 py-1.5 text-slate-500">{t("monitor.add_none")}</p>}
+          {choices.map((choice, i) => (
+            <button
+              key={choice.key}
+              type="button"
+              role="option"
+              aria-selected={i === at}
+              className={`flex w-full items-center gap-3 px-3 py-1.5 text-left ${i === at ? "bg-slate-800" : "hover:bg-slate-800/60"} ${choice.known ? "text-slate-500" : ""}`}
+              // Keeps the focus in the field, for the next host.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => add(choice)}
+            >
+              <span className="min-w-0 truncate">{choice.label}</span>
+              <span className="ml-auto max-w-[50%] shrink-0 truncate text-xs text-slate-500">{choice.known ? `\u2713 ${t("monitor.in_list")}` : choice.detail}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface Props {
+  /** Saved hosts and folders, for the search. */
+  nodes: TreeNode[];
+  /** Those of them that can be watched. */
+  targetsOf: (nodes: TreeNode[]) => MonitorTarget[];
+  onAdd: (targets: MonitorTarget[]) => void;
+  onClose: () => void;
+}
+
 /** Which hosts answer right now, who was gone and for how long. */
-export default function LiveMonitor({ onClose }: { onClose: () => void }) {
+export default function LiveMonitor({ nodes, targetsOf, onAdd, onClose }: Props) {
   useLang();
   const monitor = useMonitor();
   const alerts = useAlerts();
@@ -98,10 +197,21 @@ export default function LiveMonitor({ onClose }: { onClose: () => void }) {
   }, [copied]);
   const rows = useMemo(() => monitor?.rows ?? [], [monitor]);
   const log = useMemo(() => eventLog(rows), [rows]);
+  const ids = rows.map((r) => r.target.id).join("\n");
+  const watched = useMemo(() => new Set(ids.split("\n")), [ids]);
+  const list = useRef<HTMLUListElement>(null);
+  const count = useRef(0);
+  useEffect(() => {
+    // Show the hosts that were just added.
+    if (rows.length > count.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    count.current = rows.length;
+  }, [rows.length]);
+  const addHost = <AddHost nodes={nodes} targetsOf={targetsOf} watched={watched} onAdd={onAdd} />;
 
   if (!monitor)
     return (
       <Frame title={t("monitor.title")} onClose={onClose} footer={<button type="button" className={primary} onClick={onClose}>{t("common.close")}</button>}>
+        {addHost}
         <p className="flex-1 text-slate-400">{t("monitor.empty")}</p>
       </Frame>
     );
@@ -149,6 +259,7 @@ export default function LiveMonitor({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      {addHost}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300">
         <label className="flex items-center gap-2">
           {t("monitor.every")}
@@ -176,9 +287,9 @@ export default function LiveMonitor({ onClose }: { onClose: () => void }) {
           <span>{t("monitor.col_outage")}</span>
           <span />
         </div>
-        <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+        <ul ref={list} className="min-h-0 flex-1 overflow-y-auto py-1">
           {shown.map((row) => (
-            <Row key={row.target.id} row={row} now={row.down ? end : 0} running={running} />
+            <Row key={row.target.id} row={row} now={row.down ? end : 0} />
           ))}
           {shown.length === 0 && <li className="px-3 py-2 text-slate-500">{t("monitor.none_bad")}</li>}
         </ul>

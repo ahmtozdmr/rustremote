@@ -334,7 +334,6 @@ pub fn run() {
             commands::tree::node_set_rdp_mode,
             commands::tree::recent_list,
             commands::tree::recent_record,
-            commands::tree::node_ping,
             commands::tree::probe_nodes_batch,
             commands::tree::probe_endpoint,
             commands::port_test::port_test,
