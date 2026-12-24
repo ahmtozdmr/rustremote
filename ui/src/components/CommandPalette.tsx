@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
-import { paletteScore, shortNote } from "../search";
+import { paletteScore } from "../search";
 import type { HostState } from "../hostCheck";
 import { StatusDot } from "./TreeView";
 
@@ -10,7 +10,7 @@ export interface PaletteItem {
   id: string;
   label: string;
   hint?: string;
-  /** Hosts only: also searched. */
+  /** Hosts only: searched but never shown, it may hold something private. */
   description?: string | null;
   /** Hosts only: tree node whose online state is shown next to the address. */
   nodeId?: string;
@@ -87,10 +87,7 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
               className={`flex cursor-pointer items-center gap-3 px-4 py-1.5 ${i === index ? "bg-sky-900/60" : ""}`}
             >
               <span className="w-20 shrink-0 text-xs text-slate-500">{item.group}</span>
-              <span className="min-w-0">
-                <span className="block truncate">{item.label}</span>
-                {item.description && <span className="block truncate text-xs text-slate-500">{shortNote(item.description)}</span>}
-              </span>
+              <span className="min-w-0 truncate">{item.label}</span>
               {item.hint && (
                 <span className="ml-auto flex min-w-0 items-center gap-1.5 pl-3 text-xs text-slate-500">
                   {item.nodeId && <StatusDot inline state={hostStatus[item.nodeId]} />}
