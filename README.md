@@ -233,9 +233,11 @@ Prebuilt versions are on the [Releases](https://github.com/ahmtozdmr/rustremote/
 
 | Package | File |
 |---|---|
-| MSI | `RustRemote_<version>_x64_en-US.msi`, `RustRemote_<version>_x64_tr-TR.msi` |
-| NSIS | `RustRemote_<version>_x64-setup.exe` |
+| Installer (English and Turkish) | `RustRemote_<version>_x64-setup.exe` |
+| MSI, for all users of a computer | `RustRemote_<version>_x64_en-US.msi` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
+
+To update, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
 
 ### If Windows shows a warning
 

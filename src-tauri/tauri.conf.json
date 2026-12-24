@@ -48,11 +48,12 @@
       },
       "nsis": {
         "languages": ["English", "Turkish"],
-        "displayLanguageSelector": true
+        "displayLanguageSelector": true,
+        "template": "nsis/installer.nsi"
       },
       "wix": {
         "upgradeCode": "dbadc4fa-87c7-58be-9df3-2ae0c3ee74a0",
-        "language": ["en-US", "tr-TR"]
+        "language": "en-US"
       }
     }
   }

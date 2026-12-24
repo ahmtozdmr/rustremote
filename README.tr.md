@@ -233,9 +233,11 @@ Derlenmiş sürümler [Releases](https://github.com/ahmtozdmr/rustremote/release
 
 | Paket | Dosya |
 |---|---|
-| MSI | `RustRemote_<sürüm>_x64_en-US.msi`, `RustRemote_<sürüm>_x64_tr-TR.msi` |
-| NSIS | `RustRemote_<sürüm>_x64-setup.exe` |
+| Kurulum (Türkçe ve İngilizce) | `RustRemote_<sürüm>_x64-setup.exe` |
+| MSI, bilgisayarın tüm kullanıcıları için | `RustRemote_<sürüm>_x64_en-US.msi` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
+
+Güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
 
 ### Windows uyarı gösterirse
 
