@@ -8,6 +8,7 @@ pub mod bulk;
 pub mod colors;
 pub mod command;
 pub mod command_file;
+pub mod device_config;
 pub mod device_passwords;
 pub mod domain_credentials;
 pub mod error;

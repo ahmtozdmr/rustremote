@@ -4,11 +4,14 @@
 //! (format version + Argon2id parameters), then an AES-256-GCM blob of the
 //! JSON [`BackupPayload`]. The header is authenticated as AAD.
 
-use rustremote_core::{CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, SmartFolder};
+use rustremote_core::{
+    CommandLibrary, ConnectionTree, DeviceLogin, DomainCredential, NodeId, SmartFolder,
+};
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::device_configs::ConfigMeta;
 use crate::error::{Result, StorageError};
 
 /// File signature; existing backups start with it, so it never changes.
@@ -63,6 +66,34 @@ impl std::fmt::Debug for BackupDeviceLogin {
     }
 }
 
+/// One configuration of a switch or firewall inside a backup.
+#[derive(Serialize, Deserialize)]
+pub struct BackupDeviceConfig {
+    /// Host in `tree` it belongs to.
+    pub node: NodeId,
+    /// When it was read, in Unix seconds.
+    pub taken_at: i64,
+    /// What is known about it.
+    pub meta: ConfigMeta,
+    /// The compressed text in base64 (zeroized on drop).
+    pub data: String,
+}
+
+impl Drop for BackupDeviceConfig {
+    fn drop(&mut self) {
+        self.data.zeroize();
+    }
+}
+
+impl std::fmt::Debug for BackupDeviceConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackupDeviceConfig")
+            .field("node", &self.node)
+            .field("data", &"***")
+            .finish()
+    }
+}
+
 /// Everything a backup restores: tree (folders, connections, inherited
 /// settings, icons, defaults) and the credentials it references.
 #[derive(Debug, Serialize, Deserialize)]
@@ -83,6 +114,9 @@ pub struct BackupPayload {
     /// Smart folders. Missing in old files.
     #[serde(default)]
     pub smart_folders: Vec<SmartFolder>,
+    /// The newest configuration of every device. Missing in old files.
+    #[serde(default)]
+    pub device_configs: Vec<BackupDeviceConfig>,
 }
 
 /// How much a backup holds, to compare a written file with what went into it.
@@ -100,6 +134,8 @@ pub struct BackupCounts {
     pub commands: usize,
     /// Smart folders.
     pub smart_folders: usize,
+    /// Configurations of switches and firewalls.
+    pub device_configs: usize,
 }
 
 impl BackupPayload {
@@ -113,6 +149,7 @@ impl BackupPayload {
             device_logins: self.device_logins.len(),
             commands: self.commands.commands.len(),
             smart_folders: self.smart_folders.len(),
+            device_configs: self.device_configs.len(),
         }
     }
 
@@ -219,6 +256,7 @@ mod tests {
                 name: "Ceph".into(),
                 query: "#ceph".into(),
             }],
+            device_configs: Vec::new(),
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

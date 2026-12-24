@@ -41,6 +41,9 @@ pub struct ImportReport {
     pub credentials: usize,
     /// Non-fatal warnings from the parser.
     pub warnings: Vec<String>,
+    /// Imported connections by their id in the file.
+    #[serde(skip)]
+    connection_ids: HashMap<NodeId, NodeId>,
 }
 
 /// Import result returned to the UI.
@@ -176,6 +179,7 @@ fn graft(
                     new_node.tags = node.tags.clone();
                 }
                 report.connections += 1;
+                report.connection_ids.insert(child, id);
             }
         }
     }
@@ -501,6 +505,16 @@ pub(crate) fn restore_backup(
         false,
     )?;
     vault.save_tree(&tree)?;
+    if vault.is_passwordless()? && !payload.device_configs.is_empty() {
+        report.warnings.push(format!(
+            "{} cihaz yapılandırması geri yüklenmedi: önce Ayarlar > Güvenlik altında ana şifre belirleyin",
+            payload.device_configs.len()
+        ));
+    } else {
+        vault.restore_device_configs(&payload.device_configs, |id| {
+            report.connection_ids.get(&id).copied()
+        })?;
+    }
     Ok(report)
 }
 
@@ -871,5 +885,50 @@ mod tests {
         let part = folder_payload(&from, site).unwrap();
         assert_eq!(part.tree.effective_tags(host).unwrap().len(), 2);
         assert!(part.smart_folders.is_empty());
+    }
+
+    #[test]
+    fn a_backup_brings_device_configurations_to_the_restored_host() {
+        use rustremote_core::device_config::ConfigKind;
+        use rustremote_storage::device_configs::NewConfig;
+
+        let open = || {
+            let mut vault = rustremote_storage::Vault::open_in_memory().unwrap();
+            vault.initialize(&SecretString::new("master")).unwrap();
+            vault
+        };
+        let mut from = open();
+        let mut tree = ConnectionTree::new();
+        let switch = tree
+            .add_connection(None, "sw1", Connection::default())
+            .unwrap();
+        from.save_tree(&tree).unwrap();
+        let text = "#\nsysname sw1\n#\nreturn";
+        let config = NewConfig {
+            node: switch,
+            name: "sw1",
+            host: "10.0.0.1",
+            kind: ConfigKind::Huawei,
+            text,
+        };
+        from.store_device_config(&config, 1).unwrap();
+        let payload = from.backup_payload().unwrap();
+
+        let mut to = open();
+        let report = restore_backup(&mut to, &payload, "backup".into()).unwrap();
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let restored = to.device_configs().unwrap();
+        assert_eq!(restored.len(), 1);
+        let node = restored[0].node_id;
+        assert_ne!(node, switch, "a restored host is a new one");
+        assert_eq!(to.load_tree().unwrap().get(node).unwrap().name, "sw1");
+        let stored = to.device_config_text(restored[0].id).unwrap().unwrap();
+        assert_eq!(stored.as_str(), text);
+
+        let mut open_to_all = rustremote_storage::Vault::open_in_memory().unwrap();
+        open_to_all.initialize_passwordless().unwrap();
+        let report = restore_backup(&mut open_to_all, &payload, "backup".into()).unwrap();
+        assert_eq!(report.warnings.len(), 1);
+        assert!(!open_to_all.has_device_configs().unwrap());
     }
 }

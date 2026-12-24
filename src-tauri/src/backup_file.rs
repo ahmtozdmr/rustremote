@@ -7,8 +7,9 @@ use rustremote_storage::backup::{open_backup, BackupCounts, BackupPayload};
 
 use crate::error::{AppError, AppResult};
 
-/// Larger files are not restored.
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// Larger files are not restored. A backup can hold a configuration of every
+/// switch and firewall.
+const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Read and decrypt a backup, as a restore does.
 pub fn read(path: &Path, password: &SecretString) -> AppResult<BackupPayload> {

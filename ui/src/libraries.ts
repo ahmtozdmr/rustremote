@@ -50,6 +50,8 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
     lock: "cargo",
     items: [
       { name: "rusqlite", version: "0.44.0", license: "MIT" },
+      { name: "flate2", version: "1.1.11", license: DUAL },
+      { name: "similar", version: "3.3.0", license: "Apache-2.0" },
       { name: "argon2", version: "0.5.3", license: DUAL },
       { name: "aes-gcm", version: "0.10.3", license: DUAL },
       { name: "zeroize", version: "1.9.2", license: DUAL },

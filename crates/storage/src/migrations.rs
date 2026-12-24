@@ -72,6 +72,20 @@ CREATE TABLE recent_connections (
 
 const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
 
+/// Configurations of switches and firewalls. Not a schema version of its own:
+/// older versions of the app refuse a newer schema, but leave a table alone
+/// that they do not know.
+const DEVICE_CONFIGS: &str = r#"
+CREATE TABLE IF NOT EXISTS device_configs (
+    id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL,
+    taken_at INTEGER NOT NULL,
+    meta BLOB NOT NULL,
+    data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_configs_node ON device_configs(node_id, taken_at);
+"#;
+
 /// Latest schema version supported by this build.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -89,6 +103,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", next_version)?;
         tx.commit()?;
     }
+    conn.execute_batch(DEVICE_CONFIGS)?;
 
     Ok(())
 }

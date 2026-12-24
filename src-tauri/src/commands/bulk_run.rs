@@ -5,6 +5,7 @@
 //! while it runs: what needs a person fails and says so.
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -108,12 +109,12 @@ pub enum ModeDto {
 /// may hold a secret.
 #[derive(Clone, Deserialize)]
 pub struct ConfirmedHost {
-    id: String,
-    host: String,
-    port: u16,
-    username: String,
-    command: String,
-    mode: ModeDto,
+    pub(super) id: String,
+    pub(super) host: String,
+    pub(super) port: u16,
+    pub(super) username: String,
+    pub(super) command: String,
+    pub(super) mode: ModeDto,
 }
 
 impl ConfirmedHost {
@@ -131,18 +132,18 @@ impl ConfirmedHost {
 pub struct HostResult {
     /// `done`, `timeout`, `stopped`, `question`, `closed`, `no_prompt`,
     /// `skipped` (stopped before it was sent) or `error` (it was not sent).
-    state: &'static str,
+    pub(super) state: &'static str,
     /// Exit code; network devices give none.
     code: Option<u32>,
-    text: String,
-    truncated: bool,
+    pub(super) text: String,
+    pub(super) truncated: bool,
     /// Typed on the command line of a device.
     shell: bool,
     /// What the device asked.
-    question: Option<String>,
-    error: Option<AppError>,
+    pub(super) question: Option<String>,
+    pub(super) error: Option<AppError>,
     /// From connecting to the end.
-    ms: u64,
+    pub(super) ms: u64,
 }
 
 impl HostResult {
@@ -274,33 +275,33 @@ fn check(hosts: &[ConfirmedHost]) -> AppResult<()> {
     Ok(())
 }
 
-/// Run a command on the hosts the person has confirmed, `parallel` at a time.
-/// Returns when every host is finished; each result comes as an event.
-#[tauri::command]
-pub async fn bulk_run_start(
+/// Send every host its command, `parallel` at a time, and hand over what came
+/// of it. Ends when every host is finished. `started` says whether anybody still
+/// wants to know; if not, the rest is left out.
+pub(super) async fn on_every_host<S, F, Fut>(
     hosts: Vec<ConfirmedHost>,
     parallel: usize,
-    timeout_secs: u64,
-    on_event: Channel<BulkRunEvent>,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> AppResult<()> {
+    limits: RunLimits,
+    app: &AppHandle,
+    started: S,
+    finished: F,
+) -> AppResult<()>
+where
+    S: Fn(String) -> bool + Clone + Send + 'static,
+    F: Fn(ConfirmedHost, HostResult) -> Fut + Clone + Send + 'static,
+    Fut: Future<Output = ()> + Send,
+{
     check(&hosts)?;
+    let state = app.state::<AppState>();
     let (_running, stop) = state.start_bulk_run().ok_or(AppError::BulkRunBusy)?;
     let tree = with_vault(state.vault_slot(), |vault| Ok(vault.load_tree()?)).await?;
     let tree = Arc::new(tree);
-    let limits = RunLimits {
-        timeout: Duration::from_secs(timeout_secs.clamp(1, TIMEOUT_MAX)),
-        max_output: OUTPUT_MAX,
-    };
-    // Never the command: it may hold a secret.
-    tracing::info!("running a command on {} hosts", hosts.len());
     let places = parallel.clamp(1, PARALLEL_MAX).min(hosts.len());
     let waiting = Arc::new(Mutex::new(VecDeque::from(hosts)));
     let mut workers = tokio::task::JoinSet::new();
     for _ in 0..places {
         let (app, tree, waiting) = (app.clone(), Arc::clone(&tree), Arc::clone(&waiting));
-        let (stop, on_event) = (stop.clone(), on_event.clone());
+        let (stop, started, finished) = (stop.clone(), started.clone(), finished.clone());
         workers.spawn(async move {
             let state = app.state::<AppState>();
             loop {
@@ -312,8 +313,7 @@ pub async fn bulk_run_start(
                 let result = if *stop.borrow() {
                     HostResult::without_output("skipped", None)
                 } else {
-                    let id = host.id.clone();
-                    if on_event.send(BulkRunEvent::Started { id }).is_err() {
+                    if !started(host.id.clone()) {
                         // Nobody sees the results any more.
                         state.stop_bulk_run();
                     }
@@ -324,15 +324,40 @@ pub async fn bulk_run_start(
                     result.ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                     result
                 };
-                let _ = on_event.send(BulkRunEvent::Finished {
-                    id: host.id,
-                    result: Box::new(result),
-                });
+                finished(host, result).await;
             }
         });
     }
     while workers.join_next().await.is_some() {}
     Ok(())
+}
+
+/// Run a command on the hosts the person has confirmed, `parallel` at a time.
+/// Returns when every host is finished; each result comes as an event.
+#[tauri::command]
+pub async fn bulk_run_start(
+    hosts: Vec<ConfirmedHost>,
+    parallel: usize,
+    timeout_secs: u64,
+    on_event: Channel<BulkRunEvent>,
+    app: AppHandle,
+) -> AppResult<()> {
+    let limits = RunLimits {
+        timeout: Duration::from_secs(timeout_secs.clamp(1, TIMEOUT_MAX)),
+        max_output: OUTPUT_MAX,
+    };
+    // Never the command: it may hold a secret.
+    tracing::info!("running a command on {} hosts", hosts.len());
+    let starts = on_event.clone();
+    let started = move |id| starts.send(BulkRunEvent::Started { id }).is_ok();
+    let finished = move |host: ConfirmedHost, result| {
+        let _ = on_event.send(BulkRunEvent::Finished {
+            id: host.id,
+            result: Box::new(result),
+        });
+        std::future::ready(())
+    };
+    on_every_host(hosts, parallel, limits, &app, started, finished).await
 }
 
 /// Stop the run: hosts that wait are left out, running ones are cut off.

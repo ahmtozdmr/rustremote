@@ -87,11 +87,11 @@ fn passwordless_secret() -> SecretString {
 
 /// Persistent SQLite repository with an optional unlocked [`MasterKey`].
 ///
-/// Credential secret blobs and the whole device password list are encrypted at
-/// rest; node metadata (names, hosts, settings) is stored as structured
-/// JSON/text in SQLite.
+/// Credential secret blobs, the whole device password list and the device
+/// configurations are encrypted at rest; node metadata (names, hosts, settings)
+/// is stored as structured JSON/text in SQLite.
 pub struct Vault {
-    conn: Connection,
+    pub(crate) conn: Connection,
     key: Option<MasterKey>,
 }
 
@@ -244,6 +244,7 @@ impl Vault {
                 params![reblob, id],
             )?;
         }
+        crate::device_configs::change_key(&tx, &new_key)?;
         tx.execute(
             "UPDATE vault_meta SET kdf_params = ?1, key_verifier = ?2 WHERE id = 1",
             params![new_params_json, new_verifier],
@@ -337,8 +338,8 @@ impl Vault {
 
     /// Switch to passwordless mode: verify `current` and re-key the vault
     /// with the built-in secret. Data stays encrypted at rest, but anyone
-    /// with access to the database file can open it. Refused while the device
-    /// password list has entries.
+    /// with access to the database file can open it. Refused while there are
+    /// device passwords or device configurations.
     pub fn remove_password(&mut self, current: &SecretString) -> Result<()> {
         self.remove_password_with_params(current, KdfParams::generate())
     }
@@ -349,7 +350,7 @@ impl Vault {
         current: &SecretString,
         params: KdfParams,
     ) -> Result<()> {
-        if self.has_device_logins()? {
+        if self.has_device_logins()? || self.has_device_configs()? {
             return Err(StorageError::MasterPasswordRequired);
         }
         self.change_password_with_params(current, &passwordless_secret(), params)?;
@@ -395,6 +396,7 @@ impl Vault {
         tx.execute_batch(
             "DELETE FROM credentials; DELETE FROM nodes; DELETE FROM tree_defaults; \
              DELETE FROM snippets; DELETE FROM known_hosts; \
+             DELETE FROM device_configs; \
              DELETE FROM app_kv WHERE key <> 'settings'; DELETE FROM vault_meta;",
         )?;
         tx.commit()?;
@@ -411,6 +413,7 @@ impl Vault {
             self.command_library()?,
         )?;
         payload.smart_folders = self.smart_folders()?;
+        payload.device_configs = self.latest_device_configs()?;
         Ok(payload)
     }
 
@@ -464,6 +467,7 @@ impl Vault {
             device_logins,
             commands,
             smart_folders: Vec::new(),
+            device_configs: Vec::new(),
         })
     }
 
@@ -1064,7 +1068,7 @@ impl Vault {
         Ok(affected > 0)
     }
 
-    fn key(&self) -> Result<&MasterKey> {
+    pub(crate) fn key(&self) -> Result<&MasterKey> {
         self.key.as_ref().ok_or(StorageError::Locked)
     }
 
@@ -1125,7 +1129,7 @@ fn normalize_recovery_code(raw: &str) -> SecretString {
     SecretString::new(cleaned)
 }
 
-fn credential_aad(id: &str) -> Vec<u8> {
+pub(crate) fn credential_aad(id: &str) -> Vec<u8> {
     format!("rustremote:credential:{id}").into_bytes()
 }
 
@@ -1135,7 +1139,7 @@ fn parse_node_id(raw: &str) -> Result<NodeId> {
     Ok(NodeId(uuid))
 }
 
-fn unix_timestamp_secs() -> i64 {
+pub(crate) fn unix_timestamp_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

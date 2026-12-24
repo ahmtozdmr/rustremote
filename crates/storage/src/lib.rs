@@ -5,6 +5,7 @@
 //! inside `tokio::task::spawn_blocking` (or a dedicated DB thread).
 
 pub mod backup;
+pub mod device_configs;
 pub mod error;
 pub mod migrations;
 pub mod vault;

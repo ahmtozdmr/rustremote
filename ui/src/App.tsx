@@ -7,6 +7,7 @@ import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
+import ConfigBackup, { type ConfigBackupStart } from "./components/ConfigBackup";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import FileEditor, { type Draft, type Sudo } from "./components/FileEditor";
@@ -37,6 +38,7 @@ import { installEscape, useEscape } from "./escape";
 import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
+import { configRunning } from "./configRunStore";
 import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
@@ -254,6 +256,7 @@ export default function App() {
   const [bulkOpen, setBulkOpen] = useState(false);
   /** Window for a command on several hosts. */
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
+  const [configBackup, setConfigBackup] = useState<ConfigBackupStart | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -452,7 +455,7 @@ export default function App() {
             return;
           }
         }
-        if (bulkRunning()) {
+        if (bulkRunning() || configRunning()) {
           const quit = await ask(t("run.quit_confirm"), { title: "RustRemote", kind: "warning", okLabel: t("app.quit"), cancelLabel: t("common.cancel") });
           if (!quit) {
             event.preventDefault();
@@ -532,7 +535,7 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      if (bulkRunning()) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning()) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -1545,6 +1548,7 @@ export default function App() {
     return [
       { label: t("menu.open_all"), disabled: hosts.length === 0, run: () => void openAll(hosts, folder.name) },
       { label: t("run.menu"), disabled: !hosts.some(canRun), run: () => setBulkCommand({ ids: hosts.map((h) => h.id) }) },
+      { label: t("config.menu_many"), disabled: !hosts.some(canRun), run: () => setConfigBackup({ ids: hosts.map((h) => h.id) }) },
       {
         label: t("smart.select_all"),
         disabled: hosts.length === 0,
@@ -1639,6 +1643,7 @@ export default function App() {
       return [
         { label: t("bulk.edit"), hint: "F2", run: () => setBulkOpen(true) },
         { label: t("run.menu"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
+        { label: t("config.menu_many"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setConfigBackup({ ids: pickedIds }) },
         { label: t("bulk.clear"), hint: "Esc", run: clearPicked },
       ];
     }
@@ -1661,6 +1666,7 @@ export default function App() {
         });
       }
       items.push(...pageItems(node));
+      if (canRun(node)) items.push({ label: t("config.menu"), run: () => setConfigBackup({ ids: [node.id], stored: true }) });
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
         if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
@@ -1669,7 +1675,11 @@ export default function App() {
       items.push("separator");
     } else {
       items.push({ label: t("menu.open_all"), disabled: connectionsIn(node).length === 0, run: () => void openAll(connectionsIn(node), node.name) });
-      items.push({ label: t("run.menu"), disabled: !connectionsIn(node).some(canRun), run: () => setBulkCommand({ ids: [node.id] }) }, "separator");
+      items.push(
+        { label: t("run.menu"), disabled: !connectionsIn(node).some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
+        { label: t("config.menu_many"), disabled: !connectionsIn(node).some(canRun), run: () => setConfigBackup({ ids: [node.id] }) },
+        "separator",
+      );
     }
     items.push(
       { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
@@ -1706,6 +1716,7 @@ export default function App() {
     setReveal(null);
     setBulkOpen(false);
     setBulkCommand(null);
+    setConfigBackup(null);
     dropHeld();
     setBulkDone(null);
     setPortTest(null);
@@ -1725,7 +1736,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || smartEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || smartEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1765,13 +1776,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup) {
         e.preventDefault();
         if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
@@ -1791,7 +1802,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
@@ -1821,6 +1832,7 @@ export default function App() {
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
+      ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
       ["import", t("palette.import"), () => openImport(null)],
       ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
@@ -1847,6 +1859,7 @@ export default function App() {
           "separator",
           { label: t("menu.import_export"), run: () => openImport(null) },
           { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
+          { label: t("config.main_menu"), run: () => setConfigBackup({ ids: [], stored: true }) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
@@ -1994,7 +2007,7 @@ export default function App() {
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
             {picked.size > 0 ? (
-              <SelectionPanel tree={tree} ids={pickedIds} onEdit={() => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onClear={clearPicked} />
+              <SelectionPanel tree={tree} ids={pickedIds} onEdit={() => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onConfigs={() => setConfigBackup({ ids: pickedIds })} onClear={clearPicked} />
             ) : panelTarget && selectedNode ? (
               <NodeEditor
                 key={`${selectedNode.id}:${selectedNode.name}:${selectedNode.host}:${selectedNode.port}:${selectedNode.protocol}:${selectedNode.parent}`}
@@ -2005,7 +2018,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -2321,6 +2334,7 @@ export default function App() {
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
+        onConfigRun={() => setConfigBackup({ ids: [], results: true })}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
       />
 
@@ -2349,6 +2363,7 @@ export default function App() {
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}
+      {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
