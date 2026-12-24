@@ -7,6 +7,7 @@ use crate::inherit::Inheritable;
 use crate::protocol::{
     Protocol, RdpMode, RdpResolution, SftpAccess, SftpLayout, SshAuthMethod, WebEngine,
 };
+use crate::serial::SerialLine;
 
 /// Opaque reference to a credential stored in `rustremote-storage` / OS Keyring.
 ///
@@ -79,6 +80,8 @@ pub struct Settings {
     pub web_auto_login: Inheritable<bool>,
     /// Management page of an SSH host, see [`crate::management`]; `None` = it has none.
     pub management: Inheritable<Option<String>>,
+    /// Speed and format of a serial port.
+    pub serial_line: Inheritable<SerialLine>,
     /// Tab panel (group) name; `None` leaves the tab ungrouped.
     pub panel: Inheritable<Option<String>>,
     /// Colour mark from [`crate::colors::COLORS`]; `None` = no colour.
@@ -126,6 +129,8 @@ pub struct ResolvedSettings {
     pub web_auto_login: bool,
     /// Effective management page.
     pub management: Option<String>,
+    /// Effective speed and format of a serial port.
+    pub serial_line: SerialLine,
     /// Effective tab panel name.
     pub panel: Option<String>,
     /// Effective colour mark.
@@ -157,6 +162,7 @@ impl ResolvedSettings {
             .apply_to(&mut self.web_ignore_cert_errors);
         layer.web_auto_login.apply_to(&mut self.web_auto_login);
         layer.management.apply_to(&mut self.management);
+        layer.serial_line.apply_to(&mut self.serial_line);
         layer.panel.apply_to(&mut self.panel);
         layer.color.apply_to(&mut self.color);
         layer.health_check.apply_to(&mut self.health_check);

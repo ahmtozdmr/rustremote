@@ -51,6 +51,8 @@ interface Props {
   target: Target;
   /** Another number connects again, below the output that is there. */
   attempt: number;
+  /** The port and its settings, for a tab on a serial port. */
+  serial: string | null;
   visible: boolean;
   /** The active tab: the keyboard is for this terminal. In a split another one is visible too. */
   active: boolean;
@@ -90,7 +92,7 @@ function realAddress(uri: string): string {
   }
 }
 
-export default function TerminalView({ target, attempt, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, attempt, serial, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onKeyExchange, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -118,6 +120,8 @@ export default function TerminalView({ target, attempt, visible, active, exposed
   const [retry, setRetry] = useState(0);
   /** Shown as an overlay, never written to the terminal buffer. */
   const [connecting, setConnecting] = useState(true);
+  /** The serial port is open and the device has said nothing yet. */
+  const [silent, setSilent] = useState(false);
   /** Why the connection could not be opened; a banner so it can be selected and copied. */
   const [failure, setFailure] = useState<string | null>(null);
   const [hostKey, setHostKey] = useState<AppError | null>(null);
@@ -269,10 +273,13 @@ export default function TerminalView({ target, attempt, visible, active, exposed
     let sessionId: string | null = null;
     /** The shell has ended: input and size changes would only fail. */
     let ended = false;
+    /** Something has arrived. */
+    let heard = false;
     let asked: string | null = null;
     callbacks.current.onStatus("connecting");
     setConnecting(true);
     setFailure(null);
+    setSilent(false);
     setHostKey(null);
     setAskLogin(null);
 
@@ -298,8 +305,12 @@ export default function TerminalView({ target, attempt, visible, active, exposed
       return api.terminalOpen(target, cols, rows, logRef.current, oneTimeLogin.current, (event) => {
         // Late output of a session that was replaced.
         if (disposed && event.type !== "loginQuestion" && event.type !== "logError") return;
-        if (event.type === "data" || event.type === "weakCrypto" || event.type === "exit" || event.type === "closed") begin();
-        if (event.type === "data") term.write(new Uint8Array(event.bytes));
+        if (event.type === "data" || event.type === "weakCrypto" || event.type === "portLost" || event.type === "exit" || event.type === "closed") begin();
+        if (event.type === "data") {
+          heard = true;
+          setSilent(false);
+          term.write(new Uint8Array(event.bytes));
+        } else if (event.type === "portLost") term.writeln(`\r\n\x1b[33m[${t("serial.lost", { error: event.error })}]\x1b[0m`);
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
         } else if (event.type === "serverId") {
@@ -321,6 +332,7 @@ export default function TerminalView({ target, attempt, visible, active, exposed
         } else if (event.type === "exit") term.writeln(`\r\n\x1b[90m[${t("terminal.exit_code", { code: event.code })}]\x1b[0m`);
         else {
           ended = true;
+          setSilent(false);
           term.writeln(`\r\n\x1b[90m[${t("terminal.closed")}]\x1b[0m`);
           if (disposed) return;
           callbacks.current.onLog?.(null);
@@ -344,6 +356,7 @@ export default function TerminalView({ target, attempt, visible, active, exposed
         setQuestion(null);
         oneTimeLogin.current = null;
         setConnecting(false);
+        setSilent(!heard && !ended);
         callbacks.current.onSession(id);
         callbacks.current.onHandle?.({ send });
         // The shell may already have ended before its id arrived.
@@ -504,6 +517,11 @@ export default function TerminalView({ target, attempt, visible, active, exposed
         <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300 shadow">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
           {t("terminal.connecting")}
+        </div>
+      )}
+      {serial && silent && (
+        <div role="status" className="pointer-events-none absolute inset-x-0 top-3 z-10 mx-auto w-fit max-w-[90%] rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-center text-xs text-slate-300 shadow">
+          {t("serial.silent", { port: serial })}
         </div>
       )}
       {failure && (

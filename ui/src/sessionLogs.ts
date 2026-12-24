@@ -1,5 +1,5 @@
 // SSH session logs in the UI. Plain logic, also run by `npm --prefix ui test`.
-import type { TreeNode } from "./api";
+import type { Protocol, TreeNode } from "./api";
 
 /** A log file; `host` as in the file name, `started` in local time. */
 export interface LogFile {
@@ -36,12 +36,17 @@ export function logHost(host: string): string {
   return safe.slice(0, 64).join("") || "host";
 }
 
+/** Name in the log files of a tab. A serial port serves many devices, so the name of the host follows it. */
+export function logName(protocol: Protocol, host: string, name?: string): string {
+  return logHost(protocol === "serial" && name ? `${host} ${name}` : host);
+}
+
 /** Logs by host in the order they come in: newest first. */
 export function byHost(files: LogFile[], nodes: Pick<TreeNode, "name" | "host" | "isFolder" | "protocol">[]): HostLogs[] {
   const names = new Map<string, string[]>();
   for (const node of nodes) {
-    if (node.isFolder || !node.host || (node.protocol !== "ssh" && node.protocol !== "sftp")) continue;
-    const host = logHost(node.host);
+    if (node.isFolder || !node.host || !["ssh", "sftp", "serial"].includes(node.protocol)) continue;
+    const host = logName(node.protocol, node.host, node.name);
     names.set(host, [...(names.get(host) ?? []), node.name]);
   }
   const groups = new Map<string, HostLogs>();

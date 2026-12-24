@@ -7,7 +7,7 @@ import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import SessionLogs from "./components/SessionLogs";
-import { logHost } from "./sessionLogs";
+import { logHost, logName } from "./sessionLogs";
 import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import ConfigBackup, { type ConfigBackupStart } from "./components/ConfigBackup";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
@@ -42,7 +42,7 @@ import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { configRunning } from "./configRunStore";
-import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
+import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
@@ -53,6 +53,7 @@ import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, hostsOf, pick, single, type Selection } from "./selection";
 import { openAction } from "./sessions";
+import { DEFAULT_LINE, lineText, onNetwork, protocolTag } from "./serial";
 import { hasTransfers, mayStop } from "./stopTransfers";
 import { useNativeRdp, useSmbShares } from "./platform";
 import { useTabDrag } from "./tabDrag";
@@ -120,7 +121,8 @@ type Popover = { kind: "main" | "new" | "tabs" | "theme" | "split" | "workspaces
 
 type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
-const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
+const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp", "serial"];
+const SSH_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
 /** Tags offered in a host's menu, the most frequent ones. */
 const MENU_TAGS = 20;
 const NO_COMMANDS: CommandLibrary = { commands: [], groups: [] };
@@ -203,8 +205,8 @@ function servicePort(host: string, port: number | null, protocol: Protocol): { h
   }
 }
 
-/** Only SSH terminals can share the tab area. */
-const canSplit = (tab: Tab) => tab.protocol === "ssh";
+/** Only terminals can share the tab area. */
+const canSplit = (tab: Tab) => tab.protocol === "ssh" || tab.protocol === "serial";
 
 /** Give the keyboard to a terminal in view, or to the login it is asking for. */
 function focusPane(key: string) {
@@ -215,7 +217,13 @@ function focusPane(key: string) {
 
 /** The tab can show the SFTP panel: the server offers SFTP on a session of this tab. */
 function hasSftp(tab: Tab): boolean {
-  return TERMINAL_PROTOCOLS.includes(tab.protocol) && !!tab.sessionId && tab.sftpSupported === true;
+  return SSH_PROTOCOLS.includes(tab.protocol) && !!tab.sessionId && tab.sftpSupported === true;
+}
+
+/** Speed and format of a tab on a serial port. */
+function serialLineOf(tab: Tab, node: TreeNode | undefined): string | null {
+  if (tab.protocol !== "serial") return null;
+  return lineText((tab.target.kind === "adhoc" ? tab.target.serial_line : node?.serialLine) ?? DEFAULT_LINE);
 }
 
 /** The SFTP panel is on screen; `sftpOpen` alone may still wait for the server's answer. */
@@ -823,14 +831,15 @@ export default function App() {
         if (!n) continue;
         if (n.isFolder) {
           if (n.expanded) walk(n.children);
-        } else if (n.host) out.push(id);
+        } else if (canCheck(n)) out.push(id);
       }
     };
     walk(tree.roots);
     // Favorites, recent hosts and those of open smart folders show a dot too, even inside collapsed folders.
     const seen = new Set(out);
     for (const id of [...tree.nodes.filter((n) => n.isFavorite).map((n) => n.id), ...recent.map((r) => r.nodeId), ...smart.shownHosts.map((n) => n.id)]) {
-      if (!seen.has(id) && byId.get(id)?.host) {
+      const n = byId.get(id);
+      if (!seen.has(id) && n && canCheck(n)) {
         seen.add(id);
         out.push(id);
       }
@@ -884,7 +893,7 @@ export default function App() {
       setSelected(id);
       const node = tree.nodes.find((n) => n.id === id);
       // A click checks the host at once, so a dot that went red can turn green again.
-      if (node && !node.isFolder && node.host) void checkHosts([node], true);
+      if (node && canCheck(node)) void checkHosts([node], true);
     },
     [tree, checkHosts],
   );
@@ -961,7 +970,7 @@ export default function App() {
   }, [checkDue]);
   const refreshStatus = () => {
     const visible = new Set(visibleKey.split(","));
-    const hosts = tree.nodes.filter((n) => !n.isFolder && n.host);
+    const hosts = tree.nodes.filter(canCheck);
     void checkHosts(hosts.filter((n) => visible.has(n.id) && !checks.current.get(n.id)?.running), true);
     // The hidden ones follow in their turn.
     for (const node of hosts) if (!visible.has(node.id) && !checks.current.get(node.id)?.running) checks.current.delete(node.id);
@@ -1034,6 +1043,7 @@ export default function App() {
       status: tabStatus,
       host: (active.target.kind === "adhoc" ? active.target.host : active.target.management ? node?.managementUrl : node?.host) ?? "",
       port: protocol === "web" ? null : active.target.kind === "adhoc" ? active.target.port : (node?.port ?? null),
+      line: serialLineOf(active, node),
       connectedAt,
       resolution,
       sftp: sftpSupported,
@@ -1088,7 +1098,7 @@ export default function App() {
       status: "connecting",
       protocol,
       sessionId: null,
-      sftpOpen: TERMINAL_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
+      sftpOpen: SSH_PROTOCOLS.includes(protocol) && (autoSftp || protocol === "sftp"),
       sftpSupported: null,
       weakCrypto: [],
       keyExchange: null,
@@ -1346,7 +1356,7 @@ export default function App() {
 
   const endSplit = (key: string) => setSplits((prev) => withoutTabs(prev, [key]));
 
-  /** Menu entries about the split of an SSH tab. */
+  /** Menu entries about the split of a terminal tab. */
   function splitItems(tab: Tab): (MenuItem | "separator")[] {
     const split = splitOf(splits, tab.key);
     if (split) {
@@ -1362,13 +1372,16 @@ export default function App() {
       const others = tabGroups.flatMap((g) =>
         g.tabs.filter((tb) => tb.key !== tab.key && canSplit(tb)).map((tb) => ({ label: tb.title, hint: g.label || undefined, run: () => splitTabs(tab, tb, direction) })),
       );
+      // A serial port can be open only once.
+      if (tab.protocol === "serial") return others;
       const fresh: MenuItem = { label: t("split.new_session", { title: tab.title }), run: () => void splitWithNew(tab, direction) };
       return others.length > 0 ? [...others, "separator", fresh] : [fresh];
     };
-    return [
-      { label: t("split.row"), run: () => undefined, submenu: partners("row") },
-      { label: t("split.column"), run: () => undefined, submenu: partners("column") },
-    ];
+    const show = (direction: SplitDirection): MenuItem => {
+      const submenu = partners(direction);
+      return { label: t(`split.${direction}`), disabled: submenu.length === 0, run: () => undefined, submenu };
+    };
+    return [show("row"), show("column")];
   }
 
   function startSplitResize(e: React.PointerEvent, split: Split) {
@@ -1397,6 +1410,17 @@ export default function App() {
   }
 
   /** Session logging of this tab only, from now on. */
+  async function sendBreak(tab: Tab) {
+    if (!tab.sessionId) return;
+    try {
+      await api.serialBreak(tab.sessionId);
+    } catch (err) {
+      setError(errorText(err));
+    }
+    // The next key is for the device, not for the button.
+    focusPane(tab.key);
+  }
+
   async function toggleLog(tab: Tab) {
     if (!tab.sessionId) return;
     const on = tab.logPath === null;
@@ -1554,7 +1578,7 @@ export default function App() {
 
   /** Management page of an SSH host: the remembered or likely one directly, all others in a submenu. */
   function pageItems(node: TreeNode): MenuItem[] {
-    if (!TERMINAL_PROTOCOLS.includes(node.protocol) || !node.host) return [];
+    if (!SSH_PROTOCOLS.includes(node.protocol) || !node.host) return [];
     const open = (page: string) => () => void openPage(node, page).catch((err) => setError(errorText(err)));
     const likely = node.management ?? guessPage(node);
     const items: MenuItem[] = [];
@@ -1685,9 +1709,13 @@ export default function App() {
     const items: (MenuItem | "separator")[] = [{ label: t("tabmenu.reconnect"), run: () => void reconnectTab(tab) }];
     if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = page ? null : place?.port;
-    items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
-    if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol), toolItem(tab.target, host));
-    if (tab.protocol === "ssh" || tab.protocol === "sftp") {
+    if (onNetwork(tab.protocol)) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
+    if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
+    if (!page && onNetwork(tab.protocol)) items.push(toolItem(tab.target, host));
+    if (tab.protocol === "serial") {
+      items.push({ label: t("serial.break"), disabled: tab.status !== "connected" || !tab.sessionId, run: () => void sendBreak(tab) });
+    }
+    if (SSH_PROTOCOLS.includes(tab.protocol)) {
       items.push({
         label: t(sftpShown(tab) ? "tabmenu.sftp_close" : "tabmenu.sftp_open"),
         hint: tab.key === activeTab ? "Ctrl+Shift+S" : undefined,
@@ -1697,12 +1725,14 @@ export default function App() {
           void toggleSftp(tab);
         },
       });
+    }
+    if (TERMINAL_PROTOCOLS.includes(tab.protocol)) {
       items.push({
         label: t(tab.logPath ? "tabmenu.log_stop" : "tabmenu.log_start"),
         disabled: tab.status !== "connected" || !tab.sessionId,
         run: () => void toggleLog(tab),
       });
-      items.push({ label: t("logs.menu"), disabled: !host, run: () => host && setSessionLogs({ host: logHost(host) }) });
+      items.push({ label: t("logs.menu"), disabled: !host, run: () => host && setSessionLogs({ host: logName(tab.protocol, host, node?.name) }) });
     }
     if (broadcastTabs.includes(tab)) {
       items.push({ label: t(isPicked(picks, tab.key) ? "broadcast.leave_out" : "broadcast.take_in"), run: () => setPicks((prev) => togglePick(prev, tab.key, sshKeys)) });
@@ -1768,6 +1798,9 @@ export default function App() {
         items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logHost(node.host) }) });
       }
       items.push(...pageItems(node));
+      if (node.protocol === "serial") {
+        items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logName(node.protocol, node.host, node.name) }) });
+      }
       if (canRun(node)) items.push({ label: t("config.menu"), run: () => setConfigBackup({ ids: [node.id], stored: true }) });
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
@@ -1796,10 +1829,16 @@ export default function App() {
         { label: t("menu.copy_host"), disabled: !node.host, run: () => copyHost(node) },
         { label: t("menu.copy_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void copyPassword(node) },
         { label: t("menu.show_password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) },
-        { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
-        { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
+      );
+      if (onNetwork(node.protocol)) {
+        items.push(
+          { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
+          { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
+        );
+      }
+      items.push(
         ...shareItems({ kind: "node", id: node.id }, node.name, node.host, node.protocol),
-        toolItem({ kind: "node", id: node.id }, node.host),
+        ...(onNetwork(node.protocol) ? [toolItem({ kind: "node", id: node.id }, node.host)] : []),
       );
     } else {
       items.push("separator", { label: t("menu.export"), disabled: connectionsIn(node).length === 0, run: () => openImport(node.id) });
@@ -1919,7 +1958,7 @@ export default function App() {
       if (node.isFolder) continue;
       items.push({
         id: `n-${node.id}`,
-        group: node.protocol.toUpperCase(),
+        group: protocolTag(node.protocol),
         label: node.name,
         hint: node.host ?? undefined,
         description: node.description,
@@ -2228,7 +2267,7 @@ export default function App() {
                         className="shrink-0 text-slate-400"
                       />
                       {settings.general.tab_show_protocol && (
-                        <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold uppercase leading-4 text-slate-300">{tab.protocol}</span>
+                        <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold leading-4 text-slate-300">{protocolTag(tab.protocol)}</span>
                       )}
                       <span className="max-w-40 truncate">{tab.title}</span>
                       {splitOf(splits, tab.key) && (
@@ -2401,6 +2440,7 @@ export default function App() {
                   <TerminalView
                     attempt={tab.attempt}
                     target={tab.target}
+                    serial={tab.protocol === "serial" ? `${addressOf(tab)} (${serialLineOf(tab, tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined)})` : null}
                     visible={shown}
                     active={isActive}
                     exposed={isActive && !covered}
@@ -2467,9 +2507,10 @@ export default function App() {
         update={update && !update.dismissed ? update.latestVersion : null}
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}
+        onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
-        logs={active && statusTab && (active.protocol === "ssh" || active.protocol === "sftp") ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logHost(statusTab.host) }) } : null}
+        logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
         workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
       />

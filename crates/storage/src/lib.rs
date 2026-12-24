@@ -8,6 +8,7 @@ pub mod backup;
 pub mod device_configs;
 pub mod error;
 pub mod migrations;
+mod stored;
 pub mod vault;
 
 pub use error::StorageError;

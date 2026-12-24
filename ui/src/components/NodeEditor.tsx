@@ -9,6 +9,7 @@ import {
   type Protocol,
   type RdpMode,
   type RdpResolution,
+  type SerialLine,
   type Settings,
   type SftpAccess,
   type SshAuth,
@@ -21,9 +22,10 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
+import { DEFAULT_LINE } from "../serial";
 import { draftTags, type TagDraft } from "../tags";
 import TagInput from "./TagInput";
-import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SerialPorts, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
 export type EditorTarget =
@@ -212,13 +214,19 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
     </Field>
   );
 
+  const serialLine = (
+    <Field<SerialLine> label={t("serial.line")} value={s.serial_line ?? "inherit"} inherited={inh.serial_line ?? DEFAULT_LINE} fallback={DEFAULT_LINE} onChange={set("serial_line")}>
+      {(v, setV) => <SerialLineInput value={v} onChange={setV} />}
+    </Field>
+  );
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!s) return;
     setBusy(true);
     setError(null);
     try {
-      const parsedPort = port.trim() ? Number(port) : null;
+      const parsedPort = port.trim() && protocol !== "serial" ? Number(port) : null;
       if (parsedPort !== null && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
         throw new Error(t("editor.port_range"));
       }
@@ -346,22 +354,23 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             <>
               <div className="flex gap-3">
                 <label className="block flex-1 space-y-1">
-                  <span className="text-slate-400">{t(protocol === "web" ? "editor.url" : "editor.host")}</span>
+                  <span className="text-slate-400">{t(protocol === "web" ? "editor.url" : protocol === "serial" ? "editor.serial_port" : "editor.host")}</span>
                   <input
                     className={input}
                     value={host}
                     onChange={(e) => markDirty(setHost)(e.target.value)}
-                    placeholder={protocol === "web" ? "https://10.0.0.1:8443" : "10.0.0.5"}
+                    placeholder={protocol === "web" ? "https://10.0.0.1:8443" : protocol === "serial" ? "COM3" : "10.0.0.5"}
                     autoFocus={!panel}
                   />
                 </label>
-                {protocol !== "web" && (
+                {protocol !== "web" && protocol !== "serial" && (
                   <label className="block w-28 space-y-1">
                     <span className="text-slate-400">{t("editor.port")}</span>
                     <input className={input} value={port} onChange={(e) => markDirty(setPort)(e.target.value)} placeholder={t("editor.default")} />
                   </label>
                 )}
               </div>
+              {protocol === "serial" && <SerialPorts value={host} onPick={markDirty(setHost)} />}
               <label className="block space-y-1">
                 <span className="text-slate-400">{t("editor.description")}</span>
                 <input className={input} value={description} onChange={(e) => markDirty(setDescription)(e.target.value)} />
@@ -376,6 +385,7 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
             <Field<Protocol> label={t("editor.protocol")} value={s.protocol} inherited={inh.protocol} fallback="ssh" onChange={set("protocol")}>
               {(v, setV) => <Select value={v} options={v === "telnet" ? ["telnet", ...PROTOCOLS] : PROTOCOLS} onChange={setV} />}
             </Field>
+            {!isFolder && protocol === "serial" && serialLine}
 
             <Field<string | null> label={t("editor.panel")} value={s.panel} inherited={inh.panel} fallback={""} onChange={set("panel")}>
               {(v, setV) => (
@@ -503,6 +513,8 @@ export default function NodeEditor({ target, onClose, onSaved, variant = "modal"
                 </Field>
               </>
             )}
+
+            {isFolder && serialLine}
 
             {show("vnc") && (
               <Field label={t("editor.vnc")} value={s.vnc_view_only} inherited={inh.vnc_view_only} fallback={false} onChange={set("vnc_view_only")}>

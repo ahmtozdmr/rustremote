@@ -7,9 +7,10 @@ import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 import { useNativeRdp } from "../platform";
 import { folderChoices, hostsOf, tally } from "../selection";
+import { DEFAULT_LINE, onNetwork, protocolTag } from "../serial";
 import { draftTags, knownTags, type TagDraft } from "../tags";
 import TagInput from "./TagInput";
-import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SshAuthInput, Toggle } from "./nodeFields";
 
 /** Names listed under "affected hosts". */
 const LISTED = 300;
@@ -87,7 +88,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
   const has = (...list: Protocol[]) => list.some((p) => protocols.has(p));
   const shown: Record<BulkField, boolean> = {
     protocol: true,
-    username: true,
+    username: [...protocols].some(onNetwork),
     panel: true,
     color: true,
     domain: has("rdp"),
@@ -103,6 +104,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     web_ignore_cert_errors: has("web"),
     web_auto_login: has("web"),
     management: has("ssh", "sftp"),
+    serial_line: has("serial"),
   };
   const fields = [...ticked].filter((f) => shown[f]);
 
@@ -210,11 +212,11 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 
   const now = {
     folder: describe(ids.map((id) => byId.get(byId.get(id)?.parent ?? "")?.name ?? t("app.root_option"))),
-    protocol: describe(hosts.map((h) => h.protocol.toUpperCase())),
+    protocol: describe(hosts.map((h) => protocolTag(h.protocol))),
     username: describe(hosts.map((h) => h.username)),
     panel: describe(hosts.map((h) => h.panel)),
     color: describe(hosts.map((h) => h.color && t(`color.${h.color}`))),
-    port: describe(hosts.filter((h) => h.protocol !== "web").map((h) => String(h.port ?? ""))),
+    port: describe(hosts.filter((h) => h.protocol !== "web" && onNetwork(h.protocol)).map((h) => String(h.port ?? ""))),
     tags: describe(hosts.flatMap((h) => (h.tags.length > 0 ? h.tags : [null]))),
     icon: describe(hosts.map((h) => h.icon ?? t("editor.default"))),
   };
@@ -265,7 +267,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
             <IconPicker value={icon?.name ?? null} onChange={(name) => setIcon({ name })} />
           </Line>
           {field("protocol", t("editor.protocol"), hosts[0]?.protocol ?? "ssh", (v, set) => <Select value={v} options={PROTOCOLS} onChange={set} />, now.protocol)}
-          {(protocols.size > 1 || !has("web")) && (
+          {[...protocols].some((p) => p !== "web" && onNetwork(p)) && (
             <Line label={t("editor.port")} now={now.port} on={port !== null} count={hostCount(summary?.ports)} onToggle={(on) => setPort(on ? "" : null)}>
               <div className="flex items-center gap-4">
                 <input className={`${input} max-w-28`} inputMode="numeric" value={port === "default" ? "" : (port ?? "")} disabled={port === "default"} placeholder="22" onChange={(e) => setPort(e.target.value.trim())} />
@@ -278,6 +280,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
           {field("sftp_access", "SFTP", "auto", (v, set) => <Select value={v} options={["auto", "on", "off"]} onChange={set} />)}
           {field("auto_open_sftp", t("editor.auto_sftp"), true, toggle(t("editor.auto_sftp_toggle")))}
           {field("management", t("management.menu"), "proxmox", (v, set) => <ManagementInput value={v} onChange={set} />)}
+          {field("serial_line", t("serial.line"), DEFAULT_LINE, (v, set) => <SerialLineInput value={v} onChange={set} />)}
           {field("rdp_mode", t("editor.rdp_mode"), "embedded", (v, set) => <Select value={v} options={rdpModes(nativeRdp, v)} onChange={set} />)}
           {field("rdp_resolution", t("editor.resolution"), "fit_to_window", (v, set) => <ResolutionInput value={v} onChange={set} />)}
           {field("rdp_no_nla", t("editor.rdp_security"), false, (v, set) => <Toggle value={!v} onChange={(on) => set(!on)} text={t("editor.nla")} />)}
@@ -326,7 +329,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 /** Under the tree while several rows are selected. */
 export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onConfigs: () => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
-  const kinds = tally(hosts.map((h) => h.protocol.toUpperCase()));
+  const kinds = tally(hosts.map((h) => protocolTag(h.protocol)));
   return (
     <div className="space-y-2 p-3 text-xs">
       <p className="text-sm font-semibold">{t("bulk.selected", { n: ids.length })}</p>

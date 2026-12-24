@@ -38,15 +38,18 @@ pub enum BulkField {
     WebIgnoreCertErrors,
     WebAutoLogin,
     Management,
+    SerialLine,
 }
 
 impl BulkField {
     /// Whether the field means anything on a host with this protocol. Other
     /// hosts of the selection keep what they have.
     fn fits(self, protocol: Protocol) -> bool {
-        use Protocol::{Rdp, Sftp, Ssh, Vnc, Web};
+        use Protocol::{Rdp, Serial, Sftp, Ssh, Vnc, Web};
         match self {
-            Self::Protocol | Self::Username | Self::Panel | Self::Color => true,
+            Self::Protocol | Self::Panel | Self::Color => true,
+            Self::Username => protocol != Serial,
+            Self::SerialLine => protocol == Serial,
             Self::Domain
             | Self::RdpMode
             | Self::RdpResolution
@@ -90,6 +93,7 @@ impl BulkField {
             }
             Self::WebAutoLogin => set(&from.web_auto_login, &mut to.web_auto_login),
             Self::Management => set(&from.management, &mut to.management),
+            Self::SerialLine => set(&from.serial_line, &mut to.serial_line),
         }
     }
 
@@ -327,8 +331,11 @@ pub fn apply(
                 own_passwords += 1;
             }
         }
-        // A web host has its port in the address.
-        let has_port = tree.resolve_settings(id)?.protocol != Protocol::Web;
+        // A web host has its port in the address, a serial host has none.
+        let has_port = !matches!(
+            tree.resolve_settings(id)?.protocol,
+            Protocol::Web | Protocol::Serial
+        );
         let Some(node) = tree.get_mut(id) else {
             continue;
         };
@@ -429,6 +436,7 @@ impl BulkUndo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::serial::SerialLine;
     use crate::settings::CredentialRef;
     use crate::tree::Connection;
 
@@ -560,6 +568,39 @@ mod tests {
         );
         let first = s.tree.get(ssh1).unwrap().settings();
         assert!(first.rdp_no_nla.is_inherit());
+        // A console cable has a speed, but neither a user name nor a TCP port.
+        let mut cable = sample();
+        let line = BulkChange {
+            fields: vec![
+                BulkField::Protocol,
+                BulkField::Username,
+                BulkField::SerialLine,
+            ],
+            settings: Settings {
+                protocol: Inheritable::Value(Protocol::Serial),
+                username: Inheritable::Value(Some("root".into())),
+                serial_line: Inheritable::Value(SerialLine {
+                    baud: 115_200,
+                    ..SerialLine::default()
+                }),
+                ..Settings::default()
+            },
+            port: Some(PortChange { port: Some(2222) }),
+            ..BulkChange::default()
+        };
+        let console = cable.hosts[0];
+        let out = apply(&mut cable.tree, &[console], &line).unwrap();
+        assert_eq!(
+            out.fields,
+            [
+                (BulkField::Protocol, 1),
+                (BulkField::Username, 0),
+                (BulkField::SerialLine, 1)
+            ]
+        );
+        assert_eq!(out.ports, 0);
+        let resolved = cable.tree.resolve_settings(console).unwrap();
+        assert_eq!(resolved.serial_line.baud, 115_200);
         // The port of a web host is part of its address.
         let port = BulkChange {
             port: Some(PortChange { port: Some(2222) }),

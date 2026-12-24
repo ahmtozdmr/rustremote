@@ -16,6 +16,7 @@ pub mod native_rdp;
 pub mod node;
 pub mod port_test;
 pub mod proxmox;
+pub mod serial;
 pub mod session_logs;
 pub mod settings;
 pub mod sftp;

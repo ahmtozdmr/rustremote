@@ -8,6 +8,7 @@ members = [
     "crates/proto-ssh",
     "crates/proto-rdp",
     "crates/proto-vnc",
+    "crates/proto-serial",
     "crates/proxmox",
     "src-tauri",
 ]
@@ -21,6 +22,7 @@ default-members = [
     "crates/proto-ssh",
     "crates/proto-rdp",
     "crates/proto-vnc",
+    "crates/proto-serial",
     "crates/proxmox",
 ]
 
@@ -39,6 +41,7 @@ rustremote-storage = { path = "crates/storage" }
 rustremote-proto-ssh = { path = "crates/proto-ssh" }
 rustremote-proto-rdp = { path = "crates/proto-rdp" }
 rustremote-proto-vnc = { path = "crates/proto-vnc" }
+rustremote-proto-serial = { path = "crates/proto-serial" }
 rustremote-proxmox = { path = "crates/proxmox" }
 rustremote-importer = { path = "crates/importer" }
 
@@ -117,6 +120,9 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Serial (COM) ports. Without the default features it does not link libudev on Linux.
+serialport = { version = "4.10", default-features = false }
 
 # Desktop shell dependencies (Phase 6)
 # File lists on the Windows clipboard; the version arboard already uses.

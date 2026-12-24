@@ -1,11 +1,12 @@
 // Controls shared by the editor of one node and the one for several hosts.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type Protocol, type RdpMode, type RdpResolution, type SshAgent, type SshAuth } from "../api";
+import { api, errorText, type Protocol, type RdpMode, type RdpResolution, type SerialLine, type SerialPort, type SshAgent, type SshAuth } from "../api";
 import { COLOR_NAMES, tone } from "../colors";
 import { Icon, ICON_GROUPS } from "../icons";
 import { t } from "../i18n";
 import { isKnownPage, PAGES } from "../management";
+import { BAUDS } from "../serial";
 
 export const input =
   "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500 disabled:opacity-50";
@@ -15,10 +16,11 @@ export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
   return nativeRdp || current === "embedded_native" ? ["embedded", "embedded_native", "external_mstsc"] : ["embedded", "external_mstsc"];
 }
 
-export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
+export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web", "serial"];
 
 const LABELS: Record<string, string> = {
-  ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web",
+  ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web", serial: "opt.serial",
+  none: "opt.none", odd: "opt.odd", even: "opt.even", software: "XON/XOFF", hardware: "RTS/CTS",
   password: "opt.password", agent: "opt.agent", private_key: "opt.private_key",
   embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",
   auto: "opt.auto", on: "opt.on", off: "opt.off",
@@ -173,6 +175,83 @@ export function ResolutionInput({ value, onChange }: { value: RdpResolution; onC
           <input className={`${input} w-24`} value={value.fixed.height} onChange={(e) => onChange({ fixed: { ...value.fixed, height: Number(e.target.value) || 0 } })} />
         </>
       )}
+    </div>
+  );
+}
+
+/** Speed of a serial line; one from elsewhere stays in the list. */
+export function BaudSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const speeds = BAUDS.includes(value) ? BAUDS : [...BAUDS, value].sort((a, b) => a - b);
+  return (
+    <select className={input} aria-label={t("serial.baud")} title={t("serial.baud")} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {speeds.map((baud) => (
+        <option key={baud} value={baud}>{baud}</option>
+      ))}
+    </select>
+  );
+}
+
+export function SerialLineInput({ value, onChange }: { value: SerialLine; onChange: (v: SerialLine) => void }) {
+  const number = (label: string, key: "data_bits" | "stop_bits", options: number[]) => (
+    <label className="block space-y-1">
+      <span className="text-xs text-slate-500">{label}</span>
+      <select className={input} value={value[key]} onChange={(e) => onChange({ ...value, [key]: Number(e.target.value) })}>
+        {options.map((n) => (
+          <option key={n} value={n}>{n}</option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <div className="space-y-2">
+      <label className="block space-y-1">
+        <span className="text-xs text-slate-500">{t("serial.baud")}</span>
+        <BaudSelect value={value.baud} onChange={(baud) => onChange({ ...value, baud })} />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        {number(t("serial.data_bits"), "data_bits", [5, 6, 7, 8])}
+        {number(t("serial.stop_bits"), "stop_bits", [1, 2])}
+        <label className="block space-y-1">
+          <span className="text-xs text-slate-500">{t("serial.parity")}</span>
+          <Select value={value.parity} options={["none", "even", "odd"]} onChange={(parity) => onChange({ ...value, parity })} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs text-slate-500">{t("serial.flow")}</span>
+          <Select value={value.flow} options={["none", "software", "hardware"]} onChange={(flow) => onChange({ ...value, flow })} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** The ports plugged in right now; a click takes one. */
+export function SerialPorts({ value, onPick }: { value: string; onPick: (name: string) => void }) {
+  const [ports, setPorts] = useState<SerialPort[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setError(null);
+    api.serialPorts().then(setPorts, (err) => setError(errorText(err)));
+  }, []);
+  useEffect(load, [load]);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+      <span>{error ?? (ports === null ? "…" : t(ports.length > 0 ? "serial.ports" : "serial.no_ports"))}</span>
+      {ports?.map((port) => (
+        <button
+          key={port.name}
+          type="button"
+          aria-pressed={port.name === value.trim()}
+          className={`max-w-full truncate rounded border px-1.5 py-0.5 ${port.name === value.trim() ? "border-sky-600 text-sky-300" : "border-slate-700 text-slate-300 hover:border-slate-500"}`}
+          title={port.description ?? port.name}
+          onClick={() => onPick(port.name)}
+        >
+          {port.name}
+          {port.description && <span className="text-slate-500"> {port.description}</span>}
+        </button>
+      ))}
+      <button type="button" className="rounded px-1 hover:bg-slate-800 hover:text-slate-200" title={t("serial.refresh")} aria-label={t("serial.refresh")} onClick={load}>
+        ↻
+      </button>
     </div>
   );
 }

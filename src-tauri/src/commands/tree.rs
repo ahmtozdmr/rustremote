@@ -384,6 +384,9 @@ pub async fn node_ping(id: String, state: State<'_, AppState>) -> AppResult<Ping
 
 /// Host and TCP port to probe for a connection (web URLs use their own port).
 pub(super) fn probe_address(protocol: Protocol, host: &str, port: u16) -> AppResult<(String, u16)> {
+    if !protocol.on_network() {
+        return Err(AppError::Invalid("a serial port has no address".into()));
+    }
     if protocol == Protocol::Web {
         let url = web_url(host, port)?;
         let host = url

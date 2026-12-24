@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { byHost, isRecording, logHost, nextHit, segments, type LogFile } from "../src/sessionLogs.ts";
+import { byHost, isRecording, logHost, logName, nextHit, segments, type LogFile } from "../src/sessionLogs.ts";
 
 const log = (host: string, started: string): LogFile => ({ name: `${started.replace(" ", "_").replaceAll(":", "-")}_${host}.log`, host, started, size: 1 });
 
@@ -26,6 +26,17 @@ test("logs are grouped by host, with the names of the tree, last used first", ()
     byHost(files, nodes).map((g) => [g.host, g.names, g.files.length]),
     [["10.0.0.2", ["core", "core root"], 2], ["10.0.0.1", [], 1]],
   );
+});
+
+test("the logs of a serial port belong to the host on it", () => {
+  assert.equal(logName("serial", "COM3", "core switch"), "COM3_core_switch");
+  assert.equal(logName("serial", "COM4"), "COM4");
+  assert.equal(logName("ssh", "10.0.0.1", "core"), "10.0.0.1");
+  const nodes = [
+    { name: "core switch", host: "COM3", isFolder: false, protocol: "serial" as const },
+    { name: "edge", host: "COM3", isFolder: false, protocol: "serial" as const },
+  ];
+  assert.deepEqual(byHost([log("COM3_core_switch", "2026-12-24 10:00:00")], nodes).map((g) => [g.host, g.names]), [["COM3_core_switch", ["core switch"]]]);
 });
 
 test("a line is split into plain and found parts", () => {

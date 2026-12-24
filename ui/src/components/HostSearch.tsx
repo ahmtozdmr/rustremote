@@ -6,7 +6,7 @@ import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
 import { shortNote } from "../search";
 import { t, useLang } from "../i18n";
-import type { HostState } from "../hostCheck";
+import { canCheck, type HostState } from "../hostCheck";
 import { StatusDot } from "./TreeView";
 
 /** Rows drawn at most; typing more is faster than scrolling further. */
@@ -91,7 +91,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
               >
                 <div className="flex items-center gap-2 text-[13px]">
                   <span className="flex w-3.5 shrink-0 justify-center">
-                    {node.isFolder ? <NodeIcon icon={node.icon} protocol={node.protocol} isFolder size={13} className="text-amber-400" /> : <StatusDot inline state={hostStatus[node.id]} />}
+                    {node.isFolder ? <NodeIcon icon={node.icon} protocol={node.protocol} isFolder size={13} className="text-amber-400" /> : canCheck(node) && <StatusDot inline state={hostStatus[node.id]} />}
                   </span>
                   <span className="truncate">{node.name}</span>
                   {node.host && <span className="ml-auto max-w-[55%] shrink-0 truncate pl-2 text-[11px] text-slate-500">{node.host}</span>}

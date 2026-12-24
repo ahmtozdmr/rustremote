@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rustremote_core::bulk::BulkUndo;
 use rustremote_proto_rdp::EmbeddedRdpSession;
+use rustremote_proto_serial::SerialTerminal;
 use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_vnc::VncSession;
 use rustremote_proxmox::Inventory;
@@ -28,10 +29,46 @@ pub enum DisplayHandle {
     Vnc(VncSession),
 }
 
+/// What a terminal tab types into.
+#[derive(Clone)]
+pub enum TabTerminal {
+    /// Shell of an SSH server.
+    Ssh(SshTerminal),
+    /// Device on a serial port.
+    Serial(SerialTerminal),
+}
+
+impl TabTerminal {
+    /// Send what was typed.
+    pub async fn send(&self, bytes: &[u8]) -> AppResult<()> {
+        match self {
+            Self::Ssh(terminal) => Ok(terminal.send(bytes).await?),
+            Self::Serial(terminal) => Ok(terminal.send(bytes)?),
+        }
+    }
+
+    /// Tell the other side the size of the window. A serial line cannot carry it.
+    pub async fn resize(&self, cols: u32, rows: u32) -> AppResult<()> {
+        match self {
+            Self::Ssh(terminal) => Ok(terminal.resize(cols, rows).await?),
+            Self::Serial(_) => Ok(()),
+        }
+    }
+
+    async fn close(&self) {
+        match self {
+            Self::Ssh(terminal) => {
+                let _ = terminal.close().await;
+            }
+            Self::Serial(terminal) => terminal.close().await,
+        }
+    }
+}
+
 /// An active tab and the protocol resources it owns.
 pub struct SessionEntry {
-    /// Terminal backend (SSH tabs).
-    pub terminal: Option<SshTerminal>,
+    /// Terminal backend (SSH and serial tabs).
+    pub terminal: Option<TabTerminal>,
     /// Log file switch of `terminal`.
     pub log: Option<Arc<TerminalLog>>,
     /// Remote desktop backend (RDP / VNC tabs).
@@ -49,7 +86,7 @@ impl SessionEntry {
             let _ = sftp.close().await;
         }
         if let Some(terminal) = &self.terminal {
-            let _ = terminal.close().await;
+            terminal.close().await;
         }
         match &self.display {
             Some(DisplayHandle::Rdp(rdp)) => {
@@ -246,7 +283,7 @@ impl AppState {
     }
 
     /// Clone the terminal handle of a session.
-    pub async fn terminal(&self, id: Uuid) -> AppResult<SshTerminal> {
+    pub async fn terminal(&self, id: Uuid) -> AppResult<TabTerminal> {
         self.sessions
             .lock()
             .await

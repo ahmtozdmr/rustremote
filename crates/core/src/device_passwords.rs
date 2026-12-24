@@ -39,7 +39,7 @@ impl LoginProtocol {
             Protocol::Web => Some(Self::Web),
             Protocol::Rdp => Some(Self::Rdp),
             Protocol::Vnc => Some(Self::Vnc),
-            Protocol::Telnet => None,
+            Protocol::Telnet | Protocol::Serial => None,
         }
     }
 

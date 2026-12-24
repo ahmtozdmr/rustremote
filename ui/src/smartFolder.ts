@@ -17,7 +17,7 @@ interface Candidate {
 }
 type Test = (host: Candidate) => boolean;
 
-const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web"];
+const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web", "serial"];
 
 /** Address without scheme, user, path and port; web hosts store a URL. */
 export function plainAddress(host: string): string {

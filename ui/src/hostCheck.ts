@@ -1,6 +1,7 @@
 // When each host is checked again, and what the hosts of a folder add up to.
 // No imports with side effects: also run by `npm --prefix ui test`.
 import type { HostStatus, TreeNode } from "./api";
+import { onNetwork } from "./serial.ts";
 
 /** Last result of a host, or `"checking"` while a check the user asked for runs. */
 export type HostState = Pick<HostStatus, "state" | "latencyMs"> | "checking";
@@ -22,6 +23,11 @@ interface CheckRecord {
   running: boolean;
 }
 export type CheckRecords = Map<string, CheckRecord>;
+
+/** Hosts with a dot: those with an address on the network. */
+export function canCheck(node: TreeNode): boolean {
+  return !node.isFolder && !!node.host && onNetwork(node.protocol);
+}
 
 export function checkTarget(node: TreeNode): string {
   return `${node.protocol} ${node.host} ${node.port}`;
@@ -58,7 +64,7 @@ export function dueHosts(nodes: TreeNode[], visible: Iterable<string>, records: 
     const usual = seen.has(node.id) ? intervalMs : Math.max(intervalMs, HIDDEN_INTERVAL_MS);
     return now - record.at >= (record.fails > 0 ? Math.min(usual, RETRY_MS * 2 ** (record.fails - 1)) : usual);
   };
-  const hosts = nodes.filter((n) => !n.isFolder && n.host);
+  const hosts = nodes.filter(canCheck);
   const hidden = hosts.filter((n) => !seen.has(n.id));
   const places = HIDDEN_AT_ONCE - hidden.filter((n) => records.get(n.id)?.running).length;
   const silent = (n: TreeNode) => ((records.get(n.id)?.fails ?? 0) > 0 ? 1 : 0);
@@ -86,7 +92,7 @@ export function reachLevel(state: HostStatus["state"]): "online" | "service" | "
 export function hostSum(hosts: TreeNode[], status: Record<string, HostState>): FolderHealth {
   const sum: FolderHealth = { total: 0, online: 0, service: 0, down: 0 };
   for (const host of hosts) {
-    if (!host.host) continue;
+    if (!canCheck(host)) continue;
     const state = status[host.id];
     sum.total += 1;
     if (state && state !== "checking") sum[reachLevel(state.state)] += 1;
@@ -100,7 +106,7 @@ export function folderHealth(nodes: TreeNode[], status: Record<string, HostState
   const sums = new Map<string, FolderHealth>();
   for (const node of nodes) if (node.isFolder) sums.set(node.id, { total: 0, online: 0, service: 0, down: 0 });
   for (const node of nodes) {
-    if (node.isFolder || !node.host) continue;
+    if (!canCheck(node)) continue;
     const state = status[node.id];
     for (let cur = node.parent; cur; cur = byId.get(cur)?.parent ?? null) {
       const sum = sums.get(cur);
