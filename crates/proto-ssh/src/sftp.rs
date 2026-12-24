@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use crate::error::{ProtoSshError, Result};
 use crate::text_file::{self, LineEnding, RemoteText, SavedText};
 
-const TRANSFER_CHUNK_SIZE: usize = 32 * 1024;
+pub(crate) const TRANSFER_CHUNK_SIZE: usize = 32 * 1024;
 /// Longest wait for the answer to one request. A transfer keeps up to 16 blocks
 /// (4 MB with OpenSSH) on their way and the last one has to wait for the others,
 /// so the 10 s default of `russh-sftp` breaks transfers on slow lines. A dead
@@ -53,7 +53,10 @@ impl CancelFlag {
     }
 
     /// Run `work` until it is done or the flag is cancelled.
-    async fn guard<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    pub(crate) async fn guard<T>(
+        &self,
+        work: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
         tokio::select! {
             biased;
             () = self.cancelled() => Err(ProtoSshError::Cancelled),
@@ -159,7 +162,7 @@ async fn create_part(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
 const MODE_BITS: u32 = 0o7777;
 
 /// Refuse folders, pipes and devices; opening a pipe would wait forever.
-fn check_regular(meta: &FileAttributes) -> Result<()> {
+pub(crate) fn check_regular(meta: &FileAttributes) -> Result<()> {
     const TYPE_BITS: u32 = 0o170_000;
     const REGULAR: u32 = 0o100_000;
     match meta.permissions.map(|mode| mode & TYPE_BITS) {
@@ -170,7 +173,7 @@ fn check_regular(meta: &FileAttributes) -> Result<()> {
 }
 
 /// Error of a failed open; `denied` is what a missing permission means here.
-fn open_error(err: SftpError, denied: ProtoSshError) -> ProtoSshError {
+pub(crate) fn open_error(err: SftpError, denied: ProtoSshError) -> ProtoSshError {
     match &err {
         SftpError::Status(status) => match status.status_code {
             StatusCode::PermissionDenied => denied,
@@ -186,7 +189,7 @@ fn open_error(err: SftpError, denied: ProtoSshError) -> ProtoSshError {
 
 /// High-level SFTP operations running over a multiplexed SSH subsystem channel.
 pub struct SftpClient {
-    session: SftpSession,
+    pub(crate) session: SftpSession,
 }
 
 impl fmt::Debug for SftpClient {
@@ -319,7 +322,7 @@ impl SftpClient {
     }
 
     /// Whether something has this name; a dangling symlink counts too.
-    async fn entry_exists(&self, path: &str) -> bool {
+    pub(crate) async fn entry_exists(&self, path: &str) -> bool {
         self.session.symlink_metadata(path).await.is_ok()
     }
 
@@ -525,7 +528,7 @@ impl SftpClient {
     }
 
     /// Delete a partly uploaded file. Best effort: the connection may be gone.
-    async fn discard_upload(&self, remote_path: &str, file: Option<File>) {
+    pub(crate) async fn discard_upload(&self, remote_path: &str, file: Option<File>) {
         let cleanup = async {
             // Closed first: Windows servers refuse to delete an open file.
             if let Some(mut file) = file {
@@ -1360,5 +1363,106 @@ mod tests {
         sort_entries(&mut entries);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["Etc", "var", "Alpha.txt", "zebra.txt"]);
+    }
+
+    /// Another session on the server that holds `files`.
+    async fn client_on(files: &Files, modes: &Modes) -> SftpClient {
+        let (ours, theirs) = tokio::io::duplex(256 * 1024);
+        russh_sftp::server::run(
+            theirs,
+            MemoryServer(files.clone(), modes.clone(), HashSet::new()),
+        )
+        .await;
+        SftpClient::from_stream(ours).await.unwrap()
+    }
+
+    async fn copy(from: &SftpClient, source: &str, to: &SftpClient, path: &str) -> TestCopy {
+        from.copy_file(source, to, path, &CancelFlag::default(), |_| {})
+            .await
+    }
+    type TestCopy = crate::error::Result<u64>;
+
+    fn put(files: &Files, name: &str, data: &[u8]) {
+        files.lock().unwrap().insert(name.into(), data.to_vec());
+    }
+
+    #[tokio::test]
+    async fn copies_between_servers_with_the_mode_of_a_new_file() {
+        let (from, source, source_modes) = memory_client_with_modes().await;
+        let (to, target, target_modes) = memory_client_with_modes().await;
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        put(&source, "/key", &data);
+        source_modes
+            .lock()
+            .unwrap()
+            .insert("/key".into(), 0o104_600);
+        let mut last = None;
+        let sent = from
+            .copy_file("/key", &to, "/new", &CancelFlag::default(), |p| {
+                last = Some(p);
+            })
+            .await;
+        assert_eq!(sent.unwrap(), 300_000);
+        assert_eq!(last.unwrap().transferred, 300_000);
+        assert_eq!(last.unwrap().total, Some(300_000));
+        assert_eq!(target.lock().unwrap()["/new"], data);
+        // setuid stays behind.
+        assert_eq!(target_modes.lock().unwrap()["/new"], 0o600);
+
+        // A file that is there keeps its own mode.
+        put(&target, "/old", b"something longer than nothing");
+        copy(&from, "/key", &to, "/old").await.unwrap();
+        assert_eq!(target.lock().unwrap()["/old"], data);
+        assert!(!target_modes.lock().unwrap().contains_key("/old"));
+    }
+
+    #[tokio::test]
+    async fn a_file_is_never_copied_onto_itself() {
+        let (from, files, modes) = memory_client_with_modes().await;
+        let to = client_on(&files, &modes).await;
+        put(&files, "/d/log", b"precious");
+        let same = copy(&from, "/d/log", &to, "/d/log").await;
+        assert!(matches!(same, Err(ProtoSshError::CopySameFile)));
+        assert_eq!(files.lock().unwrap()["/d/log"], b"precious");
+        // Also where the folder allows no probe; that file is gone again otherwise.
+        put(&files, "/etc/conf", b"precious");
+        let same = copy(&from, "/etc/conf", &to, "/etc/conf").await;
+        assert!(matches!(same, Err(ProtoSshError::CopySameFile)));
+        assert_eq!(files.lock().unwrap().len(), 2);
+
+        // Twins on two servers are two files.
+        let (other, theirs) = memory_client().await;
+        put(&theirs, "/d/log", b"precious");
+        assert_eq!(copy(&from, "/d/log", &other, "/d/log").await.unwrap(), 8);
+        assert_eq!(theirs.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_copy_leaves_no_part_and_an_unreadable_source_touches_nothing() {
+        let (from, source) = memory_client().await;
+        let (to, target) = memory_client().await;
+        put(&target, "/keep", b"theirs");
+        let missing = copy(&from, "/nothing", &to, "/keep").await;
+        assert!(matches!(missing, Err(ProtoSshError::FileMissing)));
+        assert_eq!(target.lock().unwrap()["/keep"], b"theirs");
+
+        put(&source, "/a", b"content");
+        let full = copy(&from, "/a", &to, "/full/a").await;
+        assert!(matches!(full, Err(ProtoSshError::CopyWrite(_))), "{full:?}");
+        let denied = copy(&from, "/a", &to, "/etc/a").await;
+        assert!(matches!(denied, Err(ProtoSshError::CopyDenied)));
+
+        put(&source, "/big", &vec![7; 4 * 1024 * 1024]);
+        let cancel = CancelFlag::default();
+        let stop = cancel.clone();
+        let stopped = from
+            .copy_file("/big", &to, "/big", &cancel, |p| {
+                if p.transferred >= 512 * 1024 {
+                    stop.cancel();
+                }
+            })
+            .await;
+        assert!(matches!(stopped, Err(ProtoSshError::Cancelled)));
+        assert_eq!(target.lock().unwrap().len(), 1);
     }
 }

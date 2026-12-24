@@ -56,3 +56,15 @@ test("finished and failed transfers are forgotten", async () => {
   assert.deepEqual(transfers.kinds(["tab1"]), []);
   await transfers.cancel(["tab1"], 1000);
 });
+
+test("a copy between servers belongs to both tabs", async () => {
+  const transfers = createTransfers();
+  const stop = new AbortController();
+  const run = transfers.run(["tab1", "tab2"], "sftp", stop, endless([])).catch(() => undefined);
+  assert.deepEqual(transfers.kinds(["tab2"]), ["sftp"]);
+  assert.deepEqual(transfers.kinds(["tab3"]), []);
+  await transfers.cancel(["tab2"], 1000);
+  await run;
+  assert.ok(stop.signal.aborted);
+  assert.deepEqual(transfers.kinds(["tab1"]), []);
+});

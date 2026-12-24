@@ -59,6 +59,30 @@ pub enum ProtoSshError {
     #[error("the file was not written completely: {0}")]
     FileIncomplete(String),
 
+    /// Source and target of a copy between servers are one file.
+    #[error("source and target are the same file")]
+    CopySameFile,
+
+    /// The connection to the server that is copied from was lost.
+    #[error("the connection to the source server was lost")]
+    CopySourceLost,
+
+    /// The connection to the server that is copied to was lost.
+    #[error("the connection to the target server was lost")]
+    CopyTargetLost,
+
+    /// The target server does not let this user write the file or its folder.
+    #[error("permission denied at the target server")]
+    CopyDenied,
+
+    /// Reading at the source of a copy between servers failed.
+    #[error("{0}")]
+    CopyRead(String),
+
+    /// Writing at the target of a copy between servers failed.
+    #[error("{0}")]
+    CopyWrite(String),
+
     /// A folder with something in it is never deleted.
     #[error("the folder is not empty")]
     FolderNotEmpty,

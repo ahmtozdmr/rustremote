@@ -3,7 +3,8 @@
 export type TransferKind = "sftp" | "rdp";
 
 interface Running {
-  owner: string;
+  /** The tabs whose connection it needs. */
+  owners: string[];
   kind: TransferKind;
   stop: AbortController;
   /** Settles when the transfer has ended and cleaned up; never rejects. */
@@ -13,13 +14,13 @@ interface Running {
 export function createTransfers() {
   const running = new Set<Running>();
   const matching = (owners: string[], kind?: TransferKind) =>
-    [...running].filter((item) => owners.includes(item.owner) && (kind === undefined || item.kind === kind));
+    [...running].filter((item) => item.owners.some((owner) => owners.includes(owner)) && (kind === undefined || item.kind === kind));
 
   return {
-    /** Run `work` as a transfer of tab `owner`. `work` ends itself when the signal is aborted. */
-    async run<T>(owner: string, kind: TransferKind, stop: AbortController, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    /** Run `work` as a transfer of tab `owner`, or of both tabs of a copy between servers. `work` ends itself when the signal is aborted. */
+    async run<T>(owner: string | string[], kind: TransferKind, stop: AbortController, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
       const result = work(stop.signal);
-      const item: Running = { owner, kind, stop, ended: result.catch(() => undefined) };
+      const item: Running = { owners: [owner].flat(), kind, stop, ended: result.catch(() => undefined) };
       running.add(item);
       try {
         return await result;

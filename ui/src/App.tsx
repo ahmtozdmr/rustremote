@@ -419,6 +419,14 @@ export default function App() {
     }),
     [settings.terminal, terminalTheme],
   );
+  /** Open SSH tabs for copying between servers. */
+  const sftpServers = useMemo(
+    () =>
+      tabs
+        .filter((tb) => SSH_PROTOCOLS.includes(tb.protocol) && tb.sftpSupported !== false)
+        .map((tb) => ({ tabKey: tb.key, title: tb.title, sessionId: hasSftp(tb) && tb.status === "connected" ? tb.sessionId : null })),
+    [tabs],
+  );
   const sftpPrefs = useMemo(
     () => ({
       defaultLocalDir: settings.sftp.default_local_dir,
@@ -2472,6 +2480,8 @@ export default function App() {
                 <div className={stacked ? "h-1/2 shrink-0 border-t border-slate-800 [&>*]:w-full [&>*]:border-l-0" : "contents"}>
                 <SftpPanel
                   tabKey={tab.key}
+                  title={tab.title}
+                  servers={sftpServers.filter((s) => s.tabKey !== tab.key)}
                   sessionId={tab.sessionId}
                   prefs={sftpPrefs}
                   savedFile={savedFile?.tabKey === tab.key ? savedFile : null}

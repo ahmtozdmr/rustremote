@@ -10,6 +10,7 @@ pub mod log;
 pub mod login;
 pub mod reach;
 pub mod reconnect;
+mod remote_copy;
 pub mod run;
 mod screen;
 pub mod sftp;

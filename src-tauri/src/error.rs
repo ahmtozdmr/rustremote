@@ -204,6 +204,12 @@ impl AppError {
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileWriteDenied) => "file_write_denied",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileModified) => "file_modified",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FileIncomplete(_)) => "file_incomplete",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::CopySameFile) => "copy_same_file",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::CopySourceLost) => "copy_source_lost",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::CopyTargetLost) => "copy_target_lost",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::CopyDenied) => "copy_denied",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::CopyRead(_)) => "copy_read",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::CopyWrite(_)) => "copy_write",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::FolderNotEmpty) => "folder_not_empty",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::SudoPasswordNeeded) => {
                 "sudo_password_needed"
