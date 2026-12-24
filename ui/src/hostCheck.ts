@@ -88,6 +88,9 @@ export function reachLevel(state: HostStatus["state"]): "online" | "service" | "
   return state === "port_closed" || state === "port_silent" ? "service" : "down";
 }
 
+/** Whether there is a result at all: "0 online" would be wrong for hosts nobody has asked yet. */
+export const anyChecked = (sum: FolderHealth): boolean => sum.online + sum.service + sum.down > 0;
+
 /** Check results of these hosts. */
 export function hostSum(hosts: TreeNode[], status: Record<string, HostState>): FolderHealth {
   const sum: FolderHealth = { total: 0, online: 0, service: 0, down: 0 };

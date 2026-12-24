@@ -91,6 +91,7 @@ import { folderChoices, hostsOf, pick, single, type Selection } from "./selectio
 import { openAction } from "./sessions";
 import { DEFAULT_LINE, lineText, onNetwork, protocolTag } from "./serial";
 import { hasTransfers, mayStop } from "./stopTransfers";
+import { transfers } from "./transfers";
 import { bareHandover, type Handover } from "./handover";
 import { answered, BACK_EVENT, listenHere, onReport, order, sendToWindow, windowTitle, type FromTab, type TerminalCallbacks, type WindowTab } from "./tabWindows";
 import { useNativeRdp, useSmbShares } from "./platform";
@@ -758,8 +759,12 @@ export default function App() {
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
       const pasting = tabsRef.current.some((tb) => tb.paste?.phase === "waiting" && Date.now() - tb.paste.sentAt < PASTE_WAIT_MS);
-      if (bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || pasting) lastActivity.current = Date.now();
-      if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
+      if (bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || transfers.any() || pasting) lastActivity.current = Date.now();
+      if (Date.now() - lastActivity.current >= minutes * 60_000) return lock();
+      // Embedded Windows RDP and web pages lie above this page, which does not see the input there.
+      api.appInUse().then((used) => {
+        if (used) lastActivity.current = Date.now();
+      }, () => undefined);
     }, 15_000);
     return () => window.clearInterval(timer);
     // lock only touches setters and the API.
@@ -2152,8 +2157,8 @@ export default function App() {
       { label: t("inv.menu"), run: () => setDeviceRead({ show: "inventory", ids }) },
     ];
     if (ids.length > 0) {
-      const where: MenuItem[] = one ? [] : [{ label: t("where.menu_many"), run: () => setNetWhere({ ids }) }];
-      return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading, ...where, ...(one ? firewallItems(nodesById.get(ids[0]!)!) : [])];
+      const ports: MenuItem = one ? { label: t("ports.menu"), run: () => setPortsOf(ids[0]!) } : { label: t("where.menu_many"), run: () => setNetWhere({ ids }) };
+      return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading, ports, ...(one ? firewallItems(nodesById.get(ids[0]!)!) : [])];
     }
     return [
       { label: t("where.main_menu"), run: () => setNetWhere({}) },
@@ -2452,7 +2457,6 @@ export default function App() {
         items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logName(node.protocol, node.host, node.name) }) });
       }
       if (canRun(node)) items.push(networkItem([node.id], [node]));
-      if (canRun(node)) items.push({ label: t("ports.menu"), run: () => setPortsOf(node.id) });
       if (node.host && isIp(node.host)) items.push({ label: t("where.menu"), run: () => setNetWhere({ query: node.host ?? undefined }) });
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });

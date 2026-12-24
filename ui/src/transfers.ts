@@ -29,6 +29,9 @@ export function createTransfers() {
       }
     },
 
+    /** Whether a transfer runs in any tab. */
+    any: (): boolean => running.size > 0,
+
     /** Kinds of transfer running in these tabs. */
     kinds(owners: string[]): TransferKind[] {
       return [...new Set(matching(owners).map((item) => item.kind))];

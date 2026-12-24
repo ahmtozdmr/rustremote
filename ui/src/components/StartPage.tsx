@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { RecentEntry, Tree, TreeNode, Workspace } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { tone } from "../colors";
-import { hostSum, reachLevel, type HostState } from "../hostCheck";
+import { anyChecked, hostSum, reachLevel, type HostState } from "../hostCheck";
 import { getLang, t, useLang } from "../i18n";
 import { NodeIcon } from "../icons";
 import { boardRows, timeAgo } from "../startPage";
@@ -135,7 +135,7 @@ export default function StartPage({ tree, recent, workspaces, hostStatus, onOpen
           <section className="min-w-0">
             <h2 className="mb-3 flex gap-2 text-[13px] font-semibold text-slate-300">
               {t("start.status")}
-              <span className="ml-auto font-normal tabular-nums text-slate-500">{t("start.online", { n: all.online, total: all.total })}</span>
+              <span className="ml-auto font-normal tabular-nums text-slate-500">{anyChecked(all) ? t("start.online", { n: all.online, total: all.total }) : t("tree.host_count", { n: all.total })}</span>
             </h2>
             <div className="flex flex-col gap-3">
               {rows.map(({ folder, hosts: own }) => {
@@ -148,7 +148,7 @@ export default function StartPage({ tree, recent, workspaces, hostStatus, onOpen
                         <span className="flex h-2 min-w-0 flex-1 gap-0.5 overflow-hidden rounded-full bg-slate-800" title={LEVELS.filter((l) => sum[l] > 0).map((l) => t(`tree.sum_${l}`, { n: sum[l], total: sum.total })).join("\n")}>
                           {LEVELS.map((l) => sum[l] > 0 && <span key={l} data-level={l} className="lamp-bar h-full" style={{ width: `${(100 * sum[l]) / sum.total}%` }} />)}
                         </span>
-                        <span className="shrink-0 text-[11px] leading-4 tabular-nums text-slate-500">{sum.online}/{sum.total}</span>
+                        <span className="shrink-0 text-[11px] leading-4 tabular-nums text-slate-500">{anyChecked(sum) ? `${sum.online}/${sum.total}` : sum.total}</span>
                       </span>
                     ) : (
                       <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">

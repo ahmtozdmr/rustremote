@@ -43,6 +43,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ### What's new: teams
 - Team lists: a shared host list in a synced SharePoint library, a network folder or on an SFTP server, encrypted and signed. Administrators change it, others can propose changes. Passwords of devices can be shared with chosen members; the program does not show them to those members.
 
+### Fixes
+- With the automatic lock on, the app locked in the middle of the work in an Embedded Windows RDP or web page tab, and cut off a running file transfer.
+
 ### Security
 - Every automatic backup is opened again after it is written. One that does not open never replaces an older one.
 - Device configurations, inventories and templates are stored encrypted in the vault.

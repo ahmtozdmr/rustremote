@@ -114,7 +114,7 @@ The invitation (`.rrinvite`) contains the key of the list, its place, the finger
 
 ## On each computer
 
-The list, its key, the own signing key and the login at the SFTP server are entries of the encrypted part of the vault, so the master password protects them and the list is there without a network. An administrator needs a master password, because the signing key is not kept in a vault that opens without one.
+The list, its key, the own signing key and the login at the SFTP server are entries of the encrypted part of the vault, so the master password protects them and the list is there without a network. An administrator needs a master password, because the signing key is not kept in a vault that opens without one. That key exists only on their computer and is in no backup: if the only administrator loses it, nobody can change the list or read its shared passwords as an administrator any more. Have at least two administrators.
 
 Team hosts never become part of the personal tree. They are put beside it when it is shown or a connection is opened. Personal backups and exports do not contain them.
 
@@ -150,7 +150,7 @@ When hosts are copied into a list, passwords, key files, colours and the default
 - **The offline limit** is a help, not a guarantee. Somebody who keeps a copy of the vault file and knows how can use the passwords in it. Close the VPN and the account first when somebody leaves.
 - **Web pages that ask in a window of the browser** (HTTP basic authentication) are not filled in.
 - **An administrator.** They can point a host to any address and add other administrators. The question about a changed address is a help against mistakes and against a stolen administrator key, not a proof.
-- **People who had access.** Removing a member or an administrator ends their right to propose or change, at once and on every computer that reads the new revision. The key of the list is not changed. With access to the store they can read later revisions too, that is names, addresses and the names of shared logins, not their passwords. Take away their access to the folder or server; for a full cut, found a new list.
+- **People who had access.** Removing a member or an administrator ends their right to propose or change, at once and on every computer that reads the new revision. The key of the list is not changed. With access to the store they can read later revisions too, that is names, addresses and the names of shared logins, not their passwords. Take away their access to the folder or server; for a full cut, found a new list. For an administrator, do this **before** you remove them here: as long as they can write to the store, they can go on from an older revision, and a computer that has not read the removal yet could follow them.
 - **A lost invitation together with its code.** Whoever has both and can reach the store can read the list. They cannot change it.
 - **Withheld changes.** Whoever controls the store can delete new files or keep them back. The program cannot tell this from "nothing has changed". The status bar shows when the store was last read, and the window about team lists shows when the list was last changed.
 - **Requests that disappear.** Whoever can write to `istekler` can delete requests in it, and everybody who has the key of the list can read a request whose file they can open. A request that never arrives looks like one that was never sent.

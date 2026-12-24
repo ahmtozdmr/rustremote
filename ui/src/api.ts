@@ -1255,6 +1255,8 @@ export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   vaultCreate: (password: string) => invoke<VaultStatus>("vault_create", { password }),
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
+  /** Somebody works in the app, also in an embedded Windows RDP session or web page. */
+  appInUse: () => invoke<boolean>("app_in_use"),
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
   vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),

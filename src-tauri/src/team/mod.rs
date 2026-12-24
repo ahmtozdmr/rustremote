@@ -438,7 +438,12 @@ pub fn address(tree: &ConnectionTree, id: NodeId) -> AppResult<String> {
     let protocol = tree.resolve_settings(id)?.protocol;
     let host = conn.host.trim().to_lowercase();
     Ok(match protocol {
-        Protocol::Web => host,
+        // As `web_url` reads it: a whole address already has its port.
+        Protocol::Web => match conn.effective_port(protocol) {
+            443 => host,
+            _ if host.contains("://") => host,
+            port => format!("{host}:{port}"),
+        },
         // One service, one login.
         Protocol::Ssh | Protocol::Sftp => format!("ssh {host}:{}", conn.effective_port(protocol)),
         _ => format!(
@@ -771,6 +776,42 @@ mod tests {
         ));
         accept_address(&f.vault, &full_tree(&f.vault).unwrap(), f.host).unwrap();
         assert_eq!(f.login().unwrap(), mine);
+    }
+
+    #[test]
+    fn a_password_does_not_follow_a_web_page_to_another_port() {
+        let page = |host: &str, port: Option<u16>| {
+            let mut node = node(host, own(None));
+            node.settings.protocol = Inheritable::Value(Protocol::Web);
+            node.kind = TeamNodeKind::Host {
+                host: host.into(),
+                port,
+                description: None,
+            };
+            node
+        };
+        let mut f = Fixture::new(own(None));
+        f.change(page("10.0.0.1", None));
+        let typed = TypedLogin {
+            username: Some("admin".into()),
+            password: Some("mine".into()),
+            device: None,
+        };
+        let login = OwnLogin::typed(typed, None);
+        save_own_login(&f.vault, &full_tree(&f.vault).unwrap(), f.host, login).unwrap();
+        // The usual port, written out, is the same page.
+        f.change(page("10.0.0.1", Some(443)));
+        assert!(f.login().is_ok());
+
+        f.change(page("10.0.0.1", Some(8443)));
+        assert!(matches!(
+            f.login(),
+            Err(AppError::TeamAddress { old, new }) if old == "10.0.0.1" && new == "10.0.0.1:8443"
+        ));
+        // In a whole address the port field does not count.
+        let address = |f: &Fixture| address(&full_tree(&f.vault).unwrap(), f.host).unwrap();
+        f.change(page("https://10.0.0.1:9443", Some(8443)));
+        assert_eq!(address(&f), "https://10.0.0.1:9443");
     }
 
     #[test]
