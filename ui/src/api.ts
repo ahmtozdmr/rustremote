@@ -1494,7 +1494,7 @@ export const api = {
     invoke<Tree>("tree_move", { id, parent, index }),
   remove: (id: string) => invoke<Tree>("tree_remove", { id }),
   duplicate: (id: string) => invoke<{ tree: Tree; id: string }>("tree_duplicate", { id }),
-  setExpanded: (id: string, expanded: boolean) => invoke<void>("tree_set_expanded", { id, expanded }),
+  setExpanded: (ids: string[], expanded: boolean) => invoke<void>("tree_set_expanded", { ids, expanded }),
   /** Store what was typed at the connect prompt as the node's own login. */
   nodeSetLogin: (id: string, login: TypedLogin) => invoke<Tree>("node_set_login", { id, login }),
   setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),

@@ -189,16 +189,16 @@ fn duplicate_with_credentials(vault: &mut Vault, id: NodeId) -> AppResult<NodeId
 /// Persist a folder's expanded/collapsed state.
 #[tauri::command]
 pub async fn tree_set_expanded(
-    id: String,
+    ids: Vec<String>,
     expanded: bool,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
-    let id = parse_id(&id)?;
+    let ids = ids
+        .iter()
+        .map(|id| parse_id(id))
+        .collect::<AppResult<Vec<_>>>()?;
     with_vault(state.vault_slot(), move |vault| {
-        let mut tree = vault.load_tree()?;
-        tree.set_expanded(id, expanded)?;
-        vault.save_tree(&tree)?;
-        Ok(())
+        Ok(vault.set_expanded(&ids, expanded)?)
     })
     .await
 }

@@ -817,7 +817,8 @@ export default function App() {
     setTree((prev) => withExpanded(prev, wanted, expanded));
     setTeam((prev) => prev && { ...prev, tree: withExpanded(prev.tree, wanted, expanded) });
     const ofTeam = new Set(teamRef.current?.tree.nodes.map((n) => n.id));
-    await Promise.all(ids.map((id): Promise<unknown> => (ofTeam.has(id) ? api.teamSetPrefs(id, { expanded }) : api.setExpanded(id, expanded))));
+    const own = ids.filter((id) => !ofTeam.has(id));
+    await Promise.all([...(own.length > 0 ? [api.setExpanded(own, expanded)] : []), ...ids.filter((id) => ofTeam.has(id)).map((id) => api.teamSetPrefs(id, { expanded }))]);
   }, []);
 
   const toggleFolder = useCallback((id: string, expanded: boolean) => {
