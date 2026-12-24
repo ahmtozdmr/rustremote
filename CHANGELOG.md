@@ -32,6 +32,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Configuration backup of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, encrypted, with the changed lines. The backups can be searched and checked against simple rules.
 - Before and after a change: reads the state of a device twice and shows only the differences.
 - Device inventory with model, serial number, software version and uptime.
+- The menus offer the network tools only for switches and firewalls. The app recognises them by name, tag, folder or at the first connection; for others choose the type of a host or folder with a right-click > Name, colour, tags, type > Device type.
 - "Where is this device plugged in?" finds the switch, port and VLAN of an IP or MAC address. A panel beside the terminal lists ports and neighbours.
 - Ask a FortiGate, Palo Alto or Juniper SRX which rule applies to a connection, and capture packets on a FortiGate for Wireshark.
 - Pasting several lines asks first and can send them line by line, stopping at an error or a question of the device.
