@@ -13,9 +13,21 @@ export interface BroadcastState {
   text: string;
 }
 
+/** A connected SSH tab in the chosen scope. */
+export interface BroadcastTab {
+  key: string;
+  title: string;
+  address: string;
+  /** Commands go to it. */
+  on: boolean;
+}
+
 interface Props {
   broadcast: BroadcastState;
-  targetCount: number;
+  broadcastTabs: BroadcastTab[];
+  onPick: (key: string) => void;
+  /** Switch every listed tab on or off. */
+  onPickAll: (on: boolean) => void;
   onBroadcast: (patch: Partial<BroadcastState>) => void;
   onSend: () => void;
   onConnect: (target: Extract<Target, { kind: "adhoc" }>, title: string) => void;
@@ -34,7 +46,9 @@ const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
 /** Sidebar "Tools" view: quick connect, broadcast and the command vault. */
 export default function ToolsPanel({
   broadcast,
-  targetCount,
+  broadcastTabs,
+  onPick,
+  onPickAll,
   onBroadcast,
   onSend,
   onConnect,
@@ -45,6 +59,7 @@ export default function ToolsPanel({
   commandPick,
   onCommand,
 }: Props) {
+  const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
       <section>
@@ -75,6 +90,28 @@ export default function ToolsPanel({
               <option value="all">{t("broadcast.scope_all")}</option>
               <option value="group">{t("broadcast.scope_group")}</option>
             </select>
+            {broadcastTabs.length === 0 && <p className="text-xs text-slate-500">{t("broadcast.no_tabs")}</p>}
+            {broadcastTabs.length > 0 && (
+              <div role="group" aria-label={t("broadcast.tabs")} className="rounded-md border border-slate-700 text-xs">
+                <div className="flex gap-3 border-b border-slate-800 px-2 py-1 text-sky-400">
+                  <button type="button" className="hover:underline" onClick={() => onPickAll(true)}>
+                    {t("broadcast.pick_all")}
+                  </button>
+                  <button type="button" className="hover:underline" onClick={() => onPickAll(false)}>
+                    {t("broadcast.pick_none")}
+                  </button>
+                </div>
+                <div className="max-h-40 overflow-y-auto py-1">
+                  {broadcastTabs.map((tab) => (
+                    <label key={tab.key} className="flex cursor-pointer items-center gap-2 px-2 py-0.5 hover:bg-slate-800" title={[tab.title, tab.address].filter(Boolean).join("\n")}>
+                      <input type="checkbox" checked={tab.on} onChange={() => onPick(tab.key)} />
+                      <span className={`truncate ${tab.on ? "" : "text-slate-500"}`}>{tab.title}</span>
+                      <span className="ml-auto max-w-[50%] shrink-0 truncate pl-1 text-[11px] text-slate-500">{tab.address}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             <input
               className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs outline-none focus:border-red-500"
               aria-label={t("broadcast.placeholder")}

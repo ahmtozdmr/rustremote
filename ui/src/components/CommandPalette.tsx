@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
-import { fuzzyScore } from "../search";
+import { paletteScore, shortNote } from "../search";
 import type { HostState } from "../hostCheck";
 import { StatusDot } from "./TreeView";
 
@@ -10,6 +10,8 @@ export interface PaletteItem {
   id: string;
   label: string;
   hint?: string;
+  /** Hosts only: also searched. */
+  description?: string | null;
   /** Hosts only: tree node whose online state is shown next to the address. */
   nodeId?: string;
   group: string;
@@ -32,7 +34,7 @@ export default function CommandPalette({ items, hostStatus, onClose }: Props) {
 
   const results = useMemo(() => {
     return items
-      .map((item) => ({ item, s: fuzzyScore(query, `${item.label} ${item.hint ?? ""} ${item.group}`) }))
+      .map((item) => ({ item, s: paletteScore(query, `${item.label} ${item.hint ?? ""} ${item.group}`, item.description) }))
       .filter((r): r is { item: PaletteItem; s: number } => r.s !== null)
       .sort((a, b) => a.s - b.s)
       .slice(0, 50)
@@ -82,7 +84,10 @@ export default function CommandPalette({ items, hostStatus, onClose }: Props) {
               className={`flex cursor-pointer items-center gap-3 px-4 py-1.5 ${i === index ? "bg-sky-900/60" : ""}`}
             >
               <span className="w-20 shrink-0 text-xs text-slate-500">{item.group}</span>
-              <span className="truncate">{item.label}</span>
+              <span className="min-w-0">
+                <span className="block truncate">{item.label}</span>
+                {item.description && <span className="block truncate text-xs text-slate-500">{shortNote(item.description)}</span>}
+              </span>
               {item.hint && (
                 <span className="ml-auto flex min-w-0 items-center gap-1.5 pl-3 text-xs text-slate-500">
                   {item.nodeId && <StatusDot inline state={hostStatus[item.nodeId]} />}

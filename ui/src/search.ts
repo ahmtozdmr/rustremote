@@ -29,7 +29,22 @@ export function fuzzyScore(query: string, text: string): number | null {
   return 100 + gaps;
 }
 
-/** Hosts and folders whose name, address or tags contain `query`; names starting with it come first. "#" looks in the tags only. */
+/** Palette order: names, addresses and groups as typed or fuzzy, then descriptions that contain the text. */
+export function paletteScore(query: string, text: string, description: string | null | undefined): number | null {
+  const score = fuzzyScore(query, text);
+  if (score !== null) return score;
+  return fold(description ?? "").includes(fold(query)) ? 1e6 : null;
+}
+
+const NOTE_LENGTH = 300;
+
+/** A description for a tooltip or a list row. */
+export function shortNote(description: string | null): string {
+  const chars = [...(description?.trim() ?? "")];
+  return chars.length > NOTE_LENGTH ? `${chars.slice(0, NOTE_LENGTH).join("")}\u2026` : chars.join("");
+}
+
+/** Hosts and folders whose name, address, tags or description contain `query`; names starting with it come first. "#" looks in the tags only. */
 export function searchNodes(nodes: TreeNode[], query: string): TreeNode[] {
   const q = fold(query.trim());
   if (!q) return [];
@@ -43,7 +58,8 @@ export function searchNodes(nodes: TreeNode[], query: string): TreeNode[] {
     if (name.startsWith(q)) return folder;
     if (name.includes(q)) return 2 + folder;
     if (!n.isFolder && fold(n.host ?? "").includes(q)) return 4;
-    return tagged(n) ? 5 : -1;
+    if (tagged(n)) return 5;
+    return fold(n.description ?? "").includes(q) ? 6 : -1;
   };
   return nodes
     .map((n) => ({ n, r: rank(n) }))

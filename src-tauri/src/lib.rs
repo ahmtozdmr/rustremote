@@ -10,6 +10,7 @@
 
 mod app_log;
 mod auto_backup;
+mod backup_file;
 mod clipboard_files;
 mod commands;
 mod device_import;

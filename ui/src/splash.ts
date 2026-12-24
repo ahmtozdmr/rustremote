@@ -15,6 +15,8 @@ const LIMIT_MS = 8000;
 const VOLUME = 0.14;
 /** Copy of the setting: the sound starts before the settings are loaded. */
 const SOUND_KEY = "rustremote.splash.sound";
+/** The same for the sign itself; also read by public/splash-off.js. */
+const SHOWN_KEY = "rustremote.splash.shown";
 
 let ready = false;
 let shown = false;
@@ -92,10 +94,16 @@ export function setSplashSound(on: boolean) {
   if (!on) stopSound?.();
 }
 
+/** Keeps the setting for the next start. */
+export function setSplashShown(on: boolean) {
+  localStorage.setItem(SHOWN_KEY, on ? "1" : "0");
+}
+
 /** Lights the sign of index.html, which has been on screen, still dark, since before the scripts loaded. */
 export function startSplash() {
   const el = document.getElementById("splash");
   if (!el) return;
+  if (localStorage.getItem(SHOWN_KEY) === "0") return el.remove();
   window.addEventListener("keydown", skip, true);
   window.addEventListener("pointerdown", skip, true);
   window.setTimeout(leave, LIMIT_MS);

@@ -4,6 +4,7 @@ import { ChromeIcon } from "../chromeIcons";
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
+import { shortNote } from "../search";
 import { t, useLang } from "../i18n";
 import type { HostState } from "../hostCheck";
 import { StatusDot } from "./TreeView";
@@ -95,6 +96,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
                   <span className="truncate">{node.name}</span>
                   {node.host && <span className="ml-auto max-w-[55%] shrink-0 truncate pl-2 text-[11px] text-slate-500">{node.host}</span>}
                 </div>
+                {node.description && <p className="truncate pl-[22px] text-[11px] leading-4 text-slate-400">{shortNote(node.description)}</p>}
                 {details && <p className="truncate pl-[22px] text-[11px] leading-4 text-slate-500">{details}</p>}
               </div>
             );

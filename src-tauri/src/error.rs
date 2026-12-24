@@ -136,6 +136,9 @@ pub enum AppError {
     /// A host name could not be resolved.
     #[error("host not found: {0}")]
     HostNotFound(String),
+    /// A backup was written, but it cannot be opened again.
+    #[error("the written backup cannot be opened: {0}")]
+    BackupUnreadable(String),
     /// Filesystem / path resolution failure.
     #[error("io: {0}")]
     Io(String),
@@ -253,6 +256,7 @@ impl AppError {
                 SmbFailure::Other => "smb_other",
             },
             Self::HostNotFound(_) => "host_not_found",
+            Self::BackupUnreadable(_) => "backup_unreadable",
             Self::Io(_) => "io",
         }
     }

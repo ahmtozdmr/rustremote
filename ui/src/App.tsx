@@ -22,7 +22,7 @@ import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
 import WorkspaceDialog from "./components/WorkspaceDialog";
 import SettingsDialog from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
-import { endSplash, setSplashSound } from "./splash";
+import { endSplash, setSplashShown, setSplashSound } from "./splash";
 import { applyTheme, resolveTerminalTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
@@ -39,6 +39,7 @@ import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
+import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
 import ManagementDialog from "./components/ManagementDialog";
@@ -434,8 +435,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (settingsLoaded) setSplashSound(settings.general.startup_sound);
-  }, [settingsLoaded, settings.general.startup_sound]);
+    if (!settingsLoaded) return;
+    setSplashShown(settings.general.startup_animation);
+    setSplashSound(settings.general.startup_sound);
+  }, [settingsLoaded, settings.general.startup_animation, settings.general.startup_sound]);
 
   // Ask before closing the window while sessions are open.
   useEffect(() => {
@@ -763,6 +766,10 @@ export default function App() {
     mirror: false,
     text: "",
   });
+  /** Tabs left switched on for the broadcast. */
+  const [picks, setPicks] = useState<Picked>(null);
+  const sshKeys = useMemo(() => tabs.filter((tb) => tb.protocol === "ssh").map((tb) => tb.key), [tabs]);
+  useEffect(() => setPicks((prev) => withoutClosed(prev, sshKeys)), [sshKeys]);
   const toggleGroup = useCallback((id: string) => {
     setCollapsedGroups((prev) => {
       const next = new Set(prev);
@@ -990,8 +997,8 @@ export default function App() {
     };
   }, [activeTerminal, nodesById]);
 
-  // Live SSH tabs the broadcast goes to; closed or failed tabs drop out on their own.
-  const broadcastTargets = useMemo(() => {
+  // Live SSH tabs the broadcast can go to; closed or failed tabs drop out on their own.
+  const broadcastTabs = useMemo(() => {
     if (!broadcast.on) return [];
     const live = (list: Tab[]) => list.filter((tb) => tb.protocol === "ssh" && tb.sessionId && tb.status === "connected");
     if (broadcast.scope === "all") return live(tabs);
@@ -1000,6 +1007,7 @@ export default function App() {
     // Ungrouped tabs are not a group: only the active one counts.
     return live(group.id ? group.tabs : group.tabs.filter((tb) => tb.key === activeTab));
   }, [broadcast.on, broadcast.scope, tabs, tabGroups, activeTab]);
+  const broadcastTargets = useMemo(() => broadcastTabs.filter((tb) => isPicked(picks, tb.key)), [broadcastTabs, picks]);
   const statusTab = useMemo<StatusBarTab | null>(() => {
     if (!active) return null;
     const node = active.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
@@ -1657,6 +1665,9 @@ export default function App() {
         run: () => void toggleLog(tab),
       });
     }
+    if (broadcastTabs.includes(tab)) {
+      items.push({ label: t(isPicked(picks, tab.key) ? "broadcast.leave_out" : "broadcast.take_in"), run: () => setPicks((prev) => togglePick(prev, tab.key, sshKeys)) });
+    }
     if (canSplit(tab)) {
       const split = splitItems(tab);
       if (splitOf(splits, tab.key)) items.push({ label: t("split.menu"), run: () => undefined, submenu: split });
@@ -1861,6 +1872,7 @@ export default function App() {
         group: node.protocol.toUpperCase(),
         label: node.name,
         hint: node.host ?? undefined,
+        description: node.description,
         nodeId: node.id,
         run: () => void openNode(node),
         reveal: () => revealInTree(node.id),
@@ -1977,7 +1989,12 @@ export default function App() {
         {sidebarView === "tools" && (
           <ToolsPanel
             broadcast={broadcast}
-            targetCount={broadcastTargets.length}
+            broadcastTabs={broadcastTabs.map((tb) => ({ key: tb.key, title: tb.title, address: addressOf(tb), on: isPicked(picks, tb.key) }))}
+            onPick={(key) => setPicks((prev) => togglePick(prev, key, sshKeys))}
+            onPickAll={(on) => {
+              const listed = broadcastTabs.map((tb) => tb.key);
+              setPicks((prev) => (on ? pickAll(prev, listed) : pickNone(prev, listed, sshKeys)));
+            }}
             onBroadcast={(patch) => setBroadcast((b) => ({ ...b, ...patch }))}
             onSend={sendBroadcast}
             onConnect={(target, title) => void openTarget(target, title, target.protocol)}
@@ -2163,6 +2180,11 @@ export default function App() {
                           <ChromeIcon name={splitOf(splits, tab.key)?.direction === "column" ? "splitColumn" : "splitRow"} size={12} />
                         </span>
                       )}
+                      {broadcastTargets.includes(tab) && (
+                        <span role="img" aria-label={t("broadcast.tab_hint")} title={t("broadcast.tab_hint")} className="shrink-0 text-red-400">
+                          <ChromeIcon name="broadcast" size={12} />
+                        </span>
+                      )}
                       {tab.logPath && (
                         <span role="img" aria-label={t("tabs.log_on", { path: tab.logPath })} title={t("tabs.log_on", { path: tab.logPath })} className="shrink-0 text-red-400">
                           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -2321,7 +2343,7 @@ export default function App() {
                   />
                 ) : (
                   <TerminalView
-                    key={tab.attempt}
+                    attempt={tab.attempt}
                     target={tab.target}
                     visible={shown}
                     active={isActive}

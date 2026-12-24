@@ -5,6 +5,7 @@ import { reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { ChromeIcon } from "../chromeIcons";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
+import { shortNote } from "../search";
 import { nodeRows, rowKey, rowOffsets, rowsBetween, ROW_HEIGHT, type QuickSection, type TreeRow } from "../treeRows";
 import type { SmartView } from "../useSmartFolders";
 
@@ -202,7 +203,7 @@ export default function TreeView(props: Props) {
   }
 
   const hostTitle = (node: TreeNode) =>
-    [`${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`, tagLine(node.tags)].filter(Boolean).join("\n");
+    [`${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`, tagLine(node.tags), shortNote(node.description)].filter(Boolean).join("\n");
 
   /** Compact row of a host in a section above the tree (same click flow as the tree). */
   function quickRow(node: TreeNode, depth: number) {

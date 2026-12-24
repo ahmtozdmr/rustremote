@@ -53,6 +53,8 @@ pub struct TreeNodeDto {
     pub tags: Vec<String>,
     /// Tags set on this node itself.
     pub own_tags: Vec<String>,
+    /// Description of a connection.
+    pub description: Option<String>,
 }
 
 /// Whole tree snapshot.
@@ -117,6 +119,15 @@ impl TreeDto {
                     is_favorite: node.is_favorite,
                     tags: tree.effective_tags(node.id).unwrap_or_default(),
                     own_tags: node.tags.clone(),
+                    description: match &node.kind {
+                        NodeKind::Connection(conn) => conn
+                            .description
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|text| !text.is_empty())
+                            .map(str::to_owned),
+                        NodeKind::Folder(_) => None,
+                    },
                 }
             })
             .collect();
@@ -221,5 +232,25 @@ mod tests {
         assert_eq!(shown(inherits), (Some("red"), false));
         assert_eq!(shown(blue), (Some("blue"), true));
         assert_eq!(shown(plain), (None, true));
+    }
+
+    #[test]
+    fn a_host_carries_its_description_unless_it_is_blank() {
+        let mut tree = ConnectionTree::new();
+        for (name, text) in [("a", Some(" Rack 4 ")), ("b", Some("  ")), ("c", None)] {
+            let connection = Connection {
+                description: text.map(str::to_owned),
+                ..Connection::default()
+            };
+            tree.add_connection(None, name, connection).unwrap();
+        }
+        let dto = TreeDto::from_tree(&tree);
+        let mut shown: Vec<_> = dto
+            .nodes
+            .iter()
+            .map(|n| (n.name.as_str(), n.description.as_deref()))
+            .collect();
+        shown.sort_unstable();
+        assert_eq!(shown, [("a", Some("Rack 4")), ("b", None), ("c", None)]);
     }
 }

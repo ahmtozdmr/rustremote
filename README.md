@@ -102,9 +102,9 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Smart folders show the hosts that match a rule such as `ssh + #proxmox + 10.20.*`; `|` means or, `-` means not.
 - Colours: right-click a folder or host and choose **Colour**. Hosts take the colour of their folder, and their tabs show it.
 - Settings inherited from folders: user name, password, protocol and protocol options.
-- The search box below the tree shows the chosen host in its folder; `Ctrl+K` opens the command palette from anywhere.
+- The search box below the tree finds hosts by name, address, tag or description and shows the chosen one in its folder; `Ctrl+K` opens the command palette from anywhere.
 - Host counts in the tree and on folders.
-- Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu.
+- Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu. An SSH tab keeps its output when it is reconnected; a line with the time marks where the new session starts.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
 - Workspaces: save the open tabs under a name such as "Morning check" and open them together later, with their order, split terminals and SFTP panels. They open from the status bar, the menu, the start page or `Ctrl+K`.
@@ -127,7 +127,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Management pages: right-click an SSH host to open its Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate or Palo Alto page, or an address of your own, in a tab. The choice is remembered and can be set for a whole folder. The login is the web entry of the device passwords; an `https` page on the host's own address can also use the SSH login.
 - Shares in File Explorer (Windows): right-click a host (except SSH hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
 - Text editor for files on the server: line numbers, find and replace, `Ctrl+S` to save, LF or CRLF line endings. UTF-8 text up to 2 MB. If the login may not write the file, nothing changes on the server, your edits stay open and saving with `sudo` is offered.
-- Broadcast: send a command or your typing to several SSH tabs.
+- Broadcast: send a command or your typing to several SSH tabs. Tabs can be left out one by one, in the Tools panel or the tab menu; the tabs it goes to are marked.
 - A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
@@ -141,7 +141,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <summary><b>Vault and backup</b></summary>
 
 - One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault and the device passwords. The backup password is separate from the vault password.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault and the device passwords. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
 
@@ -154,7 +154,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
-- A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sound can be turned off under Settings > General.
+- A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sign and the sound can be turned off under Settings > General.
 - Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
 
 </details>

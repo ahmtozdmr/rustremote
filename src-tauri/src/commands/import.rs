@@ -10,12 +10,13 @@ use rustremote_crypto::SecretString;
 use rustremote_importer::{
     decode_text, export_csv, import_confcons, import_csv, ImportResult, CSV_TEMPLATE,
 };
-use rustremote_storage::backup::{open_backup, seal_backup, BackupPayload};
+use rustremote_storage::backup::{seal_backup, BackupPayload};
 use serde::Serialize;
 use tauri::State;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::backup_file;
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
@@ -332,16 +333,21 @@ pub async fn backup_export(
 ) -> AppResult<usize> {
     let secret = backup_password(password)?;
     let folder = folder.as_deref().map(parse_id).transpose()?;
-    with_vault(state.vault_slot(), move |vault| {
+    let (path, secret, counts) = with_vault(state.vault_slot(), move |vault| {
         let payload = match folder {
             Some(id) => folder_payload(vault, id)?,
             None => vault.backup_payload()?,
         };
         let bytes = seal_backup(&payload, &secret)?;
         std::fs::write(&path, bytes).map_err(|err| AppError::Io(err.to_string()))?;
-        Ok(payload.tree.nodes().filter(|n| !n.is_folder()).count())
+        Ok((path, secret, payload.counts()))
     })
-    .await
+    .await?;
+    tokio::task::spawn_blocking(move || {
+        backup_file::check(std::path::Path::new(&path), &secret, counts)?;
+        Ok(counts.hosts)
+    })
+    .await?
 }
 
 /// Restore a `.rustbackup` into a new root folder (nothing existing is
@@ -362,12 +368,7 @@ pub async fn backup_import(
             .unwrap_or_else(|| "geri yükleme".into())
     );
     let payload = tokio::task::spawn_blocking(move || -> AppResult<BackupPayload> {
-        let meta = std::fs::metadata(&path).map_err(|err| AppError::Io(err.to_string()))?;
-        if meta.len() > MAX_FILE_BYTES {
-            return Err(AppError::Invalid("file is too large".into()));
-        }
-        let bytes = std::fs::read(&path).map_err(|err| AppError::Io(err.to_string()))?;
-        Ok(open_backup(&bytes, &secret)?)
+        backup_file::read(std::path::Path::new(&path), &secret)
     })
     .await??;
 
@@ -714,7 +715,7 @@ mod tests {
     #[test]
     fn backup_export_import_round_trip() {
         use rustremote_crypto::KdfParams;
-        use rustremote_storage::backup::seal_backup_with_params;
+        use rustremote_storage::backup::{open_backup, seal_backup_with_params};
         use rustremote_storage::Vault;
 
         let params = || KdfParams::with_costs(1024, 1, 1, [5; 16]);

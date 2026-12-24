@@ -76,6 +76,8 @@ export interface TreeNode {
   tags: string[];
   /** Tags set on this node itself. */
   ownTags: string[];
+  /** Hosts only. */
+  description: string | null;
 }
 
 /** One tab of a layout. */
@@ -201,7 +203,9 @@ export interface AppSettings {
     check_updates_on_startup: boolean;
     /** A second start brings the open window to the front. Read by Rust at startup. */
     single_instance: boolean;
-    /** Fluorescent sound of the start-up sign. */
+    /** Neon sign while the app starts. */
+    startup_animation: boolean;
+    /** Fluorescent sound of that sign. */
     startup_sound: boolean;
   };
   terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean };
@@ -229,6 +233,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     language: null,
     check_updates_on_startup: true,
     single_instance: true,
+    startup_animation: true,
     startup_sound: true,
   },
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true },
@@ -243,8 +248,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export interface BackupRun {
   lastSuccess: number | null;
   lastFile: string | null;
+  /** Found when the last file was opened again after writing; null = written by a version that did not check. */
+  lastHosts: number | null;
+  lastFolders: number | null;
   lastErrorAt: number | null;
-  /** Message, or `no_password`. */
+  /** Message, `no_password` or `unreadable`. */
   lastError: string | null;
 }
 
@@ -986,6 +994,7 @@ const ERROR_TEXT: Record<string, string> = {
   vault_closed: "error.vault_closed",
   session_not_found: "error.session_not_found",
   host_not_found: "error.host_not_found",
+  backup_unreadable: "backup.unreadable",
   domain_no_name: "error.domain_no_name",
   domain_bad_name: "error.domain_bad_name",
   domain_no_user: "error.domain_no_user",
