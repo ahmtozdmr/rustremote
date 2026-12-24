@@ -259,12 +259,11 @@ function sightingsOf(mac: string, reads: DeviceRead[], links: Links): Sighting[]
 }
 
 /**
- * Follow the links from each sighting to the way that ends at `end`: the one
- * from the gateway if it is known, else the longest.
+ * Follow the links from each sighting to `end`: the way from the gateway if it
+ * is known, else the stretch that all ways share.
  */
 function pathTo(end: Sighting, sightings: Sighting[], gateways: ReadonlySet<string>): Sighting[] {
-  let longest = [end];
-  let fromGateway = gateways.has(end.read.id);
+  const ways: Sighting[][] = [];
   for (const start of sightings) {
     const way = [start];
     const seen = new Set([start.read.id]);
@@ -278,11 +277,16 @@ function pathTo(end: Sighting, sightings: Sighting[], gateways: ReadonlySet<stri
       way.push(next);
       at = next;
     }
-    if (at !== end) continue;
-    const better = gateways.has(start.read.id);
-    if (better === fromGateway ? way.length > longest.length : better) [longest, fromGateway] = [way, better];
+    if (at === end) ways.push(way);
   }
-  return longest;
+  ways.sort((a, b) => b.length - a.length);
+  const known = ways.find((way) => gateways.has(way[0]!.read.id));
+  if (known) return known;
+  // Other switches of the same floor have seen the address too; they are not on its way.
+  const whole = ways.filter((way) => !ways.some((other) => other.length > way.length && other.includes(way[0]!)));
+  let shared = whole[0] ?? [end];
+  for (const way of whole) shared = shared.filter((s) => way.includes(s));
+  return shared;
 }
 
 function placeOf(mac: string, reads: DeviceRead[], links: Links): Place {

@@ -147,4 +147,7 @@ test("the way starts at the gateway, not at any other switch that has seen the a
   const from = (reads: DeviceRead[]) => findPlaces({ kind: "mac", mac: PC }, reads).places[0]!.path.map((s) => s.read.id);
   assert.deepEqual(from([other, gateway, floor]), ["core", "floor"]);
   assert.deepEqual(from([other, core, floor]), ["another", "core", "floor"]);
+  // Two that lead to the core: only what they share is the way.
+  const third = { ...other, id: "third", name: "third", report: { ...other.report, device: "third" } };
+  assert.deepEqual(from([other, third, core, floor]), ["core", "floor"]);
 });
