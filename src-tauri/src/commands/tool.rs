@@ -67,29 +67,6 @@ pub async fn tool_run(id: Uuid, target: TargetDto, state: State<'_, AppState>) -
     start(tool, host).await
 }
 
-/// Trace the route to a host in a command window. It comes with the app, so
-/// there is nothing to set up and nothing in the vault.
-#[tauri::command]
-pub async fn tool_tracert(target: TargetDto, state: State<'_, AppState>) -> AppResult<()> {
-    let host = with_vault(state.vault_slot(), move |vault| tool_host(vault, target)).await?;
-    start(tracert(), host).await
-}
-
-fn tracert() -> ExternalTool {
-    ExternalTool {
-        id: Uuid::nil(),
-        name: "Tracert".into(),
-        program: if cfg!(windows) {
-            r"%SystemRoot%\System32\tracert.exe"
-        } else {
-            "traceroute"
-        }
-        .into(),
-        args: "{{host}}".into(),
-        console: true,
-    }
-}
-
 async fn start(tool: ExternalTool, host: ToolHost) -> AppResult<()> {
     tokio::task::spawn_blocking(move || {
         let command = tool.command(&host, |name| std::env::var(name).ok())?;
@@ -152,7 +129,7 @@ mod tests {
     use rustremote_core::{Connection, ConnectionTree, Inheritable, Protocol};
     use rustremote_storage::Vault;
 
-    use super::{tool_host, tracert};
+    use super::tool_host;
     use crate::target::TargetDto;
 
     #[test]
@@ -189,10 +166,5 @@ mod tests {
             of(web),
             ("fw.example.com".into(), 8443, "admin".into(), "fw".into())
         );
-
-        let host = tool_host(&vault, TargetDto::node(web.to_string())).unwrap();
-        let command = tracert().command(&host, |_| None).unwrap();
-        assert_eq!(command.args, ["fw.example.com"]);
-        assert_eq!(tracert().checked().unwrap(), tracert());
     }
 }

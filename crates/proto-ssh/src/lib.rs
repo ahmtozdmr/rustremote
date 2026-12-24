@@ -18,6 +18,7 @@ pub mod sftp;
 pub mod ssh;
 mod sudo;
 pub mod text_file;
+pub mod trace;
 
 pub use error::{ProtoSshError, Result};
 pub use health::{probe_node, probe_tcp_port};

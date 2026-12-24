@@ -85,6 +85,7 @@ import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
 import FileServer from "./components/FileServer";
 import LiveMonitor from "./components/LiveMonitor";
+import RouteTrace from "./components/RouteTrace";
 import type { MonitorTarget } from "./monitor";
 import { monitorNow, monitorRecord, onMonitorNews, startMonitor } from "./monitorStore";
 import { closeFileServer, fileServerOpen, fileServerSending } from "./tftpStore";
@@ -385,7 +386,7 @@ export default function App() {
   /** Window with the list of external tools. */
   const [toolsOpen, setToolsOpen] = useState(false);
   /** Window of a network tool; `device` = address to start the file server with. */
-  const [netTool, setNetTool] = useState<{ kind: "monitor" | "template" | "tftp"; device?: string } | null>(null);
+  const [netTool, setNetTool] = useState<{ kind: NetTool["id"]; device?: string; target?: MonitorTarget } | null>(null);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   /** Address selected in a terminal. */
@@ -2108,14 +2109,14 @@ export default function App() {
     }
   }
 
-  /** "Tools" with its submenu: port test, tracert, the user's own programs and what else helps with this host. */
+  /** "Tools" with its submenu: port test, trace, the user's own programs and what else helps with this host. */
   function toolItem(at: { target: Target; title: string; host: string | null | undefined; port: number | null; protocol: Protocol; node?: TreeNode }): MenuItem {
     const { target, title, host, port, protocol, node } = at;
     const entry = (label: string, start: () => Promise<void>): MenuItem => ({ label, disabled: !host, run: () => void runTool(label, start) });
     const page = node && pageItem(node);
     return submenu(t("menu.tools"), [
       { label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(title, host, port, protocol, node?.id ?? null) },
-      entry("Tracert", () => api.toolTracert(target)),
+      { label: t("trace.title"), disabled: !host, run: () => host && setNetTool({ kind: "trace", target: { id: node?.id ?? title, name: title, protocol, host, port } }) },
       ...whereItems(host, node?.id ?? null),
       ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(protocol, host, node?.name)] : []),
       ...(page && !page.likely ? [page.item] : []),
@@ -2711,6 +2712,7 @@ export default function App() {
   const netTools: NetTool[] = [
     // With hosts chosen in the tree their monitoring starts at once.
     { id: "monitor", run: () => (chosenIds.length === 0 || monitorNow() ? setNetTool({ kind: "monitor" }) : watchItem(hostsOf(tree, chosenIds)).run()) },
+    { id: "trace", run: () => setNetTool({ kind: "trace" }) },
     { id: "template", run: () => setNetTool({ kind: "template" }) },
     { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
   ];
@@ -3397,6 +3399,7 @@ export default function App() {
       )}
       {toolsOpen && <ExternalTools tools={tools} onTools={setTools} onClose={() => setToolsOpen(false)} />}
       {netTool?.kind === "monitor" && <LiveMonitor nodes={tree.nodes} targetsOf={watchTargets} onAdd={(targets) => void watch(targets)} onClose={() => setNetTool(null)} />}
+      {netTool?.kind === "trace" && <RouteTrace nodes={tree.nodes} targetsOf={watchTargets} target={netTool.target ?? null} onClose={() => setNetTool(null)} />}
       {netTool?.kind === "template" && <ConfigTemplates onClose={() => setNetTool(null)} />}
       {netTool?.kind === "tftp" && <FileServer device={netTool.device ?? null} onClose={() => setNetTool(null)} />}
       {bulkCommand && (
