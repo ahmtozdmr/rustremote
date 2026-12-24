@@ -15,7 +15,7 @@ A signature shows who built a file and that it was not changed. SmartScreen can 
 
 1. In SignPath, link the trusted build system **GitHub.com** to the project and install the SignPath GitHub App for this repository.
 2. Create the project with the slug `rustremote` and enter [signpath-artifact-configuration.xml](../packaging/signing/signpath-artifact-configuration.xml) as its artifact configuration.
-3. Use the signing policy `release-signing`, with approval by hand for every request. Try a `test-signing` policy first: the path of the program inside the MSI in the configuration has not been checked by SignPath yet.
+3. Use the signing policy `release-signing`, with approval by hand for every request. Try a `test-signing` policy first: the paths in the configuration have not been checked by SignPath yet.
 4. Create an API token for a user who may only submit requests.
 5. In the GitHub repository, under Settings > Secrets and variables > Actions:
 
@@ -32,7 +32,7 @@ After the first signed release, change the parts of both READMEs that say the pa
 
 ## What is signed
 
-Both MSI files and `rustremote.exe` inside them, the NSIS setup file, and `rustremote.exe` in the portable zip. SignPath cannot open NSIS installers, so the program that the setup file installs stays unsigned. The MSIX is signed by the Microsoft Store.
+The setup file and `rustremote.exe` in the portable zip; in versions before 0.3.0 also both MSI files and the program inside them. SignPath cannot open NSIS installers, so the program that the setup file installs stays unsigned. The MSIX is signed by the Microsoft Store.
 
 ## Text for the READMEs
 

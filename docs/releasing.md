@@ -14,7 +14,7 @@
    git push origin main vX.Y.Z
    ```
 
-3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the MSI, NSIS and portable packages and creates a **draft** release. Only people with write access see a draft.
+3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installers and the portable package and creates a **draft** release. Only people with write access see a draft.
 4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
 
 Publishing also starts the update in the Microsoft Store, once that is set up: [microsoft-store.md](microsoft-store.md). Until then, upload the MSIX in Partner Center by hand; it is attached to the workflow run as `microsoft-store`.

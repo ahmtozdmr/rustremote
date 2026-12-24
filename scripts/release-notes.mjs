@@ -21,7 +21,8 @@ function fail(message) {
 
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${tag}" is not a version (expected X.Y.Z or vX.Y.Z)`);
 
-const app = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8")).version;
+const config = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
+const app = config.version;
 if (app !== version) fail(`the app is version ${app}, not ${version}; run: node scripts/bump-version.mjs ${version}`);
 
 const sections = readFileSync(join(root, "CHANGELOG.md"), "utf8").replace(/\r\n/g, "\n").split(/^## /m).slice(1);
@@ -32,10 +33,14 @@ if (!section) fail(`CHANGELOG.md has no section "## ${version}"`);
 const text = section.slice(section.indexOf("\n") + 1).trim().replace(/^###/gm, "##");
 if (!text) fail(`the section ${version} in CHANGELOG.md is empty`);
 
+// Versions before 0.3.0 have MSI installers as well; there they stay the recommended file.
+const installer = config.bundle.targets.includes("msi")
+  ? `RustRemote_${version}_x64_en-US.msi (Turkish installer: tr-TR)`
+  : `RustRemote_${version}_x64-setup.exe (English and Turkish)`;
 const notes = `${text}
 
 ## Which file should I download?
-- Installer: RustRemote_${version}_x64_en-US.msi (Turkish installer: tr-TR)
+- Installer: ${installer}
 - Portable, no installation: RustRemote-Portable-${version}-x64.zip
 `;
 if (output) writeFileSync(output, notes);
