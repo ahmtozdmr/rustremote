@@ -9,7 +9,9 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use rustremote_core::command::OldSnippet;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::tag_key;
-use rustremote_core::{AppSettings, DeviceLogin, DomainCredential, SmartFolder, Workspace};
+use rustremote_core::{
+    AppSettings, DeviceLogin, DomainCredential, ExternalTool, SmartFolder, Workspace,
+};
 use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
@@ -69,6 +71,12 @@ fn command_ref(id: Uuid) -> CredentialRef {
 /// Credential holding the words of all command groups.
 fn command_groups_ref() -> CredentialRef {
     CredentialRef("command-groups".into())
+}
+
+/// Credential holding the external tools. Encrypted, so that nobody without the
+/// vault can put another program behind an entry of the menu.
+fn external_tools_ref() -> CredentialRef {
+    CredentialRef("external-tools".into())
 }
 
 /// Credential holding an entry (address, purpose, user) of the device list.
@@ -417,6 +425,7 @@ impl Vault {
         payload.smart_folders = self.smart_folders()?;
         payload.device_configs = self.latest_device_configs()?;
         payload.workspaces = self.workspaces()?;
+        payload.external_tools = self.external_tools()?;
         Ok(payload)
     }
 
@@ -472,6 +481,7 @@ impl Vault {
             smart_folders: Vec::new(),
             device_configs: Vec::new(),
             workspaces: Vec::new(),
+            external_tools: Vec::new(),
         })
     }
 
@@ -814,6 +824,21 @@ impl Vault {
     pub fn set_workspaces(&self, mut list: Vec<Workspace>) -> Result<()> {
         list.sort_by_cached_key(|workspace| (tag_key(&workspace.name), workspace.id));
         self.set_value(WORKSPACES_KV, &serde_json::to_string(&list)?)
+    }
+
+    /// External tools in alphabetical order (requires unlocked vault).
+    pub fn external_tools(&self) -> Result<Vec<ExternalTool>> {
+        Ok(match self.get_credential(&external_tools_ref())? {
+            Some(json) => serde_json::from_str(json.expose())?,
+            None => Vec::new(),
+        })
+    }
+
+    /// Store the whole list of external tools.
+    pub fn set_external_tools(&self, mut list: Vec<ExternalTool>) -> Result<()> {
+        list.sort_by_cached_key(|tool| (tag_key(&tool.name), tool.id));
+        let json = SecretString::new(serde_json::to_string(&list)?);
+        self.put_credential(&external_tools_ref(), &json)
     }
 
     /// Domain logins in the order they were added, without their passwords.
@@ -1581,6 +1606,36 @@ mod tests {
         assert_eq!(loaded, tree);
         assert_eq!(loaded.children(Some(f)).expect("children"), &[b, a]);
         assert_eq!(loaded.roots(), &[f, copy]);
+    }
+
+    #[test]
+    fn external_tools_are_encrypted_and_part_of_a_backup() {
+        let mut vault = unlocked_test_vault();
+        assert!(vault.external_tools().expect("none").is_empty());
+        let tool = |name: &str| rustremote_core::ExternalTool {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            program: "gizli-program".into(),
+            args: "{{host}}".into(),
+            console: false,
+        };
+        vault
+            .set_external_tools(vec![tool("winbox"), tool("Ping")])
+            .expect("save");
+        let payload = vault.backup_payload().expect("payload");
+        let names: Vec<_> = payload.external_tools.iter().map(|t| &t.name).collect();
+        assert_eq!(names, ["Ping", "winbox"]);
+        let blob: Vec<u8> = vault
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = 'external-tools'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("row");
+        assert!(!blob.windows(13).any(|w| w == b"gizli-program"));
+        vault.lock();
+        assert!(matches!(vault.external_tools(), Err(StorageError::Locked)));
     }
 
     fn command(group: &str, name: &str, text: &str) -> SavedCommand {

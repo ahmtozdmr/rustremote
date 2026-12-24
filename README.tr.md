@@ -126,6 +126,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - TCP Port Testi: bir hosta sağ tıklayarak veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
 - Yönetim sayfaları: bir SSH hostuna sağ tıklayıp Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate veya Palo Alto sayfasını ya da yazdığınız bir adresi sekmede açın. Seçim hatırlanır, bütün bir klasöre de verilebilir. Giriş için cihaz şifrelerindeki web satırı kullanılır; hostun kendi adresindeki `https` sayfada SSH girişi de kullanılabilir.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta (SSH hostları dışında) veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
+- Harici araçlar: `tracert`, WinBox veya Wireshark gibi kendi programlarınızı her hostun sağ tık menüsüne ekleyin. Hostun adresi, portu, kullanıcı adı, domain'i ve adı `{{host}}` gibi değişkenlerle programa verilir; program, bitince açık kalan bir komut penceresinde de çalışabilir. Şifre için bilerek değişken yoktur.
 - Sunucudaki dosyalar için metin düzenleyici: satır numaraları, bul ve değiştir, `Ctrl+S` ile kaydetme, LF veya CRLF satır sonu. En çok 2 MB, UTF-8 metin. Kullanıcının yazma izni yoksa sunucuda hiçbir şey değişmez, düzenlemeleriniz açık kalır ve `sudo` ile kaydetme önerilir.
 - Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme. Sekmeler Araçlar panelinden veya sekme menüsünden tek tek dışarıda bırakılabilir; komutun gittiği sekmeler işaretlidir.
 - Sekme açmadan birden çok hostta komut: hostları seçim, klasör, akıllı klasör veya kuralla belirleyin, adres, kullanıcı ve komut listesine bakıp onaylayın. Onaydan önce hiçbir hosta bağlanılmaz. Riskli komutta host sayısı yazılır ve önce tek hostta denenebilir. Tablo her hostun sonucunu gösterir, aynı çıktıları birleştirir ve CSV olarak kaydedilebilir.
@@ -143,7 +144,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 <summary><b>Kasa ve yedekleme</b></summary>
 
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, cihaz şifreleri ve her cihazın en yeni yapılandırması da yedeğe girer. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri ve her cihazın en yeni yapılandırması da yedeğe girer. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 
@@ -169,7 +170,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 - **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)).
 - **AES-256-GCM ile şifreli.** Her şifrenin kendi rastgele nonce değeri vardır ve şifre kendi kaydına bağlıdır; değiştirilen veya yeri değiştirilen veri reddedilir. Anahtar, ana şifrenizden Argon2id ile türetilir (64 MiB bellek, 3 geçiş, 4 hat, rastgele salt). Ana şifrenin kendisi hiçbir yere yazılmaz.
-- **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası ve cihaz yapılandırmaları.
+- **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası, harici araçlar ve cihaz yapılandırmaları.
 - **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar ve SSH anahtar parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.
 - **Unutulan ana şifreyi** biz dahil kimse geri getiremez. İsteğe bağlı kurtarma kodu 120 rastgele bitten oluşur, bir kez gösterilir ve saklanmaz.
 - **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Silinen şifrelerin dosyadaki yeri ezilir.

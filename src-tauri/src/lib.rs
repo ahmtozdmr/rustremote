@@ -17,6 +17,7 @@ mod device_import;
 mod dto;
 mod error;
 mod folder_export;
+mod launch;
 mod link;
 mod log_search;
 mod login;
@@ -168,6 +169,10 @@ pub fn run() {
             commands::workspace::workspace_list,
             commands::workspace::workspace_save,
             commands::workspace::workspace_delete,
+            commands::tool::tool_list,
+            commands::tool::tool_save,
+            commands::tool::tool_delete,
+            commands::tool::tool_run,
             commands::command::command_list,
             commands::command::command_save,
             commands::command::command_delete,

@@ -126,6 +126,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - TCP port test: right-click a host or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
 - Management pages: right-click an SSH host to open its Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate or Palo Alto page, or an address of your own, in a tab. The choice is remembered and can be set for a whole folder. The login is the web entry of the device passwords; an `https` page on the host's own address can also use the SSH login.
 - Shares in File Explorer (Windows): right-click a host (except SSH hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
+- External tools: add your own programs, such as `tracert`, WinBox or Wireshark, to the right-click menu of every host. They get its address, port, user name, domain and name through variables like `{{host}}` and can run in a command window that stays open. There is no variable for the password on purpose.
 - Text editor for files on the server: line numbers, find and replace, `Ctrl+S` to save, LF or CRLF line endings. UTF-8 text up to 2 MB. If the login may not write the file, nothing changes on the server, your edits stay open and saving with `sudo` is offered.
 - Broadcast: send a command or your typing to several SSH tabs. Tabs can be left out one by one, in the Tools panel or the tab menu; the tabs it goes to are marked.
 - A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
@@ -143,7 +144,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <summary><b>Vault and backup</b></summary>
 
 - One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the device passwords and the newest configuration of each device. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords and the newest configuration of each device. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
 
@@ -169,7 +170,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 
 - **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)).
 - **Encrypted with AES-256-GCM.** Every password has its own random nonce and is bound to its entry, so changed or swapped data is refused. The key is derived from your master password with Argon2id (64 MiB memory, 3 passes, 4 lanes, random salt). The master password itself is never stored.
-- **Encrypted as a whole:** the device password list with its addresses and users, the command vault, and device configurations.
+- **Encrypted as a whole:** the device password list with its addresses and users, the command vault, the external tools, and device configurations.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.
 - **Forgotten master password:** nobody can recover it, us included. The optional recovery code has 120 random bits, is shown once and is not stored.
 - **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. Deleted passwords are overwritten in the file.

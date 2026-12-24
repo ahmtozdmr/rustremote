@@ -456,6 +456,7 @@ pub(crate) fn restore_backup(
     restore_device_logins(vault, payload, &mut report)?;
     super::command::restore(vault, &payload.commands)?;
     super::smart_folder::restore(vault, &payload.smart_folders)?;
+    super::tool::restore(vault, &payload.external_tools)?;
     let mut restored = payload.tree.clone();
     let mut own_logins = Vec::new();
     let to_hosts = plan == BackupDefaults::Folder && !defaults_fit_a_folder(payload)?;
@@ -868,6 +869,14 @@ mod tests {
             query: "#proxmox".into(),
         };
         from.set_smart_folders(vec![folder.clone()]).unwrap();
+        let tool = rustremote_core::ExternalTool {
+            id: Uuid::new_v4(),
+            name: "Ping".into(),
+            program: "ping".into(),
+            args: "{{host}}".into(),
+            console: true,
+        };
+        from.set_external_tools(vec![tool.clone()]).unwrap();
 
         let mut to = open();
         let payload = from.backup_payload().unwrap();
@@ -875,6 +884,7 @@ mod tests {
             restore_backup(&mut to, &payload, name.into()).unwrap();
         }
         assert_eq!(to.smart_folders().unwrap(), [folder], "once");
+        assert_eq!(to.external_tools().unwrap(), [tool], "once");
         let tree = to.load_tree().unwrap();
         let tags: Vec<_> = tree
             .nodes()
@@ -886,6 +896,7 @@ mod tests {
         let part = folder_payload(&from, site).unwrap();
         assert_eq!(part.tree.effective_tags(host).unwrap().len(), 2);
         assert!(part.smart_folders.is_empty());
+        assert!(part.external_tools.is_empty());
     }
 
     #[test]

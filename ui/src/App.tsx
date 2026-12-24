@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
@@ -48,6 +48,7 @@ import { hostCounts, searchNodes } from "./search";
 import { guessPage, isKnownPage, PAGES, pageText } from "./management";
 import ManagementDialog from "./components/ManagementDialog";
 import ProxmoxImport from "./components/ProxmoxImport";
+import ExternalTools from "./components/ExternalTools";
 import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, hostsOf, pick, single, type Selection } from "./selection";
@@ -280,6 +281,9 @@ export default function App() {
   const [pageOf, setPageOf] = useState<TreeNode | null>(null);
   /** The Proxmox import is open, with this address to start with. */
   const [proxmoxAt, setProxmoxAt] = useState<string | null>(null);
+  const [tools, setTools] = useState<ExternalTool[]>([]);
+  /** Window with the list of external tools. */
+  const [toolsOpen, setToolsOpen] = useState(false);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null } | null>(null);
@@ -497,6 +501,7 @@ export default function App() {
     if (!status?.unlocked) {
       setLibrary(NO_COMMANDS);
       setWorkspaces([]);
+      setTools([]);
       setCommandPick(null);
       forgetCommandValues();
       return;
@@ -517,6 +522,7 @@ export default function App() {
         if (current) restoredRef.current = true;
       });
     api.commandList().then(setLibrary).catch((err) => setError(errorText(err)));
+    api.toolList().then(setTools).catch((err) => setError(errorText(err)));
     api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));
     return () => {
       current = false;
@@ -1569,6 +1575,26 @@ export default function App() {
     return items;
   }
 
+  async function runTool(tool: ExternalTool, target: Target) {
+    try {
+      await api.toolRun(tool.id, target);
+      setError(null);
+    } catch (err) {
+      // "No" to the administrator question of Windows.
+      if (!isAppError(err) || err.code !== "cancelled") setError(`${tool.name}: ${errorText(err)}`);
+    }
+  }
+
+  /** "External tools" with its submenu: the user's own programs for this host. */
+  function toolItem(target: Target, address: string | null | undefined): MenuItem {
+    const own = tools.map((tool): MenuItem => ({ label: tool.name, disabled: !address, run: () => void runTool(tool, target) }));
+    return {
+      label: t("tools.title"),
+      run: () => undefined,
+      submenu: [...own, ...(own.length > 0 ? ["separator" as const] : []), { label: t(own.length > 0 ? "tools.edit" : "tools.add_first"), run: () => setToolsOpen(true) }],
+    };
+  }
+
   /** Connections in a folder and its subfolders, in tree order. */
   function connectionsIn(folder: TreeNode): TreeNode[] {
     return folder.children.flatMap((id) => {
@@ -1660,7 +1686,7 @@ export default function App() {
     if (tab.protocol === "rdp") items.push({ label: t("tabmenu.mstsc"), run: () => void openInMstsc(tab) });
     const port = page ? null : place?.port;
     items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, port ?? null, tab.protocol) });
-    if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol));
+    if (!page) items.push(...shareItems(tab.target, tab.title, host, tab.protocol), toolItem(tab.target, host));
     if (tab.protocol === "ssh" || tab.protocol === "sftp") {
       items.push({
         label: t(sftpShown(tab) ? "tabmenu.sftp_close" : "tabmenu.sftp_open"),
@@ -1773,6 +1799,7 @@ export default function App() {
         { label: t("menu.ping"), disabled: !node.host, run: () => void pingNode(node) },
         { label: t("menu.port_test"), disabled: !node.host, run: () => node.host && openPortTest(node.name, node.host, node.port, node.protocol) },
         ...shareItems({ kind: "node", id: node.id }, node.name, node.host, node.protocol),
+        toolItem({ kind: "node", id: node.id }, node.host),
       );
     } else {
       items.push("separator", { label: t("menu.export"), disabled: connectionsIn(node).length === 0, run: () => openImport(node.id) });
@@ -1806,6 +1833,7 @@ export default function App() {
     setSmartEdit(null);
     setWorkspaceEdit(null);
     setTagsOf(null);
+    setToolsOpen(false);
     setPageOf(null);
     setProxmoxAt(null);
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
@@ -1815,7 +1843,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1917,6 +1945,7 @@ export default function App() {
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
       ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
       ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
+      ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["import", t("palette.import"), () => openImport(null)],
       ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
@@ -1946,6 +1975,7 @@ export default function App() {
           { label: t("proxmox.menu"), run: () => setProxmoxAt("") },
           { label: t("config.main_menu"), run: () => setConfigBackup({ ids: [], stored: true }) },
           { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
+          { label: t("tools.menu"), run: () => setToolsOpen(true) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
@@ -2466,6 +2496,7 @@ export default function App() {
           onClose={() => setBulkOpen(false)}
         />
       )}
+      {toolsOpen && <ExternalTools tools={tools} onTools={setTools} onClose={() => setToolsOpen(false)} />}
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}
