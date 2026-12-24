@@ -491,9 +491,10 @@ let applied: string[] = [];
 
 /** Put the theme's colours on <html>, removing those of the previous theme. */
 export function applyTheme({ mode, ui }: ThemeDef) {
-  const { style } = document.documentElement;
+  const { style, dataset } = document.documentElement;
   for (const name of applied) style.removeProperty(name);
   applied = Object.keys(ui).map((k) => `--color-${k}`);
   for (const [k, v] of Object.entries(ui)) style.setProperty(`--color-${k}`, v);
   style.colorScheme = mode;
+  dataset.mode = mode;
 }

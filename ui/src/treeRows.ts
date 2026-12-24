@@ -16,6 +16,11 @@ export type TreeRow =
 
 /** Pixels; the rows are drawn with exactly these heights. */
 export const ROW_HEIGHT: Record<TreeRow["kind"], number> = { section: 20, quick: 24, smart: 28, gap: 4, divider: 5, node: 28 };
+/** A host of the tree with its address on a second line. */
+export const TALL_HOST_HEIGHT = 36;
+
+export const rowHeight = (row: TreeRow, tallHosts: boolean): number =>
+  tallHosts && row.kind === "node" && !row.node.isFolder ? TALL_HOST_HEIGHT : ROW_HEIGHT[row.kind];
 
 export function rowKey(row: TreeRow, index: number): string {
   switch (row.kind) {
@@ -49,9 +54,9 @@ export function nodeRows(tree: Tree, picked: ReadonlySet<string>): TreeRow[] {
 }
 
 /** Upper edge of every row, and the height of all rows as the last entry. */
-export function rowOffsets(rows: TreeRow[]): number[] {
+export function rowOffsets(rows: TreeRow[], tallHosts = false): number[] {
   const out = [0];
-  for (const row of rows) out.push(out[out.length - 1]! + ROW_HEIGHT[row.kind]);
+  for (const row of rows) out.push(out[out.length - 1]! + rowHeight(row, tallHosts));
   return out;
 }
 

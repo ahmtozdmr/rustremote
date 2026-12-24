@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Tree, TreeNode } from "../src/api.ts";
-import { nodeRows, ROW_HEIGHT, rowOffsets, rowsBetween, type TreeRow } from "../src/treeRows.ts";
+import { nodeRows, ROW_HEIGHT, rowOffsets, rowsBetween, TALL_HOST_HEIGHT, type TreeRow } from "../src/treeRows.ts";
 
 const node = (id: string, extra: Partial<TreeNode> = {}) => ({ id, name: id, isFolder: false, expanded: false, children: [], ...extra }) as unknown as TreeNode;
 
@@ -17,6 +17,15 @@ test("rows follow the open folders", () => {
   };
   const rows = nodeRows(tree, new Set(["sub"])).map((r) => (r.kind === "node" ? `${r.node.id}${r.depth}${r.inside ? "+" : ""}` : r.kind));
   assert.deepEqual(rows, ["f0", "a1", "sub1", "b2+", "g0", "x0"]);
+});
+
+test("hosts with two lines take more room, folders and the rows above the tree do not", () => {
+  const rows: TreeRow[] = [
+    { kind: "quick", owner: "favorites", node: node("a"), depth: 0 },
+    { kind: "node", node: node("f", { isFolder: true }), depth: 0, inside: false },
+    { kind: "node", node: node("a"), depth: 1, inside: false },
+  ];
+  assert.deepEqual(rowOffsets(rows, true), [0, 24, 24 + ROW_HEIGHT.node, 24 + ROW_HEIGHT.node + TALL_HOST_HEIGHT]);
 });
 
 test("only rows that touch the visible area are drawn", () => {

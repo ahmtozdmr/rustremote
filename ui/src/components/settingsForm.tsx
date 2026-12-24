@@ -14,5 +14,5 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
 }
 
 export function Check({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return <input type="checkbox" className="h-4 w-4 accent-sky-500" checked={checked} onChange={(e) => onChange(e.target.checked)} />;
+  return <input type="checkbox" className="setting-check h-4 w-4 accent-sky-500" checked={checked} onChange={(e) => onChange(e.target.checked)} />;
 }

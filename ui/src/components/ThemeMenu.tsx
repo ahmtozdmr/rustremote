@@ -1,18 +1,22 @@
 import { useState } from "react";
 import { t } from "../i18n";
+import { LOOKS } from "../looks";
 import { SYSTEM_THEME, THEMES, selectedThemeId, swatches, themeName, type ThemeDef } from "../themes";
 
 /** Lists longer than this get a filter box. */
 const SEARCH_FROM = 12;
 
 interface Props {
+  /** Id of the look in use. */
+  look: string;
+  onLook: (id: string) => void;
   /** Stored theme id. */
   value: string;
   onPick: (id: string) => void;
 }
 
-/** Theme picker for the palette button; stays open so themes can be compared. */
-export default function ThemeMenu({ value, onPick }: Props) {
+/** Look and theme picker for the palette button; stays open so they can be compared. */
+export default function ThemeMenu({ look, onLook, value, onPick }: Props) {
   const [query, setQuery] = useState("");
   const current = selectedThemeId(value);
   const q = query.trim().toLocaleLowerCase();
@@ -44,6 +48,20 @@ export default function ThemeMenu({ value, onPick }: Props) {
 
   return (
     <div className="w-60">
+      <h3 className="px-3 pb-0.5 pt-1 text-[11px] uppercase tracking-wide text-slate-500">{t("look.title")}</h3>
+      {LOOKS.map(({ id }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={id === look}
+          className={`flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-slate-800 ${id === look ? "text-sky-400" : ""}`}
+          onClick={() => onLook(id)}
+        >
+          <span className="w-3 shrink-0 text-xs">{id === look ? "✓" : ""}</span>
+          {t(`look.${id}`)}
+        </button>
+      ))}
+      <h3 className="mt-1 border-t border-slate-800 px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t("look.colors")}</h3>
       {THEMES.length > SEARCH_FROM && (
         <div className="px-2 pb-1">
           <input

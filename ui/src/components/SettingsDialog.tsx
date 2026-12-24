@@ -5,7 +5,9 @@ import { ESC } from "../escapeStack";
 import { colourFor, type Kind } from "../highlight";
 import { LOCALES, t, useLang } from "../i18n";
 import { runMode } from "../runMode";
-import { SYSTEM_THEME, THEMES, resolveTerminalTheme, resolveTheme, selectedThemeId, themeName } from "../themes";
+import { THEMES, resolveTerminalTheme, resolveTheme, themeName } from "../themes";
+import { useLook } from "../useLook";
+import LookPicker from "./LookPicker";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import AboutPanel from "./AboutPanel";
 import HelpPanel from "./HelpPanel";
@@ -42,13 +44,18 @@ interface Props {
   onVault: (status: VaultStatus) => void;
   /** A manual check found a newer release. */
   onUpdate: (update: UpdateInfo) => void;
+  /** Section to start with. */
+  start?: Section;
+  /** Look and theme picked but not saved yet; null = back to the stored ones. */
+  onPreview: (picked: Pick<AppSettings["general"], "look" | "theme"> | null) => void;
   onClose: () => void;
 }
 
-type Section = "general" | "credentials" | "devices" | "terminal" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
+export type Section = "general" | "look" | "credentials" | "devices" | "terminal" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
 
 const SECTIONS: [Section, string][] = [
   ["general", "settings.section.general"],
+  ["look", "settings.section.look"],
   ["credentials", "settings.section.credentials"],
   ["devices", "settings.section.devices"],
   ["terminal", "settings.section.terminal"],
@@ -98,10 +105,14 @@ function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
   return field === "inherit" ? fallback : field.value;
 }
 
-export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, onClose }: Props) {
+export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, start = "general", onPreview, onClose }: Props) {
   useLang();
-  const [section, setSection] = useState<Section>("general");
+  const lookInUse = useLook();
+  const [section, setSection] = useState<Section>(start);
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const { look, theme } = draft.general;
+  useEffect(() => onPreview({ look, theme }), [look, theme, onPreview]);
+  useEffect(() => () => onPreview(null), [onPreview]);
   const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
   const terminalTheme = resolveTerminalTheme(draft.terminal.theme, resolveTheme(draft.general.theme, systemLight));
   const [defaults, setDefaults] = useState<Settings | null>(null);
@@ -319,16 +330,6 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
           <div className="min-w-0 flex-1 overflow-y-auto p-5">
             {section === "general" && (
               <>
-                <Row label={t("settings.theme")}>
-                  <select
-                    className={input}
-                    value={selectedThemeId(draft.general.theme)}
-                    onChange={(e) => patch("general", { theme: e.target.value })}
-                  >
-                    <ThemeOptions />
-                    <option value={SYSTEM_THEME}>{t("theme.system")}</option>
-                  </select>
-                </Row>
                 <Row label={t("settings.language")}>
                   <select
                     className={input}
@@ -387,6 +388,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   </p>
                 )}
               </>
+            )}
+            {section === "look" && (
+              <LookPicker look={lookInUse.id} onLook={(id) => patch("general", { look: id })} theme={theme} onTheme={(id) => patch("general", { theme: id })} />
             )}
             {section === "credentials" && (
               <>

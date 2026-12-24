@@ -87,7 +87,7 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 
 ### Koyu veya açık
 
-Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayrıca seçilebilir. Özellikler paneli seçili hostu ayrı pencere açmadan düzenler.
+Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayla kullanılır. Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayrıca seçilebilir. Özellikler paneli seçili hostu ayrı pencere açmadan düzenler.
 
 [![Özellikler paneli açık, açık tema](docs/readme/light.png)](docs/readme/light.png)
 
@@ -150,7 +150,8 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme. Her şey ya da alt klasörleriyle tek bir klasör, sağ tık menüsünden de, dışa aktarılabilir.
 - Proxmox'tan içe aktarma: cluster'daki sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Salt okunur bir API anahtarı (`PVEAuditor` rolü) yeterlidir. Sanal makinelerin adresleri QEMU misafir ajanından gelir.
-- Birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
+- Beş görünüm (Klasik, Sade, Neon, Kabin, Neon Kabin): Ayarlar > Tema ve görünüm. Klasik dışındakilerde son bağlandığınız hostları ve bütün hostların durumunu gösteren bir başlangıç sayfası var.
+- Her görünüm için birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
 - Açılışta kısık lamba sesiyle yanan bir neon tabela sizi karşılar. Herhangi bir tuş veya tıklama geçer; ses Ayarlar > Genel'den kapatılabilir.

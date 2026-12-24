@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus } from "./api";
@@ -19,12 +19,16 @@ import PasswordReveal from "./components/PasswordReveal";
 import PortTestDialog from "./components/PortTest";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
-import SettingsDialog from "./components/SettingsDialog";
+import SettingsDialog, { type Section } from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
 import { endSplash, setSplashSound } from "./splash";
+import { CLASSIC, resolveLook } from "./looks";
+import { applyLook } from "./useLook";
 import { applyTheme, resolveTerminalTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
 import WebTab from "./components/WebTab";
+import Rail from "./components/Rail";
+import StartPage from "./components/StartPage";
 import TabBar from "./components/TabBar";
 import UpdateDialog from "./components/UpdateDialog";
 import PaneHeader from "./components/PaneHeader";
@@ -293,6 +297,11 @@ export default function App() {
   const [treeFlash, setTreeFlash] = useState<{ id: string; n: number } | null>(null);
   const checks = useRef<CheckRecords>(new Map());
   const closeMenu = useCallback(() => setMenu(null), []);
+  /** Section the settings open with. */
+  const [settingsStart, setSettingsStart] = useState<Section>();
+  useEffect(() => {
+    if (overlay !== "settings") setSettingsStart(undefined);
+  }, [overlay]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -351,10 +360,10 @@ export default function App() {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
-  const changeTheme = useCallback(
-    async (next: string) => {
+  const saveGeneral = useCallback(
+    async (patch: Partial<AppSettings["general"]>) => {
       const prev = settingsRef.current;
-      const draft = { ...prev, general: { ...prev.general, theme: next } };
+      const draft = { ...prev, general: { ...prev.general, ...patch } };
       setSettings(draft);
       try {
         setSettings(await api.updateSettings(draft));
@@ -365,10 +374,24 @@ export default function App() {
     },
     [],
   );
-  const theme = settings.general.theme;
+  /** Picked in the open settings, not saved yet. */
+  const [preview, setPreview] = useState<Pick<AppSettings["general"], "look" | "theme"> | null>(null);
+  const theme = preview?.theme ?? settings.general.theme;
   const themeDef = resolveTheme(theme, systemLight);
   const terminalTheme = resolveTerminalTheme(settings.terminal.theme, themeDef);
   useEffect(() => applyTheme(themeDef), [themeDef]);
+  const look = resolveLook(preview?.look ?? settings.general.look, status?.initialized ?? true);
+  const { fresh, cabin } = look;
+  useLayoutEffect(() => applyLook(look), [look]);
+  // The first start of a version with looks: nothing changes for who used the app before, but they are told once.
+  const [looksNew, setLooksNew] = useState(false);
+  const lookOpen = settingsLoaded && settings.general.look === null;
+  const usedBefore = !!status?.unlocked;
+  useEffect(() => {
+    if (!lookOpen || !usedBefore) return;
+    setLooksNew(true);
+    void saveGeneral({ look: CLASSIC.id });
+  }, [lookOpen, usedBefore, saveGeneral]);
   // Native title bar. "system" clears the override: a forced window theme would
   // also pin prefers-color-scheme and hide later OS changes from the listener above.
   const windowTheme = theme === SYSTEM_THEME ? null : themeDef.mode;
@@ -419,6 +442,12 @@ export default function App() {
           // Same render as the settings, or the default language would be saved over the chosen one.
           setSettingsLoaded(true);
           setSettings(loaded);
+          // Stored before the vault is created, which would then count as one from before.
+          if (!st.initialized && loaded.general.look === null) {
+            const first = { ...loaded, general: { ...loaded.general, look: resolveLook(null, false).id } };
+            setSettings(first);
+            return api.updateSettings(first).then(() => undefined);
+          }
         });
       })
       .catch((err) => setError(errorText(err)))
@@ -715,6 +744,11 @@ export default function App() {
   }
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("rustremote.sidebar.open") !== "0");
   const [sidebarView, setSidebarView] = useState<"servers" | "tools">("servers");
+  /** Bar on the left: the place that is open already closes. */
+  const showSidebar = (view: "servers" | "tools") => {
+    setSidebarOpen(!sidebarOpen || sidebarView !== view);
+    setSidebarView(view);
+  };
   const showTools = () => {
     setSidebarOpen(true);
     setSidebarView("tools");
@@ -739,11 +773,19 @@ export default function App() {
   const [history, setHistory] = useState(EMPTY_HISTORY);
   useEffect(() => setHistory((h) => syncHistory(h, new Set(tabs.map((tb) => tb.key)), activeTab)), [tabs, activeTab]);
   function visit(step: 1 | -1) {
-    const key = history.stack[history.pos + step];
+    // From the start page, back is the tab that was in front.
+    const pos = activeTab ? history.pos + step : step < 0 ? history.pos : -1;
+    const key = history.stack[pos];
     if (!key) return;
-    setHistory({ ...history, pos: history.pos + step });
+    setHistory({ ...history, pos });
     setActiveTab(key);
   }
+  /** The start page: no tab in front, all of them stay open. */
+  const goHome = () => {
+    // Typing must not go on in the terminal that is out of view now.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    setActiveTab(null);
+  };
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   // Broadcast (multi-exec): send a line, or mirror keystrokes, to several SSH tabs.
   const [broadcast, setBroadcast] = useState<BroadcastState>({
@@ -1851,6 +1893,11 @@ export default function App() {
     return <UnlockScreen status={status} language={language} onLanguage={saveLanguage} onUnlocked={setStatus} />;
 
   const tabColor = (tab: Tab) => (tab.target.kind === "node" ? nodesById.get(tab.target.id)?.color : null);
+  /** Colour of the tab's line, for looks.css. */
+  const tabTone = (tab: Tab) => {
+    const color = tone(tabColor(tab));
+    return color ? ({ "--tone": color } as React.CSSProperties) : undefined;
+  };
   const addressOf = (tab: Tab) => {
     const at = tab.target.kind === "node" ? nodesById.get(tab.target.id) : tab.target;
     return at?.host ? (at.port ? `${at.host}:${at.port}` : at.host) : "";
@@ -1872,17 +1919,31 @@ export default function App() {
       <ChromeIcon name={icon} size={14} />
     </button>
   );
+  const heading = fresh ? "text-xs" : "text-[11px] uppercase tracking-wide";
   // Six icons and the view switch need 240px; below that, back/forward sit next to the tabs.
   const narrowSidebar = sidebarWidth < 244;
   const historyButtons = (
     <>
-      <IconButton icon="left" label={t("app.back")} disabled={history.pos <= 0} onClick={() => visit(-1)} />
-      <IconButton icon="right" label={t("app.forward")} disabled={history.pos >= history.stack.length - 1} onClick={() => visit(1)} />
+      <IconButton icon="left" label={t("app.back")} disabled={activeTab ? history.pos <= 0 : history.pos < 0} onClick={() => visit(-1)} />
+      <IconButton icon="right" label={t("app.forward")} disabled={!activeTab || history.pos >= history.stack.length - 1} onClick={() => visit(1)} />
     </>
   );
   return (
     <div className="flex h-full flex-col">
-      <div className="flex min-h-0 flex-1">
+      <div className="app-frame flex min-h-0 flex-1">
+      {cabin && (
+        <Rail
+          places={[
+            { id: "servers", icon: "servers", open: sidebarOpen && sidebarView === "servers", run: () => showSidebar("servers") },
+            { id: "tools", icon: "bolt", open: sidebarOpen && sidebarView === "tools", run: () => showSidebar("tools") },
+            { id: "commands", icon: "commands", open: commandsOpen && !!activeTerminal, disabled: !activeTerminal, run: () => setCommandsOpen((o) => !o) },
+          ]}
+          actions={[
+            { id: "settings", icon: "sliders", run: () => setOverlay("settings") },
+            { id: "lock", icon: "lock", run: lock },
+          ]}
+        />
+      )}
       <aside className={`shrink-0 flex-col bg-slate-900 ${sidebarOpen ? "flex" : "hidden"}`} style={{ width: sidebarWidth }}>
         <div className="flex h-10 shrink-0 items-center border-b border-slate-800 px-1.5">
           <IconButton icon="menu" label={t("app.menu")} open={popover?.kind === "main"} onClick={(e) => togglePopover("main", e.currentTarget)} />
@@ -1890,10 +1951,12 @@ export default function App() {
           <IconButton icon="plus" label={t("app.new_more")} open={popover?.kind === "new"} onClick={(e) => togglePopover("new", e.currentTarget)} />
           <IconButton icon="search" label={`${t("app.find")} (Ctrl+K)`} onClick={() => setOverlay("palette")} />
           {!narrowSidebar && historyButtons}
-          <div role="group" aria-label={t("app.sidebar_view")} className="ml-auto flex shrink-0 items-center rounded-full bg-slate-800 p-0.5">
-            {pill("servers", "servers", t("app.view_servers"))}
-            {pill("tools", "bolt", t("app.view_tools"))}
-          </div>
+          {!cabin && (
+            <div role="group" aria-label={t("app.sidebar_view")} className="ml-auto flex shrink-0 items-center rounded-full bg-slate-800 p-0.5">
+              {pill("servers", "servers", t("app.view_servers"))}
+              {pill("tools", "bolt", t("app.view_tools"))}
+            </div>
+          )}
         </div>
         {sidebarView === "tools" && (
           <ToolsPanel
@@ -1912,7 +1975,7 @@ export default function App() {
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
         <div className={`min-h-0 flex-1 flex-col ${sidebarView === "servers" ? "flex" : "hidden"}`}>
-        <div className="flex h-7 shrink-0 items-center pl-3.5 pr-1.5 text-[11px] uppercase tracking-wide text-slate-500">
+        <div className={`flex h-7 shrink-0 items-center pl-3.5 pr-1.5 text-slate-500 ${heading}`}>
           <span className="truncate">{t("app.connections")}</span>
           <span className="ml-1.5 mr-auto rounded-full bg-slate-800 px-1.5 text-[10px] leading-4 tabular-nums text-slate-400" title={t("tree.host_count", { n: hostTotal })}>
             {hostTotal}
@@ -1964,7 +2027,7 @@ export default function App() {
           title={t("app.resize")}
           onPointerDown={startPanelResize}
         />
-        <div className="flex shrink-0 items-center px-2 py-0.5 text-[11px] uppercase tracking-wide text-slate-500">
+        <div className={`flex shrink-0 items-center px-2 py-0.5 text-slate-500 ${heading}`}>
           <span className="mr-auto">{t("app.properties")}</span>
           <button className="rounded px-1 hover:bg-slate-800" title={panelOpen ? t("common.hide") : t("common.show")} onClick={() => togglePanel()}>
             {panelOpen ? "▾" : "▸"}
@@ -1999,7 +2062,7 @@ export default function App() {
         </div>
       </aside>
       <div
-        className={`w-1 shrink-0 cursor-col-resize border-r border-slate-800 hover:bg-sky-700 ${sidebarOpen ? "" : "hidden"}`}
+        className={`app-grip w-1 shrink-0 cursor-col-resize border-r border-slate-800 hover:bg-sky-700 ${sidebarOpen ? "" : "hidden"}`}
         title={t("app.resize_width")}
         onPointerDown={startSidebarResize}
       />
@@ -2008,6 +2071,7 @@ export default function App() {
         <div className="flex h-10 shrink-0 items-center gap-1 border-b border-slate-800 bg-slate-900 px-1.5">
           {!sidebarOpen && <IconButton icon="sidebar" label={t("app.sidebar_show")} onClick={() => setSidebarOpen(true)} />}
           {sidebarOpen && narrowSidebar && historyButtons}
+          {fresh && <IconButton icon="home" label={t("start.title")} open={!active} onClick={goHome} />}
           <TabBar
             activeTab={activeTab}
             layoutKey={tabGroups.map((g) => `${g.label}${collapsedGroups.has(g.id)}${stableOrder(g.tabs).map((tb) => `${tb.key}${tb.title}${tb.status}${!!tb.logPath}${!!splitOf(splits, tb.key)}`)}`).join() + settings.general.tab_show_protocol}
@@ -2015,8 +2079,8 @@ export default function App() {
             onList={(anchor) => togglePopover("tabs", anchor)}
           >
             {tabGroups.map((group) => (
-              <div key={group.id} className={`flex h-8 shrink-0 items-center gap-0.5 rounded-lg ${group.id ? `px-1 ${group.mark ? "" : group.color.bg}` : ""}`} style={markTint(group.mark)}>
-                {group.id && <div className={`group/chip flex h-6 shrink-0 items-center whitespace-nowrap text-[11px] font-semibold ${group.mark ? "" : group.color.text}`} style={markText(group.mark)}>
+              <div key={group.id} className={fresh ? "flex h-full shrink-0 items-center" : `flex h-8 shrink-0 items-center gap-0.5 rounded-lg ${group.id ? `px-1 ${group.mark ? "" : group.color.bg}` : ""}`} style={fresh ? undefined : markTint(group.mark)}>
+                {group.id && <div className={`group/chip flex h-6 shrink-0 items-center whitespace-nowrap font-semibold ${fresh ? "text-xs text-slate-400" : `text-[11px] ${group.mark ? "" : group.color.text}`}`} style={markText(group.mark ?? (fresh ? tabColor(group.tabs[0]!) : null))}>
                   <button
                     type="button"
                     className="flex h-6 items-center gap-1 rounded-full px-1.5 hover:bg-slate-800"
@@ -2025,7 +2089,7 @@ export default function App() {
                     onClick={() => toggleGroup(group.id)}
                   >
                     <span className="max-w-32 truncate">{group.label}</span>
-                    <span className="rounded-full bg-slate-800 px-1.5 text-[10px] text-slate-300">{group.tabs.length}</span>
+                    {(!fresh || collapsedGroups.has(group.id)) && <span className="rounded-full bg-slate-800 px-1.5 text-[10px] text-slate-300">{group.tabs.length}</span>}
                   </button>
                   <button
                     type="button"
@@ -2052,23 +2116,26 @@ export default function App() {
                         setTabMenu({ key: tab.key, x: e.clientX, y: e.clientY });
                       }}
                       onAuxClick={(e) => e.button === 1 && closeTab(tab.key)}
-                      className={`relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] ${
+                      data-status={tab.status}
+                      data-on={activeTab === tab.key || undefined}
+                      className={`group/tab relative flex shrink-0 items-center whitespace-nowrap text-[13px] ${fresh ? "look-tab h-full gap-2 px-3" : "h-7 gap-1.5 rounded-md px-2"} ${
                         activeTab === tab.key
                           ? "bg-slate-950 text-slate-100 shadow-sm"
                           : activeSplit && splitOf(splits, tab.key) === activeSplit
                             ? "bg-slate-950/50 text-slate-300 hover:bg-slate-800"
                             : "text-slate-400 hover:bg-slate-800"
                       } ${tabDrag?.key === tab.key ? "cursor-grabbing opacity-60 ring-1 ring-inset ring-sky-500" : "cursor-pointer"}`}
-                      style={markTint(tabColor(tab))}
+                      style={fresh ? tabTone(tab) : markTint(tabColor(tab))}
                     >
-                      {tabColor(tab) && <span className="pointer-events-none absolute inset-x-1 top-0 h-[3px] rounded-b" style={{ backgroundColor: tone(tabColor(tab)) ?? undefined }} />}
+                      {fresh && <span className="tab-line pointer-events-none" />}
+                      {!fresh && tabColor(tab) && <span className="pointer-events-none absolute inset-x-1 top-0 h-[3px] rounded-b" style={{ backgroundColor: tone(tabColor(tab)) ?? undefined }} />}
                       {tabDrag?.group === group.id && tabDrag.index === at && (
                         <span className={`pointer-events-none absolute inset-y-0 w-0.5 rounded bg-sky-400 ${at === 0 ? "left-0" : "-left-0.5"}`} />
                       )}
                       {tabDrag?.group === group.id && tabDrag.index === group.tabs.length && at === group.tabs.length - 1 && (
                         <span className="pointer-events-none absolute inset-y-0 right-0 w-0.5 rounded bg-sky-400" />
                       )}
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[tab.status]}`} />
+                      {(!fresh || tab.status === "error") && <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[tab.status]}`} />}
                       <NodeIcon
                         icon={tab.target.kind === "node" ? nodesById.get(tab.target.id)?.icon : null}
                         protocol={tab.protocol}
@@ -2094,7 +2161,7 @@ export default function App() {
                       )}
                       <button
                         type="button"
-                        className="text-slate-500 hover:text-slate-200"
+                        className={`text-slate-500 hover:text-slate-200 ${fresh && activeTab !== tab.key ? "opacity-0 focus-visible:opacity-100 group-hover/tab:opacity-100" : ""}`}
                         title={t("tabs.close")}
                         aria-label={t("tabs.close")}
                         onClick={(e) => {
@@ -2125,7 +2192,7 @@ export default function App() {
             {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
               <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => setCommandsOpen((o) => !o)} />
             )}
-            <IconButton icon="palette" label={t("settings.theme")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />
+            <IconButton icon="palette" label={t("settings.section.look")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />
           </div>
         </div>
         {broadcast.on && <div className="h-0.5 shrink-0 bg-red-600" />}
@@ -2142,6 +2209,22 @@ export default function App() {
             <button onClick={() => setNotice(null)}>×</button>
           </div>
         )}
+        {looksNew && (
+          <div className="flex items-center gap-3 bg-sky-950 px-3 py-1.5 text-sm text-sky-200" data-looks-new>
+            <span>{t("look.new")}</span>
+            <button
+              className="mr-auto shrink-0 rounded border border-sky-700 px-2 py-0.5 text-xs hover:bg-sky-900"
+              onClick={() => {
+                setLooksNew(false);
+                setSettingsStart("look");
+                setOverlay("settings");
+              }}
+            >
+              {t("look.new_open")}
+            </button>
+            <button title={t("common.close")} aria-label={t("common.close")} onClick={() => setLooksNew(false)}>×</button>
+          </div>
+        )}
         {bulkDone && (
           <div className="flex items-center gap-3 bg-sky-950 px-3 py-1.5 text-sm text-sky-200">
             <span>{bulkDone}</span>
@@ -2150,7 +2233,20 @@ export default function App() {
           </div>
         )}
         <div className="relative min-h-0 flex-1 overflow-hidden bg-slate-950">
-          {tabs.length === 0 && (
+          {fresh && !active && (
+            <StartPage
+              tree={tree}
+              recent={recent}
+              hostStatus={hostStatus}
+              onOpen={(node) => void openNode(node)}
+              onReveal={revealInTree}
+              onSearch={() => setOverlay("palette")}
+              onQuick={() => setOverlay("quick")}
+              onNew={newConnection}
+              onImport={() => openImport(null)}
+            />
+          )}
+          {!fresh && !active && (
             <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-600">
               <p>{t("app.empty_hint")}</p>
               <p className="text-sm">{t("app.empty_keys")}</p>
@@ -2326,7 +2422,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} tree={tree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} onClose={() => setOverlay(null)} />
+        <SettingsDialog settings={settings} tree={tree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
       )}
       {update && updateOpen && (
         <UpdateDialog
@@ -2346,7 +2442,7 @@ export default function App() {
           anchor={popover.anchor}
           onClose={closePopover}
         >
-          {popover.kind === "theme" && <ThemeMenu value={theme} onPick={(id) => void changeTheme(id)} />}
+          {popover.kind === "theme" && <ThemeMenu look={look.id} onLook={(id) => void saveGeneral({ look: id })} value={theme} onPick={(id) => void saveGeneral({ theme: id })} />}
         </ContextMenu>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.node)} onClose={closeMenu} />}

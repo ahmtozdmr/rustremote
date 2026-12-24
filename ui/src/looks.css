@@ -1,0 +1,176 @@
+/* Looks other than the classic one (looks.ts). useLook.ts sets data-fresh, data-glow and
+   data-cabin on <html>, themes.ts data-mode. Colours come from the theme, so every look
+   works with every theme; the neon light is left out on light ones. No animation runs
+   while nothing happens. */
+
+/* Settings: a check box becomes a switch. */
+[data-fresh] .setting-check {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  appearance: none;
+  border-radius: 10px;
+  background: var(--color-slate-600);
+  transition: background 120ms;
+}
+[data-fresh] .setting-check::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 120ms;
+}
+[data-fresh] .setting-check:checked {
+  background: var(--color-sky-600);
+}
+[data-fresh] .setting-check:checked::after {
+  left: 17px;
+}
+[data-fresh] .setting-check:focus-visible {
+  outline: 2px solid var(--color-sky-400);
+  outline-offset: 2px;
+}
+
+/* A tab is a line in the colour of its folder: bright in front, dim while connected. */
+.tab-line {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: color-mix(in oklab, var(--tone, var(--color-sky-400)) 45%, var(--color-slate-900));
+}
+.look-tab[data-on] > .tab-line {
+  height: 3px;
+  background: var(--tone, var(--color-sky-400));
+}
+.look-tab[data-status="connecting"] > .tab-line {
+  background: var(--color-amber-400);
+}
+.look-tab[data-status="error"] > .tab-line {
+  background: var(--color-red-500);
+}
+.look-tab[data-status="closed"] > .tab-line {
+  background: repeating-linear-gradient(90deg, var(--color-slate-600) 0 5px, transparent 5px 9px);
+}
+
+/* Lamps of the start page. A dead one is hollow: not told by its colour alone. */
+.lamp {
+  background: var(--color-slate-700);
+}
+.lamp[data-level="online"],
+.lamp-bar[data-level="online"] {
+  background: var(--color-emerald-500);
+}
+.lamp[data-level="service"],
+.lamp-bar[data-level="service"] {
+  background: var(--color-amber-500);
+}
+.lamp[data-level="down"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--color-red-500);
+}
+.lamp-bar[data-level="down"] {
+  background: var(--color-red-500);
+}
+button.lamp:hover {
+  outline: 1.5px solid var(--color-slate-400);
+  outline-offset: 2px;
+}
+
+.start-sign {
+  overflow: visible;
+  fill: none;
+  stroke-width: 30;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.start-sign .tube-accent {
+  stroke: var(--color-sky-400);
+}
+.start-sign .tube-ice {
+  stroke: var(--color-slate-300);
+}
+
+/* Neon: what is lit is connected. */
+[data-glow] .tab-line {
+  inset: auto 6px 3px;
+  border-radius: 2px;
+}
+[data-glow] .look-tab[data-on] {
+  background: linear-gradient(to top, color-mix(in oklab, var(--tone, var(--color-sky-400)) 20%, transparent), transparent 85%);
+}
+[data-glow][data-mode="dark"] .look-tab[data-on][data-status="connected"] > .tab-line {
+  background: color-mix(in oklab, var(--tone, var(--color-sky-400)) 35%, white);
+  box-shadow:
+    0 0 3px 0.5px var(--tone, var(--color-sky-400)),
+    0 0 10px 1px color-mix(in oklab, var(--tone, var(--color-sky-400)) 75%, transparent),
+    0 -3px 22px 3px color-mix(in oklab, var(--tone, var(--color-sky-400)) 38%, transparent);
+}
+[data-glow][data-mode="dark"] .tree-guide[data-lit] {
+  box-shadow: 0 0 7px var(--guide);
+}
+[data-glow][data-mode="dark"] .lamp[data-level="online"] {
+  background: #86efc5;
+  box-shadow: 0 0 6px #10b981;
+}
+[data-glow][data-mode="dark"] .lamp[data-level="service"] {
+  background: #fde08a;
+  box-shadow: 0 0 7px #f59e0b;
+}
+/* The same gas colours as the start-up sign (splash.css). */
+[data-glow][data-mode="dark"] .start-sign {
+  stroke-width: 20;
+}
+[data-glow][data-mode="dark"] .start-sign .tube-accent {
+  stroke: #d5fff6;
+  filter: drop-shadow(0 0 5px #2dd4bf) drop-shadow(0 0 16px #38bdf8) drop-shadow(0 0 40px #38bdf8);
+}
+[data-glow][data-mode="dark"] .start-sign .tube-ice {
+  stroke: #fff;
+  filter: drop-shadow(0 0 5px #a5c8ff) drop-shadow(0 0 18px #6ea0f5);
+}
+[data-glow][data-mode="dark"] .start-page {
+  background: radial-gradient(560px 380px at 24% 24%, rgb(56 189 248 / 0.11), transparent);
+}
+.miniature-glow {
+  display: none;
+  opacity: 0.45;
+  filter: blur(2.5px);
+}
+[data-mode="dark"] .miniature-glow {
+  display: inline;
+}
+
+/* Cabin: the panels stand apart from each other. */
+[data-cabin] .app-frame {
+  padding: 8px 8px 4px 0;
+  background: var(--color-slate-950);
+}
+[data-cabin] .app-frame > aside,
+[data-cabin] .app-frame > main {
+  overflow: hidden;
+  border-radius: 10px;
+}
+[data-cabin] .app-frame > main {
+  border: 1px solid var(--color-slate-800);
+}
+[data-cabin] .app-grip {
+  width: 8px;
+  border: 0;
+  border-radius: 4px;
+}
+[data-cabin] .app-status {
+  border: 0;
+  background: var(--color-slate-950);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-fresh] .setting-check,
+  [data-fresh] .setting-check::after {
+    transition: none;
+  }
+}

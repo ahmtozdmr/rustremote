@@ -28,6 +28,10 @@ pub struct GeneralSettings {
     /// UI colour theme: an id from the UI's theme registry (`ui/src/themes.ts`)
     /// or `system`. The UI falls back to its default for ids it does not know.
     pub theme: String,
+    /// Layout and shape of the UI: an id from `ui/src/looks.ts`, independent of
+    /// `theme`. `None` until the first start of a version with looks: the UI then
+    /// keeps the classic one for an existing vault and picks a new one otherwise.
+    pub look: Option<String>,
     /// Reopen the connections that were open when the app was last closed.
     pub restore_sessions: bool,
     /// Ask before closing the window while sessions are open.
@@ -59,6 +63,7 @@ impl Default for GeneralSettings {
     fn default() -> Self {
         Self {
             theme: DEFAULT_THEME.into(),
+            look: None,
             restore_sessions: false,
             confirm_on_close: true,
             tab_show_protocol: false,
@@ -245,6 +250,7 @@ impl AppSettings {
         if !is_theme_id(&self.general.theme) {
             self.general.theme = DEFAULT_THEME.into();
         }
+        self.general.look = self.general.look.take().filter(|l| is_theme_id(l));
         if !is_theme_id(&self.terminal.theme) {
             self.terminal.theme.clear();
         }
@@ -315,6 +321,8 @@ mod tests {
         assert!(!partial.general.tab_show_protocol);
         assert!(partial.general.check_updates_on_startup);
         assert!(partial.general.startup_sound);
+        // Tells an update from a version without looks.
+        assert_eq!(partial.general.look, None);
         assert!(!partial.logging.ssh_auto_log);
         assert!(partial.logging.strip_ansi);
         assert!(!partial.backup.enabled);
@@ -326,6 +334,7 @@ mod tests {
     fn round_trips_and_normalizes() {
         let mut s = AppSettings::default();
         s.general.theme = "light".into();
+        s.general.look = Some("neon_cabin".into());
         s.terminal.theme = "zenburn".into();
         s.sftp.overwrite = OverwritePolicy::Skip;
         let json = serde_json::to_string(&s).unwrap();
@@ -366,8 +375,10 @@ mod tests {
         for junk in ["", "a b", "../x"] {
             let mut s = AppSettings::default();
             s.general.theme = junk.into();
+            s.general.look = Some(junk.into());
             s.terminal.theme = junk.into();
             let n = s.normalized();
+            assert_eq!(n.general.look, None);
             assert_eq!(n.general.theme, DEFAULT_THEME);
             assert_eq!(n.terminal.theme, "");
         }
