@@ -1,4 +1,4 @@
-//! SSH terminal tabs. Output is streamed over a Tauri [`Channel`].
+//! SSH and serial terminal tabs. Output is streamed over a Tauri [`Channel`].
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use rustremote_core::app_settings::LoggingSettings;
 use rustremote_core::protocol::{SftpAccess, SshAuthMethod};
-use rustremote_core::Protocol;
+use rustremote_core::{Protocol, SerialLine};
+use rustremote_proto_serial::{SerialEvent, SerialTerminal};
 use rustremote_proto_ssh::{
     HostKeyPolicy, LoginQuestions, ProtoSshError, SshConnectConfig, SshCredentials, SshSession,
     TerminalEvent,
@@ -20,7 +21,7 @@ use zeroize::Zeroizing;
 use crate::dto::{LoginPromptDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
 use crate::session_log::TerminalLog;
-use crate::state::{parse_session, with_vault, AppState, SessionEntry};
+use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -32,6 +33,12 @@ enum Plan {
     Ssh {
         config: SshConnectConfig,
         sftp: SftpAccess,
+    },
+    Serial {
+        port: String,
+        line: SerialLine,
+        /// What the log file is named after.
+        log_name: String,
     },
 }
 
@@ -81,6 +88,15 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
                 sftp,
             })
         }
+        Protocol::Serial => Ok(Plan::Serial {
+            // One cable serves many devices: the port alone does not say which.
+            log_name: match &ep.name {
+                Some(name) => format!("{} {name}", ep.host),
+                None => ep.host.clone(),
+            },
+            port: ep.host,
+            line: ep.serial_line,
+        }),
         other => Err(AppError::Unsupported(format!(
             "{other:?} is not a terminal protocol"
         ))),
@@ -148,8 +164,10 @@ pub(super) fn unattended(
     if ep.protocol != Protocol::Ssh {
         return Err(AppError::Invalid("not an SSH connection".into()));
     }
-    let Plan::Ssh { config, .. } = plan_for(ep, vault)?;
-    Ok(config)
+    match plan_for(ep, vault)? {
+        Plan::Ssh { config, .. } => Ok(config),
+        Plan::Serial { .. } => Err(AppError::Invalid("not an SSH connection".into())),
+    }
 }
 
 /// Connect with the plan of [`unattended`], under the same host key rules as a tab.
@@ -262,23 +280,12 @@ pub async fn terminal_open(
             }
             let file = Arc::new(TerminalLog::new(host));
             if log.unwrap_or(logging.ssh_auto_log) {
-                match start_log(&app, &logging, &file) {
-                    Ok(Some(path)) => {
-                        let _ = on_event.send(TerminalEventDto::LogStarted { path });
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        tracing::warn!("ssh session log could not be created: {err}");
-                        let _ = on_event.send(TerminalEventDto::LogError {
-                            error: err.to_string(),
-                        });
-                    }
-                }
+                log_from_start(&app, &logging, &file, &on_event);
             }
             state.sessions().lock().await.insert(
                 session_id,
                 SessionEntry {
-                    terminal: Some(terminal),
+                    terminal: Some(TabTerminal::Ssh(terminal)),
                     log: Some(Arc::clone(&file)),
                     display: None,
                     ssh: Some(Arc::clone(&session)),
@@ -306,13 +313,7 @@ pub async fn terminal_open(
                     }
                     let dto = match event {
                         TerminalEvent::Data(bytes) | TerminalEvent::ExtendedData(bytes) => {
-                            // Output only; a write error stops logging, not the session.
-                            if let Err(err) = file.write(&bytes) {
-                                tracing::warn!("ssh session log write failed: {err}");
-                                let _ = on_event.send(TerminalEventDto::LogError {
-                                    error: err.to_string(),
-                                });
-                            }
+                            log_output(&file, &bytes, &on_event);
                             TerminalEventDto::Data { bytes }
                         }
                         TerminalEvent::ExitStatus(code) => TerminalEventDto::Exit { code },
@@ -329,9 +330,79 @@ pub async fn terminal_open(
                 let _ = on_event.send(TerminalEventDto::Closed);
             });
         }
+        Plan::Serial {
+            port,
+            line,
+            log_name,
+        } => {
+            let (terminal, mut events) = SerialTerminal::open(&port, line).await?;
+            let file = Arc::new(TerminalLog::new(log_name));
+            if log.unwrap_or(logging.ssh_auto_log) {
+                log_from_start(&app, &logging, &file, &on_event);
+            }
+            state.sessions().lock().await.insert(
+                session_id,
+                SessionEntry {
+                    terminal: Some(TabTerminal::Serial(terminal)),
+                    log: Some(Arc::clone(&file)),
+                    display: None,
+                    ssh: None,
+                    sftp: None,
+                },
+            );
+            tauri::async_runtime::spawn(async move {
+                while let Some(event) = events.recv().await {
+                    let dto = match event {
+                        SerialEvent::Data(bytes) => {
+                            log_output(&file, &bytes, &on_event);
+                            TerminalEventDto::Data { bytes }
+                        }
+                        SerialEvent::Lost(error) => TerminalEventDto::PortLost { error },
+                    };
+                    if on_event.send(dto).is_err() {
+                        break;
+                    }
+                }
+                if let Err(err) = file.end() {
+                    tracing::warn!("serial session log close failed: {err}");
+                }
+                let _ = on_event.send(TerminalEventDto::Closed);
+            });
+        }
     }
 
     Ok(session_id.to_string())
+}
+
+/// Log a new terminal from its first output on. Without a log it goes on.
+fn log_from_start(
+    app: &tauri::AppHandle,
+    logging: &LoggingSettings,
+    log: &TerminalLog,
+    on_event: &Channel<TerminalEventDto>,
+) {
+    match start_log(app, logging, log) {
+        Ok(Some(path)) => {
+            let _ = on_event.send(TerminalEventDto::LogStarted { path });
+        }
+        Ok(None) => {}
+        Err(err) => {
+            tracing::warn!("session log could not be created: {err}");
+            let _ = on_event.send(TerminalEventDto::LogError {
+                error: err.to_string(),
+            });
+        }
+    }
+}
+
+/// Output only, never what is typed; a write error stops logging, not the session.
+fn log_output(log: &TerminalLog, bytes: &[u8], on_event: &Channel<TerminalEventDto>) {
+    if let Err(err) = log.write(bytes) {
+        tracing::warn!("session log write failed: {err}");
+        let _ = on_event.send(TerminalEventDto::LogError {
+            error: err.to_string(),
+        });
+    }
 }
 
 /// Start logging with the folder and format of the settings. Returns the file,
@@ -402,7 +473,7 @@ pub async fn terminal_write(
     state: State<'_, AppState>,
 ) -> AppResult<()> {
     let terminal = state.terminal(parse_session(&session_id)?).await?;
-    Ok(terminal.send(data.as_bytes()).await?)
+    terminal.send(data.as_bytes()).await
 }
 
 /// Resize the remote terminal.
@@ -414,7 +485,7 @@ pub async fn terminal_resize(
     state: State<'_, AppState>,
 ) -> AppResult<()> {
     let terminal = state.terminal(parse_session(&session_id)?).await?;
-    Ok(terminal.resize(cols.max(1), rows.max(1)).await?)
+    terminal.resize(cols.max(1), rows.max(1)).await
 }
 
 /// Close a tab and every resource it owns (terminal, SFTP, SSH).
@@ -430,11 +501,14 @@ pub async fn session_close(session_id: String, state: State<'_, AppState>) -> Ap
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_host_key, plan_for};
+    use super::{accept_host_key, plan_for, Plan};
     use crate::error::AppError;
     use crate::target::{resolve, TargetDto};
     use rustremote_core::protocol::SshAuthMethod;
-    use rustremote_core::Protocol;
+    use rustremote_core::{
+        Connection, ConnectionTree, Inheritable, Protocol, SerialLine, Settings,
+    };
+    use rustremote_crypto::SecretString;
     use rustremote_storage::Vault;
 
     fn accept(vault: &Vault, fingerprint: &str) -> Result<(), AppError> {
@@ -460,6 +534,42 @@ mod tests {
     }
 
     #[test]
+    fn a_serial_port_needs_no_login() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let line = SerialLine {
+            baud: 115_200,
+            ..SerialLine::default()
+        };
+        let mut tree = ConnectionTree::new();
+        let conn = Connection {
+            host: "COM3".into(),
+            settings: Settings {
+                protocol: Inheritable::Value(Protocol::Serial),
+                serial_line: Inheritable::Value(line),
+                ..Settings::default()
+            },
+            ..Connection::default()
+        };
+        let id = tree.add_connection(None, "core switch", conn).unwrap();
+        vault.save_tree(&tree).unwrap();
+        let plan = |target| plan_for(resolve(&vault, target).unwrap(), &vault).unwrap();
+        let saved = plan(TargetDto::node(id.to_string()));
+        assert!(matches!(saved, Plan::Serial { port, line: l, log_name }
+                if port == "COM3" && l == line && log_name == "COM3 core switch"));
+        let typed = plan(TargetDto::Adhoc {
+            protocol: Protocol::Serial,
+            host: "COM4".into(),
+            port: None,
+            username: None,
+            password: None,
+            serial_line: None,
+        });
+        assert!(matches!(typed, Plan::Serial { port, line, log_name }
+                if port == "COM4" && line == SerialLine::default() && log_name == "COM4"));
+    }
+
+    #[test]
     fn missing_login_parts_are_asked_for() {
         let vault = Vault::open_in_memory().unwrap();
         let code = |username: Option<&str>, password: Option<&str>, auth: SshAuthMethod| {
@@ -469,6 +579,7 @@ mod tests {
                 port: None,
                 username: username.map(Into::into),
                 password: password.map(Into::into),
+                serial_line: None,
             };
             let mut endpoint = resolve(&vault, target).unwrap();
             endpoint.ssh_auth = auth;

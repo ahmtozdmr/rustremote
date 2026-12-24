@@ -68,6 +68,7 @@ impl std::fmt::Debug for BackupDeviceLogin {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BackupPayload {
     /// Full connection tree including tree-wide defaults.
+    #[serde(with = "crate::stored")]
     pub tree: ConnectionTree,
     /// Secrets for every credential reference used in `tree`.
     pub credentials: Vec<BackupCredential>,
@@ -162,7 +163,7 @@ pub fn open_backup(bytes: &[u8], password: &SecretString) -> Result<BackupPayloa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustremote_core::Inheritable;
+    use rustremote_core::{Connection, Inheritable, Protocol, Settings};
 
     fn params() -> KdfParams {
         KdfParams::with_costs(1024, 1, 1, [3; 16])
@@ -175,6 +176,15 @@ mod tests {
         let f = tree.add_folder(None, "Production").unwrap();
         tree.get_mut(f).unwrap().icon = Some("firewall".into());
         tree.set_tags(f, ["ceph"]).unwrap();
+        let cable = Connection {
+            host: "COM3".into(),
+            settings: Settings {
+                protocol: Inheritable::Value(Protocol::Serial),
+                ..Settings::default()
+            },
+            ..Connection::default()
+        };
+        tree.add_connection(Some(f), "core", cable).unwrap();
         let payload = BackupPayload {
             tree,
             credentials: vec![BackupCredential {

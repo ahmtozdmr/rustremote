@@ -3,7 +3,9 @@
 
 use rustremote_core::management::page_url;
 use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
-use rustremote_core::{ConnectionTree, DeviceLogin, NodeKind, Protocol, ResolvedSettings};
+use rustremote_core::{
+    ConnectionTree, DeviceLogin, NodeKind, Protocol, ResolvedSettings, SerialLine,
+};
 use rustremote_storage::Vault;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -37,6 +39,9 @@ pub enum TargetDto {
         username: Option<String>,
         /// Optional password (never stored).
         password: Option<String>,
+        /// Speed and format of a serial port.
+        #[serde(default)]
+        serial_line: Option<SerialLine>,
     },
 }
 
@@ -97,6 +102,10 @@ pub struct Endpoint {
     pub web_ignore_cert_errors: bool,
     /// Fill the login form of embedded web tabs.
     pub web_auto_login: bool,
+    /// Speed and format of a serial port.
+    pub serial_line: SerialLine,
+    /// Name of the saved connection.
+    pub name: Option<String>,
     /// Entries of the device list to choose from; see [`Login::choices`].
     pub choices: Vec<DeviceLogin>,
 }
@@ -165,6 +174,8 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         web_engine: resolved.web_engine,
         web_ignore_cert_errors: resolved.web_ignore_cert_errors,
         web_auto_login: resolved.web_auto_login,
+        serial_line: resolved.serial_line,
+        name: None,
         choices,
     }
 }
@@ -237,7 +248,9 @@ fn resolve_in(
             }
             let login = choose(node_login(vault, tree, id)?)?;
             let port = conn.effective_port(login.resolved.protocol);
-            Ok(from_login(login, conn.host.clone(), port))
+            let mut endpoint = from_login(login, conn.host.clone(), port);
+            endpoint.name = Some(node.name.clone());
+            Ok(endpoint)
         }
         TargetDto::Adhoc {
             protocol,
@@ -245,6 +258,7 @@ fn resolve_in(
             port,
             username,
             password,
+            serial_line,
         } => {
             let host = host.trim().to_owned();
             if host.is_empty() {
@@ -253,6 +267,9 @@ fn resolve_in(
             let mut resolved = ResolvedSettings::default();
             resolved.apply(tree.defaults());
             resolved.protocol = protocol;
+            if let Some(line) = serial_line {
+                resolved.serial_line = line;
+            }
             if !matches!(resolved.ssh_auth, SshAuthMethod::PrivateKey { .. }) {
                 resolved.ssh_auth = SshAuthMethod::Password;
             }
@@ -280,6 +297,7 @@ mod tests {
                 port: None,
                 username: username.map(Into::into),
                 password: None,
+                serial_line: None,
             };
             resolve(&vault, target).unwrap()
         };
@@ -326,6 +344,7 @@ mod tests {
                 port: None,
                 username: None,
                 password: None,
+                serial_line: None,
             };
             resolve_with(&vault, target, typed).map(|ep| {
                 let password = ep.password.map(|p| p.to_string());

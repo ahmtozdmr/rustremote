@@ -143,6 +143,12 @@ export const ICON_DRAW: Record<string, Draw> = {
       <path d="M12 10v7M9.5 12.5L12 10l2.5 2.5" />
     </>
   ),
+  serial: (
+    <>
+      <path d="M4.6 7h14.8a1.6 1.6 0 0 1 1.5 2l-1.7 6.8a1.6 1.6 0 0 1-1.5 1.2H6.3a1.6 1.6 0 0 1-1.5-1.2L3.1 9a1.6 1.6 0 0 1 1.5-2z" />
+      <path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01M10 13.8h.01M14 13.8h.01" strokeWidth={2.4} />
+    </>
+  ),
   database: (
     <>
       <ellipse cx="12" cy="5.5" rx="7" ry="2.5" />
@@ -156,7 +162,7 @@ export const ICON_GROUPS: { labelKey: string; names: string[] }[] = [
   { labelKey: "icons.os", names: ["linux", "windows", "debian", "ubuntu", "vmware", "proxmox", "nutanix", "docker"] },
   { labelKey: "icons.network", names: ["switch", "router", "firewall", "fortigate", "f5", "vpn", "wifi"] },
   { labelKey: "icons.hardware", names: ["server", "dell", "idrac", "hpe", "ilo", "storage", "nas"] },
-  { labelKey: "icons.general", names: ["web", "ssh", "rdp", "vnc", "sftp", "database", "folder"] },
+  { labelKey: "icons.general", names: ["web", "ssh", "rdp", "vnc", "sftp", "serial", "database", "folder"] },
 ];
 
 export function defaultIcon(protocol: Protocol | undefined, isFolder = false): string {
@@ -170,6 +176,8 @@ export function defaultIcon(protocol: Protocol | undefined, isFolder = false): s
       return "web";
     case "sftp":
       return "sftp";
+    case "serial":
+      return "serial";
     default:
       return "ssh";
   }

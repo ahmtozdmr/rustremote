@@ -5,7 +5,22 @@ import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
 
 /** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
-export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web";
+export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web" | "serial";
+
+/** How a serial port is set up; both ends must agree. */
+export interface SerialLine {
+  baud: number;
+  data_bits: number;
+  parity: "none" | "odd" | "even";
+  stop_bits: number;
+  flow: "none" | "software" | "hardware";
+}
+
+/** A serial port that is plugged in. */
+export interface SerialPort {
+  name: string;
+  description: string | null;
+}
 
 /** What to open: a saved node or an unsaved Quick Connect endpoint. */
 export type Target =
@@ -18,6 +33,8 @@ export type Target =
       port: number | null;
       username: string | null;
       password: string | null;
+      /** Serial ports only. */
+      serial_line?: SerialLine;
     };
 
 /** A command of the command vault. */
@@ -72,6 +89,8 @@ export interface TreeNode {
   managementUrl: string | null;
   /** Set on this node, not taken from a folder above. */
   ownManagement: boolean;
+  /** Serial hosts only; their `host` is the port and `port` is null. */
+  serialLine: SerialLine | null;
   /** Tags, those of the folders above included. */
   tags: string[];
   /** Tags set on this node itself. */
@@ -508,6 +527,7 @@ export interface Settings {
   web_auto_login: Inh<boolean>;
   /** Missing in data from older versions. */
   management?: Inh<string | null>;
+  serial_line?: Inh<SerialLine>;
   panel: Inh<string | null>;
   /** Missing in data from older versions. */
   color?: Inh<string | null>;
@@ -531,6 +551,7 @@ export interface ResolvedSettings {
   web_ignore_cert_errors: boolean;
   web_auto_login: boolean;
   management?: string | null;
+  serial_line?: SerialLine;
   panel: string | null;
   color?: string | null;
 }
@@ -595,6 +616,7 @@ export type TerminalEvent =
   | { type: "serverId"; id: string }
   | ({ type: "loginQuestion" } & LoginQuestion)
   | { type: "weakCrypto"; algorithms: string[] }
+  | { type: "portLost"; error: string }
   | { type: "logStarted"; path: string }
   | { type: "logError"; error: string };
 
@@ -843,6 +865,8 @@ export const api = {
     channel.onmessage = onEvent;
     return invoke<string>("terminal_open", { target, cols, rows, log, login, onEvent: channel });
   },
+  serialPorts: () => invoke<SerialPort[]>("serial_ports"),
+  serialBreak: (sessionId: string) => invoke<void>("serial_break", { sessionId }),
   /** Session logging of a running terminal; resolves to the log file while it is on. */
   terminalSetLog: (sessionId: string, enabled: boolean) => invoke<string | null>("terminal_set_log", { sessionId, enabled }),
   webOpen: (target: Target) =>
@@ -1015,10 +1039,16 @@ const ERROR_TEXT: Record<string, string> = {
   command_file_newer: "error.command_file_newer",
   login_cancelled: "error.login_cancelled",
   login_expired: "error.login_expired",
+  serial_bad_name: "error.serial_bad_name",
+  serial_bad_line: "error.serial_bad_line",
+  serial_not_found: "error.serial_not_found",
+  serial_busy: "error.serial_busy",
+  serial_timeout: "error.serial_timeout",
+  serial_failed: "error.serial_failed",
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$|^proxmox_(not|unreachable)$/;
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed|serial_failed)$|^proxmox_(not|unreachable)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

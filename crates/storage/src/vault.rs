@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::error::{Result, StorageError};
 use crate::migrations::migrate;
+use crate::stored;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct FolderData {
@@ -550,7 +551,7 @@ impl Vault {
         tree: &ConnectionTree,
         credentials: &[(CredentialRef, SecretString)],
     ) -> Result<()> {
-        let defaults_json = serde_json::to_string(tree.defaults())?;
+        let defaults_json = stored::to_string(tree.defaults())?;
         // Undone when dropped before the commit.
         let tx = self.conn.unchecked_transaction()?;
         for (cref, secret) in credentials {
@@ -583,11 +584,9 @@ impl Vault {
                         settings: folder.settings.clone(),
                         expanded: folder.expanded,
                     };
-                    ("folder", serde_json::to_string(&payload)?)
+                    ("folder", stored::to_string(&payload)?)
                 }
-                NodeKind::Connection(connection) => {
-                    ("connection", serde_json::to_string(connection)?)
-                }
+                NodeKind::Connection(connection) => ("connection", stored::to_string(connection)?),
             };
 
             tx.execute(
@@ -636,7 +635,7 @@ impl Vault {
             })
             .optional()?
         {
-            Some(json) => serde_json::from_str(&json)?,
+            Some(json) => stored::from_str(&json)?,
             None => Settings::default(),
         };
 
@@ -672,7 +671,7 @@ impl Vault {
 
             let kind = match kind_str.as_str() {
                 "folder" => {
-                    let payload: FolderData = serde_json::from_str(&data_json)?;
+                    let payload: FolderData = stored::from_str(&data_json)?;
                     NodeKind::Folder(Folder {
                         settings: payload.settings,
                         expanded: payload.expanded,
@@ -680,7 +679,7 @@ impl Vault {
                     })
                 }
                 "connection" => {
-                    let conn_data: ConnData = serde_json::from_str(&data_json)?;
+                    let conn_data: ConnData = stored::from_str(&data_json)?;
                     NodeKind::Connection(conn_data)
                 }
                 other => {
@@ -1819,6 +1818,35 @@ mod tests {
             protocol(&vault.load_tree().unwrap()),
             rustremote_core::Protocol::Ssh
         );
+    }
+
+    #[test]
+    fn a_serial_host_survives_and_does_not_lock_out_older_versions() {
+        use rustremote_core::{Inheritable, Protocol, Settings};
+        let mut vault = unlocked_test_vault();
+        let mut tree = vault.load_tree().unwrap();
+        let folder = tree.add_folder(None, "Consoles").unwrap();
+        let settings = Settings {
+            protocol: Inheritable::Value(Protocol::Serial),
+            ..Settings::default()
+        };
+        *tree.get_mut(folder).unwrap().settings_mut() = settings.clone();
+        *tree.defaults_mut() = settings;
+        tree.add_connection(Some(folder), "core", ConnData::default())
+            .unwrap();
+        vault.save_tree(&tree).unwrap();
+        assert_eq!(vault.load_tree().unwrap(), tree);
+        // What an older version reads: no name that it does not know.
+        let mut stmt = vault
+            .conn
+            .prepare("SELECT data FROM nodes UNION ALL SELECT data FROM tree_defaults")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        for data in rows.map(Result::unwrap) {
+            let json: serde_json::Value = serde_json::from_str(&data).unwrap();
+            let settings = json.get("settings").unwrap_or(&json);
+            assert_ne!(settings["protocol"]["value"], "serial");
+        }
     }
 
     #[test]

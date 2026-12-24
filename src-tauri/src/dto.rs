@@ -2,7 +2,7 @@
 
 use rustremote_core::colors::normalize_color;
 use rustremote_core::management::page_url;
-use rustremote_core::{ConnectionTree, NodeKind, Protocol};
+use rustremote_core::{ConnectionTree, NodeKind, Protocol, SerialLine};
 use serde::Serialize;
 
 /// A tree node flattened for the UI (children are referenced by id).
@@ -41,6 +41,8 @@ pub struct TreeNodeDto {
     pub color: Option<String>,
     /// The colour (or "no colour") is set on this node, not taken from above.
     pub own_color: bool,
+    /// Speed and format of the port, for serial hosts only.
+    pub serial_line: Option<SerialLine>,
     /// Effective management page (SSH hosts).
     pub management: Option<String>,
     /// Address of that page.
@@ -82,7 +84,10 @@ impl TreeDto {
                     NodeKind::Connection(conn) => (
                         Vec::new(),
                         Some(conn.host.clone()),
-                        Some(conn.effective_port(resolved.protocol)),
+                        resolved
+                            .protocol
+                            .on_network()
+                            .then(|| conn.effective_port(resolved.protocol)),
                         false,
                     ),
                 };
@@ -112,6 +117,8 @@ impl TreeDto {
                         (NodeKind::Connection(conn), Some(page)) => page_url(&conn.host, page),
                         _ => None,
                     },
+                    serial_line: (!is_folder && resolved.protocol == Protocol::Serial)
+                        .then_some(resolved.serial_line),
                     management: resolved.management.clone(),
                     own_management: !node.settings().management.is_inherit(),
                     is_favorite: node.is_favorite,
@@ -183,6 +190,11 @@ pub enum TerminalEventDto {
     LogStarted {
         /// The log file.
         path: String,
+    },
+    /// The serial port is gone, e.g. its adapter was unplugged. `Closed` follows.
+    PortLost {
+        /// What the operating system says.
+        error: String,
     },
     /// The session log could not be created or written; logging stopped,
     /// the session goes on.

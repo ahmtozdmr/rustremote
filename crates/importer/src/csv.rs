@@ -4,6 +4,7 @@
 //! `name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags`
 //!
 //! `tags` holds any number of tags separated by `,`, `;` or `|`.
+//! `host` of a `serial` row is the port's name and `port` its speed (`COM3`, `115200`).
 //! `folder` is a `/`-separated path (e.g. `Production/Network/Firewall`) that creates
 //! the folder hierarchy. Passwords are returned as [`ImportedCredential`]s in
 //! zeroizing memory and never appear in warnings.
@@ -13,6 +14,7 @@ use std::collections::HashMap;
 use rustremote_core::icons::{default_icon_for, normalize_icon};
 use rustremote_core::inherit::Inheritable;
 use rustremote_core::protocol::Protocol;
+use rustremote_core::serial::{SerialLine, MAX_BAUD};
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::split_tags;
 use rustremote_core::{Connection, ConnectionTree, NodeId, NodeKind};
@@ -112,8 +114,19 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
                 "Satır {line}: Telnet artık desteklenmiyor, `{name}` için başka bir protokol seçin"
             ));
         }
+        let serial = protocol == Protocol::Serial;
+        let mut baud = None;
         let port = match get("port") {
             "" => None,
+            raw if serial => {
+                baud = raw.parse().ok().filter(|b| (1..=MAX_BAUD).contains(b));
+                if baud.is_none() {
+                    warnings.push(format!(
+                        "Satır {line}: geçersiz hız `{raw}`, varsayılan kullanıldı"
+                    ));
+                }
+                None
+            }
             raw => match raw.parse::<u16>() {
                 Ok(p) if p > 0 => Some(p),
                 _ => {
@@ -129,6 +142,12 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
             protocol: Inheritable::Value(protocol),
             ..Settings::default()
         };
+        if let Some(baud) = baud {
+            settings.serial_line = Inheritable::Value(SerialLine {
+                baud,
+                ..SerialLine::default()
+            });
+        }
         let username = get("username");
         if !username.is_empty() {
             settings.username = Inheritable::Value(Some(username.to_owned()));
@@ -235,7 +254,11 @@ pub fn export_csv(
                     (Some(cref), true) => secret(cref),
                     _ => None,
                 };
-                let port = conn.port.map(|p| p.to_string()).unwrap_or_default();
+                let port = match resolved.protocol {
+                    Protocol::Serial => Some(resolved.serial_line.baud),
+                    _ => conn.port.map(u32::from),
+                };
+                let port = port.map(|p| p.to_string()).unwrap_or_default();
                 let tags = tree.effective_tags(id)?.join(", ");
                 let fields: [&str; 12] = [
                     &node.name,
@@ -293,6 +316,7 @@ fn protocol_name(protocol: Protocol) -> &'static str {
         Protocol::Rdp => "rdp",
         Protocol::Vnc => "vnc",
         Protocol::Web => "web",
+        Protocol::Serial => "serial",
     }
 }
 
@@ -326,6 +350,7 @@ fn parse_protocol(raw: &str) -> Option<Protocol> {
         "rdp" => Protocol::Rdp,
         "vnc" => Protocol::Vnc,
         "web" | "http" | "https" => Protocol::Web,
+        "serial" | "seri" | "com" | "console" => Protocol::Serial,
         _ => return None,
     })
 }
@@ -464,6 +489,20 @@ mod tests {
         assert_eq!(result.tree.nodes().count(), 1);
         assert_eq!(result.warnings.len(), 1);
         assert!(result.warnings[0].contains("Telnet") && result.warnings[0].contains("old"));
+    }
+
+    #[test]
+    fn a_serial_row_has_a_port_name_and_a_speed() {
+        let csv = "name;protocol;host;port\ncore;serial;COM3;115200\nfast;com;COM4;x\n";
+        let result = import_csv(csv).unwrap();
+        assert_eq!(result.warnings.len(), 1);
+        let core = result.tree.nodes().find(|n| n.name == "core").unwrap();
+        let resolved = result.tree.resolve_settings(core.id).unwrap();
+        assert_eq!(resolved.protocol, Protocol::Serial);
+        assert_eq!(resolved.serial_line.baud, 115_200);
+        let text = export_csv(&result.tree, false, &|_| None).unwrap();
+        assert!(text.contains("core,,serial,COM3,115200,"));
+        assert!(text.contains("fast,,serial,COM4,9600,"));
     }
 
     #[test]

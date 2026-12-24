@@ -190,6 +190,8 @@ pub fn run() {
             commands::backup::auto_backup_set_password,
             commands::backup::auto_backup_now,
             commands::sftp::sftp_write_chunk,
+            commands::serial::serial_ports,
+            commands::serial::serial_break,
             commands::settings::get_settings,
             commands::settings::app_info,
             commands::logs::log_frontend_error,

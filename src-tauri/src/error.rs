@@ -5,6 +5,7 @@ use rustremote_core::device_passwords::DeviceLoginError;
 use rustremote_core::domain_credentials::DomainEntryError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
+use rustremote_proto_serial::SerialError;
 use rustremote_proxmox::ProxmoxError;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
@@ -27,6 +28,9 @@ pub enum AppError {
     /// VNC protocol failure.
     #[error(transparent)]
     Vnc(#[from] rustremote_proto_vnc::ProtoVncError),
+    /// Serial port failure.
+    #[error(transparent)]
+    Serial(#[from] SerialError),
     /// First connection to a host: the user must confirm its key.
     #[error("unknown host key for {host}:{port}")]
     HostKeyUnknown {
@@ -196,6 +200,15 @@ impl AppError {
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Sudo(_)) => "sudo_failed",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Disconnected) => "disconnected",
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
+            Self::Serial(err) => match err {
+                SerialError::BadName => "serial_bad_name",
+                SerialError::BadLine => "serial_bad_line",
+                SerialError::NotFound(_) => "serial_not_found",
+                SerialError::Busy(_) => "serial_busy",
+                SerialError::Timeout(_) => "serial_timeout",
+                SerialError::Port(_) => "serial_failed",
+                SerialError::Closed => "session_not_found",
+            },
             Self::HostKeyUnknown { .. } => "host_key_unknown",
             Self::HostKeyChanged { .. } => "host_key_changed",
             Self::CertificateUnknown { .. } => "certificate_unknown",

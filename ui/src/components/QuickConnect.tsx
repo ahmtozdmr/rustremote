@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
-import type { Protocol, Target } from "../api";
+import type { Protocol, SerialLine, Target } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import { comPort, DEFAULT_LINE, protocolTag } from "../serial";
+import { BaudSelect, SerialPorts } from "./nodeFields";
 
 interface Props {
   onClose: () => void;
@@ -10,7 +12,7 @@ interface Props {
 }
 
 const input = "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500";
-const PROTOCOLS: Protocol[] = ["ssh", "rdp", "vnc", "web"];
+const PROTOCOLS: Protocol[] = ["ssh", "rdp", "vnc", "web", "serial"];
 
 /** Parse `proto://user@host:port` (every part but host optional). */
 export function parseQuick(raw: string): { protocol?: Protocol; user?: string; host: string; port?: number } | null {
@@ -34,10 +36,21 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
   const [address, setAddress] = useState("");
   const [protocol, setProtocol] = useState<Protocol>("ssh");
   const [password, setPassword] = useState("");
+  const [line, setLine] = useState<SerialLine>(DEFAULT_LINE);
   const [error, setError] = useState<string | null>(null);
+
+  // "COM3" cannot be anything else, also with SSH still chosen.
+  const serial = protocol === "serial" || comPort(address) !== null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    const port = protocol === "serial" ? address.trim() : comPort(address);
+    if (port) {
+      setError(null);
+      setPassword("");
+      onConnect({ kind: "adhoc", protocol: "serial", host: port, port: null, username: null, password: null, serial_line: line }, port);
+      return;
+    }
     const parsed = parseQuick(address);
     if (!parsed) {
       setError(t("quick.bad_address"));
@@ -64,33 +77,43 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
         <select
           className={stacked ? input : `${input} w-28`}
           aria-label={t("quick.protocol")}
-          value={protocol}
+          value={serial ? "serial" : protocol}
           onChange={(e) => setProtocol(e.target.value as Protocol)}
         >
           {PROTOCOLS.map((p) => (
             <option key={p} value={p}>
-              {p.toUpperCase()}
+              {protocolTag(p)}
             </option>
           ))}
         </select>
         <input
           className={input}
           autoFocus={!stacked}
-          aria-label={t("quick.address")}
-          placeholder={stacked ? t("quick.address") : t("quick.address_hint")}
-          title={t("quick.address_hint")}
+          aria-label={serial ? t("editor.serial_port") : t("quick.address")}
+          placeholder={serial ? "COM3" : stacked ? t("quick.address") : t("quick.address_hint")}
+          title={serial ? t("editor.serial_port") : t("quick.address_hint")}
           value={address}
           onChange={(e) => setAddress(e.target.value)}
         />
       </div>
-      <input
-        type="password"
-        className={input}
-        aria-label={t("quick.password")}
-        placeholder={t("quick.password")}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
+      {serial ? (
+        <>
+          <SerialPorts value={address} onPick={setAddress} />
+          <label className="flex items-center gap-2">
+            <span className="shrink-0 text-slate-400">{t("serial.baud")}</span>
+            <BaudSelect value={line.baud} onChange={(baud) => setLine({ ...line, baud })} />
+          </label>
+        </>
+      ) : (
+        <input
+          type="password"
+          className={input}
+          aria-label={t("quick.password")}
+          placeholder={t("quick.password")}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      )}
       {error && <p className="text-red-400">{error}</p>}
       <div className="flex justify-end gap-2">
         {onCancel && (

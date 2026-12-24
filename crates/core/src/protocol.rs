@@ -20,10 +20,12 @@ pub enum Protocol {
     Vnc,
     /// Web application opened inside WebView2 or external Chrome `--app=`.
     Web,
+    /// Terminal on a serial (COM) port of this computer; the host is the port's name.
+    Serial,
 }
 
 impl Protocol {
-    /// Standard default TCP port for this protocol.
+    /// Standard default TCP port for this protocol; 0 for a serial port.
     pub fn default_port(self) -> u16 {
         match self {
             Self::Ssh | Self::Sftp => 22,
@@ -31,7 +33,13 @@ impl Protocol {
             Self::Rdp => 3389,
             Self::Vnc => 5900,
             Self::Web => 443,
+            Self::Serial => 0,
         }
+    }
+
+    /// Whether the host is an address on the network, not a port of this computer.
+    pub fn on_network(self) -> bool {
+        self != Self::Serial
     }
 
     /// Returns `true` for protocols capable of carrying an SFTP subsystem.

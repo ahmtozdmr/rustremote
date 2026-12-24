@@ -5,7 +5,7 @@
 # RustRemote
 
 **All your remote connections in one window.**<br>
-SSH, SFTP, RDP, VNC and web pages in tabs, Windows shares one click away, with an encrypted vault behind them.
+SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one click away, with an encrypted vault behind them.
 
 [![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Total downloads](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
@@ -38,6 +38,7 @@ RustRemote is an open source remote connection manager for Windows. It keeps con
 | **VNC** | Embedded viewer with a view-only option. |
 | **SMB** | On Windows, `C$`, `D$`, `ADMIN$` or any other share of a host opens in File Explorer with the login stored in the vault. |
 | **Web** | WebView2 tab inside the app or a separate Chrome/Edge window. Optional automatic login. Accepting self-signed certificates is turned on per connection and stays in a separate profile, so other pages are not affected. Windows opened by a page (e.g. the remote console of a server management page) open separately with the same session. |
+| **Serial (COM)** | The console cable of a switch in a terminal tab, with the same colours, command vault, split view and session log as SSH. The ports of the computer are listed; speed and format can be set per host or folder. **BREAK** in the status bar interrupts the start of a device. |
 
 ### Switches, old ones included
 
@@ -115,7 +116,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Default login: one login for every host without one of its own. When you change it, the app lists the hosts and folders that store the old password themselves and updates those you tick.
 - Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.
 - Status bar: TCP latency, connection time, RDP resolution and the SFTP button.
-- Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
+- Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`, `COM3`.
 
 </details>
 
@@ -265,7 +266,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Login with an SSH agent is not supported.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
 - SFTP transfers do not carry over permissions and dates. A file that the login may not read cannot be opened with `sudo` either.
-- Only SSH terminals can be shown side by side, two at a time.
+- Only terminals can be shown side by side, two at a time.
 - A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
 
 ## Under the hood
@@ -308,6 +309,7 @@ Errors are written to `logs\app.log` in the data directory (up to 5 MB, two olde
 | `crates/storage` | SQLite vault and the `.rustbackup` format |
 | `crates/importer` | mRemoteNG and CSV |
 | `crates/proto-ssh` | SSH and SFTP |
+| `crates/proto-serial` | Serial ports |
 | `crates/proto-rdp` | Embedded RDP, the Windows RDP control (`mstscax`) and `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
 | `crates/proxmox` | Reading the Proxmox VE inventory and comparing it with the tree |
@@ -322,7 +324,7 @@ Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true
 App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
 ```
 
-A `/` in the `folder` field separates folder levels; several tags are separated by `|`. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
+A `/` in the `folder` field separates folder levels; several tags are separated by `|`. For a serial port, `protocol` is `serial`, `host` the name of the port (`COM3`) and `port` its speed. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
 
 ## License
 

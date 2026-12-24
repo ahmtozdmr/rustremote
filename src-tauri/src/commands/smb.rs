@@ -156,6 +156,7 @@ pub async fn smb_open_share(
                 port: None,
                 username,
                 password,
+                serial_line: None,
             }
         }
     };
@@ -321,6 +322,7 @@ mod tests {
             port: None,
             username: username.map(Into::into),
             password: password.map(Into::into),
+            serial_line: None,
         };
         resolve(&vault, target).unwrap()
     }

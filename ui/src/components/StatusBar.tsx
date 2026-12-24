@@ -3,6 +3,7 @@ import { api, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
+import { onNetwork, protocolTag } from "../serial";
 import type { TabStatus } from "./TerminalView";
 
 /** Seconds between latency checks; each one is a TCP connect the server can log. */
@@ -16,6 +17,8 @@ export interface StatusBarTab {
   host: string;
   /** Null = the protocol's default port. */
   port: number | null;
+  /** Speed and format of a serial port; null for other tabs. */
+  line: string | null;
   /** When the running connection was established (ms since the epoch). */
   connectedAt: number | null;
   /** Remote desktop size of an embedded RDP session. */
@@ -39,6 +42,8 @@ interface Props {
   onUpdate: () => void;
   /** Open or close the SFTP panel of the active tab. */
   onSftp: () => void;
+  /** Send a Break on the serial port of the active tab. */
+  onBreak: () => void;
   /** Show the command running on several hosts. */
   onBulkRun: () => void;
   /** Split of the active tab; null when it cannot be split. */
@@ -72,7 +77,7 @@ function useLatency(protocol: Protocol | undefined, host: string | undefined, po
   const [latency, setLatency] = useState<Latency | null>(null);
   useEffect(() => {
     setLatency(null);
-    if (!protocol || !host) return;
+    if (!protocol || !host || !onNetwork(protocol)) return;
     let disposed = false;
     let busy = false;
     let last = 0;
@@ -115,11 +120,11 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, split }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, split }: Props) {
   useLang();
   const run = useBulkRun();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
-  const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
+  const address = tab && (tab.line ? `${tab.host} · ${tab.line}` : tab.port ? `${tab.host}:${tab.port}` : tab.host);
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-slate-800 bg-slate-900 px-2.5 text-[11px] text-slate-400">
@@ -130,7 +135,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             {address !== tab.title && <span className="truncate text-slate-500">{address}</span>}
           </span>
           <span className="flex shrink-0 items-center gap-1.5" title={latency ? t("status.latency") : undefined}>
-            <span className={`rounded px-1 text-[10px] font-semibold uppercase leading-4 ${latency ? BADGE_COLORS[latencyLevel(latency)] : "bg-slate-700/60 text-slate-300"}`}>{tab.protocol}</span>
+            <span className={`rounded px-1 text-[10px] font-semibold leading-4 ${latency ? BADGE_COLORS[latencyLevel(latency)] : "bg-slate-700/60 text-slate-300"}`}>{protocolTag(tab.protocol)}</span>
             {latency && (
               <span className={`tabular-nums ${LATENCY_COLORS[latencyLevel(latency)]}`}>
                 {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}
@@ -181,6 +186,17 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             onClick={(e) => split.onMenu(e.currentTarget)}
           >
             <ChromeIcon name="splitRow" size={14} />
+          </button>
+        )}
+        {tab?.protocol === "serial" && (
+          <button
+            type="button"
+            className="rounded border border-slate-700 px-2 text-[10px] font-bold leading-4 text-slate-300 hover:bg-slate-800 hover:text-orange-300 disabled:opacity-40"
+            title={t("serial.break_hint")}
+            disabled={tab.status !== "connected"}
+            onClick={onBreak}
+          >
+            BREAK
           </button>
         )}
         {tab && tab.sftpOpen !== null && (

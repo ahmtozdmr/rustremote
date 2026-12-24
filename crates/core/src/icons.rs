@@ -35,6 +35,7 @@ pub const ICONS: &[&str] = &[
     "rdp",
     "vnc",
     "sftp",
+    "serial",
     "database",
     "folder",
 ];
@@ -47,6 +48,7 @@ pub fn default_icon_for(protocol: Protocol) -> &'static str {
         Protocol::Rdp => "rdp",
         Protocol::Vnc => "vnc",
         Protocol::Web => "web",
+        Protocol::Serial => "serial",
     }
 }
 

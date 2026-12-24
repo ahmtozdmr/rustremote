@@ -5,7 +5,7 @@
 # RustRemote
 
 **Bütün uzak bağlantılarınız tek pencerede.**<br>
-SSH, SFTP, RDP, VNC ve web sayfaları sekmelerde, Windows paylaşımları bir tık uzağınızda, arkalarında şifreli bir kasa.
+SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşımları bir tık uzağınızda, arkalarında şifreli bir kasa.
 
 [![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Toplam indirme](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
@@ -38,6 +38,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. B
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **SMB** | Windows'ta bir hostun `C$`, `D$`, `ADMIN$` veya başka bir paylaşımı, kasadaki giriş bilgisiyle Dosya Gezgini'nde açılır. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
+| **Seri port (COM)** | Switch'in konsol kablosu terminal sekmesinde açılır; renkler, komut kasası, bölünmüş ekran ve oturum kaydı SSH'taki gibi çalışır. Bilgisayardaki portlar listelenir; hız ve biçim host veya klasör bazında ayarlanır. Durum çubuğundaki **BREAK**, cihaz açılırken başlangıcı durdurur. |
 
 ### Switch'ler, eskileri dahil
 
@@ -115,7 +116,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Varsayılan giriş bilgisi: kendi bilgisi olmayan bütün hostlar için tek giriş. Değiştirdiğinizde uygulama, eski şifreyi kendi üzerinde saklayan host ve klasörleri listeler ve işaretlediklerinizi günceller.
 - Eksik kullanıcı adı veya parola: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
 - Durum çubuğu: TCP gecikmesi, bağlantı süresi, RDP çözünürlüğü ve SFTP düğmesi.
-- Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`.
+- Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`, `COM3`.
 
 </details>
 
@@ -265,7 +266,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - SSH agent ile giriş desteklenmez.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz. Okuma izni olmayan dosya `sudo` ile de açılamaz.
-- Yalnızca SSH terminalleri yan yana gösterilebilir, aynı anda iki tane.
+- Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane.
 - Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
 
 ## Teknik ayrıntılar
@@ -308,6 +309,7 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `crates/storage` | SQLite kasa ve `.rustbackup` biçimi |
 | `crates/importer` | mRemoteNG ve CSV |
 | `crates/proto-ssh` | SSH ve SFTP |
+| `crates/proto-serial` | Seri portlar |
 | `crates/proto-rdp` | Gömülü RDP, Windows RDP bileşeni (`mstscax`) ve `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
 | `crates/proxmox` | Proxmox VE envanterini okuma ve ağaçla karşılaştırma |
@@ -322,7 +324,7 @@ Firewall-01,Production/Network,web,https://192.0.2.1:8443,,admin,,firewall,,true
 App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application server,web|test
 ```
 
-`folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
+`folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Seri portta `protocol` `serial`, `host` portun adı (`COM3`), `port` ise hızdır. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
 
 ## Lisans
 

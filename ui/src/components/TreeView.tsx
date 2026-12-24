@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PingResult, RecentEntry, Tree, TreeNode } from "../api";
 import { markText, tone } from "../colors";
-import { reachLevel, type FolderHealth, type HostState } from "../hostCheck";
+import { canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { ChromeIcon } from "../chromeIcons";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
+import { lineText, protocolTag } from "../serial";
 import { nodeRows, rowKey, rowOffsets, rowsBetween, ROW_HEIGHT, type QuickSection, type TreeRow } from "../treeRows";
 import type { SmartView } from "../useSmartFolders";
 
@@ -68,6 +69,7 @@ const PROTOCOL_COLORS: Record<string, string> = {
   rdp: "text-sky-400",
   vnc: "text-violet-400",
   web: "text-pink-400",
+  serial: "text-orange-400",
 };
 
 const SECTION_LABELS: Record<QuickSection, string> = { favorites: "tree.favorites", recent: "tree.recent", smart: "smart.title" };
@@ -202,7 +204,7 @@ export default function TreeView(props: Props) {
   }
 
   const hostTitle = (node: TreeNode) =>
-    [`${node.username ? `${node.username}@` : ""}${node.protocol === "web" ? node.host : `${node.host}:${node.port}`}`, tagLine(node.tags)].filter(Boolean).join("\n");
+    [`${node.username ? `${node.username}@` : ""}${node.port === null || node.protocol === "web" ? node.host : `${node.host}:${node.port}`}${node.serialLine ? ` · ${lineText(node.serialLine)}` : ""}`, tagLine(node.tags)].filter(Boolean).join("\n");
 
   /** Compact row of a host in a section above the tree (same click flow as the tree). */
   function quickRow(node: TreeNode, depth: number) {
@@ -225,7 +227,7 @@ export default function TreeView(props: Props) {
         {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
         <span className="relative inline-flex shrink-0">
           <NodeIcon icon={node.icon} protocol={node.protocol} isFolder={false} className={PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"} />
-          {node.host && <StatusDot state={hostStatus[node.id]} />}
+          {canCheck(node) && <StatusDot state={hostStatus[node.id]} />}
         </span>
         <span className="truncate">{node.name}</span>
         <button
@@ -239,7 +241,7 @@ export default function TreeView(props: Props) {
         >
           ⌖
         </button>
-        <span className="text-[10px] uppercase text-slate-500">{node.protocol}</span>
+        <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>
       </div>
     );
   }
@@ -387,7 +389,7 @@ export default function TreeView(props: Props) {
               isFolder={node.isFolder}
               className={node.isFolder ? (node.color ? "" : "text-amber-400") : PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"}
             />
-            {!node.isFolder && node.host && <StatusDot state={hostStatus[id]} />}
+            {canCheck(node) && <StatusDot state={hostStatus[id]} />}
           </span>
           {renaming === id ? (
             <RenameInput initial={node.name} onDone={(v) => props.onRename(id, v)} onCancel={props.onRenameCancel} />
@@ -418,7 +420,7 @@ export default function TreeView(props: Props) {
           {node.isFolder && (
             <FolderCount count={props.counts.get(id) ?? 0} health={isOpen ? undefined : props.health.get(id)} />
           )}
-          {!node.isFolder && <span className="text-[10px] uppercase text-slate-500">{node.protocol}</span>}
+          {!node.isFolder && <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>}
           {node.sftpBadge && (
             <span className="rounded bg-teal-900 px-1 text-[9px] text-teal-300" title={t("editor.auto_sftp_toggle")}>
               SFTP

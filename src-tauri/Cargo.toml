@@ -29,6 +29,7 @@ tracing-subscriber = { workspace = true }
 rustremote-core = { workspace = true }
 rustremote-crypto = { workspace = true }
 rustremote-proto-rdp = { workspace = true }
+rustremote-proto-serial = { workspace = true }
 rustremote-proto-ssh = { workspace = true }
 rustremote-proto-vnc = { workspace = true }
 rustremote-importer = { workspace = true }
