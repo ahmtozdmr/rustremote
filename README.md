@@ -14,7 +14,7 @@ SSH, SFTP, RDP, VNC and web pages in tabs, Windows shares one click away, with a
 
 English | [Türkçe](README.tr.md)
 
-<a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
+<a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
 
 </div>
 
@@ -148,7 +148,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
 - A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sound can be turned off under Settings > General.
-- Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General.
+- Update check: asks GitHub Releases at startup, at most once a day, and shows a new version in the status bar. The download opens in the browser; the app does not update itself. No personal data is sent. It can be turned off under Settings > General. The Microsoft Store copy does not ask GitHub; the Store updates it.
 
 </details>
 
@@ -198,13 +198,16 @@ See also the [privacy policy](PRIVACY.md).
 - Malware or another person using your Windows account while the vault is unlocked, or an administrator of the computer. Secrets are wiped from memory where possible, but the browser engine and Windows can keep copies.
 - A weak master password when someone has a copy of the vault file.
 - **Passwordless mode:** the vault is then opened with a key that is part of the app, so anyone with the file can read the passwords. Device passwords are refused in this mode.
-- A changed installer: the packages are not signed yet. Download them only from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository.
+- A changed installer: the packages on GitHub are not signed yet. Download them only from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, or install the app from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG), which signs its copy.
 
 Found a weakness? Please open an [issue](https://github.com/ahmtozdmr/rustremote/issues) that only asks for a private contact, without the details, and never post real passwords or addresses.
 
 ## Download and installation
 
-Prebuilt versions are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page. Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already installed on most systems. Download the one package that suits you:
+Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already installed on most systems. There are two ways to get the app:
+
+- **[Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)**: free, signed by the Store and updated by it. A new version can arrive there later than on GitHub, because Microsoft reviews it first.
+- **[GitHub Releases](https://github.com/ahmtozdmr/rustremote/releases)**: installers and a portable version. Download the one package that suits you:
 
 | Package | File |
 |---|---|
@@ -214,7 +217,7 @@ Prebuilt versions are on the [Releases](https://github.com/ahmtozdmr/rustremote/
 
 ### If Windows shows a warning
 
-The packages are not signed yet, so Windows does not know them. What the message says makes the difference:
+This is about the packages from GitHub. They are not signed yet, so Windows does not know them. What the message says makes the difference:
 
 - **"Windows protected your PC"**, or the browser calls the file "not commonly downloaded": SmartScreen has seen the file too rarely to judge it. It has not found a virus. If you downloaded the file from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, choose **More info > Run anyway**, or **Keep** in the browser.
 - **"Threat found"** with a name such as `Trojan:...`: Defender blocked the file. Do not turn Defender off. Please report the name and the version in an [issue](https://github.com/ahmtozdmr/rustremote/issues).
@@ -224,7 +227,12 @@ To compare a file with the release, run `Get-FileHash <file>` in PowerShell and 
 ### Where data is stored
 
 - **Installed version:** `%APPDATA%\org.rustremote.app\rustremote.db`
+- **Microsoft Store version:** `%LOCALAPPDATA%\Packages\OzdemirLabs.RustRemote_b2njq6qgeznrg\LocalState\rustremote.db`
 - **Portable version:** the `data\` folder next to `rustremote.exe`. When updating, copy this folder next to the new version.
+
+Each of them has its own vault. To move from one to another, make an encrypted backup (`.rustbackup`) in the old one and restore it in the new one.
+
+**Uninstalling the Microsoft Store version deletes its vault**, together with the automatic backups in its data folder. Choose a backup folder outside the app first, for example under Documents (Settings > Backup).
 
 A forgotten master password cannot be recovered. Create a recovery code (Settings > Security) and back up regularly (Settings > Backup).
 
