@@ -97,6 +97,7 @@ russh = { version = "0.67", default-features = false, features = [
 ] }
 russh-sftp = "4.0"
 # Ping on Linux; the version tokio already uses.
+libc = "0.2"
 socket2 = "0.6"
 # Host keys of the SSH test servers.
 rand = "0.10"

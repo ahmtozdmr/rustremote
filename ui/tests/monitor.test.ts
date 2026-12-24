@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow } from "../src/monitor.ts";
+import { addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, pingSize, reportText, rowState, STRIP_LENGTH, sumUp, USUAL_PACKET, type MonitorRow } from "../src/monitor.ts";
 
 const target = (name: string, host = "10.0.0.1") => ({ id: name, name, protocol: "ssh" as const, host, port: null });
 type Answer = number | null | "refused";
@@ -8,7 +8,7 @@ type Answer = number | null | "refused";
 const play = (row: MonitorRow, answers: Answer[], from = 0, by: "ping" | "port" = "ping") => {
   const changes: string[] = [];
   answers.forEach((a, i) => {
-    const step = addSample(row, { id: row.target.id, at: from + i * 1000, ok: a !== null, ms: typeof a === "number" ? a : null, by, noName: false });
+    const step = addSample(row, { id: row.target.id, at: from + i * 1000, ok: a !== null, ms: typeof a === "number" ? a : null, by, noName: false, tooBig: false });
     row = step.row;
     if (step.change) changes.push(`${step.change}@${i}`);
   });
@@ -65,7 +65,7 @@ test("the report lists outages, running ones and hosts without one", () => {
   const back = play(newRow(target("core", "10.0.0.9")), [1, null, null, null, 1], at).row;
   const open = play(newRow(target("edge")), [null, null, null], at).row;
   const fine = play(newRow(target("web")), [1, 1, null, 1], at).row;
-  const text = reportText([back, open, fine], at, at + 10_000, 1, t, "tr");
+  const text = reportText([back, open, fine], at, at + 10_000, 1, USUAL_PACKET, t, "tr");
   assert.match(text, /^report_title 24\.12\.2026 10:00:00 10:00:10 dur_s 10\nreport_hosts 3 2 1\n/);
   assert.match(text, /report_host core \(10\.0\.0\.9\) 1 dur_s 3 60\n {2}10:00:01 – 10:00:04 \(dur_s 3\)/);
   assert.match(text, / {2}report_start 10:00:00 – report_open \(dur_s 10\)/);
@@ -91,4 +91,15 @@ test("typing mistakes and names of several words are no addresses", () => {
   for (const text of ["", "10.1.1", "10.1.1.256", "10.1.1.5:99999", "core switch", "-x", "a b.c", "x;rm -rf"]) assert.deepEqual(parseAddresses(text), [], text);
   assert.equal(looksLikeAddress("printer"), false);
   assert.equal(looksLikeAddress("10.1.1.5"), true);
+});
+
+test("typed ping sizes", () => {
+  assert.deepEqual(["32", " 0 ", "65500", "65501", "", "1e3", "-1", "1.5"].map(pingSize), [32, 0, 65500, null, null, null, null, null]);
+});
+
+test("the report names an unusual packet", () => {
+  const { row } = play(newRow(target("a")), [1]);
+  const report = (packet: typeof USUAL_PACKET) => reportText([row], 0, 1000, 1, packet, t, "tr");
+  assert.doesNotMatch(report(USUAL_PACKET), /report_packet/);
+  assert.match(report({ size: 1472, dontFragment: true }), /\nreport_packet_df 1472\n/);
 });

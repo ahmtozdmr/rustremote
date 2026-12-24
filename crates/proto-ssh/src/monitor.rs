@@ -12,6 +12,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpStream;
 use tokio::time::{interval_at, timeout, Instant, MissedTickBehavior};
 
+use crate::icmp::{self, Silence};
+pub use crate::icmp::{Packet, MAX_SIZE};
+
 /// Shortest and longest pause between two questions.
 pub const EVERY: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(60));
 /// Shortest pause between two connections to a service port.
@@ -41,6 +44,8 @@ pub enum Answer {
     Yes(Option<Duration>),
     /// It did not.
     No,
+    /// The ping is larger than a line on the way takes in one piece.
+    TooBig,
     /// Its name has no address.
     NameNotFound,
 }
@@ -57,8 +62,15 @@ pub struct Sample {
 }
 
 /// Watch a host until `on_sample` returns `false` or the future is dropped.
-/// `every` is brought into [`EVERY`].
-pub async fn watch(host: &str, port: u16, every: Duration, on_sample: impl FnMut(Sample) -> bool) {
+/// `every` is brought into [`EVERY`]. With a `packet` of another kind than usual
+/// the question is whether that one arrives, so the port is no replacement.
+pub async fn watch(
+    host: &str,
+    port: u16,
+    every: Duration,
+    packet: Packet,
+    on_sample: impl FnMut(Sample) -> bool,
+) {
     let look_up = || async move {
         let found = timeout(LOOK_UP_PATIENCE, tokio::net::lookup_host((host, port))).await;
         let mut found: Vec<SocketAddr> = found.ok()?.ok()?.collect();
@@ -66,7 +78,9 @@ pub async fn watch(host: &str, port: u16, every: Duration, on_sample: impl FnMut
         found.sort_by_key(|addr| !addr.is_ipv4());
         found.first().copied()
     };
-    watch_with(look_up, crate::icmp::ping, connect, every, on_sample).await;
+    let ping = |ip, limit| icmp::ping(ip, packet, limit);
+    let only_ping = packet != Packet::default();
+    watch_with(look_up, ping, connect, only_ping, every, on_sample).await;
 }
 
 /// Ask the service port. A refusal is an answer of the device too.
@@ -83,11 +97,12 @@ async fn watch_with<L, P, C>(
     look_up: impl Fn() -> L,
     ping: impl Fn(IpAddr, Duration) -> P,
     connect: impl Fn(SocketAddr) -> C,
+    only_ping: bool,
     every: Duration,
     mut on_sample: impl FnMut(Sample) -> bool,
 ) where
     L: Future<Output = Option<SocketAddr>>,
-    P: Future<Output = Option<Duration>>,
+    P: Future<Output = Result<Duration, Silence>>,
     C: Future<Output = Answer>,
 {
     let every = every.clamp(EVERY.0, EVERY.1);
@@ -125,20 +140,30 @@ async fn watch_with<L, P, C>(
         };
         let mut answer = Answer::No;
         if method != Some(Method::Port) {
-            if let Some(time) = ping(to.ip(), patience).await {
-                answer = Answer::Yes(Some(time));
-                method = Some(Method::Ping);
+            match ping(to.ip(), patience).await {
+                Ok(time) => {
+                    answer = Answer::Yes(Some(time));
+                    method = Some(Method::Ping);
+                }
+                Err(Silence::TooBig) => answer = Answer::TooBig,
+                Err(Silence::NoAnswer) => {}
             }
         }
         // As long as no ping was ever answered, the port is tried as well.
-        if method != Some(Method::Ping) && port_due {
+        // IPv6 addresses cannot be pinged at all.
+        let may_ask_port = !only_ping || !to.ip().to_canonical().is_ipv4();
+        if method != Some(Method::Ping) && port_due && may_ask_port {
             port_asked = Some(Instant::now());
             answer = connect(to).await;
             if answer != Answer::No {
                 method = Some(Method::Port);
             }
         }
-        silent = if answer == Answer::No { silent + 1 } else { 0 };
+        silent = if matches!(answer, Answer::Yes(_)) {
+            0
+        } else {
+            silent + 1
+        };
         let sample = Sample {
             at_ms,
             method: method.unwrap_or(Method::Ping),
@@ -171,6 +196,17 @@ mod tests {
         port: impl Fn(usize) -> Answer,
         address: impl Fn(usize) -> Option<SocketAddr>,
     ) -> (Vec<(u64, Method, Answer)>, usize) {
+        let ping = |n| ping(n).ok_or(Silence::NoAnswer);
+        run_with(samples, false, ping, port, address).await
+    }
+
+    async fn run_with(
+        samples: usize,
+        only_ping: bool,
+        ping: impl Fn(usize) -> Result<Duration, Silence>,
+        port: impl Fn(usize) -> Answer,
+        address: impl Fn(usize) -> Option<SocketAddr>,
+    ) -> (Vec<(u64, Method, Answer)>, usize) {
         let (pings, ports, names) = (Cell::new(0), Cell::new(0), Cell::new(0));
         let next = |cell: &Cell<usize>| cell.replace(cell.get() + 1);
         let start = Instant::now();
@@ -179,6 +215,7 @@ mod tests {
             || std::future::ready(address(next(&names))),
             |_, _| std::future::ready(ping(next(&pings))),
             |_| std::future::ready(port(next(&ports))),
+            only_ping,
             Duration::from_secs(2),
             |sample| {
                 let at = start.elapsed().as_secs();
@@ -255,6 +292,19 @@ mod tests {
         // After ten silent answers; the old address is kept when that fails.
         assert!(got[2..].iter().all(|s| s.2 == Answer::No));
         assert_eq!(asked, 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_chosen_packet_is_not_replaced_by_the_port() {
+        let ping = |n| match n {
+            0 => Err(Silence::TooBig),
+            1 => Err(Silence::NoAnswer),
+            _ => Ok(MS),
+        };
+        let port = |_| panic!("the port was asked");
+        let (got, _) = run_with(3, true, ping, port, |_| Some(ADDR)).await;
+        let answers: Vec<_> = got.iter().map(|s| s.2).collect();
+        assert_eq!(answers, [Answer::TooBig, Answer::No, Answer::Yes(Some(MS))]);
     }
 
     #[tokio::test]

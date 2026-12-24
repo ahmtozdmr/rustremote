@@ -1,6 +1,6 @@
 // Live monitoring: what the answers of a host add up to.
 // Plain logic, also run by `npm --prefix ui test`.
-import type { MonitorSample, Protocol } from "./api";
+import type { MonitorPacket, MonitorSample, Protocol } from "./api";
 
 export interface MonitorTarget {
   id: string;
@@ -45,6 +45,21 @@ export const STRIP_LENGTH = 40;
 /** The oldest outages of a line that keeps failing are dropped. */
 const MAX_OUTAGES = 500;
 export const EVERY_SECS = [1, 2, 5, 10, 30];
+
+/** What `ping` of Windows sends. */
+export const USUAL_PACKET: MonitorPacket = { size: 32, dontFragment: false };
+export const MAX_PING_SIZE = 65500;
+/** Suggestions: usual, a VPN, Ethernet (1500) and jumbo frames (9000). */
+export const PING_SIZES = [32, 1372, 1472, 8972];
+/** Headers of IP and ICMP. */
+export const PING_HEADERS = 28;
+export const isUsual = (packet: MonitorPacket): boolean => packet.size === USUAL_PACKET.size && !packet.dontFragment;
+
+/** A typed size, or null. */
+export function pingSize(text: string): number | null {
+  const size = /^\s*\d{1,5}\s*$/.test(text) ? Number(text) : NaN;
+  return size <= MAX_PING_SIZE ? size : null;
+}
 
 export const newRow = (target: MonitorTarget): MonitorRow => ({
   target,
@@ -158,13 +173,14 @@ export const lossText = (row: MonitorRow): string => {
 };
 
 /** A short text for the maintenance record. */
-export function reportText(rows: MonitorRow[], from: number, to: number, everySecs: number, t: Translate, lang: string): string {
+export function reportText(rows: MonitorRow[], from: number, to: number, everySecs: number, packet: MonitorPacket, t: Translate, lang: string): string {
   const day = (at: number) => new Date(at).toLocaleDateString(lang, { day: "2-digit", month: "2-digit", year: "numeric" });
   const time = (at: number) => (day(at) === day(from) ? "" : `${day(at)} `) + new Date(at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const { total, up } = sumUp(rows);
   const lines = [
     t("monitor.report_title", { day: day(from), from: time(from), to: time(to), duration: durationText(to - from, t) }),
     t("monitor.report_hosts", { n: total, up, every: everySecs }),
+    ...(isUsual(packet) ? [] : [t(packet.dontFragment ? "monitor.report_packet_df" : "monitor.report_packet", { size: packet.size })]),
   ];
   const broken = rows.filter((r) => r.outages.length > 0);
   for (const row of broken) {

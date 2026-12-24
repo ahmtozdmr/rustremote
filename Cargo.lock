@@ -5234,6 +5234,7 @@ dependencies = [
 name = "rustremote-proto-ssh"
 version = "0.2.5"
 dependencies = [
+ "libc",
  "rand 0.10.5",
  "russh",
  "russh-sftp",
