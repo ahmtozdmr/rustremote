@@ -3,6 +3,9 @@
 #
 # Started by hand (Actions > Release > Run workflow) it only tests and builds;
 # the packages are then attached to the run and no release is created.
+#
+# A tag that was created by publishing a release by hand has its release already:
+# then everything after `gate` is skipped.
 name: Release
 
 on:
@@ -22,7 +25,27 @@ defaults:
     shell: pwsh
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      released: ${{ steps.look.outputs.released }}
+    steps:
+      - id: look
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --json url --jq .url; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_REF_NAME was released by hand; nothing to build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   test:
+    needs: gate
+    if: needs.gate.outputs.released != 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -54,6 +77,8 @@ jobs:
         run: cargo test --workspace --locked
 
   build:
+    needs: gate
+    if: needs.gate.outputs.released != 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     outputs:
@@ -166,6 +191,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # `gh release create` refuses a tag that has a release already.
+          if gh release view "$GITHUB_REF_NAME" --json url --jq .url; then
+            echo "$GITHUB_REF_NAME was released by hand in the meantime; the packages are attached to this run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" packages/* \
             --draft --verify-tag \
             --title "RustRemote ${GITHUB_REF_NAME#v}" \

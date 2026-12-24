@@ -19,7 +19,7 @@
 
 The app installs updates by itself, so these things must stay as they are:
 
-- The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `vX.Y.Z`.
+- The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `X.Y.Z` or `vX.Y.Z`.
 - The contents of the portable zip: one folder with `rustremote.exe`, `portable.flag`, `README.txt` and `data\.keep`. With any other file in it, older versions show the download page instead.
 - The trial start (`answer_trial` in `src-tauri/src/self_update.rs`): older versions start the new program once with it before they install it.
 - Do not exchange a file of a published release. Publish a new version instead.
@@ -37,6 +37,8 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 ## On your own computer
 
 `npm run build`, then `scripts\build-portable.ps1 -SkipBuild`, as described in the [README](../README.md#building-from-source).
+
+Publish the release on GitHub with the tag `X.Y.Z`, `setup.exe` and the portable zip. The workflow starts on the new tag, sees that the release exists and ends without building anything.
 
 ## Code signing
 
