@@ -20,6 +20,7 @@ import { COMPUTER, serverPlace, type Place, type Server } from "../filePlace";
 import { readDropped, readTree, sendBatch, type Batch, type Dropped, type Source, type Target } from "../fileTransfer";
 import { t } from "../i18n";
 import { localJoin, localName, savesOnWindows } from "../localNames";
+import { copies } from "../fileCopies";
 import { transfers as registry } from "../transfers";
 import { idleRate, startRate, updateRate } from "../transferRate";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
@@ -105,8 +106,9 @@ export default function SftpPanel({ tabKey, title, sessionId, servers, prefs, sa
     mounted.current = true;
     return () => {
       mounted.current = false;
+      copies.drop(tabKey, "sftp");
     };
-  }, []);
+  }, [tabKey]);
   const cwdRef = useRef<string | null>(null);
   cwdRef.current = cwd;
   const entriesRef = useRef<RemoteEntry[]>([]);
@@ -167,21 +169,31 @@ export default function SftpPanel({ tabKey, title, sessionId, servers, prefs, sa
     async (label: string, run: (onProgress: (p: Progress) => void, signal: AbortSignal, note: (patch: Pick<Transfer, "skipped" | "links">) => void) => Promise<number>, refresh: boolean, otherTab?: string) => {
       const id = ++transferSeq;
       const stop = new AbortController();
+      const shown = `sftp/${id}`;
+      copies.start(shown, { tab: tabKey, kind: "sftp", label, arrow: "", files: null, transferred: 0, total: null }, Date.now());
       setTransfers((prev) => [...prev, { id, label, stop, progress: { transferred: 0, total: null }, rate: startRate(Date.now()), done: false }]);
       const update = (patch: Partial<Transfer>) =>
         setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
       try {
-        stop.signal.addEventListener("abort", () => update({ stopping: true }));
-        const onProgress = (progress: Progress) =>
+        stop.signal.addEventListener("abort", () => {
+          update({ stopping: true });
+          copies.stopping(shown);
+        });
+        const onProgress = (progress: Progress) => {
+          copies.progress(shown, { transferred: progress.transferred, total: progress.total, files: progress.files ?? null }, Date.now());
           setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, progress, rate: updateRate(t.rate, progress.transferred, Date.now()) } : t)));
+        };
         const bytes = await registry.run(otherTab ? [tabKey, otherTab] : tabKey, "sftp", stop, (signal) => run(onProgress, signal, update));
         update({ done: true, progress: { transferred: bytes, total: bytes } });
+        copies.end(shown, "done", Date.now());
         if (refresh && cwdRef.current) await load(cwdRef.current);
       } catch (err) {
         if (!stop.signal.aborted) {
           update({ done: true, error: errorText(err) });
+          copies.end(shown, "failed", Date.now());
           return;
         }
+        copies.remove(shown);
         update({ done: true, cancelled: true });
       }
       setTimeout(() => setTransfers((prev) => prev.filter((t) => t.id !== id)), 4000);

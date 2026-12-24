@@ -21,6 +21,7 @@ use crate::commands::tab_window::TabWindows;
 use crate::commands::terminal::TerminalPrompt;
 use crate::commands::web::WebTabs;
 use crate::error::{AppError, AppResult};
+use crate::rdp_files::SharedFiles;
 use crate::session_log::TerminalLog;
 use crate::terminal_output::TerminalOutput;
 
@@ -122,6 +123,7 @@ pub struct AppState {
     backup: AsyncMutex<()>,
     web_tabs: AsyncMutex<WebTabs>,
     native_tabs: AsyncMutex<NativeTabs>,
+    rdp_files: SharedFiles,
     tab_windows: Mutex<TabWindows>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
@@ -367,6 +369,11 @@ impl AppState {
         self.team_problems
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Files copied in one embedded RDP tab, on offer for the others.
+    pub fn rdp_files(&self) -> &SharedFiles {
+        &self.rdp_files
     }
 
     /// Native RDP tabs; locked while one is opened or closed.

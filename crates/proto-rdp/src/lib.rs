@@ -11,12 +11,14 @@ pub mod embedded;
 pub mod error;
 pub mod external;
 pub mod mstscax;
+mod relay;
 
 pub use clipboard::{FileTransfer, TransferDirection, TransferState};
 pub use config::RdpConnectConfig;
 pub use embedded::{EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton};
 pub use error::{ProtoRdpError, Result};
 pub use external::{build_mstsc_args, cmdkey_add_args, launch_mstsc, ExternalRdpSession};
+pub use relay::RemoteFiles;
 
 use rustremote_core::protocol::RdpMode;
 use tokio::sync::mpsc;

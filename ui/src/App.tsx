@@ -48,6 +48,8 @@ import StoreUpdateDialog from "./components/StoreUpdateDialog";
 import UpdateDialog from "./components/UpdateDialog";
 import { begin, finish, working, type StorePhase } from "./storeUpdate";
 import PaneHeader from "./components/PaneHeader";
+import CopyStatus from "./components/CopyStatus";
+import { fetchCopied } from "./components/RdpTransfers";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
 import TeamDialog, { ageText } from "./components/TeamDialog";
@@ -3407,6 +3409,7 @@ export default function App() {
       </main>
       </div>
       <StatusBar
+        copies={<CopyStatus tabTitle={(key) => tabs.find((tb) => tb.key === key)?.title ?? ""} onTab={focusTab} onFetch={(key) => fetchCopied(key).catch((err) => setError(errorText(err)))} />}
         terminal={
           <TerminalStatus
             paste={pasteTab?.paste ? { title: pasteTab.title, state: pasteTab.paste, onOpen: () => focusTab(pasteTab.key) } : null}

@@ -45,6 +45,8 @@ export interface StatusBarTab {
 
 interface Props {
   tab: StatusBarTab | null;
+  /** File copies of all tabs, in the middle. */
+  copies: React.ReactNode;
   /** What is going on in the terminals: paste, countdown, selected address. */
   terminal: React.ReactNode;
   tabCount: number;
@@ -226,7 +228,7 @@ function Trace({ past }: { past: (number | null)[] }) {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onDaily, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
+export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onDaily, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
   useLang();
   const { fresh } = useLook();
   const run = useBulkRun();
@@ -268,7 +270,8 @@ export default function StatusBar({ tab, terminal, tabCount, broadcast, password
           )}
         </>
       )}
-      <span className="ml-auto flex shrink-0 items-center gap-3">
+      {copies}
+      <span className="flex shrink-0 items-center gap-3">
         {terminal}
         {ssh && tab?.status === "connected" && tab.weakCrypto.length > 0 && (
           <span className="text-amber-400" title={[t("status.weak_crypto_hint", { algorithms: tab.weakCrypto.join(", ") }), exchange].filter(Boolean).join("\n")}>

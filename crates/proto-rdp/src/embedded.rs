@@ -33,6 +33,7 @@ use crate::clipboard::{
 };
 use crate::config::RdpConnectConfig;
 use crate::error::{ProtoRdpError, Result};
+use crate::relay::RemoteFiles;
 
 /// How often a running clipboard upload is checked for having been given up.
 const CLIP_TICK: Duration = Duration::from_secs(1);
@@ -66,6 +67,11 @@ pub enum RdpEvent {
     FrameUpdate(RdpFrameUpdate),
     /// The remote clipboard now holds this text (copy on the server).
     ClipboardText(String),
+    /// Files were copied on the server. They stay there until they are pasted
+    /// in another session or asked for with [`RdpInput::FetchFiles`].
+    RemoteFiles(RemoteFiles),
+    /// The files offered last are no longer on the server's clipboard.
+    RemoteFilesGone,
     /// Files copied on the server were downloaded to these local paths.
     ClipboardFiles(Vec<PathBuf>),
     /// A clipboard file copy started, went on or ended.
@@ -133,6 +139,14 @@ pub enum RdpInput {
         /// Paths copied in the local file manager.
         paths: Vec<PathBuf>,
     },
+    /// Offer files copied in another session, or take that offer back.
+    #[serde(skip)]
+    RelayFiles {
+        /// The files, `None` when they can no longer be read.
+        files: Option<RemoteFiles>,
+    },
+    /// Download the files on the server's clipboard for a paste on this computer.
+    FetchFiles,
     /// Stop a running clipboard file copy.
     CancelFileTransfer {
         /// Which of the two possible copies.
@@ -301,7 +315,7 @@ impl EmbeddedRdpSession {
                 // CredSSP error if that is refused too.
                 Err(err) if config.nla && is_credssp_error(&err) => {
                     tracing::warn!("rdp: CredSSP failed ({err}), retrying with TLS security only");
-                    match Box::pin(establish(&config, width, height, false, clip_tx)).await {
+                    match Box::pin(establish(&config, width, height, false, clip_tx.clone())).await {
                         Ok(done) => done,
                         Err(retry) => {
                             tracing::warn!("rdp: TLS-only retry failed too ({retry})");
@@ -349,7 +363,7 @@ impl EmbeddedRdpSession {
 
         tokio::spawn(async move {
             let mut input_db = Database::new();
-            let mut clip = ClipState::new(clipboard_download_dir());
+            let mut clip = ClipState::new(clipboard_download_dir(), clip_tx);
             let mut clip_tick = tokio::time::interval(CLIP_TICK);
             clip_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
             let reason = loop {
@@ -448,10 +462,11 @@ impl EmbeddedRdpSession {
                                 }
                                 break "disconnected by client".into();
                             }
-                            Some(local @ (RdpInput::ClipboardText { .. } | RdpInput::ClipboardFiles { .. })) => {
+                            Some(local @ (RdpInput::ClipboardText { .. } | RdpInput::ClipboardFiles { .. } | RdpInput::RelayFiles { .. })) => {
                                 let changed = match local {
                                     RdpInput::ClipboardText { text } => clip.set_local_text(text),
                                     RdpInput::ClipboardFiles { paths } => clip.set_local_files(paths),
+                                    RdpInput::RelayFiles { files } => clip.set_relayed(files.as_ref()),
                                     _ => false,
                                 };
                                 if changed {
@@ -465,6 +480,11 @@ impl EmbeddedRdpSession {
                                             break err.to_string();
                                         }
                                     }
+                                }
+                            }
+                            Some(RdpInput::FetchFiles) => {
+                                if !clip.fetch() {
+                                    tracing::debug!("cliprdr: no files to fetch");
                                 }
                             }
                             Some(RdpInput::CancelFileTransfer { direction }) => {
@@ -708,6 +728,8 @@ async fn send_outputs(clip: &mut ClipState, events: &mpsc::Sender<RdpEvent>) -> 
             ClipOutput::Text(text) => RdpEvent::ClipboardText(text),
             ClipOutput::Files(paths) => RdpEvent::ClipboardFiles(paths),
             ClipOutput::Transfer(transfer) => RdpEvent::FileTransfer(transfer),
+            ClipOutput::Offered(files) => RdpEvent::RemoteFiles(files),
+            ClipOutput::Withdrawn => RdpEvent::RemoteFilesGone,
         };
         if events.send(event).await.is_err() {
             return false;
@@ -776,6 +798,8 @@ fn translate_input(input: RdpInput) -> Operation {
         RdpInput::Disconnect
         | RdpInput::ClipboardText { .. }
         | RdpInput::ClipboardFiles { .. }
+        | RdpInput::RelayFiles { .. }
+        | RdpInput::FetchFiles
         | RdpInput::CancelFileTransfer { .. } => Operation::MouseMove(MousePosition { x: 0, y: 0 }),
     }
 }

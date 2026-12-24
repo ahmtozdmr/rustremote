@@ -32,6 +32,7 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
+use crate::rdp_files::SharedFiles;
 use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 
@@ -91,6 +92,12 @@ impl TransferReporter {
             pasteable: pasteable && over && transfer.direction == TransferDirection::RemoteToLocal,
         };
         serde_json::to_vec(&event).ok()
+    }
+
+    /// Nothing copied in this session can be pasted elsewhere any more.
+    fn gone(&self) -> Response {
+        let json = format!(r#"{{"sessionId":"{}","state":"gone"}}"#, self.session_id);
+        message(KIND_TRANSFER, &[], json.as_bytes())
     }
 }
 
@@ -185,6 +192,7 @@ async fn spawn_embedded_rdp(
     width: u16,
     height: u16,
     on_frame: Channel<Response>,
+    shared: SharedFiles,
 ) -> AppResult<EmbeddedRdpSession> {
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
@@ -230,16 +238,33 @@ async fn spawn_embedded_rdp(
                     last: None,
                 };
                 let mut pasteable = false;
+                let mut polled = false;
+                let mut others = shared.join(session_id);
                 loop {
                     let event = tokio::select! {
                         event = events.recv() => event,
+                        // The own clipboard first: a tab that has just opened
+                        // announces it, and the files are the newer copy.
+                        files = others.changed(), if polled => {
+                            if session.send_input(RdpInput::RelayFiles { files }).await.is_err() {
+                                break;
+                            }
+                            continue;
+                        }
                         _ = poll.tick() => {
                             if clipboard.is_none() {
                                 clipboard = arboard::Clipboard::new().ok();
                             }
                             let current = clipboard.as_mut().and_then(read_clip);
+                            polled = true;
                             if let Some(current) = current {
                                 if last_seen.as_ref() != Some(&current) {
+                                    if last_seen.is_some() {
+                                        others.replaced();
+                                        if std::mem::take(&mut pasteable) {
+                                            let _ = on_frame.send(transfers.gone());
+                                        }
+                                    }
                                     let input = current.to_input();
                                     last_seen = Some(current);
                                     if session.send_input(input).await.is_err() {
@@ -258,7 +283,26 @@ async fn spawn_embedded_rdp(
                         RdpEvent::FrameUpdate(f) => {
                             rect_message(f.x, f.y, f.width, f.height, f.rgba)
                         }
+                        RdpEvent::RemoteFiles(files) => {
+                            let summary = files.summary();
+                            others.offer(files);
+                            match transfers.message(&summary, false, Instant::now()) {
+                                Some(json) => message(KIND_TRANSFER, &[], &json),
+                                None => continue,
+                            }
+                        }
+                        RdpEvent::RemoteFilesGone => {
+                            others.take_back();
+                            // Files that were fetched are still on the clipboard here.
+                            if pasteable {
+                                continue;
+                            }
+                            transfers.gone()
+                        }
                         RdpEvent::ClipboardText(text) => {
+                            if std::mem::take(&mut pasteable) {
+                                let _ = on_frame.send(transfers.gone());
+                            }
                             last_seen =
                                 Some(LocalClip::Text(zeroize::Zeroizing::new(text.clone())));
                             write_local_clipboard(&mut clipboard, text);
@@ -396,6 +440,7 @@ async fn connect(
     width: u16,
     height: u16,
     on_frame: Channel<Response>,
+    shared: SharedFiles,
 ) -> AppResult<Result<DisplayHandle, String>> {
     let handle = match plan {
         Plan::Rdp(config) => match config.mode {
@@ -404,7 +449,7 @@ async fn connect(
             }
             RdpMode::Embedded | RdpMode::EmbeddedNative => {
                 let session =
-                    spawn_embedded_rdp(session_id, config, width, height, on_frame).await?;
+                    spawn_embedded_rdp(session_id, config, width, height, on_frame, shared).await?;
                 DisplayHandle::Rdp(session)
             }
         },
@@ -485,12 +530,19 @@ pub async fn display_open(
     let session_id = Uuid::new_v4();
     // Connect on a spawned task: IronRDP's connect future trips a rustc
     // higher-ranked `Send` limitation when awaited directly next to `State`.
-    let handle =
-        match tauri::async_runtime::spawn(connect(session_id, plan, width, height, on_frame)).await
-        {
-            Ok(result) => result?,
-            Err(_) => return Err(AppError::Join),
-        };
+    let handle = match tauri::async_runtime::spawn(connect(
+        session_id,
+        plan,
+        width,
+        height,
+        on_frame,
+        state.rdp_files().clone(),
+    ))
+    .await
+    {
+        Ok(result) => result?,
+        Err(_) => return Err(AppError::Join),
+    };
     let handle = match handle {
         Ok(handle) => handle,
         Err(program) => return Ok(DisplayOpened::External { program }),
@@ -530,6 +582,23 @@ pub async fn display_cancel_transfer(
     if let DisplayHandle::Rdp(rdp) = handle {
         rdp.send_input(RdpInput::CancelFileTransfer { direction })
             .await?;
+    }
+    Ok(())
+}
+
+/// Download the files copied in an embedded RDP session, for a paste on this computer.
+#[tauri::command]
+pub async fn display_fetch_files(session_id: String, state: State<'_, AppState>) -> AppResult<()> {
+    let sid = parse_session(&session_id)?;
+    let handle = state
+        .sessions()
+        .lock()
+        .await
+        .get(&sid)
+        .and_then(|e| e.display.clone())
+        .ok_or(AppError::SessionNotFound)?;
+    if let DisplayHandle::Rdp(rdp) = handle {
+        rdp.send_input(RdpInput::FetchFiles).await?;
     }
     Ok(())
 }

@@ -7,11 +7,15 @@
 //! file lists to and from the local clipboard. Clipboard contents are never
 //! logged; only PDU names, counts and sizes.
 //!
-//! Files copied on the server are downloaded into a per-session temporary
-//! folder and then offered to the local clipboard as a file list, so a
-//! normal paste in the file manager copies them.
+//! Files copied on the server stay there: only their list is fetched and handed
+//! to the host application as [`RemoteFiles`]. Another session can offer that
+//! list to its own server, and a paste there is answered with parts read from
+//! the first server at that moment, through memory (see [`crate::relay`]).
+//! For a paste on this computer the user asks for the files; they are then
+//! downloaded into a per-session temporary folder and offered to the local
+//! clipboard as a file list.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
@@ -28,7 +32,9 @@ use ironrdp::cliprdr::CliprdrClient;
 use ironrdp::svc::SvcMessage;
 use serde::Serialize;
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
+
+use crate::relay::{is_folder, RelayRequest, RelaySource, RemoteFiles, Reply};
 
 /// Bytes requested per file contents range request.
 const CHUNK_SIZE: u32 = 1024 * 1024;
@@ -67,6 +73,8 @@ pub enum TransferState {
     Started,
     /// Another part arrived.
     Progress,
+    /// Files were copied on the server and wait there; nothing is copied yet.
+    Offered,
     /// Every file was copied.
     Done,
     /// At least one file could not be copied.
@@ -117,6 +125,22 @@ pub(crate) enum ClipboardSignal {
     RemoteFileList(Vec<FileDescriptor>),
     /// Server wants (part of) one of our local files.
     FileContentsRequested(FileContentsRequest),
+    /// Another session wants part of a file copied on this server.
+    RelayRequested(RelayRequest),
+    /// The server of another session answered a [`RelayRequest`] of ours.
+    RelayAnswered {
+        /// Number of the request.
+        ticket: u32,
+        /// `None` when it could not be read.
+        data: Option<Vec<u8>>,
+    },
+    /// Download the files on the server's clipboard to this computer.
+    Fetch,
+    /// Tell our server that a file contents request cannot be answered any more.
+    Refuse {
+        /// Stream of that request.
+        stream_id: u32,
+    },
     /// Server answered one of our file contents requests.
     FileContentsReceived {
         /// Stream the response belongs to.
@@ -137,6 +161,10 @@ pub(crate) enum ClipOutput {
     Files(Vec<PathBuf>),
     /// Progress of a file copy, for display.
     Transfer(FileTransfer),
+    /// Files were copied on the server; nothing is downloaded yet.
+    Offered(RemoteFiles),
+    /// The files offered last are no longer on the server's clipboard.
+    Withdrawn,
 }
 
 /// `CliprdrBackend` forwarding to the session loop.
@@ -190,10 +218,13 @@ enum LocalClip {
 struct LocalFiles {
     roots: Vec<PathBuf>,
     entries: Vec<LocalEntry>,
+    /// The files are on the server of another session, not on this computer.
+    relay: Option<RelaySource>,
 }
 
 #[derive(Debug)]
 struct LocalEntry {
+    /// Empty for files of another session.
     path: PathBuf,
     descriptor: FileDescriptor,
 }
@@ -205,7 +236,27 @@ impl LocalFiles {
         for root in &roots {
             walk_local(root, None, &mut entries);
         }
-        Self { roots, entries }
+        Self {
+            roots,
+            entries,
+            relay: None,
+        }
+    }
+
+    /// Files copied on the server of another session.
+    fn relayed(files: &RemoteFiles) -> Self {
+        let (source, descriptors) = RelaySource::new(files);
+        Self {
+            roots: Vec::new(),
+            entries: descriptors
+                .into_iter()
+                .map(|descriptor| LocalEntry {
+                    path: PathBuf::new(),
+                    descriptor,
+                })
+                .collect(),
+            relay: Some(source),
+        }
     }
 
     fn descriptors(&self) -> Vec<FileDescriptor> {
@@ -308,7 +359,7 @@ fn read_range(path: &Path, position: u64, len: u32) -> std::io::Result<Vec<u8>> 
 
 /// Map a remote (already sanitised) file entry to a path below `base`,
 /// rejecting anything that could escape it or name a device.
-fn safe_local_path(base: &Path, descriptor: &FileDescriptor) -> Option<PathBuf> {
+pub(crate) fn safe_local_path(base: &Path, descriptor: &FileDescriptor) -> Option<PathBuf> {
     let mut path = base.to_path_buf();
     let parts = descriptor
         .relative_path
@@ -346,8 +397,8 @@ struct Upload {
 
 impl Upload {
     fn progress(&self, files: &LocalFiles, state: TransferState) -> FileTransfer {
-        let is_file = |e: &&LocalEntry| e.descriptor.file_size.is_some();
-        let sizes = files.entries.iter().filter_map(|e| e.descriptor.file_size);
+        let is_file = |e: &&LocalEntry| !is_folder(&e.descriptor);
+        let sizes = files.entries.iter().filter(is_file);
         FileTransfer {
             direction: TransferDirection::LocalToRemote,
             file_name: files
@@ -363,7 +414,7 @@ impl Upload {
                 .count(),
             file_count: files.entries.iter().filter(is_file).count(),
             bytes_transferred: self.served.iter().sum(),
-            total_bytes: Some(sizes.sum()),
+            total_bytes: sizes.map(|e| e.descriptor.file_size).sum(),
             state,
         }
     }
@@ -499,10 +550,41 @@ impl Download {
     }
 }
 
+/// What this computer's own clipboard held when it was last looked at.
+#[derive(Debug, PartialEq, Eq)]
+enum Seen {
+    Text(String),
+    Files(Vec<PathBuf>),
+}
+
+impl Seen {
+    fn of(clip: &LocalClip) -> Option<Self> {
+        match clip {
+            LocalClip::Text(text) => Some(Self::Text(text.clone())),
+            LocalClip::Files(files) if files.relay.is_none() => {
+                Some(Self::Files(files.roots.clone()))
+            }
+            LocalClip::Files(_) => None,
+        }
+    }
+}
+
 /// Clipboard state owned by the session loop.
 #[derive(Debug)]
 pub(crate) struct ClipState {
     local: Option<LocalClip>,
+    /// Looking at an unchanged clipboard again must not replace files offered
+    /// by another session, nor what was copied on the server meanwhile.
+    seen: Option<Seen>,
+    /// Queue of this very session, for steps that have to follow later.
+    queue: mpsc::UnboundedSender<ClipboardSignal>,
+    /// Files on the server's clipboard, as announced by it.
+    offered: Option<Vec<FileDescriptor>>,
+    /// Number of the latest [`Self::offered`]; requests for older ones fail.
+    offer: u32,
+    /// Requests of other sessions the server has not answered yet, by stream.
+    relays: HashMap<u32, Reply>,
+    next_ticket: u32,
     /// Clipboard content that arrived while the server still reads our files,
     /// and whether the server must be told about it (not if it came from there).
     pending: Option<(LocalClip, bool)>,
@@ -519,9 +601,19 @@ pub(crate) struct ClipState {
 
 impl ClipState {
     /// `download_dir` receives files copied on the server, one folder per copy.
-    pub(crate) fn new(download_dir: PathBuf) -> Self {
+    /// `queue` leads back to the loop that owns this state.
+    pub(crate) fn new(
+        download_dir: PathBuf,
+        queue: mpsc::UnboundedSender<ClipboardSignal>,
+    ) -> Self {
         Self {
             local: None,
+            seen: None,
+            queue,
+            offered: None,
+            offer: 0,
+            relays: HashMap::new(),
+            next_ticket: 1,
             pending: None,
             upload: None,
             refusing: None,
@@ -536,10 +628,103 @@ impl ClipState {
     /// Record local text; returns `false` when it is what we already offer.
     pub(crate) fn set_local_text(&mut self, text: String) -> bool {
         if matches!(&self.local, Some(LocalClip::Text(t)) if *t == text) {
+            self.seen = Some(Seen::Text(text));
             self.pending = None;
             return false;
         }
+        if matches!(&self.seen, Some(Seen::Text(t)) if *t == text) {
+            return false;
+        }
+        self.seen = Some(Seen::Text(text.clone()));
         self.offer_local(LocalClip::Text(text))
+    }
+
+    /// Offer files copied on the server of another session, or take that offer
+    /// back with `None`. Returns whether the server must be told.
+    pub(crate) fn set_relayed(&mut self, files: Option<&RemoteFiles>) -> bool {
+        if let Some(files) = files {
+            return self.offer_local(LocalClip::Files(LocalFiles::relayed(files)));
+        }
+        let relayed = |clip: &LocalClip| matches!(clip, LocalClip::Files(f) if f.relay.is_some());
+        if self.pending.as_ref().is_some_and(|(c, _)| relayed(c)) {
+            self.pending = None;
+        }
+        if !self.local.as_ref().is_some_and(relayed) {
+            return false;
+        }
+        // Its last parts cannot be read any more: nothing to wait for.
+        self.cancel_transfer(TransferDirection::LocalToRemote, Instant::now());
+        self.refusing = None;
+        let own = self.own_clip();
+        self.offer_local(own)
+    }
+
+    /// What this computer's own clipboard holds.
+    fn own_clip(&self) -> LocalClip {
+        match &self.seen {
+            Some(Seen::Text(text)) => LocalClip::Text(text.clone()),
+            Some(Seen::Files(paths)) => LocalClip::Files(LocalFiles::collect(paths.clone())),
+            None => LocalClip::Text(String::new()),
+        }
+    }
+
+    /// Something was copied on the server: files of another session are no
+    /// longer on its clipboard, and taking them back must not touch the new content.
+    fn forget_relayed(&mut self) {
+        let clip = self
+            .pending
+            .as_ref()
+            .map(|(c, _)| c)
+            .or(self.local.as_ref());
+        if !matches!(clip, Some(LocalClip::Files(f)) if f.relay.is_some()) {
+            return;
+        }
+        let own = self.own_clip();
+        if self.uploading() {
+            self.pending = Some((own, false));
+        } else {
+            self.upload = None;
+            self.replace_local(own);
+        }
+    }
+
+    /// The files on the server's clipboard are gone or cannot be read any more.
+    fn withdraw(&mut self) {
+        self.offer = self.offer.wrapping_add(1);
+        // Dropping a reply answers it with a failure.
+        self.relays.clear();
+        if self.offered.take().is_some() {
+            self.outputs.push(ClipOutput::Withdrawn);
+        }
+    }
+
+    /// Download the files on the server's clipboard, for a paste on this computer.
+    pub(crate) fn fetch(&mut self) -> bool {
+        self.offered.is_some() && self.queue.send(ClipboardSignal::Fetch).is_ok()
+    }
+
+    /// Replace what we offer. Requests still waiting for another session get an answer.
+    fn replace_local(&mut self, clip: LocalClip) {
+        self.refuse_waiting();
+        self.local = Some(clip);
+    }
+
+    fn refuse_waiting(&mut self) {
+        let Some(LocalClip::Files(LocalFiles {
+            relay: Some(relay), ..
+        })) = &mut self.local
+        else {
+            return;
+        };
+        for request in relay.stop() {
+            let _ = self.queue.send(ClipboardSignal::Refuse {
+                stream_id: request.stream_id,
+            });
+        }
+    }
+
+    fn waiting(&self) -> bool {
+        matches!(&self.local, Some(LocalClip::Files(LocalFiles { relay: Some(r), .. })) if r.is_waiting())
     }
 
     /// Offer new local content, or keep it for later while the server is still
@@ -552,17 +737,18 @@ impl ClipState {
         }
         self.upload = None;
         self.refusing = None;
-        self.local = Some(clip);
+        self.replace_local(clip);
         true
     }
 
     /// Remember content that came from the server, so it is not echoed back.
     fn remember_remote(&mut self, clip: LocalClip) {
+        self.seen = Seen::of(&clip);
         if self.uploading() {
             self.pending = Some((clip, false));
         } else {
             self.upload = None;
-            self.local = Some(clip);
+            self.replace_local(clip);
         }
     }
 
@@ -581,7 +767,7 @@ impl ClipState {
         };
         // `refusing` stays: late requests still mean the cancelled files.
         self.upload = None;
-        self.local = Some(clip);
+        self.replace_local(clip);
         announce
     }
 
@@ -602,6 +788,7 @@ impl ClipState {
         self.remember_remote(LocalClip::Files(LocalFiles {
             roots: roots.clone(),
             entries: Vec::new(),
+            relay: None,
         }));
         self.outputs.push(ClipOutput::Files(roots));
     }
@@ -620,6 +807,10 @@ impl ClipState {
 
     /// End an upload the server has silently given up.
     pub(crate) fn tick(&mut self, now: Instant) {
+        // The other server is the slow one.
+        if self.waiting() {
+            return;
+        }
         if let (Some(upload), Some(LocalClip::Files(files))) = (&mut self.upload, &self.local) {
             if upload.active && now.duration_since(upload.last_request) >= UPLOAD_IDLE {
                 upload.active = false;
@@ -643,6 +834,7 @@ impl ClipState {
                 }
             }
             TransferDirection::LocalToRemote => {
+                self.refuse_waiting();
                 let upload = self.upload.take().filter(|u| u.active);
                 if let (Some(upload), Some(LocalClip::Files(files))) = (upload, &self.local) {
                     let event = upload.progress(files, TransferState::Cancelled);
@@ -653,32 +845,58 @@ impl ClipState {
         }
     }
 
-    /// Answer the server's request for (part of) a local file.
+    /// Answer the server's request for (part of) a file we offer. `None`: the
+    /// part has to come from another session first.
     fn serve(
         &mut self,
         request: &FileContentsRequest,
         now: Instant,
-    ) -> FileContentsResponse<'static> {
+    ) -> Option<FileContentsResponse<'static>> {
+        let error = Some(FileContentsResponse::new_error(request.stream_id));
         if let Some(last) = &mut self.refusing {
             if now.duration_since(*last) < REFUSE_IDLE {
                 *last = now;
-                return FileContentsResponse::new_error(request.stream_id);
+                return error;
             }
             self.refusing = None;
         }
-        let Some(LocalClip::Files(files)) = &self.local else {
-            return FileContentsResponse::new_error(request.stream_id);
+        let Some(LocalClip::Files(files)) = &mut self.local else {
+            return error;
         };
-        let response = files.serve(request);
-        let entry = usize::try_from(request.index).ok().and_then(|i| {
-            let size = files.entries.get(i)?.descriptor.file_size?;
-            (size > 0).then_some((i, size))
-        });
-        let (Some((index, size)), false) = (entry, request.flags.contains(FileContentsFlags::SIZE))
-        else {
-            return response;
+        let response = if let Some(relay) = &mut files.relay {
+            relay.read(request, &self.queue, &mut self.next_ticket)
+        } else {
+            Some(files.serve(request))
         };
+        let Some(response) = response else {
+            self.begin(request, now);
+            return None;
+        };
+        self.count(request, &response, now);
+        Some(response)
+    }
 
+    /// Entry and size of a request that moves the progress of a copy.
+    fn counted(&self, request: &FileContentsRequest) -> Option<(usize, u64)> {
+        let Some(LocalClip::Files(files)) = &self.local else {
+            return None;
+        };
+        if request.flags.contains(FileContentsFlags::SIZE) {
+            return None;
+        }
+        let index = usize::try_from(request.index).ok()?;
+        let size = files.entries.get(index)?.descriptor.file_size?;
+        (size > 0).then_some((index, size))
+    }
+
+    /// Note that the server reads our files.
+    fn begin(&mut self, request: &FileContentsRequest, now: Instant) {
+        let Some((index, _)) = self.counted(request) else {
+            return;
+        };
+        let Some(LocalClip::Files(files)) = &self.local else {
+            return;
+        };
         // Reading a part again means the files are pasted once more.
         let pasted_again = |u: &Upload| u.served.get(index).is_some_and(|s| *s > request.position);
         if self.upload.as_ref().is_some_and(pasted_again) {
@@ -697,6 +915,22 @@ impl ClipState {
             let event = upload.progress(files, TransferState::Started);
             self.outputs.push(ClipOutput::Transfer(event));
         }
+    }
+
+    /// Add an answer to the progress of the copy.
+    fn count(
+        &mut self,
+        request: &FileContentsRequest,
+        response: &FileContentsResponse<'_>,
+        now: Instant,
+    ) {
+        self.begin(request, now);
+        let Some((index, size)) = self.counted(request) else {
+            return;
+        };
+        let (Some(LocalClip::Files(files)), Some(upload)) = (&self.local, &mut self.upload) else {
+            return;
+        };
         let state = if response.is_error() {
             TransferState::Failed
         } else {
@@ -707,11 +941,12 @@ impl ClipState {
             if let Some(served) = upload.served.get_mut(index) {
                 *served = if at_end { size } else { end.min(size) };
             }
-            let complete = files
-                .entries
-                .iter()
-                .zip(&upload.served)
-                .all(|(e, served)| *served >= e.descriptor.file_size.unwrap_or(0));
+            let complete = files.entries.iter().zip(&upload.served).all(|(e, served)| {
+                match e.descriptor.file_size {
+                    Some(size) => *served >= size,
+                    None => is_folder(&e.descriptor),
+                }
+            });
             if complete {
                 TransferState::Done
             } else {
@@ -723,16 +958,46 @@ impl ClipState {
         if state != TransferState::Progress {
             self.upload = None;
         }
-        response
+    }
+
+    /// Another server sent a part: answer every request that waited for it.
+    fn relayed(
+        &mut self,
+        ticket: u32,
+        data: Option<Vec<u8>>,
+        now: Instant,
+    ) -> Vec<FileContentsResponse<'static>> {
+        let Some(LocalClip::Files(files)) = &mut self.local else {
+            return Vec::new();
+        };
+        let Some(relay) = &mut files.relay else {
+            return Vec::new();
+        };
+        let answers = relay.arrived(ticket, data, &self.queue, &mut self.next_ticket);
+        if let Some((entry, size)) = answers.size {
+            if let Some(entry) = files.entries.get_mut(entry) {
+                entry.descriptor.file_size = Some(size);
+            }
+        }
+        for (request, response) in &answers.ready {
+            self.count(request, response, now);
+        }
+        answers.ready.into_iter().map(|(_, r)| r).collect()
     }
 
     /// Record local files; returns `false` when they are what we already offer
     /// (including files we just downloaded from the server).
     pub(crate) fn set_local_files(&mut self, paths: Vec<PathBuf>) -> bool {
-        if matches!(&self.local, Some(LocalClip::Files(f)) if f.roots == paths) {
+        if matches!(&self.local, Some(LocalClip::Files(f)) if f.relay.is_none() && f.roots == paths)
+        {
+            self.seen = Some(Seen::Files(paths));
             self.pending = None;
             return false;
         }
+        if matches!(&self.seen, Some(Seen::Files(p)) if *p == paths) {
+            return false;
+        }
+        self.seen = Some(Seen::Files(paths.clone()));
         let files = LocalFiles::collect(paths);
         debug!(
             entries = files.entries.len(),
@@ -777,15 +1042,12 @@ impl ClipState {
                     // The files go first: the end of the copy is the promise that
                     // they can be pasted.
                     self.offer_download(&done);
-                    if done.file_count > 0 {
-                        self.outputs.push(ClipOutput::Transfer(done.progress(
-                            if done.failed == 0 {
-                                TransferState::Done
-                            } else {
-                                TransferState::Failed
-                            },
-                        )));
-                    }
+                    self.outputs
+                        .push(ClipOutput::Transfer(done.progress(if done.failed == 0 {
+                            TransferState::Done
+                        } else {
+                            TransferState::Failed
+                        })));
                     return Vec::new();
                 };
                 download.current = (job.name.clone(), job.number);
@@ -849,6 +1111,10 @@ impl ClipState {
         is_error: bool,
         data: &[u8],
     ) -> Vec<SvcMessage> {
+        if let Some(reply) = self.relays.remove(&stream_id) {
+            reply.send((!is_error).then(|| data.to_vec()));
+            return Vec::new();
+        }
         let Some(download) = self.download.as_mut() else {
             return Vec::new();
         };
@@ -942,7 +1208,7 @@ pub(crate) fn signal_messages(
                 debug!("cliprdr: channel not ready yet, FormatList deferred");
                 return None;
             }
-            match &state.local {
+            let messages = match &state.local {
                 Some(LocalClip::Files(files)) if !files.entries.is_empty() => {
                     debug!(
                         entries = files.entries.len(),
@@ -959,9 +1225,14 @@ pub(crate) fn signal_messages(
                     sent(cliprdr.initiate_copy(&text_formats()), "FormatList")?.into()
                 }
                 _ => return None,
-            }
+            };
+            // Our content takes the place of what was copied there.
+            state.withdraw();
+            messages
         }
         ClipboardSignal::RemoteCopy { text, files } => {
+            state.withdraw();
+            state.forget_relayed();
             // A new remote copy supersedes any download still running.
             state.cancel_transfer(TransferDirection::RemoteToLocal, Instant::now());
             if let Some(format) = files {
@@ -998,15 +1269,28 @@ pub(crate) fn signal_messages(
             return None;
         }
         ClipboardSignal::RemoteFileList(files) => {
+            state.withdraw();
+            if !files.is_empty() {
+                state.offered = Some(files.clone());
+                state.outputs.push(ClipOutput::Offered(RemoteFiles::new(
+                    state.offer,
+                    files,
+                    state.queue.clone(),
+                )));
+            }
+            return None;
+        }
+        ClipboardSignal::Fetch => {
+            let files = state.offered.clone()?;
+            state.cancel_transfer(TransferDirection::RemoteToLocal, Instant::now());
             state.copies = state.copies.wrapping_add(1);
             let dir = state.download_dir.join(state.copies.to_string());
             state.download = Download::start(&dir, &files);
             match &state.download {
-                Some(download) if download.file_count > 0 => {
+                Some(download) => {
                     let event = download.progress(TransferState::Started);
                     state.outputs.push(ClipOutput::Transfer(event));
                 }
-                Some(_) => {}
                 None => state.outputs.push(ClipOutput::Transfer(FileTransfer {
                     direction: TransferDirection::RemoteToLocal,
                     file_name: files.first().map(|f| f.name.clone()).unwrap_or_default(),
@@ -1020,7 +1304,7 @@ pub(crate) fn signal_messages(
             state.pump_download(cliprdr)
         }
         ClipboardSignal::FileContentsRequested(request) => {
-            let response = state.serve(&request, Instant::now());
+            let response = state.serve(&request, Instant::now())?;
             sent(
                 cliprdr.submit_file_contents(response),
                 "FileContentsResponse",
@@ -1032,6 +1316,47 @@ pub(crate) fn signal_messages(
             is_error,
             data,
         } => state.on_contents(cliprdr, stream_id, is_error, &data),
+        ClipboardSignal::RelayRequested(request) => {
+            if state.offered.is_none() || request.offer != state.offer {
+                // Something else was copied since; the reply reports the failure.
+                return None;
+            }
+            let stream_id = state.stream_id();
+            state.relays.insert(stream_id, request.reply);
+            let flags = if request.size_only {
+                FileContentsFlags::SIZE
+            } else {
+                FileContentsFlags::RANGE
+            };
+            // A refused request comes back as an error response through the backend.
+            sent(
+                cliprdr.request_file_contents(FileContentsRequest {
+                    stream_id,
+                    index: request.index,
+                    flags,
+                    position: request.position,
+                    requested_size: request.len,
+                    data_id: None,
+                }),
+                "FileContentsRequest (other session)",
+            )?
+            .into()
+        }
+        ClipboardSignal::RelayAnswered { ticket, data } => {
+            let mut messages = Vec::new();
+            for response in state.relayed(ticket, data, Instant::now()) {
+                messages.extend(Vec::<SvcMessage>::from(sent(
+                    cliprdr.submit_file_contents(response),
+                    "FileContentsResponse (other session)",
+                )?));
+            }
+            messages
+        }
+        ClipboardSignal::Refuse { stream_id } => sent(
+            cliprdr.submit_file_contents(FileContentsResponse::new_error(stream_id)),
+            "FileContentsResponse",
+        )?
+        .into(),
     };
     Some(messages)
 }
@@ -1083,6 +1408,10 @@ impl CliprdrBackend for ChannelBackend {
 
     fn on_remote_empty_copy(&mut self) {
         debug!("cliprdr: remote FormatList (empty, nothing to paste)");
+        self.send(ClipboardSignal::RemoteCopy {
+            text: false,
+            files: None,
+        });
     }
 
     fn on_remote_copy(&mut self, available_formats: &[ClipboardFormat]) {
@@ -1100,9 +1429,16 @@ impl CliprdrBackend for ChannelBackend {
                     .is_some_and(|n| n.value() == ClipboardFormatName::FILE_LIST.value())
             })
             .map(ClipboardFormat::id);
-        if text || files.is_some() {
-            self.send(ClipboardSignal::RemoteCopy { text, files });
+        if files.is_some() {
+            // Kinds only, never contents: shows whether a server tells more than names.
+            let kinds: Vec<&str> = available_formats
+                .iter()
+                .filter_map(|f| f.name().map(ClipboardFormatName::value))
+                .collect();
+            info!(?kinds, "cliprdr: files copied on the server");
         }
+        // Also without anything we can take: files copied before are gone then.
+        self.send(ClipboardSignal::RemoteCopy { text, files });
     }
 
     fn on_format_data_request(&mut self, request: FormatDataRequest) {
@@ -1189,6 +1525,14 @@ mod tests {
         });
         backend.on_format_data_response(encode_local_text("x"));
         assert_eq!(rx.try_recv().ok(), Some(ClipboardSignal::AnnounceLocal));
+        // Nothing we can take, but whatever was offered before is gone.
+        assert_eq!(
+            rx.try_recv().ok(),
+            Some(ClipboardSignal::RemoteCopy {
+                text: false,
+                files: None
+            })
+        );
         assert_eq!(
             rx.try_recv().ok(),
             Some(ClipboardSignal::RemoteCopy {
@@ -1321,11 +1665,11 @@ mod tests {
             let (tx, rx) = mpsc::unbounded_channel();
             let log = Arc::new(Mutex::new(ServerLog::default()));
             let mut sim = Self {
-                client: CliprdrClient::new(Box::new(ChannelBackend::new(tx))),
+                client: CliprdrClient::new(Box::new(ChannelBackend::new(tx.clone()))),
                 server: CliprdrServer::new(Box::new(ServerBackend(log.clone()))),
                 rx,
                 log,
-                state: ClipState::new(temp_dir(name)),
+                state: ClipState::new(temp_dir(name), tx),
                 received: Vec::new(),
                 transfers: Vec::new(),
                 cancel_at: None,
@@ -1456,8 +1800,7 @@ mod tests {
             FileDescriptor::new("not.txt"),
             FileDescriptor::new("CON").with_file_size(1),
         ];
-        let copy: Vec<SvcMessage> = sim.server.initiate_file_copy(files).unwrap().into();
-        sim.settle(Vec::new(), copy);
+        remote_copy(&mut sim, files);
 
         let base = sim.state.download_dir.join("1");
         assert_eq!(
@@ -1536,9 +1879,216 @@ mod tests {
         let _ = fs::remove_dir_all(src);
     }
 
-    fn remote_copy(sim: &mut Sim, files: Vec<FileDescriptor>) {
+    /// Copy on the server only.
+    fn copy_there(sim: &mut Sim, files: Vec<FileDescriptor>) {
         let copy: Vec<SvcMessage> = sim.server.initiate_file_copy(files).unwrap().into();
         sim.settle(Vec::new(), copy);
+    }
+
+    /// Copy on the server and ask for the files on this computer.
+    fn remote_copy(sim: &mut Sim, files: Vec<FileDescriptor>) {
+        copy_there(sim, files);
+        assert!(sim.state.fetch());
+        sim.settle(Vec::new(), Vec::new());
+        sim.received
+            .retain(|o| !matches!(o, ClipOutput::Offered(_) | ClipOutput::Withdrawn));
+    }
+
+    fn offered(sim: &Sim) -> RemoteFiles {
+        match sim.received.last() {
+            Some(ClipOutput::Offered(files)) => files.clone(),
+            other => panic!("no offer but {other:?}"),
+        }
+    }
+
+    /// Offer `files` (or take them back) to the server of `sim`.
+    fn relay(sim: &mut Sim, files: Option<&RemoteFiles>) {
+        if sim.state.set_relayed(files) {
+            let signal = ClipboardSignal::AnnounceLocal;
+            let messages = signal_messages(&mut sim.client, signal, &mut sim.state).unwrap();
+            sim.settle(messages, Vec::new());
+        }
+    }
+
+    /// The server of `to` reads a part of file `index`; both sessions run until it is quiet.
+    fn read_through(from: &mut Sim, to: &mut Sim, request: FileContentsRequest) {
+        let messages: Vec<SvcMessage> = to.server.request_file_contents(request).unwrap().into();
+        to.settle(Vec::new(), messages);
+        for _ in 0..12 {
+            from.settle(Vec::new(), Vec::new());
+            to.settle(Vec::new(), Vec::new());
+        }
+    }
+
+    fn list_of(sim: &mut Sim) -> Vec<String> {
+        let format = sim.log.lock().unwrap().remote_file_format.unwrap();
+        let paste: Vec<SvcMessage> = sim.server.initiate_paste(format).unwrap().into();
+        sim.settle(Vec::new(), paste);
+        let log = sim.log.lock().unwrap();
+        log.remote_files.iter().map(|f| f.name.clone()).collect()
+    }
+
+    #[test]
+    fn a_copy_on_the_server_alone_reads_no_file() {
+        let mut sim = Sim::new("stay");
+        sim.server_files = vec![b"merhaba".to_vec()];
+        copy_there(
+            &mut sim,
+            vec![FileDescriptor::new("a.txt").with_file_size(7)],
+        );
+        let summary = offered(&sim).summary();
+        assert_eq!(summary.state, TransferState::Offered);
+        assert_eq!((summary.file_count, summary.total_bytes), (1, Some(7)));
+        assert!(sim.transfers.is_empty(), "nothing was copied");
+        assert!(!sim.state.download_dir.exists(), "nothing on the disk");
+        // The clipboard of this computer is unchanged: looking at it again
+        // before a paste must not replace the files on the server.
+        assert!(!sim.log.lock().unwrap().remote_formats.iter().any(|_| true));
+
+        // Text or anything else takes their place.
+        let image = [ClipboardFormat::new(ClipboardFormatId::CF_DIB)];
+        let copy: Vec<SvcMessage> = sim.server.initiate_copy(&image).unwrap().into();
+        sim.settle(Vec::new(), copy);
+        assert_eq!(sim.received.last(), Some(&ClipOutput::Withdrawn));
+        assert!(!sim.state.fetch());
+    }
+
+    #[test]
+    fn files_go_from_one_server_to_another_without_the_disk() {
+        let (mut one, mut two) = (Sim::new("relay-a"), Sim::new("relay-b"));
+        let big: Vec<u8> = (0..2_500_000u32).map(|i| (i % 251) as u8).collect();
+        one.server_files = vec![
+            Vec::new(),
+            b"kotu".to_vec(),
+            big.clone(),
+            b"boyutsuz".to_vec(),
+        ];
+        assert!(two.state.set_local_text("pano".into()));
+        copy_there(
+            &mut one,
+            vec![
+                FileDescriptor::new("klasor").with_attributes(ClipboardFileAttributes::DIRECTORY),
+                // Left out for the second server; the others keep their contents.
+                FileDescriptor::new("CON").with_file_size(4),
+                FileDescriptor::new("buyuk.bin")
+                    .with_relative_path("klasor")
+                    .with_file_size(big.len() as u64),
+                FileDescriptor::new("not.txt"),
+            ],
+        );
+        relay(&mut two, Some(&offered(&one)));
+        assert_eq!(list_of(&mut two), ["klasor", "buyuk.bin", "not.txt"]);
+        // The clipboard of this computer did not change: the offer stays.
+        assert!(!two.state.set_local_text("pano".into()));
+        assert!(one.transfers.is_empty(), "nothing is read before the paste");
+
+        let step = 64 * 1024;
+        let mut got = Vec::new();
+        while got.len() < big.len() {
+            let left = u32::try_from(big.len() - got.len()).unwrap();
+            read_through(
+                &mut one,
+                &mut two,
+                range(1, got.len() as u64, left.min(step)),
+            );
+            let (_, failed, data) = two.log.lock().unwrap().contents.pop().unwrap();
+            assert!(!failed && !data.is_empty());
+            got.extend(data);
+        }
+        assert_eq!(got, big);
+        let size = FileContentsRequest {
+            flags: FileContentsFlags::SIZE,
+            ..range(2, 0, 8)
+        };
+        read_through(&mut one, &mut two, size);
+        read_through(&mut one, &mut two, range(2, 0, 8));
+        let last = two.log.lock().unwrap().contents.pop().unwrap();
+        assert_eq!(last.2, b"boyutsuz");
+        assert_eq!(two.transfers.first().unwrap().state, TransferState::Started);
+        let done = two.transfers.last().unwrap();
+        assert_eq!(done.state, TransferState::Done);
+        assert_eq!(done.bytes_transferred, big.len() as u64 + 8);
+        assert!(!one.state.download_dir.exists() && !two.state.download_dir.exists());
+
+        // The first session ends: the second goes back to this computer's clipboard.
+        relay(&mut two, None);
+        assert_eq!(two.state.local_text(), Some("pano"));
+        assert_eq!(
+            two.log.lock().unwrap().remote_formats,
+            vec![ClipboardFormatId::CF_UNICODETEXT]
+        );
+    }
+
+    #[test]
+    fn a_new_copy_on_the_first_server_never_mixes_into_a_paste() {
+        let (mut one, mut two) = (Sim::new("mix-a"), Sim::new("mix-b"));
+        one.server_files = vec![vec![1u8; 3_000_000]];
+        let file = |name: &str| vec![FileDescriptor::new(name).with_file_size(3_000_000)];
+        copy_there(&mut one, file("a.bin"));
+        relay(&mut two, Some(&offered(&one)));
+        read_through(&mut one, &mut two, range(0, 0, 65_536));
+        assert!(!two.log.lock().unwrap().contents.pop().unwrap().1);
+
+        one.server_files = vec![vec![2u8; 3_000_000]];
+        copy_there(&mut one, file("b.bin"));
+        // Not read ahead yet: it would come from the new file.
+        read_through(&mut one, &mut two, range(0, 2_500_000, 65_536));
+        let (_, failed, data) = two.log.lock().unwrap().contents.pop().unwrap();
+        assert!(failed && data.is_empty());
+        assert_eq!(two.transfers.last().unwrap().state, TransferState::Failed);
+    }
+
+    #[test]
+    fn a_lost_or_cancelled_source_leaves_no_request_open() {
+        let (mut one, mut two) = (Sim::new("lost-a"), Sim::new("lost-b"));
+        one.server_files = vec![vec![1u8; 3_000_000]];
+        copy_there(
+            &mut one,
+            vec![FileDescriptor::new("a.bin").with_file_size(3_000_000)],
+        );
+        let files = offered(&one);
+        relay(&mut two, Some(&files));
+        let ask = |two: &mut Sim| {
+            let part = two.server.request_file_contents(range(0, 0, 65_536));
+            two.settle(Vec::new(), part.unwrap().into());
+        };
+        // Cancelled while the first server has not answered.
+        ask(&mut two);
+        assert!(two.log.lock().unwrap().contents.is_empty());
+        let late = Instant::now() + UPLOAD_IDLE * 2;
+        two.state.tick(late);
+        assert_eq!(two.transfers.last().unwrap().state, TransferState::Started);
+        two.state
+            .cancel_transfer(TransferDirection::LocalToRemote, Instant::now());
+        two.settle(Vec::new(), Vec::new());
+        assert!(two.log.lock().unwrap().contents.pop().unwrap().1);
+        assert_eq!(
+            two.transfers.last().unwrap().state,
+            TransferState::Cancelled
+        );
+
+        // The first session is gone.
+        two.state.refusing = None;
+        ask(&mut two);
+        drop(one);
+        two.settle(Vec::new(), Vec::new());
+        assert!(two.log.lock().unwrap().contents.pop().unwrap().1);
+        ask(&mut two);
+        assert!(two.log.lock().unwrap().contents.pop().unwrap().1);
+    }
+
+    #[test]
+    fn taking_an_offer_back_leaves_a_newer_copy_on_the_server_alone() {
+        let (mut one, mut two) = (Sim::new("newer-a"), Sim::new("newer-b"));
+        copy_there(
+            &mut one,
+            vec![FileDescriptor::new("a.txt").with_file_size(1)],
+        );
+        relay(&mut two, Some(&offered(&one)));
+        let image = [ClipboardFormat::new(ClipboardFormatId::CF_DIB)];
+        let copy: Vec<SvcMessage> = two.server.initiate_copy(&image).unwrap().into();
+        two.settle(Vec::new(), copy);
+        assert!(!two.state.set_relayed(None), "nothing is announced");
     }
 
     #[test]
@@ -1663,7 +2213,7 @@ mod tests {
         fs::create_dir_all(src.join("klasor")).unwrap();
         fs::write(src.join("klasor").join("a.txt"), b"0123456789").unwrap();
         fs::write(src.join("b.txt"), b"abcde").unwrap();
-        let mut state = ClipState::new(temp_dir(name));
+        let mut state = ClipState::new(temp_dir(name), mpsc::unbounded_channel().0);
         assert!(state.set_local_files(vec![src.join("klasor"), src.join("b.txt")]));
         (state, src)
     }
@@ -1673,8 +2223,8 @@ mod tests {
         let (mut state, src) = upload_state("progress-out");
         let now = Instant::now();
         for _ in 0..2 {
-            assert_eq!(state.serve(&range(1, 0, 6), now).data(), b"012345");
-            assert_eq!(state.serve(&range(1, 6, 6), now).data(), b"6789");
+            assert_eq!(state.serve(&range(1, 0, 6), now).unwrap().data(), b"012345");
+            assert_eq!(state.serve(&range(1, 6, 6), now).unwrap().data(), b"6789");
             state.serve(&range(2, 0, 5), now);
             assert_eq!(
                 states(&mut state),
@@ -1701,10 +2251,13 @@ mod tests {
             Some(&(TransferState::Cancelled, 6))
         );
         let soon = now + Duration::from_secs(1);
-        assert!(state.serve(&range(1, 6, 6), soon).is_error());
+        assert!(state.serve(&range(1, 6, 6), soon).unwrap().is_error());
         assert!(states(&mut state).is_empty());
         let later = soon + REFUSE_IDLE;
-        assert_eq!(state.serve(&range(1, 0, 6), later).data(), b"012345");
+        assert_eq!(
+            state.serve(&range(1, 0, 6), later).unwrap().data(),
+            b"012345"
+        );
         assert_eq!(states(&mut state)[0], (TransferState::Started, 0));
         assert!(src.join("b.txt").exists(), "the user's own files stay");
         let _ = fs::remove_dir_all(src);
@@ -1735,7 +2288,7 @@ mod tests {
         state.serve(&range(1, 0, 10), now);
         assert!(!state.set_local_text("yeni".into()), "not announced yet");
         assert!(!state.apply_pending());
-        assert_eq!(state.serve(&range(2, 0, 5), now).data(), b"abcde");
+        assert_eq!(state.serve(&range(2, 0, 5), now).unwrap().data(), b"abcde");
         assert!(
             state.apply_pending(),
             "announced once the files are through"
