@@ -237,13 +237,13 @@ export interface ConfigVersion {
   removed: number | null;
 }
 
-/** A device as confirmed; Rust picks the one command for its kind. */
-export interface ConfirmedDevice {
+/** A device as confirmed; Rust picks the commands for its kind. */
+export interface ConfirmedDevice<Kind = ConfigKind> {
   id: string;
   host: string;
   port: number;
   username: string;
-  kind: ConfigKind;
+  kind: Kind;
 }
 
 export interface DeviceReport {
@@ -262,6 +262,96 @@ export interface DeviceReport {
 }
 
 export type ConfigBackupEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: DeviceReport };
+
+/** Device families whose tables can be read. */
+export type NetKind = "huawei" | "juniper" | "cisco" | "nexus" | "fortigate" | "paloalto" | "arista" | "comware" | "aruba" | "arubacx";
+/** The ports of a device, or where something is plugged in. */
+export type NetScope = "ports" | "where";
+
+/** The lines every kind is sent, in their order. */
+export interface NetCommands {
+  kind: NetKind;
+  ports: string[];
+  where: string[];
+}
+
+export interface NetPort {
+  name: string;
+  /** Nothing can be plugged in: a VLAN interface, a loopback. */
+  logical: boolean;
+  /** Null where the device does not say. */
+  enabled: boolean | null;
+  up: boolean | null;
+  /** In the device's own words. */
+  status: string;
+  vlan: string;
+  speed: string;
+  description: string;
+  /** The bundle it is a member of. */
+  group: string | null;
+  /** Counters above zero by the device's own names. */
+  errors: [string, number][];
+  note: string;
+}
+
+export interface NetMac {
+  /** Twelve lower-case digits, as everywhere here. */
+  mac: string;
+  vlan: string;
+  port: string;
+  /** The device's own address. */
+  own: boolean;
+}
+
+export interface NetArp {
+  ip: string;
+  mac: string;
+  port: string;
+  own: boolean;
+}
+
+export interface NetNeighbour {
+  port: string;
+  device: string;
+  chassis: string;
+  remotePort: string;
+  address: string;
+  role: "network" | "ap" | "phone" | "station" | "unknown";
+}
+
+/** The answer to one command. */
+export interface NetAnswer {
+  part: "ports" | "descriptions" | "errors" | "groups" | "neighbours" | "macs" | "arp";
+  command: string;
+  state: "read" | "refused" | "cut";
+  rows: number;
+  /** Lines nobody understood, not all of them if there are very many. */
+  unread: string[];
+  unreadTotal: number;
+  /** The beginning as it came. */
+  raw: string;
+}
+
+export interface NetTables {
+  ports: NetPort[];
+  macs: NetMac[];
+  arp: NetArp[];
+  neighbours: NetNeighbour[];
+  answers: NetAnswer[];
+}
+
+export interface NetReport {
+  state: HostResult["state"];
+  truncated: boolean;
+  question: string | null;
+  error: AppError | null;
+  /** The name in the device's prompt. */
+  device: string | null;
+  tables: NetTables | null;
+  ms: number;
+}
+
+export type NetReadEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: NetReport };
 
 export interface ConfigDiff {
   added: number;
@@ -1017,6 +1107,13 @@ export const api = {
   },
   bulkRunStop: () => invoke<void>("bulk_run_stop"),
   bulkRunSave: (path: string, content: string) => invoke<void>("bulk_run_save", { path, content }),
+  netReadCommands: () => invoke<NetCommands[]>("net_read_commands"),
+  /** Read the tables of devices; ends when every device is finished. `bulkRunStop` stops it. */
+  netReadStart: (devices: ConfirmedDevice<NetKind>[], scope: NetScope, parallel: number, onEvent: (event: NetReadEvent) => void) => {
+    const channel = new Channel<NetReadEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("net_read_start", { devices, scope, parallel, onEvent: channel });
+  },
   /** Read and store configurations; ends when every device is finished. `bulkRunStop` stops it. */
   configBackupStart: (devices: ConfirmedDevice[], parallel: number, onEvent: (event: ConfigBackupEvent) => void) => {
     const channel = new Channel<ConfigBackupEvent>();

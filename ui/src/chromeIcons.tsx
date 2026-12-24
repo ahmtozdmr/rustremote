@@ -28,6 +28,7 @@ const DRAW = {
     </>
   ),
   filter: <path d="M4 5h16l-6.2 7.3v5.4l-3.6 1.8v-7.2z" />,
+  ports: <path d="M4.5 4.5h15v10.5h-3v3h-2.5v2h-4v-2H7.5v-3h-3zM8.5 4.5v3.5M12 4.5v3.5M15.5 4.5v3.5" />,
   refresh: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" />,
   collapse: <path d="M7 4l5 5 5-5M7 20l5-5 5 5" />,
   expand: <path d="M7 9l5-5 5 5M7 15l5 5 5-5" />,

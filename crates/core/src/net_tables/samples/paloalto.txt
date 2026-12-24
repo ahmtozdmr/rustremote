@@ -1,0 +1,30 @@
+### show interface all
+
+total configured hardware interfaces: 2
+
+name                    id    speed/duplex/state            mac address
+--------------------------------------------------------------------------------
+ethernet1/1             16    1000/full/up                  58:49:3b:00:00:10
+ethernet1/2             17    ukn/ukn/down(autoneg)         58:49:3b:00:00:11
+
+aggregation groups: 0
+
+
+total configured logical interfaces: 2
+
+name                id    vsys zone             forwarding               tag    address
+------------------- ----- ---- ---------------- ------------------------ ------ ------------------
+ethernet1/1         16    1    trust            vr:default               0      10.0.98.1/24
+ethernet1/2.20      256   1                     vr:default               20     N/A
+### show arp all
+
+maximum of entries supported :      2500
+default timeout:                    1800 seconds
+total ARP entries in table :        2
+total ARP entries shown :           2
+status: s - static, c - complete, e - expiring, i - incomplete
+
+interface         ip address      hw address        port              status   ttl
+--------------------------------------------------------------------------------
+ethernet1/1       10.0.10.17      00:11:22:33:44:55 ethernet1/1         c      1743
+ethernet1/1       10.0.10.18      (incomplete)      ethernet1/1         i      1

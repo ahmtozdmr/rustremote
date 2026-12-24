@@ -136,9 +136,6 @@ pub struct HostResult {
     /// Exit code; network devices give none.
     code: Option<u32>,
     pub(super) text: String,
-    /// What each typed line wrote; for the parts of the app that read it.
-    #[serde(skip)]
-    pub(super) parts: Vec<String>,
     pub(super) truncated: bool,
     /// Typed on the command line of a device.
     shell: bool,
@@ -147,6 +144,15 @@ pub struct HostResult {
     pub(super) error: Option<AppError>,
     /// From connecting to the end.
     pub(super) ms: u64,
+    /// Output of each typed line, for callers that send several.
+    #[serde(skip)]
+    pub(super) parts: Vec<String>,
+    /// How many of them, from the first, have nothing missing.
+    #[serde(skip)]
+    pub(super) whole: usize,
+    /// Name in the prompt of a device.
+    #[serde(skip)]
+    pub(super) device: Option<String>,
 }
 
 impl HostResult {
@@ -155,12 +161,14 @@ impl HostResult {
             state,
             code: None,
             text: String::new(),
-            parts: Vec::new(),
             truncated: false,
             shell: false,
             question: None,
             error,
             ms: 0,
+            parts: Vec::new(),
+            whole: 0,
+            device: None,
         }
     }
 }
@@ -178,10 +186,12 @@ impl From<RunOutput> for HostResult {
         Self {
             code,
             text: output.text,
-            parts: output.parts,
             truncated: output.truncated,
             shell: output.shell,
             question,
+            parts: output.parts,
+            whole: output.whole,
+            device: output.device,
             ..Self::without_output(state, None)
         }
     }

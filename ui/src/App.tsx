@@ -12,6 +12,8 @@ import BulkCommand, { type BulkCommandStart } from "./components/BulkCommand";
 import ConfigBackup, { type ConfigBackupStart } from "./components/ConfigBackup";
 import DeviceCheck from "./components/DeviceCheck";
 import Inventory from "./components/Inventory";
+import NetWhere, { type NetWhereStart } from "./components/NetWhere";
+import { PortPanel, PortWindow } from "./components/PortTable";
 import TerminalView, { type TabStatus, type TerminalHandle } from "./components/TerminalView";
 import SftpPanel from "./components/SftpPanel";
 import FileEditor, { type Draft, type Sudo } from "./components/FileEditor";
@@ -45,6 +47,8 @@ import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { configRunning } from "./configRunStore";
 import { readRunning } from "./deviceReadStore";
+import { forgetNet, netRunning } from "./netRunStore";
+import { isIp } from "./netTables";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
@@ -274,6 +278,9 @@ export default function App() {
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
   const [configBackup, setConfigBackup] = useState<ConfigBackupStart | null>(null);
   const [deviceRead, setDeviceRead] = useState<{ show: "check" | "inventory"; ids: string[]; results?: boolean } | null>(null);
+  const [netWhere, setNetWhere] = useState<NetWhereStart | null>(null);
+  /** Device whose ports are shown in a window. */
+  const [portsOf, setPortsOf] = useState<string | null>(null);
   /** Window with the session logs; `host: null` = of every host. */
   const [sessionLogs, setSessionLogs] = useState<{ host: string | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -568,7 +575,7 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      if (bulkRunning() || configRunning() || readRunning()) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning() || readRunning() || netRunning()) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) lock();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -732,6 +739,12 @@ export default function App() {
     return saved >= 260 && saved <= 700 ? saved : 340;
   });
   useEffect(() => localStorage.setItem("rustremote.commands.open", commandsOpen ? "1" : "0"), [commandsOpen]);
+  // The ports of the device take the place of the command vault, with its width.
+  const [portsOpen, setPortsOpen] = useState(false);
+  const toggleAside = (view: "commands" | "ports") => {
+    setCommandsOpen((open) => view === "commands" && !open);
+    setPortsOpen((open) => view === "ports" && !open);
+  };
   const closeCommands = () => {
     setCommandsOpen(false);
     setCommandPick(null);
@@ -1392,7 +1405,7 @@ export default function App() {
     const area = e.currentTarget.parentElement?.getBoundingClientRect();
     if (e.button !== 0 || !area) return;
     e.preventDefault();
-    const right = commandsOpen ? commandsWidth : 0;
+    const right = commandsOpen || portsOpen ? commandsWidth : 0;
     const move = (ev: PointerEvent) => {
       const ratio = split.direction === "row" ? ratioAt(ev.clientX - area.left, area.width - right) : ratioAt(ev.clientY - area.top, area.height);
       setSplits((prev) => changeSplit(prev, split.first, (now) => ({ ...now, ratio })));
@@ -1680,8 +1693,12 @@ export default function App() {
       { label: t("check.menu"), run: () => setDeviceRead({ show: "check", ids }) },
       { label: t("inv.menu"), run: () => setDeviceRead({ show: "inventory", ids }) },
     ];
-    if (ids.length > 0) return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading];
+    if (ids.length > 0) {
+      const where: MenuItem[] = one ? [] : [{ label: t("where.menu_many"), run: () => setNetWhere({ ids }) }];
+      return [{ label: t(one ? "config.menu" : "config.menu_many"), run: () => setConfigBackup({ ids, stored: one }) }, ...reading, ...where];
+    }
     return [
+      { label: t("where.main_menu"), run: () => setNetWhere({}) },
       { label: t("config.main_menu"), run: () => setConfigBackup({ ids, stored: true }) },
       { label: t("config.menu_search"), run: () => setConfigBackup({ ids, stored: true, tab: "search" }) },
       { label: t("config.menu_audit"), run: () => setConfigBackup({ ids, stored: true, tab: "audit" }) },
@@ -1787,8 +1804,10 @@ export default function App() {
 
   /** The command vault: beside the terminal, without one in the sidebar. */
   function showCommands(id?: string) {
-    if (activeTerminal) setCommandsOpen(true);
-    else showTools();
+    if (activeTerminal) {
+      setCommandsOpen(true);
+      setPortsOpen(false);
+    } else showTools();
     if (id) setCommandPick({ id });
   }
 
@@ -1831,6 +1850,8 @@ export default function App() {
         items.push({ label: t("logs.menu"), disabled: !node.host, run: () => node.host && setSessionLogs({ host: logName(node.protocol, node.host, node.name) }) });
       }
       if (canRun(node)) items.push(networkItem([node.id], [node]));
+      if (canRun(node)) items.push({ label: t("ports.menu"), run: () => setPortsOf(node.id) });
+      if (node.host && isIp(node.host)) items.push({ label: t("where.menu"), run: () => setNetWhere({ query: node.host ?? undefined }) });
       if (node.protocol === "rdp") {
         items.push("separator", { label: t("menu.rdp_embedded"), run: () => void openRdpWith(node, "embedded") });
         if (nativeRdp) items.push({ label: t("menu.rdp_native"), run: () => void openRdpWith(node, "embedded_native") });
@@ -1890,6 +1911,9 @@ export default function App() {
     setBulkCommand(null);
     setConfigBackup(null);
     setDeviceRead(null);
+    setNetWhere(null);
+    setPortsOf(null);
+    forgetNet();
     setSessionLogs(null);
     dropHeld();
     setBulkDone(null);
@@ -1912,7 +1936,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || deviceRead || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1944,7 +1968,7 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (activeTerminal) setCommandsOpen((o) => !o);
+        if (activeTerminal) toggleAside("commands");
         else showTools();
       } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -1952,13 +1976,13 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !netWhere && !portsOf && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
         e.preventDefault();
         void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !sessionLogs) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !netWhere && !portsOf && !sessionLogs) {
         e.preventDefault();
         if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
@@ -1978,7 +2002,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, deviceRead, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, deviceRead, netWhere, portsOf, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
@@ -2017,6 +2041,7 @@ export default function App() {
       ["config-audit", t("config.audit_all"), () => setConfigBackup({ ids: [], stored: true, tab: "audit" })],
       ["check", t("check.title"), () => setDeviceRead({ show: "check", ids: [] })],
       ["inventory", t("inv.title"), () => setDeviceRead({ show: "inventory", ids: [] })],
+      ["where", t("where.title"), () => setNetWhere({})],
       ["logs", t("logs.title"), () => setSessionLogs({ host: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["import", t("palette.import"), () => openImport(null)],
@@ -2077,8 +2102,8 @@ export default function App() {
     const at = tab.target.kind === "node" ? nodesById.get(tab.target.id) : tab.target;
     return at?.host ? (at.port ? `${at.host}:${at.port}` : at.host) : "";
   };
-  /** Width the command vault takes from every terminal. */
-  const vaultWidth = commandsOpen ? commandsWidth : 0;
+  /** Width the command vault or the ports take from every terminal. */
+  const vaultWidth = commandsOpen || portsOpen ? commandsWidth : 0;
   const menuTab = tabMenu ? tabs.find((tb) => tb.key === tabMenu.key) : undefined;
   const pill = (view: "servers" | "tools", icon: "servers" | "bolt", label: string) => (
     <button
@@ -2211,7 +2236,7 @@ export default function App() {
                 knownTags={tagNames}
                 parent={selectedNode.parent}
                 revision={tree}
-                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !sessionLogs && !edited}
+                shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !deviceRead && !netWhere && !portsOf && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
                   setTree(next);
@@ -2354,8 +2379,9 @@ export default function App() {
                 {broadcastTargets.length}
               </button>
             )}
+            {active?.protocol === "ssh" && <IconButton icon="ports" label={t("ports.title")} open={portsOpen} onClick={() => toggleAside("ports")} />}
             {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
-              <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => setCommandsOpen((o) => !o)} />
+              <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => toggleAside("commands")} />
             )}
             <IconButton icon="palette" label={t("settings.theme")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />
           </div>
@@ -2532,6 +2558,12 @@ export default function App() {
               <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} onSend={sendCommand} onMany={(command) => setBulkCommand({ ids: chosenIds, command })} pick={commandPick} onClose={closeCommands} />
             </aside>
           )}
+          {portsOpen && active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
+            <aside className="absolute inset-y-0 right-0 border-l border-slate-800 bg-slate-900" style={{ width: commandsWidth }}>
+              <div className="absolute inset-y-0 -left-0.5 z-10 w-1.5 cursor-col-resize hover:bg-sky-600/60" onPointerDown={startCommandsResize} />
+              <PortPanel node={(active.target.kind === "node" && nodesById.get(active.target.id)) || null} tree={tree} onOpen={(node) => void openNode(node)} onWhere={(query) => setNetWhere({ query })} onClose={() => setPortsOpen(false)} />
+            </aside>
+          )}
         </div>
       </main>
       </div>
@@ -2547,6 +2579,7 @@ export default function App() {
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
         onReadRun={(purpose) => setDeviceRead({ show: purpose === "inventory" ? "inventory" : "check", ids: [], results: true })}
+        onNetRun={() => setNetWhere({})}
         logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
         workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
@@ -2577,6 +2610,35 @@ export default function App() {
       {toolsOpen && <ExternalTools tools={tools} onTools={setTools} onClose={() => setToolsOpen(false)} />}
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
+      )}
+      {netWhere && (
+        <NetWhere
+          key={`${netWhere.query} ${netWhere.ids?.join()}`}
+          start={netWhere}
+          tree={tree}
+          onOpen={(node) => {
+            setNetWhere(null);
+            void openNode(node);
+          }}
+          onPorts={(node) => setPortsOf(node.id)}
+          onClose={() => setNetWhere(null)}
+        />
+      )}
+      {portsOf && nodesById.has(portsOf) && (
+        <PortWindow
+          node={nodesById.get(portsOf)!}
+          tree={tree}
+          onOpen={(node) => {
+            setPortsOf(null);
+            setNetWhere(null);
+            void openNode(node);
+          }}
+          onWhere={(query) => {
+            setPortsOf(null);
+            setNetWhere({ query });
+          }}
+          onClose={() => setPortsOf(null)}
+        />
       )}
       {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
       {deviceRead?.show === "check" && <DeviceCheck ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}

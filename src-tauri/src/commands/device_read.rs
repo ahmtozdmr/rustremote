@@ -213,11 +213,13 @@ async fn report(
         "done" => None,
         other => Some(other),
     };
-    let report = if result.parts.is_empty() {
+    // Half an answer would look as if the rest of the ports had gone.
+    let mut parts = result.parts;
+    parts.truncate(result.whole);
+    let report = if parts.is_empty() {
         failed(ended.unwrap_or("too_long"), result.question, result.error)
     } else {
         let now = chrono::Utc::now().timestamp();
-        let parts = result.parts;
         let kept = with_vault(state.vault_slot(), move |vault| {
             keep(vault, &device, target, parts, now)
         })

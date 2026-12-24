@@ -1,0 +1,17 @@
+### get system interface physical
+== [onboard]
+	==[port1]
+		mode: static
+		ip: 10.0.99.1 255.255.255.0
+		ipv6: ::/0
+		status: up
+		speed: 1000Mbps (Duplex: full)
+	==[wan1]
+		mode: dhcp
+		ip: 0.0.0.0 0.0.0.0
+		ipv6: ::/0
+		status: down
+		speed: n/a
+### get system arp
+Address           Age(min)   Hardware Addr      Interface
+10.0.10.17        0          00:11:22:33:44:55 Kat3-LAN
