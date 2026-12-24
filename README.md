@@ -107,7 +107,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 - Settings inherited from folders: user name, password, protocol and protocol options.
 - The search box below the tree finds hosts by name, address, tag or description and shows the chosen one in its folder; `Ctrl+K` opens the command palette from anywhere.
 - Host counts in the tree and on folders.
-- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; administrators change it, others can propose changes, and what was deleted can be restored. [How it works and its limits](docs/team-list.md).
+- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; administrators change it, others can propose changes, and what was deleted can be restored. A spare key in a file of its own saves the list when the computer of its only administrator is lost. [How it works and its limits](docs/team-list.md).
 - Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu. An SSH tab keeps its output when it is reconnected; a line with the time marks where the new session starts.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
@@ -163,7 +163,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 <summary><b>Vault and backup</b></summary>
 
 - One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules and the newest configuration of each device. App settings, team lists and the inventory are not in it. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules, the newest configuration of each device and the app settings. Team lists, the key of a list's administrator and the inventory are not in it. When you restore it, you choose whether to take over the settings. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
 

@@ -12,7 +12,7 @@ interface Props {
   /** Folder to export: opens on the export tab. */
   folder?: string | null;
   onClose: () => void;
-  onImported: (tree: Tree) => void;
+  onImported: (tree: Tree, report: ImportReport) => void;
 }
 
 type Source = "mremoteng" | "csv" | "restore" | "export";
@@ -47,6 +47,8 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
   const exportedHosts = exported ? hostsOf(tree, [exported]).length : tree.nodes.filter((n) => !n.isFolder).length;
   const nothing = exported !== null && exportedHosts === 0;
   const [includePasswords, setIncludePasswords] = useState(false);
+  // On a new computer the settings of the old one are wanted; elsewhere they would replace what was chosen here.
+  const [withSettings, setWithSettings] = useState(() => tree.nodes.every((n) => n.isFolder));
   const [busy, setBusy] = useState(false);
   // A running import or export is not interrupted.
   useLayer(ESC.dialog, () => void (busy || onClose()));
@@ -156,9 +158,9 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
         source === "csv"
           ? await api.importCsvFile(path)
           : source === "restore"
-            ? await api.backupImport(path, password)
+            ? await api.backupImport(path, password, withSettings)
             : await api.importMremoteng(path, password || null, folder);
-      onImported(out.tree);
+      onImported(out.tree, out.report);
       setPassword("");
       setReport(out.report);
     });
@@ -192,6 +194,9 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
                 credentials: report.credentials,
               })}
             </p>
+            {report.settings !== "not_asked" && (
+              <p className={report.settings === "restored" ? "text-emerald-400" : "text-amber-400"}>{t(`import.settings_${report.settings}`)}</p>
+            )}
             <Warnings items={report.warnings} />
             <div className="mt-2 flex justify-end">
               <button className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600" onClick={onClose}>
@@ -274,6 +279,13 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
                 <label className="flex flex-col gap-1">
                   <span className="text-slate-400">{t("import.backup_password")}</span>
                   <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+                </label>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-1" checked={withSettings} onChange={(e) => setWithSettings(e.target.checked)} />
+                  <span>
+                    {t("import.restore_settings")}
+                    <span className="block text-xs text-slate-500">{t("import.restore_settings_hint")}</span>
+                  </span>
                 </label>
                 <p className="text-xs text-slate-500">
                   {t("import.restore_help")}

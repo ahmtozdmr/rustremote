@@ -8,6 +8,7 @@
 //!
 //! This crate knows neither the vault nor the network.
 
+pub mod coded;
 pub mod doc;
 pub mod edit;
 pub mod error;
@@ -18,6 +19,7 @@ pub mod record;
 pub mod request;
 pub mod roster;
 pub mod shared;
+pub mod spare;
 pub mod store;
 pub mod sync;
 pub mod usage;
@@ -33,6 +35,7 @@ pub use record::RevId;
 pub use request::{Received, Request, Wish};
 pub use roster::{Admin, Roster, RosterPin};
 pub use shared::{Group, Keys, SealCard, SealSeed, SharedForm, SharedLogin};
+pub use spare::Spare;
 pub use store::{Place, Store, StoreEntry, StoreError};
 pub use sync::{Head, Past, RefreshReport, TeamList};
 pub use usage::Use;

@@ -107,7 +107,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
 - Ağacın altındaki arama kutusu hostu adından, adresinden, etiketinden veya açıklamasından bulur ve seçileni klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
 - Ağaçta ve klasörlerde host sayıları.
-- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yöneticiler değiştirir, diğerleri değişiklik önerebilir, silinenler geri alınabilir. Cihazda tek olan hesapların (iDRAC, depolama) şifreleri gruplarla paylaşılabilir; kişiler şifreyi görmeden bağlanır. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
+- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yöneticiler değiştirir, diğerleri değişiklik önerebilir, silinenler geri alınabilir. Cihazda tek olan hesapların (iDRAC, depolama) şifreleri gruplarla paylaşılabilir; kişiler şifreyi görmeden bağlanır. Tek yöneticinin bilgisayarı kaybolursa liste, ayrı bir dosyadaki yedek anahtarla kurtarılır. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
@@ -163,7 +163,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 <summary><b>Kasa ve yedekleme</b></summary>
 
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız ve her cihazın en yeni yapılandırması da yedeğe girer. Uygulama ayarları, ekip listeleri ve envanter girmez. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız, her cihazın en yeni yapılandırması ve uygulama ayarları da yedeğe girer. Ekip listeleri, liste yöneticisinin anahtarı ve envanter girmez. Geri yüklerken ayarları almak isteyip istemediğiniz sorulur. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 

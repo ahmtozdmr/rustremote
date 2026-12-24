@@ -6,8 +6,8 @@
 
 use rustremote_core::config_search::AuditRules;
 use rustremote_core::{
-    CommandLibrary, ConfigTemplate, ConnectionTree, DeviceLogin, DomainCredential, ExternalTool,
-    NodeId, SmartFolder, Workspace,
+    AppSettings, CommandLibrary, ConfigTemplate, ConnectionTree, DeviceLogin, DomainCredential,
+    ExternalTool, NodeId, SmartFolder, Workspace,
 };
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
@@ -132,6 +132,9 @@ pub struct BackupPayload {
     /// Templates of device configurations. Missing in old files.
     #[serde(default)]
     pub config_templates: Vec<ConfigTemplate>,
+    /// The app settings. Missing in old files and in the backup of a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_settings: Option<AppSettings>,
 }
 
 /// How much a backup holds, to compare a written file with what went into it.
@@ -159,6 +162,8 @@ pub struct BackupCounts {
     pub audit_rules: usize,
     /// Templates of device configurations.
     pub config_templates: usize,
+    /// The app settings are in it.
+    pub app_settings: bool,
 }
 
 impl BackupPayload {
@@ -177,6 +182,7 @@ impl BackupPayload {
             external_tools: self.external_tools.len(),
             audit_rules: self.audit_rules.own.len(),
             config_templates: self.config_templates.len(),
+            app_settings: self.app_settings.is_some(),
         }
     }
 
@@ -262,6 +268,34 @@ mod tests {
         KdfParams::with_costs(1024, 1, 1, [3; 16])
     }
 
+    /// What 0.3.0 and older wrote, and what they make of a file of today.
+    #[test]
+    fn a_backup_without_app_settings_is_read() {
+        let mut settings = AppSettings::default();
+        settings.general.theme = "nord".into();
+        let mut vault = crate::Vault::open_in_memory().unwrap();
+        vault
+            .initialize_with_params(&SecretString::new("pw"), params())
+            .unwrap();
+        vault.save_app_settings(settings.clone()).unwrap();
+        let payload = vault.backup_payload().unwrap();
+        assert_eq!(payload.app_settings, Some(settings));
+        assert!(payload.counts().app_settings);
+
+        let mut json = serde_json::to_value(&payload).unwrap();
+        assert!(json
+            .as_object_mut()
+            .unwrap()
+            .remove("app_settings")
+            .is_some());
+        let old: BackupPayload = serde_json::from_value(json).unwrap();
+        assert_eq!(old.app_settings, None);
+        assert!(!old.counts().app_settings);
+        // One of a folder does not name them at all.
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("app_settings"));
+    }
+
     #[test]
     fn round_trip_and_wrong_password() {
         let mut tree = ConnectionTree::new();
@@ -297,6 +331,7 @@ mod tests {
             external_tools: Vec::new(),
             audit_rules: AuditRules::default(),
             config_templates: Vec::new(),
+            app_settings: None,
         };
         let pw = SecretString::new("yedek-parola");
         let bytes = seal_backup_with_params(&payload, &pw, params()).unwrap();

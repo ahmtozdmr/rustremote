@@ -5,10 +5,10 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { getLang, t } from "../i18n";
 import { folderChoices } from "../selection";
-import { age, todo, type TeamList, type TeamLocation, type TeamPlace, type TeamState, type TeamStoreLogin } from "../team";
+import { age, needsSpare, todo, type TeamFound, type TeamList, type TeamLocation, type TeamPlace, type TeamState, type TeamStoreLogin } from "../team";
 import CopyButton from "./CopyButton";
 import { input } from "./settingsForm";
-import TeamManage from "./TeamManage";
+import TeamManage, { type Tab } from "./TeamManage";
 
 interface Props {
   state: TeamState;
@@ -24,7 +24,21 @@ interface Props {
   onClose: () => void;
 }
 
-type View = { kind: "lists" } | { kind: "manage"; id: string } | { kind: "create" } | { kind: "join" } | { kind: "place"; list: TeamList } | { kind: "invited"; code: string };
+type View =
+  | { kind: "lists" }
+  | { kind: "manage"; id: string; tab?: Tab }
+  | { kind: "create" }
+  | { kind: "join" }
+  | { kind: "place"; list: TeamList }
+  | { kind: "invited"; code: string }
+  /** Becoming administrator with a spare key, and what to do afterwards. */
+  | { kind: "takeOver" }
+  | { kind: "tookOver"; list: TeamList }
+  /** A spare key was made. */
+  | { kind: "spare"; code: string };
+
+/** Heading of a view; the others have the one of the window. */
+const TITLES: Partial<Record<View["kind"], string>> = { create: "team.create", join: "team.join", place: "team.change_place", takeOver: "team.spare_use", tookOver: "team.spare_use", spare: "team.spare_key" };
 
 const primary = "rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50";
 const plain = "rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50";
@@ -39,6 +53,8 @@ export function ageText(unixSeconds: number | null): string {
 export function placeText(at: TeamLocation): string {
   return at.kind === "folder" ? at.path : `sftp://${at.host}${at.port === 22 ? "" : `:${at.port}`}${at.path}`;
 }
+
+const fileName = (name: string) => name.replace(/[\\/:*?"<>|]/g, "_");
 
 /** Text of a list's problem. */
 const problemText = (problem: NonNullable<TeamList["problem"]>) => errorText(problem);
@@ -176,7 +192,7 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set(start ? [start] : []));
   const [file, setFile] = useState("");
   const [code, setCode] = useState("");
-  const [invite, setInvite] = useState<{ name: string; location: TeamLocation; folder: string | null; known: boolean } | null>(null);
+  const [invite, setInvite] = useState<TeamFound | null>(null);
   // Refreshing starts with the window: what is shown is up to date.
   useEffect(onRefresh, []);
 
@@ -224,9 +240,9 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
 
   const create = () => act(async () => finish(await api.teamCreate(name, myName, toPlace(form), [...picked])));
   const move = (list: TeamList) => act(async () => finish(await api.teamMove(list.id, toPlace(form))));
-  const openInvite = () =>
+  const openFile = (read: (path: string, code: string) => Promise<TeamFound>) =>
     act(async () => {
-      const found = await api.teamInviteOpen(file, code);
+      const found = await read(file, code);
       setInvite(found);
       setForm({ ...formOf(found.location, null), folder: found.folder ?? "" });
     });
@@ -242,7 +258,7 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
   const askJoin = (list: TeamList) => act(async () => onState(await api.teamAskJoin(list.id, myName)));
 
   async function makeInvite(list: TeamList) {
-    const path = await save({ defaultPath: `${list.name.replace(/[\\/:*?"<>|]/g, "_")}.rrinvite`, filters: [{ name: t("team.invite_file"), extensions: ["rrinvite"] }] });
+    const path = await save({ defaultPath: `${fileName(list.name)}.rrinvite`, filters: [{ name: t("team.invite_file"), extensions: ["rrinvite"] }] });
     if (!path) return;
     await act(async () => {
       const made = await api.teamInvite(list.id, path);
@@ -250,15 +266,63 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
     });
   }
 
+  async function makeSpare(list: TeamList) {
+    const now = new Date();
+    const label = t("team.spare_key");
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+    const path = await save({ defaultPath: `${fileName(`${list.name} - ${label} ${day}`)}.rrkey`, filters: [{ name: label, extensions: ["rrkey"] }] });
+    if (!path) return;
+    await act(async () => {
+      const made = await api.teamSpareMake(list.id, path, t("team.spare_name", { name: state.myName ?? "", at: now.toLocaleDateString(getLang()) }));
+      onState(made.state);
+      show({ kind: "spare", code: made.code });
+    });
+  }
+
+  const takeOver = () =>
+    act(async () => {
+      const before = new Set(state.lists.filter((list) => list.isAdmin).map((list) => list.id));
+      const next = await api.teamSpareUse(file, code, invite?.known ? null : toPlace(form), myName);
+      onState(next);
+      const taken = next.lists.find((list) => list.isAdmin && !before.has(list.id));
+      show(taken ? { kind: "tookOver", list: taken } : { kind: "lists" });
+    });
+
   async function leave(list: TeamList) {
     if (!(await confirmDelete(t("team.leave_confirm", { name: list.name })))) return;
     await act(async () => onState(await api.teamLeave(list.id)));
   }
 
-  async function pickInvite() {
-    const path = await open({ multiple: false, directory: false, filters: [{ name: t("team.invite_file"), extensions: ["rrinvite"] }] });
+  async function pickFile(name: string, extension: string) {
+    const path = await open({ multiple: false, directory: false, filters: [{ name, extensions: [extension] }] });
     if (typeof path === "string") setFile(path);
   }
+
+  /** Fields for a file that opens with a code. */
+  const codedFile = (label: string, extension: string, codeLabel: string, groups: number) => (
+    <>
+      <Field label={label}>
+        <span className="flex gap-2">
+          <input className={input} autoComplete="off" spellCheck={false} value={file} onChange={(e) => setFile(e.target.value)} />
+          <button type="button" className={small} onClick={() => void pickFile(label, extension)}>
+            {t("team.pick")}
+          </button>
+        </span>
+      </Field>
+      <Field label={codeLabel}>
+        <input className={`${input} font-mono uppercase`} autoComplete="off" spellCheck={false} placeholder={Array(groups).fill("XXXX").join("-")} value={code} onChange={(e) => setCode(e.target.value)} />
+      </Field>
+    </>
+  );
+
+  const newCode = (made: string) => (
+    <p className="flex items-center justify-center gap-2 rounded-md bg-slate-950 py-3 font-mono text-xl tracking-wider">
+      <span data-invite-code className="select-text">
+        {made}
+      </span>
+      <CopyButton text={made} />
+    </p>
+  );
 
   const messages = (
     <>
@@ -287,7 +351,7 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
             if (submit?.ready && !busy) submit.run();
           }}
         >
-          <h2 className="text-base font-semibold">{t(view.kind === "create" ? "team.create" : view.kind === "join" ? "team.join" : view.kind === "place" ? "team.change_place" : "team.title")}
+          <h2 className="text-base font-semibold">{t(TITLES[view.kind] ?? "team.title")}
             {view.kind === "manage" && ` · ${state.lists.find((list) => list.id === view.id)?.name ?? ""}`}</h2>
           <fieldset disabled={busy} className="-ml-1 -mr-3 min-h-0 flex-1 space-y-3 overflow-y-auto pl-1 pr-3">
             {content}
@@ -317,19 +381,67 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
   switch (view.kind) {
     case "manage": {
       const list = state.lists.find((one) => one.id === view.id);
-      return frame(list ? <TeamManage list={list} revision={state} onState={onState} /> : <p className="text-slate-400">{t("team.none")}</p>);
+      return frame(list ? <TeamManage list={list} revision={state} onState={onState} start={view.tab} onMakeSpare={() => void makeSpare(list)} /> : <p className="text-slate-400">{t("team.none")}</p>);
     }
     case "invited":
       return frame(
         <>
           <p>{t("team.invite_done")}</p>
-          <p className="flex items-center justify-center gap-2 rounded-md bg-slate-950 py-3 font-mono text-xl tracking-wider">
-            <span data-invite-code className="select-text">
-              {view.code}
-            </span>
-            <CopyButton text={view.code} />
-          </p>
+          {newCode(view.code)}
           <p className="text-xs text-slate-400">{t("team.invite_code_hint")}</p>
+        </>,
+      );
+    case "spare":
+      return frame(
+        <>
+          <p>{t("team.spare_done")}</p>
+          {newCode(view.code)}
+          <ul className="list-disc space-y-1 pl-5 text-xs text-slate-300">
+            <li>{t("team.spare_keep_code")}</li>
+            <li>{t("team.spare_keep_file")}</li>
+            <li>{t("team.spare_power")}</li>
+            <li>{t("team.spare_lost")}</li>
+          </ul>
+        </>,
+      );
+    case "takeOver":
+      if (!invite)
+        return frame(
+          <>
+            <p className="text-xs text-slate-400">{t("team.spare_use_info")}</p>
+            {codedFile(t("team.spare_file"), "rrkey", t("team.spare_code"), 6)}
+          </>,
+          { label: t("team.spare_open"), ready: !!file.trim() && !!code.trim(), run: () => void openFile(api.teamSpareOpen) },
+        );
+      return frame(
+        <>
+          <p className="font-medium">{t("team.found", { name: invite.name })}</p>
+          <p className="text-xs text-slate-400">{t(invite.known ? "team.spare_known" : "team.spare_place")}</p>
+          {!invite.known && (
+            <>
+              {form.kind === "folder" && !invite.folder && <p className="text-xs text-amber-400">{t("team.folder_missing")}</p>}
+              <PlaceFields form={form} onChange={setForm} />
+            </>
+          )}
+          {!state.myName && (
+            <Field label={t("team.my_name")}>
+              <input className={input} autoComplete="off" value={myName} onChange={(e) => setMyName(e.target.value)} />
+            </Field>
+          )}
+        </>,
+        { label: t(busy ? "team.joining" : "team.spare_take"), ready: (invite.known || placeComplete(form)) && !!(state.myName ?? myName).trim(), run: () => void takeOver() },
+      );
+    case "tookOver":
+      return frame(
+        <>
+          <p className="font-medium">{t("team.spare_taken", { name: view.list.name })}</p>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-slate-300">
+            <li>{t("team.spare_old_me")}</li>
+            <li>{t("team.spare_still_good")}</li>
+          </ul>
+          <button type="button" className={small} onClick={() => show({ kind: "manage", id: view.list.id, tab: "people" })}>
+            {t("team.spare_people")}
+          </button>
         </>,
       );
     case "place":
@@ -338,19 +450,9 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
       if (!invite)
         return frame(
           <>
-            <Field label={t("team.invite_file")}>
-              <span className="flex gap-2">
-                <input className={input} autoComplete="off" spellCheck={false} value={file} onChange={(e) => setFile(e.target.value)} />
-                <button type="button" className={small} onClick={() => void pickInvite()}>
-                  {t("team.pick")}
-                </button>
-              </span>
-            </Field>
-            <Field label={t("team.code")}>
-              <input className={`${input} font-mono uppercase`} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} />
-            </Field>
+            {codedFile(t("team.invite_file"), "rrinvite", t("team.code"), 3)}
           </>,
-          { label: t("team.open"), ready: !!file.trim() && !!code.trim(), run: () => void openInvite() },
+          { label: t("team.open"), ready: !!file.trim() && !!code.trim(), run: () => void openFile(api.teamInviteOpen) },
         );
       return frame(
         <>
@@ -446,10 +548,18 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
                 {list.admins.map((admin, i) => (
                   <span key={admin.code}>
                     {i > 0 && ", "}
-                    {admin.name} <span className="select-text font-mono text-slate-500">{admin.code}</span>
+                    {admin.name} {!admin.spare && <span className="select-text font-mono text-slate-500">{admin.code}</span>}
                   </span>
                 ))}
               </p>
+              {needsSpare(list) && (
+                <p data-needs-spare className="flex items-center gap-2 text-xs text-amber-400">
+                  <span className="min-w-0 flex-1">{t("team.spare_wanted")}</span>
+                  <button type="button" className={`${small} shrink-0`} onClick={() => void makeSpare(list)}>
+                    {t("team.spare_make")}
+                  </button>
+                </p>
+              )}
               {list.role === "asked" && (
                 <p className="text-xs text-slate-300">
                   {t("team.your_code")} <span data-my-code className="select-text font-mono text-slate-100">{list.myCode}</span>
@@ -490,6 +600,9 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
             </button>
             <button type="button" className={small} onClick={() => show({ kind: "create" })}>
               {t("team.create")}
+            </button>
+            <button type="button" data-take-over className={small} onClick={() => show({ kind: "takeOver" })}>
+              {t("team.spare_use")}
             </button>
             {state.lists.length > 0 && (
               <button type="button" className={`${small} ml-auto`} disabled={refreshing} onClick={onRefresh}>

@@ -3,11 +3,11 @@
 //! device, but whoever has it and the folder can read the list. It is therefore
 //! encrypted with a code that is told in another way than the file.
 
-use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, MasterKey, SecretString};
+use rustremote_crypto::{KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
+use crate::coded;
 use crate::error::{Result, TeamError};
 use crate::keys::SecretKey;
 use crate::roster::RosterPin;
@@ -16,9 +16,6 @@ use crate::sync::{Location, TeamList};
 const MAGIC: &[u8; 8] = b"RRINVIT1";
 /// 60 random bits, behind Argon2id.
 const CODE_CHARS: usize = 12;
-const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/// Largest invitation that is read.
-pub const MAX_INVITE: usize = 1024 * 1024;
 
 /// Content of an invitation.
 #[derive(Clone, Serialize, Deserialize)]
@@ -35,30 +32,6 @@ pub struct Invite {
     pub pin: RosterPin,
     /// Newest revision at that time: nothing older is accepted.
     pub min_rev: u64,
-}
-
-/// A code as it is shown: `ABCD-EFGH-JKMN`.
-fn new_code() -> SecretString {
-    let random = MasterKey::generate();
-    let mut code = String::new();
-    for (i, byte) in random.as_bytes().iter().take(CODE_CHARS).enumerate() {
-        if i > 0 && i % 4 == 0 {
-            code.push('-');
-        }
-        code.push(char::from(CODE_ALPHABET[usize::from(byte & 0x1f)]));
-    }
-    SecretString::new(code)
-}
-
-/// The code without what people change when they type it.
-fn typed(code: &SecretString) -> SecretString {
-    let text = code.expose().chars().filter(char::is_ascii_alphanumeric);
-    let text = text.map(|c| match c.to_ascii_uppercase() {
-        'O' => '0',
-        'I' | 'L' => '1',
-        other => other,
-    });
-    SecretString::new(text.collect::<String>())
 }
 
 impl Invite {
@@ -85,42 +58,13 @@ impl Invite {
 
     /// [`Invite::seal`] with explicit costs (fast tests).
     pub fn seal_with(&self, params: KdfParams) -> Result<(Vec<u8>, SecretString)> {
-        let code = new_code();
-        let key = derive_master_key(&typed(&code), &params)?;
-        let head = serde_json::to_vec(&params)?;
-        let mut file = MAGIC.to_vec();
-        file.extend_from_slice(&(head.len() as u32).to_le_bytes());
-        file.extend_from_slice(&head);
-        let content = Zeroizing::new(serde_json::to_vec(self)?);
-        let blob = encrypt(&key, &content, &file)?;
-        file.extend_from_slice(&blob);
-        Ok((file, code))
+        let code = coded::new_code(CODE_CHARS);
+        Ok((coded::seal(MAGIC, self, &code, &params)?, code))
     }
 
     /// Open an invitation with its code.
     pub fn open(file: &[u8], code: &SecretString) -> Result<Self> {
-        let start = MAGIC.len() + 4;
-        if file.len() > MAX_INVITE || file.len() < start || !file.starts_with(MAGIC) {
-            return Err(TeamError::NotAFile);
-        }
-        let len = file[MAGIC.len()..start]
-            .iter()
-            .rev()
-            .fold(0usize, |sum, byte| sum << 8 | usize::from(*byte));
-        let end = start.saturating_add(len);
-        if len > 4096 || end > file.len() {
-            return Err(TeamError::NotAFile);
-        }
-        let params: KdfParams =
-            serde_json::from_slice(&file[start..end]).map_err(|_| TeamError::NotAFile)?;
-        // A file must not be able to use up the memory of the computer.
-        if params.m_cost_kib > 1024 * 1024 || params.t_cost > 20 || params.p_cost > 16 {
-            return Err(TeamError::NotAFile);
-        }
-        let key = derive_master_key(&typed(code), &params)?;
-        let content =
-            decrypt(&key, &file[end..], &file[..end]).map_err(|_| TeamError::WrongCode)?;
-        Ok(serde_json::from_slice(&content)?)
+        coded::open(MAGIC, file, code)
     }
 }
 

@@ -33,6 +33,7 @@ pub mod tab_window;
 pub mod team;
 pub mod team_edit;
 pub mod team_shared;
+pub mod team_spare;
 pub mod terminal;
 pub mod tftp;
 pub mod tool;

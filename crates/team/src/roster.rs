@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::error::{Result, TeamError};
 use crate::keys::{signature, PublicKey, SigningSeed};
+use crate::spare::is_spare;
 
 const CONTEXT: &[u8] = b"rustremote-team/v1/roster\0";
 /// More changes than any team makes.
@@ -50,6 +51,13 @@ pub struct Admin {
     pub key: PublicKey,
     /// Name for display.
     pub name: String,
+}
+
+impl Admin {
+    /// Whether it is no person but a spare key, see [`crate::spare`].
+    pub fn is_spare(&self) -> bool {
+        is_spare(&self.name)
+    }
 }
 
 /// A place in the chain: how many entries, and the hash of the last of them.
@@ -135,6 +143,13 @@ impl Roster {
     pub fn name_of(&self, key: PublicKey) -> Option<&str> {
         let entry = self.0.iter().rev().find(|entry| entry.key == key);
         entry.map(|entry| entry.name.as_str())
+    }
+
+    /// Who added somebody, the last time that happened.
+    pub(crate) fn added_by(&self, key: PublicKey) -> Option<PublicKey> {
+        let mut entries = self.0.iter().rev();
+        let entry = entries.find(|entry| entry.key == key && entry.change == Change::Add);
+        entry.map(|entry| entry.by)
     }
 
     /// Number of entries.

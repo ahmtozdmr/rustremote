@@ -3423,7 +3423,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
+        <SettingsDialog teamAdmin={!!team?.lists.some((list) => list.isAdmin)} settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
       )}
       {update?.store && updateOpen && (
         <StoreUpdateDialog
@@ -3594,8 +3594,9 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next) => {
+      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next, report) => {
         setTree(next);
+        if (report.settings === "restored" || report.settings === "backups_off") api.getSettings().then(setSettings).catch((err) => setError(errorText(err)));
         // A backup brings its smart folders and workspaces.
         void smart.reload();
         api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));

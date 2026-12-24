@@ -112,9 +112,37 @@ Deleted entries stay in the list's trash for 30 days and can be put back with ev
 
 The invitation (`.rrinvite`) contains the key of the list, its place, the fingerprint of the SFTP server's key and the place in the chain of administrators. It contains no password of a device and no login of the SFTP server. It is encrypted with a code of 60 random bits behind Argon2id (64 MiB, 3 passes). File and code should travel in different ways.
 
+## Spare key
+
+The key of an administrator is only on their computer. If the only administrator loses it, nobody can change the list any more. A spare key is made for that day, under Manage, People.
+
+**Why it is not in the backup of the vault.** The `.rustbackup` files are written every day, often to a network folder, are opened with a password of eight characters or more, and are handed on to move hosts to another computer. A stolen one would then give the right to change the list of a whole team and to read its shared passwords, and nobody would notice. So the backup of the vault says nothing about team lists, and the spare key is a file (`.rrkey`) of its own, made once per list and only when somebody asks for it.
+
+**What it is.** Not a copy of the administrator's key but a new pair of keys (signing and shared passwords) that is added to the chain of administrators under a name of its own, "🔑 Spare key (who, when)". So everybody sees that it exists, what it signs carries its name, and it can be removed like any administrator without touching anybody else's key. It is stored in the file only, never in a vault.
+
+**The file** holds what an invitation holds, the two private keys and the name. It holds no hosts, no passwords and no login of the SFTP server. It is sealed like an invitation, but with a code of 120 random bits instead of 60, because it may lie in a drawer for years. The program makes the code and shows it once.
+
+**Using it.** On another computer: Team lists, "Come back with a spare key", file and code, the place of the list with this person's own login there. The program reads the list and signs one new revision with the spare key that makes this computer an administrator with a key of its own. After that the spare key is not needed on this computer, stays valid and is not stored. The file can be old: the list may have moved, and if its server has another key than at that time the program shows a warning and asks. A vault without a master password is refused, as for every administrator.
+
+**Afterwards** the lost computer is still an administrator. Remove it under People. If it was stolen, also change the shared passwords on the devices.
+
+| Somebody has | They can |
+|---|---|
+| the file without the code | nothing; only the kind of the file can be seen, and the suggested file name contains the name of the list |
+| the code without the file | nothing |
+| file and code, but no access to the store | nothing with the list; they could read files of the store they got hold of in another way, shared passwords included |
+| file, code and an account that can read the store | read everything, shared passwords included |
+| file, code and an account that can write to the store | everything an administrator can, until the spare key is removed |
+
+Removing a spare key ends its rights on every computer that reads the new revision, and the shared passwords get new locks. As with an administrator, passwords that were in the list until then may be known, and somebody who can write to the store can go on from an older revision for computers that have not read the removal. So if file and code are gone, remove the key at once, change the shared passwords and close the account that was used.
+
+Removing an administrator does not remove the spare keys they made, and they may have kept the file and the code. The program names these keys when an administrator is removed or made a member. When somebody leaves, remove their spare keys too and make a new one.
+
+A list can have several spare keys. Making a new one does not remove the old one. Versions up to 0.3.0 show a spare key as an ordinary administrator with that name; they can remove it, but not use it.
+
 ## On each computer
 
-The list, its key, the own signing key and the login at the SFTP server are entries of the encrypted part of the vault, so the master password protects them and the list is there without a network. An administrator needs a master password, because the signing key is not kept in a vault that opens without one. That key exists only on their computer and is in no backup: if the only administrator loses it, nobody can change the list or read its shared passwords as an administrator any more. Have at least two administrators.
+The list, its key, the own signing key and the login at the SFTP server are entries of the encrypted part of the vault, so the master password protects them and the list is there without a network. An administrator needs a master password, because the signing key is not kept in a vault that opens without one. That key exists only on their computer and is not in the backup of the vault. Have at least two administrators or a [spare key](#spare-key); the program says so while a list has neither.
 
 Team hosts never become part of the personal tree. They are put beside it when it is shown or a connection is opened. Personal backups and exports do not contain them.
 
@@ -151,6 +179,7 @@ When hosts are copied into a list, passwords, key files, colours and the default
 - **Web pages that ask in a window of the browser** (HTTP basic authentication) are not filled in.
 - **An administrator.** They can point a host to any address and add other administrators. The question about a changed address is a help against mistakes and against a stolen administrator key, not a proof.
 - **People who had access.** Removing a member or an administrator ends their right to propose or change, at once and on every computer that reads the new revision. The key of the list is not changed. With access to the store they can read later revisions too, that is names, addresses and the names of shared logins, not their passwords. Take away their access to the folder or server; for a full cut, found a new list. For an administrator, do this **before** you remove them here: as long as they can write to the store, they can go on from an older revision, and a computer that has not read the removal yet could follow them.
+- **A lost spare key together with its code.** See [Spare key](#spare-key).
 - **A lost invitation together with its code.** Whoever has both and can reach the store can read the list. They cannot change it.
 - **Withheld changes.** Whoever controls the store can delete new files or keep them back. The program cannot tell this from "nothing has changed". The status bar shows when the store was last read, and the window about team lists shows when the list was last changed.
 - **Requests that disappear.** Whoever can write to `istekler` can delete requests in it, and everybody who has the key of the list can read a request whose file they can open. A request that never arrives looks like one that was never sent.
