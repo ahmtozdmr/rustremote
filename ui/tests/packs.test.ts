@@ -8,9 +8,9 @@ const data: PackData = JSON.parse(readFileSync(new URL("../src/data/commandPacks
 const kind = (id: string) => DEVICE_KINDS.find((k) => k.id === id)!;
 const on = (choices: PackChoices) => DEVICE_KINDS.filter((k) => packIsOn(choices, k)).map((k) => k.id);
 
-test("every device type has a category; what the app had before stays on", () => {
+test("every device type has a category; the common ones are on, Windows too", () => {
   for (const k of DEVICE_KINDS) assert.ok(CATEGORIES.includes(k.category), k.id);
-  for (const id of ["proxmox", "docker", "linux", "postgres", "esxi", "nutanix", "huawei", "juniper", "cisco", "fortigate", "paloalto"]) assert.ok(on({}).includes(id), id);
+  for (const id of ["proxmox", "docker", "linux", "postgres", "esxi", "nutanix", "huawei", "juniper", "cisco", "fortigate", "paloalto", "windows"]) assert.ok(on({}).includes(id), id);
   for (const id of ["arista", "arubacx", "procurve", "comware", "mikrotik", "mysql", "kubernetes"]) assert.ok(!on({}).includes(id), id);
 });
 
@@ -73,4 +73,16 @@ test("a maker in the search is not part of the command", () => {
 
 test("other searches do not bring up the comparison", () => {
   for (const query of ["", " ", "sh", "show", "display", "ls", "docker logs", "df -h", "ceph osd tree", "disk", "yede"]) assert.deepEqual(findSame(data, query).topics, [], query);
+});
+
+test("Windows commands can be pasted into cmd and into PowerShell", () => {
+  const commands = data.packs.find((p) => p.kind === "windows")!.commands;
+  for (const { command } of commands) {
+    const inner = /^powershell -NoProfile -Command "([^"]*)"$/.exec(command)?.[1];
+    // `$x` is filled in by the PowerShell it is pasted into, `%x%` only by cmd.
+    if (inner !== undefined) assert.doesNotMatch(inner, /[$%]/, command);
+    // A program of its own: nothing that one of the two would read differently.
+    else assert.doesNotMatch(command.replace(/\{\{[^}]*\}\}/g, "x"), /[$%|&;<>@{}()`']/, command);
+  }
+  for (const word of ["ping", "tracert", "nslookup", "Test-NetConnection", "Get-Service", "Get-Volume", "Get-WinEvent", "Get-HotFix"]) assert.ok(commands.some((c) => c.command.includes(word)), word);
 });

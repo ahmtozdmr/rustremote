@@ -33,12 +33,16 @@ export const PACKS = DATA.packs.map((pack) => ({
 const titleOf = (kind: string) => DEVICE_KINDS.find((k) => k.id === kind)?.title ?? kind;
 const stored = (c: ReturnType<typeof read>, id: string, group: string): SavedCommand => ({ id, name: c.name, command: c.command, description: c.description, group, risky: false });
 
+/** Commands of a pack to use as they are; the ids only tell them apart on the screen. */
+export const readyCommands = (kind: string): SavedCommand[] =>
+  (PACKS.find((p) => p.kind === kind)?.commands ?? []).map((c) => stored(c, `ready/${kind}/${c.command}`, titleOf(kind)));
+
 /** Commands of a pack that are not in the vault yet, ready to be stored. */
 export function packCommands(kind: string, existing: SavedCommand[]): SavedCommand[] {
-  const group = titleOf(kind);
-  const known = new Set(existing.filter((c) => c.group === group).map((c) => c.command));
-  const pack = PACKS.find((p) => p.kind === kind);
-  return (pack?.commands ?? []).filter((c) => !known.has(c.command)).map((c) => stored(c, crypto.randomUUID(), group));
+  const known = new Set(existing.filter((c) => c.group === titleOf(kind)).map((c) => c.command));
+  return readyCommands(kind)
+    .filter((c) => !known.has(c.command))
+    .map((c) => ({ ...c, id: crypto.randomUUID() }));
 }
 
 export interface SameTopic {

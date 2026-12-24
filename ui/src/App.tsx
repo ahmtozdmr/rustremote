@@ -53,7 +53,7 @@ import HostSearch, { MAX_ROWS } from "./components/HostSearch";
 import TeamDialog, { ageText } from "./components/TeamDialog";
 import { TeamDeleteDialog } from "./components/TeamChange";
 import TeamPanel from "./components/TeamPanel";
-import CommandPanel, { forgetCommandValues, type CommandTarget } from "./components/CommandPanel";
+import CommandPanel, { forgetCommandValues, type CommandNear, type CommandTarget } from "./components/CommandPanel";
 import type { NetTool } from "./components/NetTools";
 import ToolsPanel, { type BroadcastState } from "./components/ToolsPanel";
 import { ChromeIcon, IconButton } from "./chromeIcons";
@@ -970,6 +970,20 @@ export default function App() {
     setSidebarOpen(true);
     setSidebarView("tools");
   };
+  /** The command vault takes the whole "Tools" view, where no terminal is beside it. */
+  const [vaultInTools, setVaultInTools] = useState(false);
+  const showVaultInTools = (on: boolean) => {
+    setVaultInTools(on);
+    if (on) showTools();
+    else setCommandPick(null);
+  };
+  /** The tools themselves, also when the command vault is in their place. */
+  const showToolList = () => {
+    showVaultInTools(false);
+    showTools();
+  };
+  const vaultShown = vaultInTools && sidebarOpen && sidebarView === "tools";
+  const toggleVaultInTools = () => showVaultInTools(!vaultShown);
   useEffect(() => localStorage.setItem("rustremote.sidebar.open", sidebarOpen ? "1" : "0"), [sidebarOpen]);
   const [popover, setPopover] = useState<Popover | null>(null);
   const closePopover = useCallback(() => setPopover(null), []);
@@ -1263,23 +1277,31 @@ export default function App() {
   const portsFit = active?.protocol === "ssh" && active.target.kind === "node" && netKind(kindOfTab(active)) !== null;
   const portsShown = portsOpen && portsFit;
 
-  // Where the command vault sends to, and what finds the matching commands.
-  const commandTarget = useMemo<CommandTarget | null>(() => {
-    if (!activeTerminal) return null;
-    const { key, title, target, serverId, protocol } = activeTerminal;
+  /** Which commands come first in the command vault. */
+  const commandNear = useMemo<CommandNear | null>(() => {
+    if (!active) return null;
+    const { title, target, serverId, protocol } = active;
     const node = target.kind === "node" ? nodesById.get(target.id) : undefined;
     const own = target.kind === "adhoc" ? target : node;
     const names = [title, serverId, own?.host ?? "", node?.name ?? "", node?.panel ?? ""];
     for (let up = node?.parent; up; up = nodesById.get(up)?.parent) names.push(nodesById.get(up)?.name ?? "");
+    const rdp = protocol === "rdp";
+    return { text: names.join(" "), kind: kindOfTab(active) ?? (rdp ? "windows" : null), rdp };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, nodesById, kinds]);
+  /** Where it sends to. */
+  const commandTarget = useMemo<CommandTarget | null>(() => {
+    if (!activeTerminal || !commandNear) return null;
+    const { key, title, target, protocol } = activeTerminal;
+    const own = target.kind === "adhoc" ? target : nodesById.get(target.id);
     return {
       key,
       title,
       host: { host: own?.host ?? "", user: own?.username ?? "", port: String(own?.port ?? DEFAULT_PORT[protocol] ?? "") },
-      text: names.join(" "),
-      kind: kindOfTab(activeTerminal),
+      text: commandNear.text,
+      kind: commandNear.kind,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTerminal, nodesById, kinds]);
+  }, [activeTerminal, commandNear, nodesById]);
 
   // Live SSH tabs the broadcast can go to; closed or failed tabs drop out on their own.
   const broadcastTabs = useMemo(() => {
@@ -2427,7 +2449,7 @@ export default function App() {
     if (activeTerminal) {
       setCommandsOpen(true);
       setPortsOpen(false);
-    } else showTools();
+    } else showVaultInTools(true);
     if (id) setCommandPick({ id });
   }
 
@@ -2690,7 +2712,7 @@ export default function App() {
       if (mod && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (activeTerminal) toggleAside("commands");
-        else showTools();
+        else showVaultInTools(true);
       } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOverlay((o) => (o === "palette" ? null : "palette"));
@@ -2866,7 +2888,7 @@ export default function App() {
       title={label}
       aria-label={label}
       aria-pressed={sidebarView === view}
-      onClick={() => setSidebarView(view)}
+      onClick={() => (view === "tools" ? showToolList() : setSidebarView(view))}
       className={`flex h-6 w-7 items-center justify-center rounded-full ${
         sidebarView === view ? "bg-slate-700 text-slate-100 shadow-sm" : "text-slate-500 hover:text-slate-300"
       }`}
@@ -2890,8 +2912,8 @@ export default function App() {
         <Rail
           places={[
             { id: "servers", icon: "servers", open: sidebarOpen && sidebarView === "servers", run: () => showSidebar("servers") },
-            { id: "tools", icon: "bolt", open: sidebarOpen && sidebarView === "tools", run: () => showSidebar("tools") },
-            { id: "commands", icon: "commands", open: commandsOpen && !!activeTerminal, disabled: !activeTerminal, run: () => setCommandsOpen((o) => !o) },
+            { id: "tools", icon: "bolt", open: sidebarOpen && sidebarView === "tools" && !vaultInTools, run: () => (vaultInTools ? showToolList() : showSidebar("tools")) },
+            { id: "commands", icon: "commands", open: activeTerminal ? commandsOpen : vaultShown, run: () => (activeTerminal ? setCommandsOpen((o) => !o) : toggleVaultInTools()) },
             { id: "logs", icon: "log", run: () => setSessionLogs({ owner: null }) },
             { id: "team", icon: "team", run: () => setTeamOpen({ start: null }) },
           ]}
@@ -2930,6 +2952,9 @@ export default function App() {
             library={library}
             onLibrary={setLibrary}
             commandTarget={commandTarget}
+            commandNear={commandNear}
+            vaultOpen={vaultInTools}
+            onVault={showVaultInTools}
             commandPick={commandPick}
             onCommand={sendCommand}
             onFirewall={askFirewall}
@@ -3163,7 +3188,7 @@ export default function App() {
                 title={t("broadcast.open_controls", { n: broadcastTargets.length })}
                 aria-label={t("broadcast.open_controls", { n: broadcastTargets.length })}
                 className="flex h-7 items-center gap-1 rounded-md bg-red-600 px-1.5 text-xs font-semibold text-white hover:bg-red-500"
-                onClick={showTools}
+                onClick={showToolList}
               >
                 <ChromeIcon name="broadcast" />
                 {broadcastTargets.length}
@@ -3173,6 +3198,7 @@ export default function App() {
             {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
               <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => toggleAside("commands")} />
             )}
+            {active?.protocol === "rdp" && <IconButton icon="commands" label={t("command.title")} open={vaultShown} onClick={toggleVaultInTools} />}
             <IconButton icon="palette" label={t("settings.section.look")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />
           </div>
         </div>
@@ -3368,7 +3394,7 @@ export default function App() {
           {commandsOpen && active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
             <aside className="absolute inset-y-0 right-0 border-l border-slate-800 bg-slate-900" style={{ width: commandsWidth }}>
               <div className="absolute inset-y-0 -left-0.5 z-10 w-1.5 cursor-col-resize hover:bg-sky-600/60" onPointerDown={startCommandsResize} />
-              <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} onSend={sendCommand} onMany={(command) => setBulkCommand({ ids: chosenIds, command })} pick={commandPick} packChoices={settings.commands.packs} onPackChoices={changePacks} onClose={closeCommands} />
+              <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} near={commandNear} onSend={sendCommand} onMany={(command) => setBulkCommand({ ids: chosenIds, command })} pick={commandPick} packChoices={settings.commands.packs} onPackChoices={changePacks} onClose={closeCommands} />
             </aside>
           )}
           {portsShown && active && (
@@ -3441,7 +3467,7 @@ export default function App() {
       {netTool?.kind === "template" && <ConfigTemplates onClose={() => setNetTool(null)} />}
       {netTool?.kind === "tftp" && <FileServer device={netTool.device ?? null} onClose={() => setNetTool(null)} />}
       {bulkCommand && (
-        <BulkCommand start={bulkCommand} tree={tree} library={library} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
+        <BulkCommand start={bulkCommand} tree={tree} library={library} packChoices={settings.commands.packs} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}
       {netWhere && (
         <NetWhere

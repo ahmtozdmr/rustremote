@@ -86,6 +86,20 @@ export function fillCommand(command: string, values: CommandValues, show = false
   });
 }
 
+/**
+ * The command as it can be pasted somewhere else. Null while a value is missing;
+ * a command with a secret is never copied.
+ */
+export function copyText(command: string, host: CommandHost | null, typed: CommandValues = {}): string | null {
+  const params = commandParams(command);
+  if (params.some((p) => p.secret)) return null;
+  const values = Object.fromEntries(params.map((p) => [p.name, typed[p.name] ?? startValue(p, host)]));
+  return missingParams(command, values).length > 0 ? null : fillCommand(command, values);
+}
+
+/** What a list shows of a command: without the start that all PowerShell commands share. */
+export const listText = (command: string): string => /^powershell -NoProfile -Command "([^"]*)"$/.exec(command)?.[1] ?? command;
+
 /** A value with characters that mean something to a shell. */
 export function hasShellCharacters(values: CommandValues): boolean {
   return Object.values(values).some((v) => /[;&|`$<>(){}\\'"\n]/.test(v));
@@ -207,7 +221,7 @@ export const DEVICE_KINDS: DeviceKind[] = [
   { id: "kubernetes", title: "Kubernetes", category: "system", words: ["kubernetes", "k8s", "k3s", "rke", "kube"], off: true },
   { id: "linux", title: "Ubuntu / Debian", category: "system", words: ["ubuntu", "debian", "linux"] },
   { id: "rhel", title: "Red Hat / Rocky / Alma", category: "system", words: ["rhel", "redhat", "rocky", "alma", "almalinux", "centos", "fedora"], off: true },
-  { id: "windows", title: "Windows Server", category: "system", words: ["windows", "winsrv", "win"], off: true },
+  { id: "windows", title: "Windows Server", models: "2016, 2019, 2022, 2025; Windows 10, 11", category: "system", words: ["windows", "winsrv", "win"] },
   { id: "esxi", title: "VMware ESXi", category: "system", words: ["esxi", "esx", "vmware"] },
   { id: "nutanix", title: "Nutanix", category: "system", words: ["nutanix", "ahv", "cvm", "ntnx"] },
   { id: "hardware", title: "IPMI / SMART (Linux)", category: "system", words: ["hardware", "donanim", "ipmi"] },

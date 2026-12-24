@@ -7,7 +7,6 @@ export interface RailItem {
   icon: ChromeIconName;
   /** Its place is on the screen; leave out for an action. */
   open?: boolean;
-  disabled?: boolean;
   run: () => void;
 }
 
@@ -19,15 +18,14 @@ interface Props {
 
 /** Bar on the left edge with the main places of the app. */
 export default function Rail({ places, actions }: Props) {
-  const button = ({ id, icon, open, disabled, run }: RailItem) => (
+  const button = ({ id, icon, open, run }: RailItem) => (
     <button
       key={id}
       type="button"
       data-rail={id}
       aria-pressed={open}
-      disabled={disabled}
       onClick={run}
-      className={`flex h-[50px] w-[62px] flex-col items-center justify-center gap-1 rounded-lg text-[11px] disabled:opacity-40 ${
+      className={`flex h-[50px] w-[62px] flex-col items-center justify-center gap-1 rounded-lg text-[11px] ${
         open ? "bg-slate-800 text-slate-50" : "text-slate-400 enabled:hover:text-slate-200"
       }`}
     >
