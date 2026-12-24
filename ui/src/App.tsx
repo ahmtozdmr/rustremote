@@ -2091,8 +2091,8 @@ export default function App() {
 
   /** "Open in File Explorer" with its submenu; nothing for SSH hosts and where it is not available. */
   function shareItems(target: Target, title: string, address: string | null | undefined, protocol: Protocol): MenuItem[] {
-    // SSH servers rarely offer Windows shares; there the entry was only in the way.
-    if (!smbShares || TERMINAL_PROTOCOLS.includes(protocol)) return [];
+    // SSH servers and web pages rarely offer Windows shares; there the entry was only in the way.
+    if (!smbShares || protocol === "web" || TERMINAL_PROTOCOLS.includes(protocol)) return [];
     const at: ShareHost = { target, title, host: address ? servicePort(address, null, protocol).host : "" };
     const open = (label: string, share: string): MenuItem => ({ label, hint: sharePath(at.host, share), run: () => void openShare(at, share) });
     return [
@@ -2556,7 +2556,8 @@ export default function App() {
     if (node.team) return submenu(t("menu.more_team"), [colorItem(node), ...place]);
     return submenu(t("menu.more"), [
       { label: t("menu.rename"), run: () => setRenaming(node.id) },
-      { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
+      // Cloning a host is an everyday step and stands in the menu itself.
+      ...(node.isFolder ? [cloneItem(node)] : []),
       "separator",
       colorItem(node),
       tagItem(node),
@@ -2565,6 +2566,8 @@ export default function App() {
       ...copyToTeam(node),
     ]);
   }
+
+  const cloneItem = (node: TreeNode): MenuItem => ({ label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) });
 
   function hostItems(node: TreeNode): (MenuItem | "separator")[] {
     const { protocol, host } = node;
@@ -2595,7 +2598,7 @@ export default function App() {
     const mayHavePassword = node.hasCredential || protocol === "rdp" || !!node.team;
     if (mayShowPassword(node)) items.push({ label: t("menu.password"), disabled: !mayHavePassword || !status?.unlocked, run: () => void showPassword(node) });
     items.push({ label: t("menu.copy_host"), disabled: !host, run: () => copyHost(node) }, "separator");
-    if (!node.team) items.push({ label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) });
+    if (!node.team) items.push(cloneItem(node), { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) });
     items.push(moreItem(node));
     return items;
   }
