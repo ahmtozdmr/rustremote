@@ -2,6 +2,14 @@
 import type { ReactElement } from "react";
 
 const DRAW = {
+  home: <path d="M4 11l8-7 8 7M6 9.5V20h12V9.5" />,
+  sliders: <path d="M4 7h8M18 7h2M4 17h2M12 17h8M15 4.5v5M9 14.5v5" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   sidebar: (
     <>
@@ -60,12 +68,6 @@ const DRAW = {
     <>
       <rect x="3" y="4" width="18" height="16" rx="2.5" />
       <path d="M3 12h18" />
-    </>
-  ),
-  lock: (
-    <>
-      <rect x="5" y="11" width="14" height="9" rx="2" />
-      <path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11" />
     </>
   ),
   workspaces: (

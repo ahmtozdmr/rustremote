@@ -630,6 +630,8 @@ export interface AppSettings {
   general: {
     /** Id from `themes.ts`, or `system`. */
     theme: string;
+    /** Id from `looks.ts`; `null` until the first start of a version with looks. */
+    look: string | null;
     restore_sessions: boolean;
     confirm_on_close: boolean;
     tab_show_protocol: boolean;
@@ -666,6 +668,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   general: {
     theme: "dark",
+    look: null,
     restore_sessions: false,
     confirm_on_close: true,
     tab_show_protocol: false,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PingResult, RecentEntry, Tree, TreeNode } from "../api";
 import { markText, tone } from "../colors";
 import { canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
@@ -7,7 +7,8 @@ import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 import { shortNote } from "../search";
 import { lineText, protocolTag } from "../serial";
-import { nodeRows, rowKey, rowOffsets, rowsBetween, ROW_HEIGHT, type QuickSection, type TreeRow } from "../treeRows";
+import { nodeRows, rowKey, rowOffsets, rowsBetween, rowHeight, type QuickSection, type TreeRow } from "../treeRows";
+import { useLook } from "../useLook";
 import type { SmartView } from "../useSmartFolders";
 
 /** Where a dragged node lands relative to the row it is over. */
@@ -126,6 +127,7 @@ function RenameInput({ initial, onDone, onCancel }: { initial: string; onDone: (
 
 export default function TreeView(props: Props) {
   useLang();
+  const { fresh, cabin: twoLines } = useLook();
   const { tree, selected, picked, renaming, pings, hostStatus, onSelect, onOpen, onMove, onToggle, onContextMenu } = props;
   const byId = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
@@ -142,7 +144,7 @@ export default function TreeView(props: Props) {
       const list = listRef.current;
       const { rows, offsets } = layout.current;
       const at = rows.findIndex((row) => row.kind === "node" && row.node.id === flash.id);
-      if (list && at >= 0) list.scrollTo({ top: offsets[at]! + PADDING + ROW_HEIGHT.node / 2 - list.clientHeight / 2, behavior: "smooth" });
+      if (list && at >= 0) list.scrollTo({ top: (offsets[at]! + offsets[at + 1]!) / 2 + PADDING - list.clientHeight / 2, behavior: "smooth" });
     });
     setHighlight(flash.id);
     const timer = window.setTimeout(() => setHighlight(null), 1800);
@@ -170,14 +172,15 @@ export default function TreeView(props: Props) {
     };
     const quick = (owner: string, nodes: TreeNode[], depth = 0) => nodes.map((node): TreeRow => ({ kind: "quick", owner, node, depth }));
     section("favorites", favorites.length, () => quick("favorites", favorites));
-    section("recent", recentNodes.length, () => quick("recent", recentNodes));
+    // The start page has them otherwise.
+    if (!fresh) section("recent", recentNodes.length, () => quick("recent", recentNodes));
     section("smart", props.smart.length, () =>
       props.smart.flatMap(({ folder, hosts, open }): TreeRow[] => [{ kind: "smart", id: folder.id }, ...(open ? quick(folder.id, hosts, 1) : [])]),
     );
     if (out.length > 0 && treeRows.length > 0) out.push({ kind: "divider" });
     return out.concat(treeRows);
-  }, [favorites, recentNodes, props.smart, quickCollapsed, treeRows]);
-  const offsets = useMemo(() => rowOffsets(rows), [rows]);
+  }, [favorites, recentNodes, props.smart, quickCollapsed, treeRows, fresh]);
+  const offsets = useMemo(() => rowOffsets(rows, twoLines), [rows, twoLines]);
   const layout = useRef({ rows, offsets });
   layout.current = { rows, offsets };
 
@@ -229,10 +232,10 @@ export default function TreeView(props: Props) {
         style={{ paddingLeft: 20 + depth * 14 }}
         title={hostTitle(node)}
       >
-        {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
+        {node.color && <span className={`pointer-events-none absolute left-0 ${fresh ? "inset-y-1 w-0.5 rounded-full" : "inset-y-0 w-1"}`} style={{ backgroundColor: tone(node.color) ?? undefined }} />}
         <span className="relative inline-flex shrink-0">
-          <NodeIcon icon={node.icon} protocol={node.protocol} isFolder={false} className={PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"} />
-          {canCheck(node) && <StatusDot state={hostStatus[node.id]} />}
+          <NodeIcon icon={node.icon} protocol={node.protocol} isFolder={false} className={fresh ? "text-slate-400" : (PROTOCOL_COLORS[node.protocol] ?? "text-slate-400")} />
+          {!fresh && canCheck(node) && <StatusDot state={hostStatus[node.id]} />}
         </span>
         <span className="truncate">{node.name}</span>
         <button
@@ -246,7 +249,7 @@ export default function TreeView(props: Props) {
         >
           ⌖
         </button>
-        <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>
+        {fresh ? <StateColumn node={node} state={hostStatus[node.id]} /> : <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>}
       </div>
     );
   }
@@ -254,10 +257,10 @@ export default function TreeView(props: Props) {
   function sectionRow({ section, count, collapsed }: Extract<TreeRow, { kind: "section" }>) {
     return (
       <button
-        className="flex h-full w-full items-center gap-1 px-2 text-left text-[11px] uppercase tracking-wide text-slate-500 hover:text-slate-300"
+        className={`flex h-full w-full items-center gap-1 px-2 text-left text-slate-500 hover:text-slate-300 ${fresh ? "text-xs" : "text-[11px] uppercase tracking-wide"}`}
         onClick={() => toggleQuick(section)}
       >
-        <span className="w-3">{collapsed ? "▸" : "▾"}</span>
+        <Chevron open={!collapsed} fresh={fresh} />
         {t(SECTION_LABELS[section])}
         <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-400">{count}</span>
       </button>
@@ -280,7 +283,7 @@ export default function TreeView(props: Props) {
         className="flex h-full cursor-pointer items-center gap-1.5 rounded px-2 text-sm hover:bg-slate-800"
         title={`${folder.name}\n${folder.query}`}
       >
-        <span className="w-3 text-slate-500">{open ? "▾" : "▸"}</span>
+        <Chevron open={open} fresh={fresh} />
         <ChromeIcon name="filter" size={14} />
         <span className="truncate">{folder.name}</span>
         <FolderCount count={hosts.length} health={open ? undefined : view.health} />
@@ -314,6 +317,29 @@ export default function TreeView(props: Props) {
     const siblings = parent ? (byId.get(parent)?.children ?? []) : tree.roots;
     const idx = siblings.indexOf(target.id);
     onMove(ids, parent, pos === "before" ? idx : idx + 1);
+  }
+
+  /** A line down from every folder above the row, in the colour of that folder. */
+  function guides(node: TreeNode, depth: number, active: boolean): ReactNode {
+    const lines: ReactNode[] = [];
+    let above = node.parent ? byId.get(node.parent) : undefined;
+    for (let level = depth - 1; level >= 0 && above; level--) {
+      const color = tone(above.color);
+      const lit = active && level === depth - 1;
+      const style = color
+        ? { "--guide": color, backgroundColor: lit ? color : `color-mix(in oklab, ${color} 65%, var(--color-slate-900))` }
+        : { backgroundColor: "var(--color-slate-700)" };
+      lines.push(
+        <span
+          key={level}
+          data-lit={(lit && !!color) || undefined}
+          className={`tree-guide pointer-events-none absolute inset-y-0 ${color ? "w-0.5" : "w-px"}`}
+          style={{ left: 14 + level * 14, ...style } as CSSProperties}
+        />,
+      );
+      above = above.parent ? byId.get(above.parent) : undefined;
+    }
+    return lines;
   }
 
   function nodeRow({ node, depth, inside }: Extract<TreeRow, { kind: "node" }>) {
@@ -387,27 +413,29 @@ export default function TreeView(props: Props) {
           style={{ paddingLeft: 8 + depth * 14 }}
           title={node.isFolder ? [node.name, tagLine(node.tags)].filter(Boolean).join("\n") : hostTitle(node)}
         >
-          {node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
+          {!fresh && node.color && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: tone(node.color) ?? undefined }} />}
+          {fresh && guides(node, depth, active)}
           {hint === "before" && <div className="pointer-events-none absolute inset-x-1 top-0 h-0.5 rounded bg-sky-400" />}
           {hint === "after" && <div className="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 rounded bg-sky-400" />}
-          {node.isFolder ? (
-            <span className="w-3 text-slate-500">{isOpen ? "▾" : "▸"}</span>
-          ) : (
-            <span className="w-3" />
-          )}
-          <span className="relative inline-flex shrink-0" style={node.isFolder ? markText(node.color) : undefined}>
+          {node.isFolder ? <Chevron open={isOpen} fresh={fresh} /> : <span className="w-3 shrink-0" />}
+          <span className="relative inline-flex shrink-0" style={node.isFolder || (fresh && node.ownColor) ? markText(node.color) : undefined}>
             <NodeIcon
               icon={node.icon}
               protocol={node.protocol}
               isFolder={node.isFolder}
-              className={node.isFolder ? (node.color ? "" : "text-amber-400") : PROTOCOL_COLORS[node.protocol] ?? "text-slate-400"}
+              className={node.isFolder ? (node.color ? "" : "text-amber-400") : fresh ? (node.ownColor && node.color ? "" : "text-slate-400") : (PROTOCOL_COLORS[node.protocol] ?? "text-slate-400")}
             />
-            {canCheck(node) && <StatusDot state={hostStatus[id]} />}
+            {!fresh && canCheck(node) && <StatusDot state={hostStatus[id]} />}
           </span>
           {renaming === id ? (
             <RenameInput initial={node.name} onDone={(v) => props.onRename(id, v)} onCancel={props.onRenameCancel} />
+          ) : twoLines && !node.isFolder ? (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-[13px] leading-4">{node.name}</span>
+              <span className="truncate text-[11px] leading-[14px] tabular-nums text-slate-500">{node.host}</span>
+            </span>
           ) : (
-            <span className="truncate">{node.name}</span>
+            <span className={`truncate ${fresh && node.isFolder ? "font-semibold" : ""}`}>{node.name}</span>
           )}
           {node.team === id && (
             <span className="shrink-0 rounded bg-sky-900/60 px-1 text-[9px] text-sky-200" title={t("team.badge_hint", { age: props.teamAge(id) })}>
@@ -438,7 +466,7 @@ export default function TreeView(props: Props) {
           {node.isFolder && (
             <FolderCount count={props.counts.get(id) ?? 0} health={isOpen ? undefined : props.health.get(id)} />
           )}
-          {!node.isFolder && <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>}
+          {!node.isFolder && (fresh ? <StateColumn node={node} state={hostStatus[id]} /> : <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>)}
           {node.sftpBadge && (
             <span className="rounded bg-teal-900 px-1 text-[9px] text-teal-300" title={t("editor.auto_sftp_toggle")}>
               SFTP
@@ -490,7 +518,7 @@ export default function TreeView(props: Props) {
           const row = rows[at]!;
           const free = row.kind === "node" ? undefined : ignore;
           return (
-            <div key={rowKey(row, at)} className="absolute inset-x-0" style={{ top: offsets[at], height: ROW_HEIGHT[row.kind] }} onDragOver={free} onDrop={free}>
+            <div key={rowKey(row, at)} className="absolute inset-x-0" style={{ top: offsets[at], height: rowHeight(row, twoLines) }} onDragOver={free} onDrop={free}>
               {content(row)}
             </div>
           );
@@ -498,6 +526,34 @@ export default function TreeView(props: Props) {
       </div>
       {tree.roots.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">{t("tree.empty")}</p>}
     </div>
+  );
+}
+
+function Chevron({ open, fresh }: { open: boolean; fresh: boolean }) {
+  return fresh ? (
+    <span className="-mx-px flex w-3.5 shrink-0 text-slate-500">
+      <ChromeIcon name={open ? "down" : "right"} size={14} />
+    </span>
+  ) : (
+    <span className="w-3 text-slate-500">{open ? "▾" : "▸"}</span>
+  );
+}
+
+const REASON_COLORS = { service: "text-amber-400", down: "text-red-400" };
+
+/** Right end of a host's row: the protocol, or what is wrong, and the dot. One column, so a dead host stands out. */
+function StateColumn({ node, state }: { node: TreeNode; state: HostState | undefined }) {
+  const known = state && state !== "checking" ? state.state : null;
+  const level = known ? reachLevel(known) : "online";
+  return (
+    <>
+      {known && level !== "online" ? (
+        <span className={`shrink-0 text-[11px] ${REASON_COLORS[level]}`}>{t(`reach.short.${known}`)}</span>
+      ) : (
+        <span className="shrink-0 text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>
+      )}
+      {canCheck(node) ? <StatusDot inline state={state} /> : <span className="w-2 shrink-0" />}
+    </>
   );
 }
 

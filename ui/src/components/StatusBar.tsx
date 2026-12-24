@@ -12,6 +12,8 @@ import { useMonitor } from "../monitorStore";
 import { useFileServer } from "../tftpStore";
 import { onNetwork, protocolTag } from "../serial";
 import { ageText } from "./TeamDialog";
+import { addToTrace, tracePath, type Traces } from "../latencyTrace";
+import { useLook } from "../useLook";
 import type { TabStatus } from "./TerminalView";
 
 /** Seconds between latency checks; each one is a TCP connect the server can log. */
@@ -80,6 +82,10 @@ interface Props {
 
 type Latency = { online: boolean; latencyMs: number | null };
 
+/** Kept outside of the component: a tab that comes back still has its line. */
+const traces: Traces = new Map();
+const traceKey = (protocol: Protocol, host: string, port: number | null | undefined) => `${protocol} ${host} ${port ?? ""}`;
+
 function duration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   const two = (n: number) => String(n).padStart(2, "0");
@@ -130,6 +136,7 @@ function useLatency(protocol: Protocol | undefined, host: string | undefined, po
       last = Date.now();
       try {
         const result = await api.probeEndpoint(protocol, host, port ?? null);
+        addToTrace(traces, traceKey(protocol, host, port), result.online ? result.latencyMs : null);
         if (!disposed) setLatency(result);
       } catch {
         if (!disposed) setLatency(null);
@@ -190,9 +197,19 @@ function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
   );
 }
 
+/** The last checks as a line, in the colour of the latest one. */
+function Trace({ past }: { past: (number | null)[] }) {
+  return (
+    <svg width="60" height="12" viewBox="-1 -1 60 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={t("status.trace", { n: past.length })} data-trace={past.length}>
+      <path d={tracePath(past, 58, 10)} />
+    </svg>
+  );
+}
+
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
 export default function StatusBar({ tab, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
   useLang();
+  const { fresh } = useLook();
   const run = useBulkRun();
   const configs = useConfigRun();
   const read = useReadRun();
@@ -200,18 +217,24 @@ export default function StatusBar({ tab, terminal, tabCount, broadcast, password
   const capture = useCapture();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.line ? `${tab.host} · ${tab.line}` : tab.port ? `${tab.host}:${tab.port}` : tab.host);
+  const past = fresh && tab ? (traces.get(traceKey(tab.protocol, tab.host, tab.port)) ?? []) : [];
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
   const exchange = tab?.keyExchange ? t("status.key_exchange", { algorithm: tab.keyExchange.algorithm }) : "";
   return (
-    <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-slate-800 bg-slate-900 px-2.5 text-[11px] text-slate-400">
+    <footer className="app-status flex h-6 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-slate-800 bg-slate-900 px-2.5 text-[11px] text-slate-400">
       {tab && (
         <>
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-slate-300">{tab.title}</span>
             {address !== tab.title && <span className="truncate text-slate-500">{address}</span>}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5" title={latency ? t("status.latency") : undefined}>
+          <span className="flex shrink-0 items-center gap-1.5" title={latency ? [t("status.latency"), past.length > 1 && t("status.trace", { n: past.length })].filter(Boolean).join("\n") : undefined}>
             <span className={`rounded px-1 text-[10px] font-semibold leading-4 ${latency ? BADGE_COLORS[latencyLevel(latency)] : "bg-slate-700/60 text-slate-300"}`}>{protocolTag(tab.protocol)}</span>
+            {latency && past.length > 1 && (
+              <span className={LATENCY_COLORS[latencyLevel(latency)]}>
+                <Trace past={past} />
+              </span>
+            )}
             {latency && (
               <span className={`tabular-nums ${LATENCY_COLORS[latencyLevel(latency)]}`}>
                 {latency.online && latency.latencyMs !== null ? `${latency.latencyMs || "<1"} ms` : t("status.no_reply")}

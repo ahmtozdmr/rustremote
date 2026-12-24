@@ -88,7 +88,7 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 
 ### Dark or light
 
-Many themes, or simply the one your system uses. The terminal can have a colour palette of its own. The Properties panel edits the selected host without opening a dialog.
+Five looks, from the classic one to neon light and a bar on the left, each with every theme. Many themes, or simply the one your system uses. The terminal can have a colour palette of its own. The Properties panel edits the selected host without opening a dialog.
 
 [![Light theme with the Properties panel open](docs/readme/light.png)](docs/readme/light.png)
 
@@ -167,7 +167,8 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings.
 - CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders, also from its right-click menu.
 - Proxmox import: reads the nodes, virtual machines and containers of a cluster, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A read-only API token (role `PVEAuditor`) is enough. Addresses of virtual machines come from the QEMU guest agent.
-- Many dark and light themes, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
+- Five looks (Classic, Plain, Neon, Cabin, Neon cabin) under Settings > Theme and look. All but the classic one have a start page with your last hosts and the state of all hosts.
+- Many dark and light themes for every look, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
 - A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sign and the sound can be turned off under Settings > General.
