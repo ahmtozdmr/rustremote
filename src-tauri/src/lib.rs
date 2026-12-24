@@ -156,7 +156,6 @@ pub fn run() {
             commands::bulk_run::bulk_run_save,
             commands::net_read::net_read_commands,
             commands::net_read::net_read_start,
-            commands::config_backup::config_backup_start,
             commands::config_backup::config_backup_list,
             commands::config_backup::config_backup_text,
             commands::config_backup::config_backup_diff,

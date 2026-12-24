@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ConfigKind, ConfigVersion, DailyBackup, DailyTried, Tree, TreeNode } from "../src/api.ts";
+import type { ConfigKind, ConfigVersion, DailyBackup, DailyTried, DeviceReport, Tree, TreeNode } from "../src/api.ts";
 import { histories, knownKinds } from "../src/configBackup.ts";
-import { ALL, changesByDay, choiceRows, chosenDevices, daysAgo, dueDevices, inOrder, openRows, setChosen, summary, type Marks } from "../src/dailyBackup.ts";
+import { addToList, ALL, byFolder, changesByDay, daysAgo, dueDevices, inList, inOrder, lastResult, listed, readable, readToday, setChosen, type Marks } from "../src/configList.ts";
 
 const node = (id: string, parent: string | null, over: Partial<TreeNode> = {}): TreeNode =>
   ({ id, name: id, parent, isFolder: false, children: [], host: `10.0.0.${id.length}`, port: 22, protocol: "ssh", tags: [], ownTags: [], ...over }) as TreeNode;
@@ -18,11 +18,13 @@ const tree = {
   ],
 } as unknown as Tree;
 const kinds = new Map<string, ConfigKind>([["sw1", "huawei"], ["sw2", "huawei"], ["sw3", "cisco"], ["sw4", "juniper"], ["rdp", "cisco"], ["fw", "fortigate"]]);
-const ids = (marks: Marks, of = tree) => chosenDevices(of, marks, kinds).map((d) => d.id);
+const inTree = (id: string) => tree.nodes.find((n) => n.id === id)!;
+const devices = (marks: Marks, of = tree) => readable(listed(of, marks, kinds).devices, kinds);
+const ids = (marks: Marks, of = tree) => devices(marks, of).map((d) => d.id);
 
 test("nothing is read until it is chosen, and only what can be read", () => {
   assert.deepEqual(ids({}), []);
-  assert.deepEqual(chosenDevices(tree, { [ALL]: true }, kinds), [["sw1", "huawei"], ["sw2", "huawei"], ["sw3", "cisco"], ["sw4", "juniper"], ["fw", "fortigate"]].map(([id, kind]) => ({ id, kind })));
+  assert.deepEqual(devices({ [ALL]: true }), [["sw1", "huawei"], ["sw2", "huawei"], ["sw3", "cisco"], ["sw4", "juniper"], ["fw", "fortigate"]].map(([id, kind]) => ({ id, kind })));
 });
 
 test("a folder takes along what is in it, the nearest mark decides", () => {
@@ -48,11 +50,33 @@ test("a device that is added to a chosen folder later is read too, one that is m
   assert.deepEqual(setChosen({ team: true }, tree, "fw", true), { team: true, fw: true });
 });
 
-test("the list shows folders with devices and counts them", () => {
-  const rows = choiceRows(tree, { ankara: true, sw2: false }, kinds);
-  assert.deepEqual(rows.map((r) => [r.id, r.depth, r.chosen, r.count]), [["", 0, 2, 5], ["ankara", 1, 2, 3], ["sw1", 2, 1, 1], ["sw2", 2, 0, 1], ["kat", 2, 1, 1], ["sw3", 3, 1, 1], ["izmir", 1, 0, 1], ["sw4", 2, 0, 1], ["fw", 1, 0, 1]]);
-  assert.deepEqual(openRows(rows, new Set(["ankara", "kat"])).map((r) => r.id), ["", "ankara", "izmir", "sw4", "fw"]);
-  assert.deepEqual(openRows(rows, new Set(["kat"])).map((r) => r.id), ["", "ankara", "sw1", "sw2", "kat", "izmir", "sw4", "fw"]);
+test("a folder brings what may be a switch, a host asked for by name is always listed", () => {
+  const show = (marks: Marks) => {
+    const { devices, unknown } = listed(tree, marks, kinds);
+    return [devices.map((h) => h.id), unknown.map((h) => h.id)];
+  };
+  assert.deepEqual(show(addToList({}, tree, "kat")), [["sw3"], ["web"]]);
+  assert.deepEqual(show(addToList({ kat: true }, tree, "web")), [["sw3", "web"], []]);
+  // Taken out again it is not asked about either.
+  assert.deepEqual(show(setChosen({ kat: true, web: true }, tree, "web", false)), [["sw3"], []]);
+  // What cannot be reached with SSH is never listed.
+  assert.deepEqual(show(addToList({}, tree, "izmir")), [["sw4"], []]);
+  const server = { ...tree, nodes: tree.nodes.map((n) => (n.id === "web" ? { ...n, deviceKind: "linux" } : n)) } as Tree;
+  assert.deepEqual(listed(server, { kat: true }, kinds).unknown, []);
+});
+
+test("adding what is there changes nothing, a folder with something taken out can be added again", () => {
+  assert.equal(inList({ kat: true }, tree, inTree("kat")), true);
+  assert.equal(inList({ ankara: true }, tree, inTree("kat")), true);
+  assert.equal(inList({ ankara: true, sw3: false }, tree, inTree("kat")), false);
+  assert.equal(inList({}, tree, inTree("sw1")), false);
+  assert.equal(inList(addToList({}, tree, "sw1"), tree, inTree("sw1")), true);
+  assert.deepEqual(addToList({ ankara: true, sw3: false }, tree, "ankara"), { ankara: true });
+});
+
+test("rows are grouped by folder in the order of the tree", () => {
+  const groups = byFolder(tree, listed(tree, { [ALL]: true }, kinds).devices);
+  assert.deepEqual(groups.map((g) => [g.folder?.id ?? null, g.path, g.hosts.map((h) => h.id)]), [["ankara", "ankara", ["sw1", "sw2"]], ["kat", "ankara \u203a kat", ["sw3"]], ["izmir", "izmir", ["sw4"]], [null, "", ["fw"]]]);
 });
 
 const at = (text: string) => new Date(text).getTime();
@@ -60,7 +84,7 @@ const secs = (text: string) => at(text) / 1000;
 const NOW = at("2026-12-24T09:00:00");
 const tried = (over: Partial<DailyTried>): DailyTried => ({ readAt: null, failedAt: null, problem: null, again: false, ...over });
 const daily = (over: Partial<DailyBackup> = {}): DailyBackup => ({ enabled: true, marks: { [ALL]: true }, tried: {}, unseen: [], unseenProblem: false, stoppedAt: null, ...over });
-const all = chosenDevices(tree, { [ALL]: true }, kinds);
+const all = devices({ [ALL]: true });
 const due = (d: DailyBackup, now = NOW) => dueDevices(all, d, now).map((x) => x.id).sort();
 
 test("every device is read once a day, a missed day is caught up", () => {
@@ -111,18 +135,33 @@ test("changes are listed by the day they were noticed", () => {
   assert.equal(daysAgo(new Date("2026-03-28T00:00:00"), at("2026-03-30T00:10:00")), 2);
 });
 
-test("the summary counts what was read today and names what needs somebody first", () => {
-  const d = daily({
-    tried: {
-      sw1: tried({ readAt: secs("2026-12-24T08:00:00") }),
-      sw2: tried({ readAt: secs("2026-12-23T08:00:00"), failedAt: secs("2026-12-24T08:00:00"), problem: "unreachable", again: true }),
-      sw3: tried({ failedAt: secs("2026-12-24T08:00:00"), problem: "login" }),
-      gone: tried({ failedAt: secs("2026-12-24T08:00:00"), problem: "login" }),
-    },
-  });
-  const s = summary(all, d, NOW);
-  assert.deepEqual([s.total, s.today, s.lastRead, s.problems.map((p) => [p.problem, p.again, p.devices.map((x) => x.id)])], [5, 1, secs("2026-12-24T08:00:00"), [["login", false, ["sw3"]], ["unreachable", true, ["sw2"]]]]);
-  assert.deepEqual(summary([], daily(), NOW), { total: 0, today: 0, lastRead: null, problems: [] });
+test("the last result comes from the run on the screen, else from what is stored", () => {
+  const device = (list: ConfigVersion[]) => histories(list, new Map())[0];
+  const v = (id: string, taken: string, checked: string, added: number | null) => ({ ...version(id, "a", taken, added), checkedAt: secs(checked) });
+  const failed = tried({ failedAt: 50, problem: "login" });
+  const show = (...args: Parameters<typeof lastResult>) => {
+    const r = lastResult(...args);
+    return r && [r.group, r.at, r.version, r.problem];
+  };
+  assert.equal(show(undefined, undefined, null), null);
+  const one = device([v("a1", "2026-12-24T08:00:00", "2026-12-24T08:00:00", null)]);
+  assert.deepEqual(show(one, undefined, null), ["first", secs("2026-12-24T08:00:00"), "a1", null]);
+  const same = device([v("a1", "2026-12-23T08:00:00", "2026-12-24T08:00:00", null)]);
+  assert.deepEqual(show(same, undefined, null), ["same", secs("2026-12-24T08:00:00"), "a1", null]);
+  const two = device([v("a2", "2026-12-24T08:00:00", "2026-12-24T08:00:00", 3), v("a1", "2026-12-23T08:00:00", "2026-12-23T08:00:00", null)]);
+  assert.deepEqual(show(two, undefined, null), ["changed", secs("2026-12-24T08:00:00"), "a2", null]);
+  // The older configuration can still be looked at.
+  assert.deepEqual(show(two, failed, null), ["failed", 50, "a2", "login"]);
+  const report = (over: Partial<DeviceReport>): DeviceReport => ({ state: "same", version: "a2", before: null, added: 0, removed: 0, cut: false, answer: null, error: null, problem: null, ms: 1, ...over });
+  assert.deepEqual(show(two, failed, report({})), ["same", secs("2026-12-24T08:00:00"), "a2", null]);
+  assert.deepEqual(show(undefined, undefined, report({ state: "timeout", version: null, problem: "cut_off" })), ["failed", null, null, "cut_off"]);
+  // Stopped before its turn: what was known stays.
+  assert.deepEqual(show(two, failed, report({ state: "skipped", version: null })), ["failed", 50, "a2", "login"]);
+});
+
+test("counts what was read today", () => {
+  const d = daily({ tried: { sw1: tried({ readAt: secs("2026-12-24T08:00:00") }), sw2: tried({ readAt: secs("2026-12-23T08:00:00") }), gone: tried({ readAt: secs("2026-12-24T08:00:00") }) } });
+  assert.equal(readToday(all, d, NOW), 1);
 });
 
 test("the kind of the last reading is better than a guess, but not than what was set", () => {

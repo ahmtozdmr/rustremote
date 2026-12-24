@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type AppSettings, type AutoBackupStatus } from "../api";
-import { useDaily } from "../dailyBackupStore";
+import { useConfigList } from "../configListStore";
 import { getLang, t } from "../i18n";
 import CopyButton from "./CopyButton";
 import { Check, input, Row } from "./settingsForm";
@@ -15,8 +15,8 @@ interface Props {
   teamAdmin: boolean;
   onChange: (patch: Partial<AppSettings["backup"]>) => void;
   onStatus: (status: AutoBackupStatus) => void;
-  /** Show the daily backup of device configurations, which has a window of its own. */
-  onDaily: () => void;
+  /** Show the backup of device configurations, which has a window of its own. */
+  onConfig: () => void;
   /** Settings would be lost by leaving. */
   unsaved: boolean;
 }
@@ -25,7 +25,7 @@ const button = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg
 const when = (secs: number) => new Date(secs * 1000).toLocaleString(getLang());
 
 /** Settings > Backup: automatic `.rustbackup` files while the vault is open. */
-export default function BackupSection({ value, store, status, teamAdmin, onChange, onStatus, onDaily, unsaved }: Props) {
+export default function BackupSection({ value, store, status, teamAdmin, onChange, onStatus, onConfig, unsaved }: Props) {
   // Typed passwords stay in the inputs and are cleared once stored.
   const pw = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
@@ -61,7 +61,7 @@ export default function BackupSection({ value, store, status, teamAdmin, onChang
     }
   }
 
-  const daily = useDaily();
+  const list = useConfigList();
   const lastError =
     status?.lastError === "no_password" ? t("backup.need_password") : status?.lastError === "unreadable" ? t("backup.unreadable") : status?.lastError;
   return (
@@ -149,11 +149,11 @@ export default function BackupSection({ value, store, status, teamAdmin, onChang
         </div>
       )}
       <div className="mt-5 flex items-center gap-3 border-t border-slate-800 pt-4">
-        <button type="button" className={button} disabled={unsaved} title={unsaved ? t("daily.save_first") : undefined} onClick={onDaily}>
+        <button type="button" className={button} disabled={unsaved} title={unsaved ? t("daily.save_first") : undefined} onClick={onConfig}>
           {t("daily.button")}
         </button>
         <span className="min-w-0 text-xs text-slate-400">
-          {t("daily.settings_info")} <span className={daily?.enabled ? "text-emerald-400" : ""}>{t(daily?.enabled ? "daily.is_on" : "daily.is_off")}</span>
+          {t("daily.settings_info")} <span className={list?.enabled ? "text-emerald-400" : ""}>{t(list?.enabled ? "daily.is_on" : "daily.is_off")}</span>
         </span>
       </div>
     </>

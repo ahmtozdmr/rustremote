@@ -1,10 +1,12 @@
-//! The daily backup of device configurations: once a day, while the app is open
-//! and the vault unlocked, the switches and firewalls the person has chosen.
+//! The list of switches and firewalls whose configuration is backed up: by hand,
+//! and if the person wants it once a day, while the app is open and the vault
+//! unlocked.
 //!
-//! Nobody watches it. So it asks nothing, trusts no new host key, and a login
-//! that a device refuses is not tried on the next one: with a domain account a
-//! hundred devices in a row would lock it. The UI knows the kinds of the devices
-//! and says when it is time; what came of each device is noted here.
+//! A login that a device refuses is not tried on the next one: with a domain
+//! account a hundred devices in a row would lock it. Nobody watches the daily
+//! run, so it also asks nothing and trusts no new host key. The UI knows the
+//! kinds of the devices and says when it is time; what came of each device is
+//! noted here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -38,18 +40,18 @@ const FORGET: i64 = 60 * 24 * 3600;
 /// Devices in a row that may refuse a login others have accepted.
 const REFUSED_MAX: u8 = 3;
 
-/// The daily backup as the person has set it and what it has done.
+/// The list as the person has set it and what came of its devices.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Daily {
-    /// Off until the person switches it on.
+    /// Read once a day; off until the person switches it on.
     enabled: bool,
-    /// Folders and hosts that are read or left out; what has no entry goes with
-    /// the nearest folder that has one. The empty id is the whole list.
+    /// Folders and hosts that are in the list or left out; what has no entry goes
+    /// with the nearest folder that has one. The empty id is the whole tree.
     marks: BTreeMap<String, bool>,
     /// What came of each device the last time.
     tried: BTreeMap<String, Tried>,
-    /// Devices in which it found a change that nobody has looked at yet.
+    /// Devices in which the daily run found a change that nobody has looked at yet.
     unseen: BTreeSet<String>,
     /// A device has a problem that goes away only when somebody does something.
     unseen_problem: bool,
@@ -81,17 +83,6 @@ fn load(vault: &Vault) -> AppResult<Daily> {
 fn save(vault: &Vault, daily: &Daily) -> AppResult<()> {
     let json = serde_json::to_string(daily).map_err(|err| AppError::Invalid(err.to_string()))?;
     Ok(vault.set_value(KEY, &json)?)
-}
-
-/// Note that the configuration of a device was read, by whatever way: it is not
-/// read a second time on this day.
-pub(super) fn note_read(vault: &Vault, id: &str, now: i64) -> AppResult<()> {
-    let mut daily = load(vault)?;
-    if !daily.enabled {
-        return Ok(());
-    }
-    daily.read(id, now);
-    save(vault, &daily)
 }
 
 /// Why there is no configuration and whether to try again on the same day.
@@ -164,13 +155,14 @@ impl Daily {
     }
 }
 
-/// The settings and results of the daily backup.
+/// The list, its settings and results.
 #[tauri::command]
 pub async fn config_daily_get(state: State<'_, AppState>) -> AppResult<Daily> {
     with_vault(state.vault_slot(), |vault| load(vault)).await
 }
 
-fn set(vault: &Vault, enabled: bool, marks: BTreeMap<String, bool>) -> AppResult<Daily> {
+/// Returns what is set now and whether that has switched the daily run off.
+fn set(vault: &Vault, enabled: bool, marks: BTreeMap<String, bool>) -> AppResult<(Daily, bool)> {
     if !vault.is_unlocked() {
         return Err(AppError::VaultClosed);
     }
@@ -180,25 +172,29 @@ fn set(vault: &Vault, enabled: bool, marks: BTreeMap<String, bool>) -> AppResult
     if marks.len() > MAX_MARKS || marks.keys().any(|id| id.len() > 64) {
         return Err(AppError::Invalid("too many folders and hosts".into()));
     }
+    let before = load(vault)?;
+    let was_enabled = before.enabled;
     let daily = Daily {
         enabled,
         marks,
-        stopped_at: None,
-        ..load(vault)?
+        // Switching it on starts afresh; another device in the list does not.
+        stopped_at: before.stopped_at.filter(|_| was_enabled),
+        ..before
     };
     save(vault, &daily)?;
-    Ok(daily)
+    Ok((daily, was_enabled && !enabled))
 }
 
-/// Switch the daily backup on or off and choose what it reads.
+/// Set which devices are in the list and whether they are read once a day.
 #[tauri::command]
 pub async fn config_daily_set(
     enabled: bool,
     marks: BTreeMap<String, bool>,
     state: State<'_, AppState>,
 ) -> AppResult<Daily> {
-    let daily = with_vault(state.vault_slot(), move |vault| set(vault, enabled, marks)).await?;
-    if !enabled {
+    let (daily, switched_off) =
+        with_vault(state.vault_slot(), move |vault| set(vault, enabled, marks)).await?;
+    if switched_off {
         state.stop_daily_run();
     }
     Ok(daily)
@@ -219,9 +215,14 @@ pub async fn config_daily_seen(state: State<'_, AppState>) -> AppResult<Daily> {
     .await
 }
 
-/// Stop the run; it does not start by itself again on this day.
+/// Stop the run. With `rest` none starts by itself again on this day; without it
+/// the run only makes way for one that the person has started.
 #[tauri::command]
-pub async fn config_daily_stop(state: State<'_, AppState>) -> AppResult<()> {
+pub async fn config_daily_stop(rest: bool, state: State<'_, AppState>) -> AppResult<()> {
+    if !rest {
+        state.stop_daily_run();
+        return Ok(());
+    }
     let now = chrono::Utc::now().timestamp();
     // Before the run ends: the UI looks at this then.
     let noted = with_vault(state.vault_slot(), move |vault| {
@@ -411,11 +412,8 @@ pub async fn config_daily_start(
             return Err(StorageError::MasterPasswordRequired.into());
         }
         let mut daily = load(vault)?;
-        if !daily.enabled {
+        if !daily.enabled && !by_hand {
             return Err(AppError::Invalid("the daily backup is off".into()));
-        }
-        if by_hand {
-            daily.stopped_at = None;
         }
         daily.forget_old(chrono::Utc::now().timestamp());
         save(vault, &daily)?;
@@ -423,8 +421,9 @@ pub async fn config_daily_start(
     })
     .await?;
     tracing::info!(
-        "daily backup of the configuration of {} devices",
-        devices.len()
+        "backing up the configuration of {} devices, {}",
+        devices.len(),
+        if by_hand { "by hand" } else { "daily" }
     );
     let (tree, logins) = (Arc::new(tree), Arc::new(Logins::default()));
     let work = move |app: AppHandle, device: DailyDevice, stop: watch::Receiver<bool>| {
@@ -445,7 +444,8 @@ pub async fn config_daily_start(
                 let run = async { read(config?, kind, &logins, by_hand, stop, &state).await };
                 (host, timed(run).await)
             };
-            let report = report(id.clone(), host, kind, result, &state).await;
+            let mut report = report(id.clone(), host, kind, result, &state).await;
+            report.problem = problem(&report).map(|(problem, _)| problem);
             let (node, now) = (id.clone(), chrono::Utc::now().timestamp());
             let noted = with_vault(state.vault_slot(), move |vault| {
                 let mut daily = load(vault)?;
@@ -458,7 +458,7 @@ pub async fn config_daily_start(
                     let result = Box::new(result);
                     let _ = on_event.send(ConfigBackupEvent::Finished { id, result });
                 }
-                Err(err) => tracing::warn!("daily backup: a result was not noted: {err}"),
+                Err(err) => tracing::warn!("configuration backup: a result was not noted: {err}"),
             }
         }
     };
@@ -499,6 +499,9 @@ mod tests {
         assert_eq!(load(&vault).unwrap(), Daily::default());
         assert!(!load(&vault).unwrap().enabled);
         let marks = BTreeMap::from([(String::new(), true), ("a".to_owned(), false)]);
+        // The list alone does not switch it on.
+        assert!(!set(&vault, false, marks.clone()).unwrap().1);
+        assert!(!load(&vault).unwrap().enabled);
         set(&vault, true, marks.clone()).unwrap();
         let mut daily = load(&vault).unwrap();
         assert!(daily.enabled && daily.marks == marks);
@@ -506,8 +509,13 @@ mod tests {
         daily.read("b", 5);
         daily.stopped_at = Some(5);
         save(&vault, &daily).unwrap();
-        set(&vault, false, marks.clone()).unwrap();
-        let daily = set(&vault, true, marks).unwrap();
+        // Another device in the list does not start what was stopped for today.
+        assert_eq!(
+            set(&vault, true, marks.clone()).unwrap().0.stopped_at,
+            Some(5)
+        );
+        assert!(set(&vault, false, marks.clone()).unwrap().1);
+        let (daily, _) = set(&vault, true, marks).unwrap();
         assert_eq!(daily.tried["b"].read_at, Some(5));
         assert_eq!(daily.stopped_at, None);
 
@@ -595,14 +603,9 @@ mod tests {
     }
 
     #[test]
-    fn what_was_read_by_hand_counts_only_while_it_is_on() {
-        let vault = vault();
-        note_read(&vault, "a", 7).unwrap();
-        assert!(load(&vault).unwrap().tried.is_empty());
-        set(&vault, true, BTreeMap::new()).unwrap();
-        note_read(&vault, "a", 7).unwrap();
-        let mut daily = load(&vault).unwrap();
-        assert_eq!(daily.tried["a"].read_at, Some(7));
+    fn a_device_that_nobody_has_read_for_long_is_forgotten() {
+        let mut daily = Daily::default();
+        daily.read("a", 7);
         daily.read("b", 7 + FORGET);
         daily.forget_old(7 + FORGET);
         assert_eq!(daily.tried.keys().collect::<Vec<_>>(), ["b"]);
