@@ -266,7 +266,7 @@ For Ubuntu 22.04 and 24.04 on 64-bit Intel or AMD. Download the `.deb` file and 
 sudo apt install ./RustRemote_<version>_amd64.deb
 ```
 
-It is a beta because it was only tried on a virtual screen so far. On Ubuntu 24.04, SSH, SFTP, VNC and RDP connected to Linux test servers. RDP to Windows, serial ports and real desktops still need tests. Please report what does not work in an [issue](https://github.com/ahmtozdmr/rustremote/issues), with the file `~/.local/share/org.rustremote.app/logs/app.log`.
+It is a beta because it was only tried on a virtual screen so far. On both Ubuntu versions, SSH, SFTP, VNC and RDP connected to Linux test servers. RDP to Windows, serial ports and real desktops still need tests. Please report what does not work in an [issue](https://github.com/ahmtozdmr/rustremote/issues), with the file `~/.local/share/org.rustremote.app/logs/app.log`.
 
 What is different from Windows:
 

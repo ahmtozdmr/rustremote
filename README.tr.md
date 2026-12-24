@@ -266,7 +266,7 @@ Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklü
 sudo apt install ./RustRemote_<sürüm>_amd64.deb
 ```
 
-Beta olmasının nedeni, şimdiye kadar yalnızca sanal ekranda denenmiş olması. Ubuntu 24.04'te SSH, SFTP, VNC ve RDP ile Linux deneme sunucularına bağlanıldı. Windows'a RDP, seri port ve gerçek masaüstü henüz denenmedi. Çalışmayan bir şey olursa `~/.local/share/org.rustremote.app/logs/app.log` dosyasıyla birlikte bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın.
+Beta olmasının nedeni, şimdiye kadar yalnızca sanal ekranda denenmiş olması. İki Ubuntu sürümünde de SSH, SFTP, VNC ve RDP ile Linux deneme sunucularına bağlanıldı. Windows'a RDP, seri port ve gerçek masaüstü henüz denenmedi. Çalışmayan bir şey olursa `~/.local/share/org.rustremote.app/logs/app.log` dosyasıyla birlikte bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın.
 
 Windows'takinden farkları:
 
