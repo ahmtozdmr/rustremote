@@ -14,6 +14,7 @@ import BackupSection from "./BackupSection";
 import DefaultLoginUpdate from "./DefaultLoginUpdate";
 import DevicePasswords from "./DevicePasswords";
 import DomainCredentials from "./DomainCredentials";
+import PackSwitches from "./PackSwitches";
 import { Check, input, Row } from "./settingsForm";
 import {
   api,
@@ -45,13 +46,14 @@ interface Props {
   onClose: () => void;
 }
 
-type Section = "general" | "credentials" | "devices" | "terminal" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
+type Section = "general" | "credentials" | "devices" | "terminal" | "commands" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
 
 const SECTIONS: [Section, string][] = [
   ["general", "settings.section.general"],
   ["credentials", "settings.section.credentials"],
   ["devices", "settings.section.devices"],
   ["terminal", "settings.section.terminal"],
+  ["commands", "command.title"],
   ["logging", "settings.section.logging"],
   ["sftp", "settings.section.sftp"],
   ["display", "settings.section.display"],
@@ -485,6 +487,12 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   <Check checked={draft.terminal.highlight} onChange={(v) => patch("terminal", { highlight: v })} />
                 </Row>
               </>
+            )}
+            {section === "commands" && (
+              <div className="space-y-3">
+                <p className="text-xs leading-relaxed text-slate-400">{t("pack.text")}</p>
+                <PackSwitches choices={draft.commands.packs} onChange={(packs) => patch("commands", { packs })} />
+              </div>
             )}
             {section === "logging" && (
               <>

@@ -411,6 +411,18 @@ export default function App() {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
+  /** Ready-made command packs switched on or off in the command vault; stored at once. */
+  const changePacks = useCallback(async (packs: AppSettings["commands"]["packs"]) => {
+    const prev = settingsRef.current;
+    const draft = { ...prev, commands: { ...prev.commands, packs } };
+    setSettings(draft);
+    try {
+      await api.updateSettings(draft);
+    } catch (err) {
+      setSettings(prev);
+      setError(errorText(err));
+    }
+  }, []);
   const changeTheme = useCallback(
     async (next: string) => {
       const prev = settingsRef.current;
@@ -2471,6 +2483,8 @@ export default function App() {
             commandPick={commandPick}
             onCommand={sendCommand}
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
+            packChoices={settings.commands.packs}
+            onPackChoices={changePacks}
           />
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
@@ -2877,7 +2891,7 @@ export default function App() {
           {commandsOpen && active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
             <aside className="absolute inset-y-0 right-0 border-l border-slate-800 bg-slate-900" style={{ width: commandsWidth }}>
               <div className="absolute inset-y-0 -left-0.5 z-10 w-1.5 cursor-col-resize hover:bg-sky-600/60" onPointerDown={startCommandsResize} />
-              <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} onSend={sendCommand} onMany={(command) => setBulkCommand({ ids: chosenIds, command })} pick={commandPick} onClose={closeCommands} />
+              <CommandPanel library={library} onLibrary={setLibrary} target={commandTarget} onSend={sendCommand} onMany={(command) => setBulkCommand({ ids: chosenIds, command })} pick={commandPick} packChoices={settings.commands.packs} onPackChoices={changePacks} onClose={closeCommands} />
             </aside>
           )}
         </div>

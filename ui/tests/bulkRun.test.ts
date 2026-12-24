@@ -17,6 +17,8 @@ test("switches and firewalls are known by name, folder or tag", () => {
   const nodes = [node("sw", { parent: "f" }), node("fw", { tags: ["FortiGate"] }), node("cisco-01"), node("pve01"), node("web")];
   const tree = { roots: [], nodes: [folder, ...nodes] } as Tree;
   assert.deepEqual([...looksLikeDevice(tree, nodes)], ["sw", "fw", "cisco-01"]);
+  const more = ["Arista-1", "aruba-kat2", "h3c-01", "icx-03", "mikrotik-1", "HPE DL380", "dell-r740", "windows-1"].map((id) => node(id));
+  assert.deepEqual([...looksLikeDevice({ roots: [], nodes: more } as Tree, more)], ["Arista-1", "aruba-kat2", "h3c-01", "icx-03"]);
   assert.equal(modeFor("auto", true), "shell");
   assert.equal(modeFor("auto", false), "auto");
   assert.equal(modeFor("exec", true), "exec");

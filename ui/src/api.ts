@@ -323,6 +323,8 @@ export interface AppSettings {
   logging: { ssh_auto_log: boolean; dir: string | null; strip_ansi: boolean; timestamps: boolean };
   /** Automatic encrypted backups; `keep` = number of files, `dir` null = `backups/` in the data folder. */
   backup: { enabled: boolean; frequency: "daily" | "weekly"; keep: number; dir: string | null };
+  /** Ready-made command packs switched on or off, see `packs.ts`. */
+  commands: { packs: Record<string, boolean> };
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -345,6 +347,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   security: { auto_lock_minutes: 0, confirm_new_host_keys: false },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false },
   backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
+  commands: { packs: {} },
 };
 
 /** Outcome of the last automatic (or "back up now") runs; times are Unix seconds. */
