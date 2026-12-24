@@ -998,10 +998,13 @@ mod tests {
         let member = Keys::generate();
         let mut f = with_shared(true, &member);
         assert!(found(&f).is_ok());
-        let long_ago = chrono::Utc::now().timestamp() - 8 * 24 * 60 * 60;
-        f.list.synced_at = Some(long_ago);
+        let now = chrono::Utc::now().timestamp();
+        f.list.synced_at = Some(now - 29 * 24 * 60 * 60);
         save_list(&f.vault, &f.list).unwrap();
-        assert!(matches!(found(&f), Err(AppError::TeamOffline(7))));
+        assert!(found(&f).is_ok());
+        f.list.synced_at = Some(now - 31 * 24 * 60 * 60);
+        save_list(&f.vault, &f.list).unwrap();
+        assert!(matches!(found(&f), Err(AppError::TeamOffline(30))));
         be(&f.vault, &f.signer);
         assert!(found(&f).is_ok());
     }

@@ -87,7 +87,7 @@ If one administrator removes somebody while another sets a new password, the mer
 
 **Use.** The password is read when a connection is opened and goes into SSH, SFTP, RDP, VNC, the login form of an embedded web page or the opening of a file share. The program does not show it to members and does not copy it. It is not given to `mstsc.exe` or an external browser, also not for administrators, who may look at it. In a web page the field stays dots even if the page has a button to show it, and it is emptied after the login. A password typed into a terminal at a prompt (`sudo`, `enable`) with the button "Send stored password" is taken out of the output for the next ten seconds.
 
-**Offline.** If a computer has not read the list for longer than the list allows (7 days unless changed, 0 = no limit), the shared passwords cannot be used there and are removed from its copy until the list is read again. Administrators are exempt, so that a lost store does not lock everybody out of the devices.
+**Offline.** If a computer has not read the list for longer than the list allows (30 days unless an administrator changes it in the settings of the list, 0 = no limit), the shared passwords cannot be used there and are removed from its copy until the list is read again. Administrators are exempt, so that a lost store does not lock everybody out of the devices. The number is saved in the list, so a list keeps the one it was made with. It has nothing to do with the 30 days of the trash.
 
 **Proposals.** A member could propose to give a host a shared login, or to change its address, and so have the password sent to a machine of their own. The administrator sees a warning that names the login and the address before accepting.
 

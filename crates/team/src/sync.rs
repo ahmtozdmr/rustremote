@@ -1194,8 +1194,9 @@ mod tests {
     async fn passwords_go_when_the_store_was_not_seen_for_long() {
         let (team, list, me, mut member, login) = with_password().await;
         let (who, admin) = (me.public(), team.admin.public());
-        assert!(!member.shut_out(who, 8 * DAY - 1));
-        assert!(member.shut_out(who, 8 * DAY));
+        // Last look on day 1, 30 days unless the list says otherwise.
+        assert!(!member.shut_out(who, 31 * DAY - 1));
+        assert!(member.shut_out(who, 31 * DAY));
         // A clock that is put back does not help either.
         assert!(member.shut_out(who, -1));
         assert!(!member.shut_out(who, 0));
@@ -1212,18 +1213,18 @@ mod tests {
         let name = member.heads[0].id.file_name();
         let file = team.store.read(&Place::List, &name).await.unwrap();
         team.store.delete(&name);
-        member.refresh(&team.store, 9 * DAY).await.unwrap();
+        member.refresh(&team.store, 32 * DAY).await.unwrap();
         assert_eq!(password(&member, &me, login), None);
         team.store.put(Place::List, &name, file);
-        member.refresh(&team.store, 9 * DAY).await.unwrap();
+        member.refresh(&team.store, 32 * DAY).await.unwrap();
         assert_eq!(password(&member, &me, login).as_deref(), Some("calvin"));
-        assert!(!member.stripped && !member.shut_out(who, 9 * DAY));
+        assert!(!member.stripped && !member.shut_out(who, 32 * DAY));
 
         // Nobody saves a list without the passwords.
         let mut empty = list.clone();
         assert!(empty.strip());
-        assert!(empty.edit(&team.admin, 9 * DAY, |_| Ok(())).is_err());
-        let made = list.edit(&team.admin, 9 * DAY, |doc| {
+        assert!(empty.edit(&team.admin, 32 * DAY, |_| Ok(())).is_err());
+        let made = list.edit(&team.admin, 32 * DAY, |doc| {
             doc.policy.offline_days = 0;
             Ok(())
         });

@@ -550,6 +550,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_trash_does_not_follow_the_offline_limit() {
+        for days in [0, 7, 365] {
+            let mut doc = TeamDoc::default();
+            doc.policy.offline_days = days;
+            let host = doc.host("web", None);
+            doc.delete(host, "Ali", 0);
+            doc.sweep(KEEP_TRASH - 1);
+            assert_eq!(doc.trash.len(), 1);
+            doc.sweep(KEEP_TRASH);
+            assert!(doc.trash.is_empty());
+        }
+    }
+
+    #[test]
     fn moving_keeps_the_order() {
         let mut doc = TeamDoc::default();
         let folder = doc.folder("F", None);
