@@ -154,6 +154,71 @@ export interface HostResult {
 
 export type BulkRunEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: HostResult };
 
+/** Device families whose configuration can be backed up. */
+export type ConfigKind = "huawei" | "juniper" | "cisco" | "fortigate" | "paloalto";
+
+/** A stored configuration without its text. Times are Unix seconds. */
+export interface ConfigVersion {
+  id: string;
+  nodeId: string;
+  takenAt: number;
+  /** When it was last seen unchanged. */
+  checkedAt: number;
+  /** Bytes it takes in the vault. */
+  stored: number;
+  kind: ConfigKind;
+  /** Name and address of the connection then. */
+  name: string;
+  host: string;
+  /** The line a configuration ends with was there. */
+  complete: boolean;
+  /** What the device says about its last change. */
+  note: string | null;
+  lines: number;
+  bytes: number;
+  /** Since the one before it; null for the first one. */
+  added: number | null;
+  removed: number | null;
+}
+
+/** A device as confirmed; Rust picks the one command for its kind. */
+export interface ConfirmedDevice {
+  id: string;
+  host: string;
+  port: number;
+  username: string;
+  kind: ConfigKind;
+}
+
+export interface DeviceReport {
+  /** The first three are good ones, the others say why there is no configuration. */
+  state: "first" | "same" | "changed" | "not_config" | "too_long" | "not_stored" | Exclude<HostResult["state"], "done">;
+  version: string | null;
+  before: string | null;
+  added: number;
+  removed: number;
+  /** The line a configuration ends with is missing. */
+  cut: boolean;
+  /** What the device wrote or asked instead. */
+  answer: string | null;
+  error: AppError | null;
+  ms: number;
+}
+
+export type ConfigBackupEvent = { type: "started"; id: string } | { type: "finished"; id: string; result: DeviceReport };
+
+export interface ConfigDiff {
+  added: number;
+  removed: number;
+  parts: {
+    /** Lines the part is inside of, the outermost first. */
+    section: string[];
+    lines: { change: "same" | "removed" | "added"; old: number | null; new: number | null; text: string }[];
+  }[];
+  /** Too many changes to show all. */
+  cut: boolean;
+}
+
 export interface RecentEntry {
   nodeId: string;
   /** Unix time in milliseconds. */
@@ -747,6 +812,17 @@ export const api = {
   },
   bulkRunStop: () => invoke<void>("bulk_run_stop"),
   bulkRunSave: (path: string, content: string) => invoke<void>("bulk_run_save", { path, content }),
+  /** Read and store configurations; ends when every device is finished. `bulkRunStop` stops it. */
+  configBackupStart: (devices: ConfirmedDevice[], parallel: number, onEvent: (event: ConfigBackupEvent) => void) => {
+    const channel = new Channel<ConfigBackupEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("config_backup_start", { devices, parallel, onEvent: channel });
+  },
+  /** The newest first. */
+  configBackupList: () => invoke<ConfigVersion[]>("config_backup_list"),
+  configBackupText: (id: string) => invoke<string>("config_backup_text", { id }),
+  configBackupDiff: (old: string, now: string) => invoke<ConfigDiff>("config_backup_diff", { old, new: now }),
+  configBackupDelete: (ids: string[]) => invoke<void>("config_backup_delete", { ids }),
   /** Take the last change to several hosts back; what was edited since then stays. */
   bulkUndo: () => invoke<{ tree: Tree; restored: number }>("bulk_undo"),
   /** Own or inherited password of a connection (`null` = none). Show briefly, never store. */

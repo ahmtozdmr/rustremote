@@ -128,6 +128,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Text editor for files on the server: line numbers, find and replace, `Ctrl+S` to save, LF or CRLF line endings. UTF-8 text up to 2 MB. If the login may not write the file, nothing changes on the server, your edits stay open and saving with `sudo` is offered.
 - Broadcast: send a command or your typing to several SSH tabs.
 - A command on several hosts without opening tabs: choose the hosts by selection, folder, smart folder or rule, check the list with address, user and command, then confirm. Nothing connects before that. Risky commands need the number of hosts typed and can be tried on one host first. The table shows the result per host, puts equal outputs together and can be saved as CSV.
+- Configuration backup of network devices: read the configuration of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, one of them or a whole folder. One reading command per vendor is sent and shown before the start; no setting of the device is changed. Configurations are stored encrypted, a new version is added only when something changed (10 per device at most), and the changed lines are shown with their section. Needs a master password.
 - Command vault (`Ctrl+Shift+K`): saved commands beside the SSH tab, those for this kind of device first. **New group** takes a pasted list with one command per line and the words of the hosts it is for; groups can be renamed, joined, deleted, and passed on as a file. Commands can ask for values (`{{container}}`, `{{lines=100}}`), show their final text before they run and ask again when they are known to be dangerous. Nothing is sent while a device waits at a pager such as `---(more)---`. 161 ready-made commands that only read, for Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate and Palo Alto.
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
@@ -140,7 +141,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 <summary><b>Vault and backup</b></summary>
 
 - One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault and the device passwords. The backup password is separate from the vault password.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the device passwords and the newest configuration of each device. The backup password is separate from the vault password.
 
 </details>
 
@@ -166,7 +167,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 
 - **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)).
 - **Encrypted with AES-256-GCM.** Every password has its own random nonce and is bound to its entry, so changed or swapped data is refused. The key is derived from your master password with Argon2id (64 MiB memory, 3 passes, 4 lanes, random salt). The master password itself is never stored.
-- **Encrypted as a whole:** the device password list with its addresses and users, and the command vault.
+- **Encrypted as a whole:** the device password list with its addresses and users, the command vault, and device configurations.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.
 - **Forgotten master password:** nobody can recover it, us included. The optional recovery code has 120 random bits, is shown once and is not stored.
 - **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. Deleted passwords are overwritten in the file.
@@ -196,7 +197,7 @@ See also the [privacy policy](PRIVACY.md).
 ### Files that leave the vault
 
 - `.rustbackup` files are encrypted with a password of their own, also with Argon2id and AES-256-GCM.
-- CSV exports with passwords and SSH session logs are plain text. Session logs hold the output of the server and are off by default.
+- CSV exports with passwords, device configurations you save to a file and SSH session logs are plain text. Session logs hold the output of the server and are off by default.
 - Web tabs keep cookies in browser profiles in the data folder. Files copied out of an embedded RDP session pass through the `%TEMP%` folder and are deleted when the session ends.
 - The app log leaves out passwords and clipboard contents. It can contain host names and addresses, so look through it before you share it.
 
@@ -267,6 +268,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - SFTP transfers do not carry over permissions and dates. A file that the login may not read cannot be opened with `sudo` either.
 - Only SSH terminals can be shown side by side, two at a time.
 - A command on several hosts does not work with a `sudo` that asks for a password. Network devices give no exit code, errors are recognized by their text.
+- For a configuration backup the user must be allowed to read the whole configuration; the `enable` password of Cisco is not entered. FortiGate writes encrypted passwords differently on every read, so a change of nothing but a password is not shown as a difference. Vault backups (`.rustbackup`) hold only the newest complete configuration of each device.
 
 ## Under the hood
 

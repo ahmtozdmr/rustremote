@@ -36,10 +36,10 @@ const MODES: RunMode[] = ["auto", "exec", "shell"];
 /** The button that sends appears where the one before it was: a fast second click must not hit it. */
 const ARM_MS = 800;
 
-const plain = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40";
-const quiet = "shrink-0 rounded-md px-3 py-1.5 hover:bg-slate-800";
-const primary = "shrink-0 rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-40";
-const danger = "shrink-0 rounded-md bg-red-700 px-4 py-1.5 font-medium text-white hover:bg-red-600 disabled:opacity-40";
+export const plain = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40";
+export const quiet = "shrink-0 rounded-md px-3 py-1.5 hover:bg-slate-800";
+export const primary = "shrink-0 rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-40";
+export const danger = "shrink-0 rounded-md bg-red-700 px-4 py-1.5 font-medium text-white hover:bg-red-600 disabled:opacity-40";
 
 interface Form {
   text: string;
@@ -61,7 +61,8 @@ interface Planned extends PlannedHost {
   repeated: boolean;
 }
 
-function Frame({ title, side, onClose, children, footer }: { title: string; side?: ReactNode; onClose: () => void; children: ReactNode; footer: ReactNode }) {
+/** A large window, also used by the backup of device configurations. */
+export function Frame({ title, side, onClose, children, footer }: { title: string; side?: ReactNode; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   useLayer(ESC.dialog, onClose);
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
@@ -499,7 +500,7 @@ function Review({ plan, form, onBack, onClose, onRun }: { plan: Planned[]; form:
 }
 
 /** Codes of a missing login; the rest is rare. */
-const PROBLEMS = new Set(["password_required", "username_required", "login_required", "device_choice"]);
+export const PROBLEMS = new Set(["password_required", "username_required", "login_required", "device_choice"]);
 
 type Shown = Outcome | "waiting" | "running";
 const shownOf = (row: RunRow): Shown => (row.result ? outcomeOf(row.result) : row.state === "running" ? "running" : "waiting");

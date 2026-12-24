@@ -9,6 +9,7 @@ RustRemote is an open source remote connection manager for Windows. It has no ac
 ## What stays on your computer
 
 - The connections you create or import: names, addresses, user names, settings and passwords.
+- Configurations of network devices that you back up, encrypted. They need a master password.
 - Your commands, recent connections, SSH host key fingerprints and app settings.
 - An app log for troubleshooting. It can contain host names and addresses, but no passwords. It is never sent anywhere by the app.
 - Browser profiles with the cookies of web pages you open in tabs, and temporary files of remote desktop sessions.

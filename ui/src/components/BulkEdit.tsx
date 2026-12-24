@@ -324,7 +324,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 }
 
 /** Under the tree while several rows are selected. */
-export function SelectionPanel({ tree, ids, onEdit, onRun, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onClear: () => void }) {
+export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onConfigs: () => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
   const kinds = tally(hosts.map((h) => h.protocol.toUpperCase()));
   return (
@@ -340,6 +340,9 @@ export function SelectionPanel({ tree, ids, onEdit, onRun, onClear }: { tree: Tr
         </button>
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>
           {t("run.menu")}
+        </button>
+        <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onConfigs}>
+          {t("config.menu_many")}
         </button>
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800" title="Esc" onClick={onClear}>
           {t("bulk.clear")}

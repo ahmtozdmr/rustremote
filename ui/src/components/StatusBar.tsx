@@ -3,6 +3,7 @@ import { api, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
+import { useConfigRun } from "../configRunStore";
 import type { TabStatus } from "./TerminalView";
 
 /** Seconds between latency checks; each one is a TCP connect the server can log. */
@@ -41,6 +42,8 @@ interface Props {
   onSftp: () => void;
   /** Show the command running on several hosts. */
   onBulkRun: () => void;
+  /** Show the backup of device configurations. */
+  onConfigRun: () => void;
   /** Split of the active tab; null when it cannot be split. */
   split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
 }
@@ -115,9 +118,10 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, split }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBulkRun, onConfigRun, split }: Props) {
   useLang();
   const run = useBulkRun();
+  const configs = useConfigRun();
   const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.port ? `${tab.host}:${tab.port}` : tab.host);
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
@@ -161,6 +165,16 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             onClick={onBulkRun}
           >
             {t("run.status_bar", { done: run.rows.filter((r) => r.result).length, n: run.rows.length })}
+          </button>
+        )}
+        {configs && (
+          <button
+            type="button"
+            className={`rounded px-1.5 leading-4 tabular-nums ${configs.running ? "bg-sky-900/60 text-sky-200" : "bg-slate-800 text-slate-300"} hover:brightness-125`}
+            title={t("config.status_bar_hint")}
+            onClick={onConfigRun}
+          >
+            {t("config.status_bar", { done: configs.rows.filter((r) => r.report).length, n: configs.rows.length })}
           </button>
         )}
         <span>{t("status.tabs", { n: tabCount })}</span>
