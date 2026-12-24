@@ -964,6 +964,7 @@ const dict: Dict = {
   "question.send": "Send",
   "error.login_cancelled": "Login cancelled.",
   "error.login_expired": "The server closed the connection because it got no answer in time.",
+  "error.closed_before_login": "The device closed the connection before the login; no password was sent. Try again in a moment. If it goes on, the device may have reached its limit of open sessions (display users shows them on Huawei), or its access list may not allow this computer.",
   "bulk.edit": "Edit together…",
   "bulk.clear": "Clear selection",
   "bulk.selected": "{n} items selected",

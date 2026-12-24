@@ -1791,6 +1791,7 @@ const ERROR_TEXT: Record<string, string> = {
   tool_unsafe: "error.tool_unsafe",
   program_not_found: "error.program_not_found",
   login_expired: "error.login_expired",
+  closed_before_login: "error.closed_before_login",
   agent_unavailable: "error.agent_unavailable",
   agent_no_keys: "error.agent_no_keys",
   agent_refused: "error.agent_refused",
@@ -1837,7 +1838,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^smb_(?!bad_)|^(closed_before_login|file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

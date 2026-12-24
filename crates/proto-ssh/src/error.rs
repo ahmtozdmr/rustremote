@@ -140,6 +140,11 @@ pub enum ProtoSshError {
     #[error("the server closed the connection while waiting for an answer")]
     LoginExpired,
 
+    /// The server hung up before any login was sent: too many sessions, an
+    /// access list, or a way to connect it does not know.
+    #[error("the server closed the connection before the login: {0}")]
+    ClosedBeforeLogin(String),
+
     /// No SSH agent runs on this computer.
     #[error("no SSH agent is running")]
     AgentUnavailable,

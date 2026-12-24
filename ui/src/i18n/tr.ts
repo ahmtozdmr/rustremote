@@ -964,6 +964,7 @@ const dict: Dict = {
   "question.send": "Gönder",
   "error.login_cancelled": "Giriş iptal edildi.",
   "error.login_expired": "Sunucu zamanında yanıt alamadığı için bağlantıyı kapattı.",
+  "error.closed_before_login": "Cihaz bağlantıyı girişten önce kapattı, parola gönderilmedi. Biraz sonra yeniden deneyin. Sürerse cihazda açık oturum sayısı sınıra ulaşmış (Huawei'de display users gösterir) veya erişim listesi bu bilgisayara izin vermiyor olabilir.",
   "bulk.edit": "Toplu düzenle…",
   "bulk.clear": "Seçimi kaldır",
   "bulk.selected": "{n} öğe seçildi",

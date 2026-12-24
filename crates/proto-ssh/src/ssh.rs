@@ -288,6 +288,22 @@ const FALLBACK_CIPHERS: &[cipher::Name] = &[
 /// counted as weak: the known attacks on SHA-1 do not reach its HMAC.
 const FALLBACK_MACS: &[mac::Name] = &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1];
 
+/// Whether the server ended a connection it had taken; refusing it is another error.
+fn hung_up(err: &russh::Error) -> bool {
+    use std::io::ErrorKind;
+    match err {
+        russh::Error::HUP | russh::Error::Disconnect => true,
+        russh::Error::IO(err) => matches!(
+            err.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    }
+}
+
 /// Algorithms outside russh's defaults that one server turned out to need.
 #[derive(Default)]
 struct Fallback {
@@ -429,7 +445,11 @@ impl SshSession {
             }
             // Negotiation fails before any credential is sent, so trying again is safe.
             if !fallback.widen(&err) {
-                return Err(ProtoSshError::Ssh(err.to_string()));
+                return Err(if hung_up(&err) {
+                    ProtoSshError::ClosedBeforeLogin(err.to_string())
+                } else {
+                    ProtoSshError::Ssh(err.to_string())
+                });
             }
         };
 
@@ -899,6 +919,46 @@ mod tests {
         both.cipher.to_mut().insert(0, cipher::AES_128_CBC);
         let session = connect_to(Sftp::Works, both).await.expect("modern server");
         assert!(session.weak_algorithms().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_hangs_up_before_the_login_is_told_apart() {
+        use crate::error::ProtoSshError;
+        use tokio::io::AsyncWriteExt as _;
+
+        let connect = |port| {
+            SshSession::connect(SshConnectConfig {
+                host: "127.0.0.1".into(),
+                port,
+                username: "tester".into(),
+                credentials: SshCredentials::Password(Zeroizing::new("pw".into())),
+                host_key_policy: HostKeyPolicy::AcceptAny,
+                connect_timeout: Duration::from_secs(10),
+                keepalive_interval: None,
+            })
+        };
+        // Full, and closed after the greeting.
+        for greeting in ["", "SSH-2.0-HUAWEI-1.5\r\n"] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.expect("accept");
+                let _ = stream.write_all(greeting.as_bytes()).await;
+            });
+            let err = connect(port).await.expect_err("hung up");
+            assert!(
+                matches!(err, ProtoSshError::ClosedBeforeLogin(_)),
+                "{greeting:?}: {err:?}"
+            );
+        }
+        // Nobody listens: that is no server that hung up.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        drop(listener);
+        let err = connect(port).await.expect_err("refused");
+        assert!(matches!(err, ProtoSshError::Ssh(_)), "{err:?}");
     }
 
     /// russh's defaults left these out between 0.54 and 0.67; servers that offer
