@@ -93,6 +93,9 @@ pub enum AppError {
     /// mRemoteNG import failure.
     #[error(transparent)]
     Import(#[from] rustremote_importer::ImportError),
+    /// Windows Hello gave no key.
+    #[error(transparent)]
+    Hello(#[from] crate::hello::HelloError),
     /// The vault database has not been opened yet.
     #[error("vault is not open")]
     VaultClosed,
@@ -244,6 +247,11 @@ impl AppError {
             }
             Self::Storage(rustremote_storage::StorageError::TeamKeyNeedsPassword)
             | Self::TeamMasterPassword => "team_master_password",
+            Self::Storage(rustremote_storage::StorageError::HelloNeedsPassword) => {
+                "hello_needs_password"
+            }
+            Self::Storage(rustremote_storage::StorageError::HelloNotReady) => "hello_not_ready",
+            Self::Storage(rustremote_storage::StorageError::HelloBroken) => "hello_broken",
             Self::Storage(_) => "storage",
             Self::Core(_) => "core",
             Self::Import(rustremote_importer::ImportError::WrongPassword) => {
@@ -333,6 +341,7 @@ impl AppError {
                 }
                 ProxmoxError::Tree(_) => "core",
             },
+            Self::Hello(err) => err.code(),
             Self::VaultClosed => "vault_closed",
             Self::SessionNotFound => "session_not_found",
             Self::PasswordRequired => "password_required",

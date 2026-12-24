@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type VaultStatus } from "../api";
+import { asksAtStart, helloReason } from "../hello";
+import { splashGone } from "../splash";
 import Logo from "./Logo";
 import { detectLang, LOCALES, setLang, t, useLang } from "../i18n";
 
@@ -11,6 +14,10 @@ interface Props {
   /** Persist the language chosen on this screen. */
   onLanguage: (lang: string) => Promise<void>;
   onUnlocked: (status: VaultStatus) => void;
+  /** Something else than the lock changed. */
+  onStatus: (status: VaultStatus) => void;
+  /** The settings are loaded, and the vault has not been open since the app was started. */
+  justStarted: boolean;
 }
 
 type Mode = "unlock" | "forgot" | "recover" | "reset";
@@ -19,7 +26,7 @@ const field = "w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 
 const primary = "w-full rounded-md bg-sky-600 py-2 font-medium text-white hover:bg-sky-500 disabled:opacity-50";
 const link = "text-xs text-slate-400 underline-offset-2 hover:text-sky-400 hover:underline";
 
-export default function UnlockScreen({ status, language, onLanguage, onUnlocked: done }: Props) {
+export default function UnlockScreen({ status, language, onLanguage, onUnlocked: done, onStatus, justStarted }: Props) {
   useLang();
   const creating = !status.initialized;
   const [lang, setLangChoice] = useState(() => language ?? detectLang());
@@ -93,6 +100,49 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
     });
   }
 
+  const [helloAsks, setHelloAsks] = useState(false);
+  /** Resolves with `false` when another window is in front and nobody was asked. */
+  async function askHello(): Promise<boolean> {
+    setHelloAsks(true);
+    setError(null);
+    try {
+      await onUnlocked(await api.helloUnlock());
+    } catch (err) {
+      const c = (err as { code?: string }).code;
+      if (c === "hello_background") return false;
+      // The reason of a broken record stays on the screen with the new status.
+      if (c !== "cancelled" && c !== "hello_broken") setError(errorText(err));
+      await api.vaultStatus().then(onStatus, () => undefined);
+    } finally {
+      setHelloAsks(false);
+    }
+    return true;
+  }
+
+  useEffect(() => {
+    if (!asksAtStart(status, justStarted)) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void splashGone.then(async () => {
+      if (!live || (await askHello()) || !live) return;
+      // Once, when the person comes back to this window.
+      const unlisten = await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+        if (!focused || !live) return;
+        unlisten();
+        void askHello();
+      });
+      stop = unlisten;
+      if (!live) unlisten();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+    // Once: when the settings are there, or the default language would be saved over the chosen one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [justStarted]);
+  const reason = helloReason(status.hello);
+
   const [version, setVersion] = useState("");
   useEffect(() => {
     api
@@ -160,9 +210,20 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
               <input type="password" className={field} placeholder={t("unlock.password_again")} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             )}
             {error && <p className="text-sm text-red-400">{error}</p>}
+            {!creating && reason && <p className="text-xs text-amber-400">{t(reason)}</p>}
             <button type="submit" disabled={busy || password.length === 0} className={primary}>
               {busy ? t("common.wait") : creating ? t("unlock.create") : t("unlock.unlock")}
             </button>
+            {!creating && status.hello === "ready" && (
+              <button
+                type="button"
+                disabled={busy || helloAsks}
+                className="w-full rounded-md border border-slate-700 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                onClick={() => void askHello()}
+              >
+                {helloAsks ? t("hello.waiting") : t("hello.unlock")}
+              </button>
+            )}
             {creating && (
               <div className="space-y-1 border-t border-slate-800 pt-3 text-center">
                 <button

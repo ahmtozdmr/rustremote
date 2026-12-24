@@ -162,7 +162,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 <details>
 <summary><b>Vault and backup</b></summary>
 
-- One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
+- One-time recovery code, automatic locking, opening with Windows Hello and an optional passwordless mode. How everything is protected is described under [Security](#security).
 - Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules and the newest configuration of each device. App settings, team lists and the inventory are not in it. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
@@ -193,6 +193,11 @@ RustRemote holds the keys to your servers, so this section says what it protects
 - **Encrypted as a whole:** the device password list with its addresses and users, the command vault, the external tools, device configurations, your audit rules, and what was read from devices for the inventory and before or after a change.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.
 - **Forgotten master password:** nobody can recover it, us included. The optional recovery code has 120 random bits, is shown once and is not stored.
+- **Windows Hello** (off by default) can open the vault instead of the master password. The vault key is then kept a second time, encrypted with a key that is made from a signature of Windows Hello; without your approval there is nothing to read in the file. What to keep in mind:
+  - **Anyone who knows your Windows PIN can open the vault**, and so can every finger or face added to Windows. A weak PIN undoes a strong master password.
+  - A program that runs under your Windows account can show the same Windows Hello question. If you approve it, that program can get the key. Approve only when you have just asked for it.
+  - The master password always works, is asked for every 14 days, and is needed to change it, to create a recovery code and to turn Windows Hello on. These are rules of the app: they do not bind somebody who has your PIN and a program of their own.
+  - The record is in no backup and is of no use on another computer. Changing the master password turns Windows Hello off. A computer without a TPM chip can use it only after locking, not when the app starts.
 - **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. Deleted passwords are overwritten in the file.
 - **Copied passwords** are kept out of the Windows clipboard history and cloud clipboard and are cleared after 30 seconds.
 

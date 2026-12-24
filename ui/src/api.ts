@@ -127,6 +127,20 @@ export interface VaultStatus {
   unlocked: boolean;
   recovery: boolean;
   passwordless: boolean;
+  hello: HelloState;
+  helloLevel: HelloLevel | null;
+}
+
+/** Windows Hello opens the vault: `lock` = only after the password was typed since the start, `start` = also at the start. */
+export type HelloLevel = "lock" | "start";
+
+/** Whether it can now. All but `off` and `ready` want the master password first, `broken` must be turned on again. */
+export type HelloState = "off" | "ready" | "restarted" | "password_due" | "failed" | "broken";
+
+export interface HelloSupport {
+  windows: boolean;
+  available: boolean;
+  tpm: boolean;
 }
 
 export interface TreeNode {
@@ -1276,7 +1290,13 @@ export const api = {
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),
   vaultRemovePassword: (password: string) => invoke<VaultStatus>("vault_remove_password", { password }),
   vaultSetPassword: (password: string) => invoke<VaultStatus>("vault_set_password", { password }),
-  vaultRecoveryCreate: () => invoke<string>("vault_recovery_create"),
+  /** `password` is ignored by a vault without one. */
+  vaultRecoveryCreate: (password: string) => invoke<string>("vault_recovery_create", { password }),
+  helloSupport: () => invoke<HelloSupport>("hello_support"),
+  helloEnable: (password: string, level: HelloLevel) => invoke<VaultStatus>("hello_enable", { password, level }),
+  helloLevel: (password: string, level: HelloLevel) => invoke<VaultStatus>("hello_level", { password, level }),
+  helloDisable: () => invoke<VaultStatus>("hello_disable"),
+  helloUnlock: () => invoke<VaultStatus>("hello_unlock"),
   vaultRecover: (code: string, newPassword: string) => invoke<VaultStatus>("vault_recover", { code, newPassword }),
   vaultReset: (confirm: string) => invoke<{ backup: string; status: VaultStatus }>("vault_reset", { confirm }),
 
@@ -1716,6 +1736,15 @@ export function parentRemote(path: string): string {
 const ERROR_TEXT: Record<string, string> = {
   wrong_password: "error.wrong_password",
   vault_closed: "error.vault_closed",
+  hello_unavailable: "error.hello_unavailable",
+  hello_no_tpm: "error.hello_no_tpm",
+  hello_locked: "error.hello_locked",
+  hello_unstable: "error.hello_unstable",
+  hello_busy: "error.hello_busy",
+  hello_needs_password: "hello.needs_password",
+  hello_not_ready: "error.hello_not_ready",
+  hello_broken: "hello.reason.broken",
+  hello_failed: "error.hello_failed",
   session_not_found: "error.session_not_found",
   host_not_found: "error.host_not_found",
   backup_unreadable: "backup.unreadable",
@@ -1847,7 +1876,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(closed_before_login|file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^smb_(?!bad_)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

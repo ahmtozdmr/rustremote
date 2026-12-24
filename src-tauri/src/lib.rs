@@ -18,6 +18,7 @@ mod device_import;
 mod dto;
 mod error;
 mod folder_export;
+mod hello;
 mod launch;
 mod link;
 mod log_search;
@@ -133,6 +134,11 @@ pub fn run() {
             commands::vault::vault_recovery_create,
             commands::vault::vault_recover,
             commands::vault::vault_reset,
+            commands::hello::hello_support,
+            commands::hello::hello_enable,
+            commands::hello::hello_level,
+            commands::hello::hello_disable,
+            commands::hello::hello_unlock,
             commands::tree::tree_load,
             commands::tree::tree_add_folder,
             commands::node::node_get,

@@ -139,14 +139,16 @@ pub async fn vault_change_password(
             "master password must be at least 8 characters".into(),
         ));
     }
-    with_vault(state.vault_slot(), move |vault| {
+    let done = with_vault(state.vault_slot(), move |vault| {
         if !vault.is_unlocked() {
             return Err(AppError::VaultClosed);
         }
         vault.change_password(&old, &new)?;
         Ok(())
     })
-    .await
+    .await;
+    crate::hello::tidy(&state).await;
+    done
 }
 
 #[cfg(test)]

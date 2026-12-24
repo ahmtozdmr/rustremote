@@ -8,6 +8,7 @@ pub mod backup;
 pub mod device_configs;
 pub mod device_readings;
 pub mod error;
+pub mod hello;
 pub mod migrations;
 mod stored;
 pub mod vault;

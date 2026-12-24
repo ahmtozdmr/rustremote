@@ -41,6 +41,18 @@ pub enum StorageError {
     #[error("a master password is required for the team key")]
     TeamKeyNeedsPassword,
 
+    /// Windows Hello protects nothing in a vault whose key is in the program.
+    #[error("a master password is required for Windows Hello")]
+    HelloNeedsPassword,
+
+    /// Windows Hello is not turned on, or wants the master password first.
+    #[error("Windows Hello cannot open the vault now")]
+    HelloNotReady,
+
+    /// The key of Windows Hello does not fit this vault any more.
+    #[error("Windows Hello does not fit this vault any more")]
+    HelloBroken,
+
     /// Supplied master password or master key failed verification.
     #[error("wrong master password or key")]
     WrongPassword,
