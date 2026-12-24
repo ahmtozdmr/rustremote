@@ -306,6 +306,7 @@ mod tests {
             ]
         );
         assert!(payload.domain_credentials.is_empty());
+        assert!(payload.app_settings.is_none());
         let mut names: Vec<_> = payload.tree.nodes().map(|n| n.name.as_str()).collect();
         names.sort_unstable();
         assert_eq!(names, ["Linux", "Site", "router", "switch", "web"]);

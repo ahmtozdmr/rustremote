@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::backup_file;
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
+use crate::commands::settings::{restore_settings, settings_folders, SettingsRestored};
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
@@ -41,6 +42,8 @@ pub struct ImportReport {
     pub credentials: usize,
     /// Non-fatal warnings from the parser.
     pub warnings: Vec<String>,
+    /// What became of the app settings.
+    pub settings: SettingsRestored,
     /// Imported connections by their id in the file.
     #[serde(skip)]
     connection_ids: HashMap<NodeId, NodeId>,
@@ -357,10 +360,12 @@ pub async fn backup_export(
 /// Restore a `.rustbackup` into a new root folder (nothing existing is
 /// overwritten). The backup's tree defaults become those of an empty vault, else
 /// that folder's settings, with the default login where it changes no host's.
+/// `settings`: take over its app settings too.
 #[tauri::command]
 pub async fn backup_import(
     path: String,
     password: String,
+    settings: bool,
     state: State<'_, AppState>,
 ) -> AppResult<ImportOutcome> {
     let secret = SecretString::new(password);
@@ -371,13 +376,21 @@ pub async fn backup_import(
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "geri yükleme".into())
     );
-    let payload = tokio::task::spawn_blocking(move || -> AppResult<BackupPayload> {
-        backup_file::read(std::path::Path::new(&path), &secret)
-    })
-    .await??;
+    let read = move || -> AppResult<(BackupPayload, Vec<String>)> {
+        let payload = backup_file::read(std::path::Path::new(&path), &secret)?;
+        // Not with the vault in hand: a network folder can take its time.
+        let folders = payload.app_settings.iter().flat_map(settings_folders);
+        let missing = folders.filter(|dir| !std::path::Path::new(dir).is_dir());
+        let missing = missing.cloned().collect();
+        Ok((payload, missing))
+    };
+    let (payload, missing) = tokio::task::spawn_blocking(read).await??;
 
     with_vault(state.vault_slot(), move |vault| {
-        let report = restore_backup(vault, &payload, folder_name)?;
+        let mut report = restore_backup(vault, &payload, folder_name)?;
+        if settings {
+            report.settings = restore_settings(vault, payload.app_settings.as_ref(), &missing)?;
+        }
         Ok(ImportOutcome {
             tree: TreeDto::from_tree(&vault.load_tree()?),
             report,

@@ -451,6 +451,7 @@ impl Vault {
         payload.external_tools = self.external_tools()?;
         payload.audit_rules = self.audit_rules()?;
         payload.config_templates = self.config_templates()?;
+        payload.app_settings = Some(self.load_app_settings()?);
         Ok(payload)
     }
 
@@ -509,6 +510,7 @@ impl Vault {
             external_tools: Vec::new(),
             audit_rules: AuditRules::default(),
             config_templates: Vec::new(),
+            app_settings: None,
         })
     }
 

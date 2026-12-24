@@ -68,6 +68,68 @@ pub async fn update_settings(
     .await
 }
 
+/// What a restore did with the app settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsRestored {
+    /// Nobody asked for them.
+    #[default]
+    NotAsked,
+    /// The backup has none: it is from 0.3.0 or older, or of one folder.
+    NotInBackup,
+    /// They count from now on.
+    Restored,
+    /// The same, but automatic backups wait for a backup password.
+    BackupsOff,
+}
+
+/// Folders named in `settings`.
+pub(crate) fn settings_folders(settings: &AppSettings) -> impl Iterator<Item = &String> {
+    [
+        &settings.logging.dir,
+        &settings.backup.dir,
+        &settings.sftp.default_local_dir,
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Take over the app settings of a backup. A folder that is not on this
+/// computer (one of `missing`) is not taken over.
+pub(crate) fn restore_settings(
+    vault: &Vault,
+    saved: Option<&AppSettings>,
+    missing: &[String],
+) -> AppResult<SettingsRestored> {
+    let Some(mut next) = saved.cloned() else {
+        return Ok(SettingsRestored::NotInBackup);
+    };
+    let here = vault.load_app_settings()?;
+    let keep = |dir: &mut Option<String>, own: Option<String>| {
+        if dir.as_ref().is_some_and(|dir| missing.contains(dir)) {
+            *dir = own;
+        }
+    };
+    keep(&mut next.logging.dir, here.logging.dir);
+    keep(&mut next.backup.dir, here.backup.dir);
+    keep(
+        &mut next.sftp.default_local_dir,
+        here.sftp.default_local_dir,
+    );
+    next.general.look = next.general.look.or(here.general.look);
+    next.general.language = next.general.language.or(here.general.language);
+    // The backup password is not in the backup, and a restore never ends the
+    // backups of this computer.
+    let wanted = next.backup.enabled || here.backup.enabled;
+    next.backup.enabled = wanted && crate::auto_backup::has_password(vault)?;
+    let done = match wanted && !next.backup.enabled {
+        true => SettingsRestored::BackupsOff,
+        false => SettingsRestored::Restored,
+    };
+    vault.save_app_settings(next)?;
+    Ok(done)
+}
+
 /// Hosts of a layout as stored under [`LAST_SESSION_KEY`].
 fn session_hosts(layout: &Layout) -> Vec<NodeId> {
     let hosts = layout.tabs.iter().filter(|tab| !tab.management);
@@ -183,5 +245,64 @@ mod tests {
         let plain = last_layout(&vault).unwrap();
         assert_eq!((plain.tabs.len(), plain.tabs[0].node), (1, other));
         assert!(plain.splits.is_empty());
+    }
+
+    #[test]
+    fn settings_of_a_backup_leave_what_belongs_to_this_computer() {
+        let vault = Vault::open_in_memory().unwrap();
+        let mut here = AppSettings::default();
+        here.general.look = Some("neon".into());
+        here.general.language = Some("en".into());
+        here.logging.dir = Some("/here/logs".into());
+        vault.save_app_settings(here.clone()).unwrap();
+        assert_eq!(
+            restore_settings(&vault, None, &[]).unwrap(),
+            SettingsRestored::NotInBackup
+        );
+        assert_eq!(vault.load_app_settings().unwrap(), here);
+
+        let mut saved = AppSettings::default();
+        saved.general.theme = "nord".into();
+        saved.terminal.font_size = 17;
+        saved.logging.dir = Some("D:\\logs".into());
+        saved.sftp.default_local_dir = Some("/both".into());
+        let folders: Vec<_> = settings_folders(&saved).cloned().collect();
+        assert_eq!(folders, ["D:\\logs", "/both"]);
+        let done = restore_settings(&vault, Some(&saved), &["D:\\logs".into()]).unwrap();
+        assert_eq!(done, SettingsRestored::Restored);
+        let now = vault.load_app_settings().unwrap();
+        assert_eq!(
+            (now.general.theme.as_str(), now.terminal.font_size),
+            ("nord", 17)
+        );
+        assert_eq!(now.logging.dir.as_deref(), Some("/here/logs"));
+        assert_eq!(now.sftp.default_local_dir.as_deref(), Some("/both"));
+        // Not chosen yet when the backup was written.
+        assert_eq!(now.general.look.as_deref(), Some("neon"));
+        assert_eq!(now.general.language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn automatic_backups_are_not_switched_on_without_a_password_nor_off() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let mut saved = AppSettings::default();
+        saved.backup.enabled = true;
+        saved.backup.keep = 30;
+        let enabled = |vault: &Vault| vault.load_app_settings().unwrap().backup.enabled;
+        let done = restore_settings(&vault, Some(&saved), &[]).unwrap();
+        assert_eq!(
+            (done, enabled(&vault)),
+            (SettingsRestored::BackupsOff, false)
+        );
+        assert_eq!(vault.load_app_settings().unwrap().backup.keep, 30);
+
+        crate::auto_backup::set_password(&vault, &SecretString::new("backup-pw")).unwrap();
+        let done = restore_settings(&vault, Some(&saved), &[]).unwrap();
+        assert_eq!((done, enabled(&vault)), (SettingsRestored::Restored, true));
+        // A backup taken before they were switched on.
+        saved.backup.enabled = false;
+        restore_settings(&vault, Some(&saved), &[]).unwrap();
+        assert!(enabled(&vault));
     }
 }

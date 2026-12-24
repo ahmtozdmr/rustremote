@@ -163,7 +163,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 <summary><b>Vault and backup</b></summary>
 
 - One-time recovery code, automatic locking and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules and the newest configuration of each device. App settings, team lists and the inventory are not in it. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules, the newest configuration of each device and the app settings. Team lists and the inventory are not in it. When you restore it, you choose whether to take over the settings. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
 

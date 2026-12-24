@@ -163,7 +163,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 <summary><b>Kasa ve yedekleme</b></summary>
 
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız ve her cihazın en yeni yapılandırması da yedeğe girer. Uygulama ayarları, ekip listeleri ve envanter girmez. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız, her cihazın en yeni yapılandırması ve uygulama ayarları da yedeğe girer. Ekip listeleri ve envanter girmez. Geri yüklerken ayarları almak isteyip istemediğiniz sorulur. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 

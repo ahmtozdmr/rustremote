@@ -790,6 +790,8 @@ export interface ImportReport {
   connections: number;
   credentials: number;
   warnings: string[];
+  /** What a restore did with the app settings. */
+  settings: "not_asked" | "not_in_backup" | "restored" | "backups_off";
 }
 
 export interface WebBounds {
@@ -1594,7 +1596,8 @@ export const api = {
   exportCsvFile: (path: string, includePasswords: boolean, folder: string | null) =>
     invoke<number>("export_csv_file", { path, includePasswords, folder }),
   backupExport: (path: string, password: string, folder: string | null) => invoke<number>("backup_export", { path, password, folder }),
-  backupImport: (path: string, password: string) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password }),
+  /** `settings`: take over the app settings in it too. */
+  backupImport: (path: string, password: string, settings: boolean) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings }),
   autoBackupStatus: () => invoke<AutoBackupStatus>("auto_backup_status"),
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),

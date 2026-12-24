@@ -3592,8 +3592,9 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next) => {
+      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next, report) => {
         setTree(next);
+        if (report.settings === "restored" || report.settings === "backups_off") api.getSettings().then(setSettings).catch((err) => setError(errorText(err)));
         // A backup brings its smart folders and workspaces.
         void smart.reload();
         api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));
