@@ -10,6 +10,7 @@ use rustremote_core::{Connection, ConnectionTree, NodeId, NodeKind};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::by_port::{web_url, ByPort, PortChoices, PortGroup};
 use crate::error::ImportError;
 use crate::legacy_crypto::{decrypt_string, CipherScheme, DEFAULT_PASSWORD};
 
@@ -42,12 +43,19 @@ pub struct ImportResult {
     pub credentials: Vec<ImportedCredential>,
     /// Non-fatal warnings (skipped unsupported nodes, undecryptable passwords, etc.).
     pub warnings: Vec<String>,
+    /// Hosts that got their protocol from their port, or from the person's choice.
+    pub by_port: Vec<PortGroup>,
 }
 
 /// Parse and decrypt an mRemoteNG `confCons.xml` string.
 ///
 /// Pass `None` for `password` to use mRemoteNG's default password (`"mR3m"`).
-pub fn import_confcons(xml: &str, password: Option<&str>) -> Result<ImportResult, ImportError> {
+/// `choices`: protocols for RAW hosts whose port says nothing.
+pub fn import_confcons(
+    xml: &str,
+    password: Option<&str>,
+    choices: &PortChoices,
+) -> Result<ImportResult, ImportError> {
     let pass = password.unwrap_or(DEFAULT_PASSWORD);
     let doc = Document::parse(xml).map_err(|err| ImportError::Xml(err.to_string()))?;
     let root = doc.root_element();
@@ -63,8 +71,10 @@ pub fn import_confcons(xml: &str, password: Option<&str>) -> Result<ImportResult
         tree: ConnectionTree::new(),
         credentials: Vec::new(),
         warnings: Vec::new(),
+        by_port: Vec::new(),
     };
 
+    let mut by_port = ByPort::new(choices);
     if attr_bool(&root, "FullFileEncryption") {
         let encrypted_body = root.text().unwrap_or("").trim();
         let inner = decrypt_string(&scheme, pass, encrypted_body)
@@ -72,12 +82,56 @@ pub fn import_confcons(xml: &str, password: Option<&str>) -> Result<ImportResult
         let wrapped = format!("<Root>{}</Root>", inner.as_str());
         let inner_doc =
             Document::parse(&wrapped).map_err(|err| ImportError::Xml(err.to_string()))?;
-        walk_children(&inner_doc.root_element(), None, &scheme, pass, &mut result)?;
+        walk_children(
+            &inner_doc.root_element(),
+            None,
+            None,
+            &scheme,
+            pass,
+            &mut by_port,
+            &mut result,
+        )?;
     } else {
-        walk_children(&root, None, &scheme, pass, &mut result)?;
+        walk_children(&root, None, None, &scheme, pass, &mut by_port, &mut result)?;
     }
+    result.by_port = by_port.finish();
 
     Ok(result)
+}
+
+/// Protocol and port of a node in mRemoteNG's own terms, inheritance followed.
+#[derive(Clone, Copy)]
+struct Effective<'x> {
+    protocol: Option<&'x str>,
+    port: Option<u16>,
+}
+
+impl<'x> Effective<'x> {
+    /// `above`: the folder around `node`. At the top a node inherits nothing,
+    /// whatever its switches say.
+    fn of(node: &XmlNode<'x, '_>, above: Option<Self>) -> Self {
+        let from_above = |field| above.filter(|_| inherit(node, field));
+        Self {
+            protocol: match from_above("Protocol") {
+                Some(above) => above.protocol,
+                None => node.attribute("Protocol").filter(|p| !p.is_empty()),
+            },
+            port: match from_above("Port") {
+                Some(above) => above.port,
+                None => (node.attribute("Port"))
+                    .and_then(|v| v.parse().ok())
+                    .filter(|p| *p > 0),
+            },
+        }
+    }
+
+    /// Only the port can tell what this host is.
+    fn goes_by_port(&self) -> bool {
+        match self.protocol {
+            Some(protocol) => protocol.eq_ignore_ascii_case("RAW"),
+            None => self.port.is_some(),
+        }
+    }
 }
 
 fn detect_cipher_scheme(root: &XmlNode<'_, '_>) -> Result<CipherScheme, ImportError> {
@@ -118,11 +172,13 @@ fn verify_protected_attr(
     }
 }
 
-fn walk_children(
-    parent_xml: &XmlNode<'_, '_>,
+fn walk_children<'x>(
+    parent_xml: &XmlNode<'x, '_>,
     parent_id: Option<NodeId>,
+    above: Option<Effective<'x>>,
     scheme: &CipherScheme,
     password: &str,
+    by_port: &mut ByPort<'_>,
     result: &mut ImportResult,
 ) -> Result<(), ImportError> {
     for child in parent_xml.children().filter(|n| n.is_element()) {
@@ -130,6 +186,7 @@ fn walk_children(
             continue;
         }
         let name = child.attribute("Name").unwrap_or("Unnamed").to_string();
+        let effective = Effective::of(&child, above);
         match child.attribute("Type") {
             Some("Container") => {
                 let (settings, pending_cred) =
@@ -148,10 +205,23 @@ fn walk_children(
                         secret,
                     });
                 }
-                walk_children(&child, Some(folder_id), scheme, password, result)?;
+                walk_children(
+                    &child,
+                    Some(folder_id),
+                    Some(effective),
+                    scheme,
+                    password,
+                    by_port,
+                    result,
+                )?;
             }
             Some("Connection") => {
-                let raw_protocol = child.attribute("Protocol");
+                let target = effective
+                    .goes_by_port()
+                    .then(|| by_port.decide(effective.port, &name));
+                let raw_protocol = child
+                    .attribute("Protocol")
+                    .filter(|p| target.is_none() && !p.is_empty());
                 if let Some(proto_str) = raw_protocol {
                     if !inherit(&child, "Protocol") && map_protocol(proto_str).is_none() {
                         result.warnings.push(format!(
@@ -169,21 +239,31 @@ fn walk_children(
                     ));
                 }
 
-                let (settings, pending_cred) =
+                let (mut settings, pending_cred) =
                     map_settings(&child, &name, true, scheme, password, &mut result.warnings);
 
                 let raw_host = child.attribute("Hostname").unwrap_or("").to_string();
-                let port = if inherit(&child, "Port") {
+                let port = if target.is_some() {
+                    effective.port
+                } else if inherit(&child, "Port") {
                     None
                 } else {
                     child.attribute("Port").and_then(|v| v.parse::<u16>().ok())
                 };
-                let host = match raw_protocol {
-                    Some(p) if !inherit(&child, "Protocol") && p.eq_ignore_ascii_case("HTTP") => {
-                        format_web_url("http", &raw_host, port, 80)
+                let host = match (target, raw_protocol) {
+                    (Some(target), _) => {
+                        settings.protocol = Inheritable::Value(target.protocol());
+                        target.host(&raw_host, port)
                     }
-                    Some(p) if !inherit(&child, "Protocol") && p.eq_ignore_ascii_case("HTTPS") => {
-                        format_web_url("https", &raw_host, port, 443)
+                    (_, Some(p))
+                        if !inherit(&child, "Protocol") && p.eq_ignore_ascii_case("HTTP") =>
+                    {
+                        web_url("http", &raw_host, port, 80)
+                    }
+                    (_, Some(p))
+                        if !inherit(&child, "Protocol") && p.eq_ignore_ascii_case("HTTPS") =>
+                    {
+                        web_url("https", &raw_host, port, 443)
                     }
                     _ => raw_host,
                 };
@@ -328,13 +408,6 @@ fn map_resolution(raw: &str) -> Option<RdpResolution> {
     }
 }
 
-fn format_web_url(scheme: &str, host: &str, port: Option<u16>, default_port: u16) -> String {
-    match port {
-        Some(p) if p != default_port => format!("{scheme}://{host}:{p}"),
-        _ => format!("{scheme}://{host}"),
-    }
-}
-
 fn attr_bool(node: &XmlNode<'_, '_>, name: &str) -> bool {
     node.attribute(name)
         .is_some_and(|v| v.eq_ignore_ascii_case("true"))
@@ -346,7 +419,8 @@ fn inherit(node: &XmlNode<'_, '_>, field: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::import_confcons;
+    use super::{import_confcons, ImportResult};
+    use crate::by_port::{PortChoices, PortTarget};
     use crate::error::ImportError;
     use crate::legacy_crypto::{encrypt_string, CipherScheme, DEFAULT_PASSWORD};
     use rustremote_core::protocol::{Protocol, RdpResolution};
@@ -381,7 +455,7 @@ mod tests {
             </Node>"#
         );
         let xml = wrap_gcm(&protected, false, &body);
-        let imported = import_confcons(&xml, None).expect("import gcm");
+        let imported = import_confcons(&xml, None, &PortChoices::new()).expect("import gcm");
         assert!(imported.warnings.is_empty());
         assert_eq!(imported.credentials.len(), 1);
 
@@ -418,7 +492,7 @@ mod tests {
 </Connections>"#
         );
 
-        let imported = import_confcons(&xml, None).expect("import cbc");
+        let imported = import_confcons(&xml, None, &PortChoices::new()).expect("import cbc");
         let root_id = imported.tree.roots()[0];
         let resolved = imported.tree.resolve_settings(root_id).expect("resolve");
         assert_eq!(resolved.protocol, Protocol::Rdp);
@@ -442,10 +516,11 @@ mod tests {
         let xml = wrap_gcm(&protected, false, "");
 
         assert!(matches!(
-            import_confcons(&xml, None),
+            import_confcons(&xml, None, &PortChoices::new()),
             Err(ImportError::WrongPassword)
         ));
-        let ok = import_confcons(&xml, Some("secret123")).expect("unlock with custom pw");
+        let ok = import_confcons(&xml, Some("secret123"), &PortChoices::new())
+            .expect("unlock with custom pw");
         assert!(ok.tree.is_empty());
     }
 
@@ -458,7 +533,7 @@ mod tests {
         let encrypted_body = encrypt_string(&scheme, DEFAULT_PASSWORD, inner);
         let xml = wrap_gcm(&protected, true, &encrypted_body);
 
-        let imported = import_confcons(&xml, None).expect("import full file");
+        let imported = import_confcons(&xml, None, &PortChoices::new()).expect("import full file");
         assert_eq!(imported.tree.len(), 1);
         let id = imported.tree.roots()[0];
         assert_eq!(imported.tree.get(id).expect("node").name, "fw-01");
@@ -467,7 +542,8 @@ mod tests {
     #[test]
     fn telnet_hosts_are_kept_with_a_warning() {
         let body = r#"<Node Name="old-switch" Type="Connection" Protocol="Telnet" Hostname="192.0.2.1" Port="23" />"#;
-        let imported = import_confcons(&wrap_gcm("", false, body), None).expect("import");
+        let imported =
+            import_confcons(&wrap_gcm("", false, body), None, &PortChoices::new()).expect("import");
         assert_eq!(imported.tree.len(), 1);
         assert_eq!(imported.warnings.len(), 1);
         assert!(imported.warnings[0].contains("old-switch"));
@@ -489,7 +565,7 @@ mod tests {
             <Node Name="panel" Type="Connection" Protocol="HTTPS" Hostname="pve.local" Port="8006" />
         "#;
         let xml = wrap_gcm("", false, body);
-        let imported = import_confcons(&xml, None).expect("import");
+        let imported = import_confcons(&xml, None, &PortChoices::new()).expect("import");
 
         assert_eq!(imported.warnings.len(), 1);
         assert!(imported.warnings[0].contains("ICA"));
@@ -508,13 +584,13 @@ mod tests {
     #[test]
     fn rejects_invalid_root_and_unsupported_cipher() {
         assert!(matches!(
-            import_confcons("<Other />", None),
+            import_confcons("<Other />", None, &PortChoices::new()),
             Err(ImportError::NotConfCons)
         ));
 
         let ccm_xml = r#"<Connections BlockCipherMode="CCM" />"#;
         assert!(matches!(
-            import_confcons(ccm_xml, None),
+            import_confcons(ccm_xml, None, &PortChoices::new()),
             Err(ImportError::UnsupportedCipher(_))
         ));
     }
@@ -524,10 +600,105 @@ mod tests {
         let body = r#"<Node Name="srv" Type="Connection" Protocol="SSH2" Hostname="srv.local" Password="not-valid-ciphertext" />"#;
         let xml = wrap_gcm("", false, body);
 
-        let imported = import_confcons(&xml, None).expect("import succeeds");
+        let imported = import_confcons(&xml, None, &PortChoices::new()).expect("import succeeds");
         assert_eq!(imported.tree.len(), 1);
         assert!(imported.credentials.is_empty());
         assert_eq!(imported.warnings.len(), 1);
         assert!(imported.warnings[0].contains("srv"));
+    }
+
+    /// Name, address, port and protocol of every host.
+    fn hosts(imported: &ImportResult) -> Vec<(String, String, Option<u16>, Protocol)> {
+        let mut hosts: Vec<_> = (imported.tree.nodes())
+            .filter_map(|n| match &n.kind {
+                NodeKind::Connection(c) => {
+                    let protocol = imported.tree.resolve_settings(n.id).unwrap().protocol;
+                    Some((n.name.clone(), c.host.clone(), c.port, protocol))
+                }
+                NodeKind::Folder(_) => None,
+            })
+            .collect();
+        hosts.sort_by(|a, b| a.0.cmp(&b.0));
+        hosts
+    }
+
+    fn host(
+        name: &str,
+        host: &str,
+        port: u16,
+        protocol: Protocol,
+    ) -> (String, String, Option<u16>, Protocol) {
+        let port = (port > 0).then_some(port);
+        (name.into(), host.into(), port, protocol)
+    }
+
+    #[test]
+    fn raw_hosts_are_converted_by_their_port() {
+        let body = r#"
+            <Node Name="a" Type="Connection" Protocol="RAW" Hostname="10.0.0.1" Port="22" />
+            <Node Name="b" Type="Connection" Protocol="RAW" Hostname="10.0.0.2" Port="3389" />
+            <Node Name="c" Type="Connection" Protocol="RAW" Hostname="10.0.0.3" Port="8443" />
+            <Node Name="d" Type="Connection" Protocol="" Hostname="10.0.0.4" Port="5900" />
+            <Node Name="e" Type="Connection" Hostname="10.0.0.5" Port="3389" />
+            <Node Name="f" Type="Connection" Protocol="RAW" Hostname="10.0.0.6" Port="4001" />
+            <Node Name="g" Type="Connection" Protocol="RAW" Hostname="10.0.0.7" />
+            <Node Name="h" Type="Connection" Hostname="10.0.0.8" />"#;
+        let xml = wrap_gcm("", false, body);
+        let choices = PortChoices::from([(4001, PortTarget::Http)]);
+        let imported = import_confcons(&xml, None, &choices).unwrap();
+        assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+        assert_eq!(
+            hosts(&imported),
+            [
+                host("a", "10.0.0.1", 22, Protocol::Ssh),
+                host("b", "10.0.0.2", 3389, Protocol::Rdp),
+                host("c", "https://10.0.0.3:8443", 8443, Protocol::Web),
+                host("d", "10.0.0.4", 5900, Protocol::Vnc),
+                host("e", "10.0.0.5", 3389, Protocol::Rdp),
+                host("f", "http://10.0.0.6:4001", 4001, Protocol::Web),
+                host("g", "10.0.0.7", 0, Protocol::Ssh),
+                host("h", "10.0.0.8", 0, Protocol::Ssh),
+            ]
+        );
+        let mut ports: Vec<_> = imported.by_port.iter().map(|g| (g.port, g.hosts)).collect();
+        ports.sort();
+        // "h" says nothing at all and stays the default, as before.
+        assert_eq!(
+            ports,
+            [(0, 1), (22, 1), (3389, 2), (4001, 1), (5900, 1), (8443, 1)]
+        );
+    }
+
+    #[test]
+    fn hosts_under_a_raw_folder_are_converted_too() {
+        let body = r#"
+            <Node Name="Raw" Type="Container" Protocol="RAW" Port="3389">
+                <Node Name="a" Type="Connection" InheritProtocol="true" Protocol="RDP" Hostname="10.0.0.1" Port="22" />
+                <Node Name="b" Type="Connection" InheritProtocol="true" InheritPort="true" Hostname="10.0.0.2" Port="4001" />
+                <Node Name="Sub" Type="Container" InheritProtocol="true" Protocol="SSH2" InheritPort="true" Port="1">
+                    <Node Name="c" Type="Connection" InheritProtocol="true" InheritPort="true" Hostname="10.0.0.3" />
+                </Node>
+                <Node Name="d" Type="Connection" Protocol="SSH2" Hostname="10.0.0.4" Port="2222" />
+            </Node>
+            <Node Name="Ssh" Type="Container" Protocol="SSH2" Port="22">
+                <Node Name="e" Type="Connection" InheritProtocol="true" Protocol="RAW" Hostname="10.0.0.5" Port="4001" />
+            </Node>
+            <Node Name="f" Type="Connection" InheritProtocol="true" InheritPort="true" Protocol="RAW" Hostname="10.0.0.6" Port="3389" />"#;
+        let xml = wrap_gcm("", false, body);
+        let imported = import_confcons(&xml, None, &PortChoices::new()).unwrap();
+        assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+        assert_eq!(
+            hosts(&imported),
+            [
+                host("a", "10.0.0.1", 22, Protocol::Ssh),
+                host("b", "10.0.0.2", 3389, Protocol::Rdp),
+                host("c", "10.0.0.3", 3389, Protocol::Rdp),
+                host("d", "10.0.0.4", 2222, Protocol::Ssh),
+                host("e", "10.0.0.5", 4001, Protocol::Ssh),
+                // At the top there is nothing to inherit: mRemoteNG uses its own values.
+                host("f", "10.0.0.6", 3389, Protocol::Rdp),
+            ]
+        );
+        assert_eq!(imported.by_port.iter().map(|g| g.hosts).sum::<usize>(), 4);
     }
 }

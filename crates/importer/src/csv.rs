@@ -3,6 +3,7 @@
 //! Expected header (order free, case-insensitive, `,` or `;` separated):
 //! `name,folder,protocol,host,port,username,password,icon,auto_sftp,ignore_ssl,description,tags`
 //!
+//! A row with a `port` and no `protocol` (or `raw`) goes by its port, see [`crate::by_port`].
 //! `tags` holds any number of tags separated by `,`, `;` or `|`.
 //! `host` of a `serial` row is the port's name and `port` its speed (`COM3`, `115200`).
 //! `folder` is a `/`-separated path (e.g. `Production/Network/Firewall`) that creates
@@ -21,6 +22,7 @@ use rustremote_core::{Connection, ConnectionTree, NodeId, NodeKind};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::by_port::{ByPort, PortChoices};
 use crate::error::ImportError;
 use crate::mremoteng::{ImportResult, ImportedCredential};
 
@@ -52,7 +54,9 @@ NAS-01,,ssh,198.51.100.50,22,admin,,nas,true,,Connection in the root folder,
 ";
 
 /// Parse a CSV export into a connection tree.
-pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
+///
+/// `choices`: protocols for rows whose port says nothing and that name none.
+pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, ImportError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let delimiter = detect_delimiter(text);
     let records = parse_records(text, delimiter)?;
@@ -77,6 +81,7 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
     let mut folders: HashMap<String, NodeId> = HashMap::new();
     let mut credentials = Vec::new();
     let mut warnings = Vec::new();
+    let mut by_port = ByPort::new(choices);
 
     for (line, record) in rows {
         if record.iter().all(|f| f.trim().is_empty()) {
@@ -95,7 +100,14 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
             warnings.push(format!("Satır {line}: host boş, atlandı"));
             continue;
         }
-        let protocol = match parse_protocol(get("protocol")) {
+        let raw = get("protocol").eq_ignore_ascii_case("raw");
+        let unnamed = raw || get("protocol").is_empty();
+        let is_url = ["http://", "https://"]
+            .iter()
+            .any(|scheme| host.to_ascii_lowercase().starts_with(scheme));
+        let mut protocol = match parse_protocol(get("protocol")) {
+            _ if unnamed && is_url => Protocol::Web,
+            _ if unnamed => Protocol::Ssh,
             Some(p) => p,
             None => {
                 warnings.push(format!(
@@ -137,6 +149,13 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
                 }
             },
         };
+
+        let mut host = host.to_owned();
+        if unnamed && !is_url && (raw || port.is_some()) {
+            let target = by_port.decide(port, &name);
+            protocol = target.protocol();
+            host = target.host(&host, port);
+        }
 
         let mut settings = Settings {
             protocol: Inheritable::Value(protocol),
@@ -188,7 +207,7 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
             parent,
             name,
             Connection {
-                host: host.to_owned(),
+                host,
                 port,
                 description,
                 settings,
@@ -211,6 +230,7 @@ pub fn import_csv(text: &str) -> Result<ImportResult, ImportError> {
         tree,
         credentials,
         warnings,
+        by_port: by_port.finish(),
     })
 }
 
@@ -344,7 +364,7 @@ fn ensure_folder(
 
 fn parse_protocol(raw: &str) -> Option<Protocol> {
     Some(match raw.to_ascii_lowercase().as_str() {
-        "" | "ssh" | "ssh2" => Protocol::Ssh,
+        "ssh" | "ssh2" => Protocol::Ssh,
         "sftp" => Protocol::Sftp,
         "telnet" => Protocol::Telnet,
         "rdp" => Protocol::Rdp,
@@ -461,6 +481,7 @@ pub(crate) fn parse_records(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::by_port::PortTarget;
 
     fn names_under(tree: &ConnectionTree, parent: Option<NodeId>) -> Vec<String> {
         tree.children(parent)
@@ -472,7 +493,7 @@ mod tests {
 
     #[test]
     fn template_parses_cleanly() {
-        let result = import_csv(CSV_TEMPLATE).unwrap();
+        let result = import_csv(CSV_TEMPLATE, &PortChoices::new()).unwrap();
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
         let conns = result.tree.nodes().filter(|n| !n.is_folder()).count();
         assert_eq!(conns, 6);
@@ -485,7 +506,11 @@ mod tests {
 
     #[test]
     fn telnet_rows_are_kept_with_a_warning() {
-        let result = import_csv("name;protocol;host\nold;telnet;192.0.2.1\n").unwrap();
+        let result = import_csv(
+            "name;protocol;host\nold;telnet;192.0.2.1\n",
+            &PortChoices::new(),
+        )
+        .unwrap();
         assert_eq!(result.tree.nodes().count(), 1);
         assert_eq!(result.warnings.len(), 1);
         assert!(result.warnings[0].contains("Telnet") && result.warnings[0].contains("old"));
@@ -494,7 +519,7 @@ mod tests {
     #[test]
     fn a_serial_row_has_a_port_name_and_a_speed() {
         let csv = "name;protocol;host;port\ncore;serial;COM3;115200\nfast;com;COM4;x\n";
-        let result = import_csv(csv).unwrap();
+        let result = import_csv(csv, &PortChoices::new()).unwrap();
         assert_eq!(result.warnings.len(), 1);
         let core = result.tree.nodes().find(|n| n.name == "core").unwrap();
         let resolved = result.tree.resolve_settings(core.id).unwrap();
@@ -513,7 +538,7 @@ mod tests {
                    bad;;gopher;10.0.0.3;;;;;;;\r\n\
                    nohost;;ssh;;;;;;;;\r\n\
                    srv;Production / Network / Firewall;;10.0.0.4;;;;bogus;;;\r\n";
-        let result = import_csv(csv).unwrap();
+        let result = import_csv(csv, &PortChoices::new()).unwrap();
         let tree = &result.tree;
         let folders = tree.nodes().filter(|n| n.is_folder()).count();
         assert_eq!(folders, 3);
@@ -548,9 +573,9 @@ mod tests {
 
     #[test]
     fn missing_columns_and_bad_quotes_fail() {
-        assert!(import_csv("name,folder\nx,y\n").is_err());
-        assert!(import_csv("name,host\n\"x,y\n").is_err());
-        assert!(import_csv("").is_err());
+        assert!(import_csv("name,folder\nx,y\n", &PortChoices::new()).is_err());
+        assert!(import_csv("name,host\n\"x,y\n", &PortChoices::new()).is_err());
+        assert!(import_csv("", &PortChoices::new()).is_err());
     }
 
     #[test]
@@ -559,7 +584,7 @@ mod tests {
                    fw,Production/Network/Firewall,web,https://10.0.0.1:8443,,admin,\"p,\"\"q\",fortigate,false,true,\"FW, ana\",\"Ankara; #fw\"\n\
                    srv,Production/Network,ssh,10.0.0.2,2222,root,,linux,true,false,\n\
                    dc, Staging ,rdp,10.0.0.3,,Administrator,,windows,false,false,çok satır\n";
-        let first = import_csv(src).unwrap();
+        let first = import_csv(src, &PortChoices::new()).unwrap();
         let fw = first.tree.nodes().find(|n| n.name == "fw").unwrap();
         assert_eq!(fw.tags, ["Ankara", "fw"]);
         let secrets: std::collections::HashMap<String, String> = first
@@ -577,7 +602,7 @@ mod tests {
         );
 
         let with = export_csv(&first.tree, true, &lookup).unwrap();
-        let second = import_csv(&with).unwrap();
+        let second = import_csv(&with, &PortChoices::new()).unwrap();
         assert!(second.warnings.is_empty(), "{:?}", second.warnings);
         assert_eq!(second.credentials.len(), 1);
         assert_eq!(second.credentials[0].secret.as_str(), "p,\"q");
@@ -612,5 +637,49 @@ mod tests {
         assert_eq!(rows(&first.tree), rows(&second.tree));
         let folders = |t: &ConnectionTree| t.nodes().filter(|n| n.is_folder()).count();
         assert_eq!(folders(&first.tree), folders(&second.tree));
+    }
+
+    #[test]
+    fn a_row_with_a_port_and_no_protocol_goes_by_its_port() {
+        let csv = "name;protocol;host;port\n\
+                   a;;10.0.0.1;22\n\
+                   b;;10.0.0.2;3389\n\
+                   c;RAW;10.0.0.3;8443\n\
+                   d;;10.0.0.4;4001\n\
+                   e;raw;10.0.0.5;\n\
+                   f;;10.0.0.6;\n\
+                   g;;https://10.0.0.7:8443;\n";
+        let choices = PortChoices::from([(4001, PortTarget::Vnc)]);
+        let result = import_csv(csv, &choices).unwrap();
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+        let mut hosts: Vec<_> = (result.tree.nodes())
+            .map(|n| {
+                let NodeKind::Connection(c) = &n.kind else {
+                    unreachable!()
+                };
+                let protocol = result.tree.resolve_settings(n.id).unwrap().protocol;
+                let icon = n.icon.clone().unwrap();
+                (n.name.as_str(), c.host.as_str(), c.port, protocol, icon)
+            })
+            .collect();
+        hosts.sort_by_key(|h| h.0);
+        let row = |name, host, port, protocol| {
+            let icon = default_icon_for(protocol).to_owned();
+            (name, host, port, protocol, icon)
+        };
+        assert_eq!(
+            hosts,
+            [
+                row("a", "10.0.0.1", Some(22), Protocol::Ssh),
+                row("b", "10.0.0.2", Some(3389), Protocol::Rdp),
+                row("c", "https://10.0.0.3:8443", Some(8443), Protocol::Web),
+                row("d", "10.0.0.4", Some(4001), Protocol::Vnc),
+                row("e", "10.0.0.5", None, Protocol::Ssh),
+                // Neither protocol nor port is SSH, as it always was.
+                row("f", "10.0.0.6", None, Protocol::Ssh),
+                row("g", "https://10.0.0.7:8443", None, Protocol::Web),
+            ]
+        );
+        assert_eq!(result.by_port.len(), 5);
     }
 }
