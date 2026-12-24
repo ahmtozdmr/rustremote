@@ -43,9 +43,20 @@ export interface TeamList {
   unfit: boolean;
   /** Connections to the hosts of the list are reported to the administrators. */
   usageLog: boolean;
-  admins: { name: string; code: string }[];
+  /** `spare`: no person but a spare key in a file. */
+  admins: { name: string; code: string; spare: boolean }[];
   /** Why the last look at the store failed. */
   problem: { code: string; message: string } | null;
+}
+
+/** What a file with a code leads to: an invitation or a spare key. */
+export interface TeamFound {
+  name: string;
+  location: TeamLocation;
+  /** The folder as it was found on this computer. */
+  folder: string | null;
+  /** The list is on this computer already. */
+  known: boolean;
 }
 
 export interface TeamState {
@@ -132,11 +143,15 @@ export interface TeamPerson {
   name: string;
   code: string;
   admin: boolean;
+  /** No person but a spare key in a file. */
+  spare: boolean;
   me: boolean;
   /** Ids of the groups of shared logins they are in. */
   groups: string[];
   /** Their program has given a key for shared passwords. */
   hasKey: boolean;
+  /** Names of the spare keys they made. */
+  spares: string[];
   /** Names of the shared logins whose password they could know. */
   knows: string[];
 }
@@ -232,6 +247,9 @@ export function teamSummary(lists: TeamList[]): { syncedAt: number | null; probl
 
 /** Requests and double versions an administrator has to look at. */
 export const todo = (list: TeamList) => (list.isAdmin ? list.requests + list.conflicts : 0);
+
+/** Losing this computer would leave the list without anybody who can change it. */
+export const needsSpare = (list: TeamList) => list.isAdmin && list.admins.length === 1;
 
 /** What this person can do with the hosts of a list: change them, propose changes, or nothing. */
 export function rightIn(list: TeamList | undefined): "edit" | "propose" | null {

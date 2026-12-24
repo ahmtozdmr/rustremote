@@ -19,6 +19,7 @@ use crate::record::{open, seal, Kind, RevId};
 use crate::request::Requests;
 use crate::roster::{Admin, Roster, RosterPin};
 use crate::shared::Keys;
+use crate::spare::{person, Spare};
 use crate::store::{Place, Store};
 
 /// How many revisions back a revision names what it contains. A save that was
@@ -137,7 +138,7 @@ impl TeamList {
         fill: impl FnOnce(&mut TeamDoc) -> Result<()>,
     ) -> Result<(Self, String, Vec<u8>)> {
         let id = Uuid::new_v4();
-        let roster = Roster::found(id, admin, &me.sign);
+        let roster = Roster::found(id, &person(admin), &me.sign);
         let mut list = Self {
             id,
             invited_as: name.to_owned(),
@@ -210,6 +211,14 @@ impl TeamList {
     /// The administrators; none before the first look at the store.
     pub fn admins(&self) -> Vec<Admin> {
         self.roster.verify(self.id).unwrap_or_default()
+    }
+
+    /// The spare keys `who` made that still count. They may have the files.
+    pub fn spares_of(&self, who: PublicKey) -> Vec<Admin> {
+        let made = |admin: &Admin| self.roster.added_by(admin.key) == Some(who);
+        let mut admins = self.admins();
+        admins.retain(|admin| admin.is_spare() && made(admin));
+        admins
     }
 
     /// Whether the owner of `key` is an administrator.
@@ -573,6 +582,39 @@ impl TeamList {
             let member = doc.members.get(&key).ok_or(TeamError::Gone)?;
             let name = member.name.clone();
             doc.roster.add(self.id, key, &name, &me.sign)
+        })
+    }
+
+    /// Make a spare key an administrator, see [`crate::spare`].
+    pub fn add_spare(
+        &self,
+        me: &Keys,
+        spare: &Spare,
+        now: i64,
+    ) -> Result<(String, Vec<u8>, Self, ())> {
+        let key = spare.keys.public();
+        self.edit(me, now, |doc| {
+            doc.cards.insert(key, spare.keys.card()?);
+            doc.roster.add(self.id, key, &spare.name, &me.sign)
+        })
+    }
+
+    /// Make `me` an administrator with a spare key. The key signs only this one
+    /// revision and stays in the list for the next time.
+    pub fn take_over(
+        &self,
+        spare: &Keys,
+        me: &Keys,
+        name: &str,
+        now: i64,
+    ) -> Result<(String, Vec<u8>, Self, ())> {
+        if !self.is_admin(spare.public()) {
+            return Err(TeamError::SpareGone);
+        }
+        self.edit(spare, now, |doc| {
+            doc.cards.insert(me.public(), me.card()?);
+            doc.roster
+                .add(self.id, me.public(), &person(name), &spare.sign)
         })
     }
 }
@@ -1188,6 +1230,120 @@ mod tests {
         assert_eq!(list.doc().unwrap().known_by(me.public()), [login]);
         member.refresh(&team.store, 2 * DAY).await.unwrap();
         assert_eq!(password(&member, &me, login), None);
+    }
+
+    /// A list with a shared login, a spare key for it and a member's copy.
+    async fn with_spare() -> (Team, TeamList, Spare, TeamList, Uuid) {
+        let (team, list, _, member, login) = with_password().await;
+        let spare = Spare::of(&list, "Spare key (A)").unwrap();
+        let made = list.add_spare(&team.admin, &spare, DAY);
+        let list = stored(&team, made, Place::List).await;
+        (team, list, spare, member, login)
+    }
+
+    #[tokio::test]
+    async fn a_spare_key_makes_another_computer_the_administrator() {
+        let (team, _, spare, mut member, login) = with_spare().await;
+        // Nobody but the administrator can add one.
+        let stranger = Keys::generate();
+        assert!(member.add_spare(&stranger, &spare, DAY).is_err());
+
+        // The computer of the only administrator is gone. All there is on the
+        // new one is the content of the file.
+        let me = Keys::generate();
+        let place = Location::Folder { path: "/y".into() };
+        let mut list = TeamList::invited(spare.invite.clone(), place);
+        list.refresh(&team.store, 2 * DAY).await.unwrap();
+        assert!(!list.is_admin(me.public()));
+        let made = list.take_over(&spare.keys, &me, "Ahmet", 2 * DAY);
+        let mut list = stored(&team, made, Place::List).await;
+        assert!(list.is_admin(me.public()));
+        assert_eq!(password(&list, &me, login).as_deref(), Some("calvin"));
+        assert!(!list.doc().unwrap().unfit(list.id));
+
+        // The others accept it, and what it does from then on.
+        team.edit(&mut list, &me, "by the new computer").await;
+        member.refresh(&team.store, 3 * DAY).await.unwrap();
+        assert_eq!(names(&member), ["by the new computer", "one"]);
+        let admins = member.admins();
+        let who: Vec<_> = admins.iter().map(|a| (&*a.name, a.is_spare())).collect();
+        assert_eq!(who[0], ("A", false));
+        assert_eq!(who[2], ("Ahmet", false));
+        assert!(who[1].1 && who[1].0.ends_with("Spare key (A)"));
+        // Whoever made it could have kept the file: said when they go.
+        assert_eq!(member.spares_of(team.admin.public()), [admins[1].clone()]);
+        assert_eq!(member.spares_of(spare.keys.public()), []);
+
+        // It can do without the lost computer, and the spare key stays good.
+        let made = list.remove_person(&me, team.admin.public(), 4 * DAY);
+        let list = stored(&team, made, Place::List).await;
+        assert!(!list.is_admin(team.admin.public()));
+        assert!(list.is_admin(spare.keys.public()));
+        assert_eq!(
+            password(&list, &spare.keys, login).as_deref(),
+            Some("calvin")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_spare_key_is_worth_nothing() {
+        let (team, list, spare, mut member, login) = with_spare().await;
+        member.refresh(&team.store, 2 * DAY).await.unwrap();
+        let place = Location::Folder { path: "/y".into() };
+        let mut before = TeamList::invited(spare.invite.clone(), place.clone());
+        before.refresh(&team.store, 2 * DAY).await.unwrap();
+
+        let made = list.remove_person(&team.admin, spare.keys.public(), 2 * DAY);
+        let list = stored(&team, made, Place::List).await;
+        assert_eq!(password(&list, &spare.keys, login), None);
+        assert_eq!(list.doc().unwrap().known_by(spare.keys.public()), [login]);
+        member.refresh(&team.store, 3 * DAY).await.unwrap();
+
+        let me = Keys::generate();
+        let mut found = TeamList::invited(spare.invite.clone(), place);
+        found.refresh(&team.store, 3 * DAY).await.unwrap();
+        assert!(matches!(
+            found.take_over(&spare.keys, &me, "X", 3 * DAY),
+            Err(TeamError::SpareGone)
+        ));
+        // Somebody who does not look at the list first is refused by the others.
+        let made = before.take_over(&spare.keys, &me, "X", 3 * DAY);
+        stored(&team, made, Place::List).await;
+        let report = member.refresh(&team.store, 4 * DAY).await.unwrap();
+        assert_eq!((report.changed, report.refused), (false, 1));
+        assert!(!member.is_admin(me.public()));
+    }
+
+    #[tokio::test]
+    async fn nobody_passes_for_a_spare_key() {
+        let name = "\u{1f511} Spare key";
+        let (team, me) = (Team::new().await, Keys::generate());
+        let (admin, list) = (team.admin.clone(), &team.list);
+        let made = list.edit(&admin, 5, |doc| {
+            let member = Member {
+                name: name.into(),
+                since: 5,
+            };
+            doc.members.insert(me.public(), member);
+            Ok(())
+        });
+        let list = stored(&team, made, Place::List).await;
+        assert_eq!(list.doc().unwrap().members[&me.public()].name, "Spare key");
+        let made = list.add_admin(&admin, me.public(), 6);
+        let list = stored(&team, made, Place::List).await;
+        assert!(list.is_admin(me.public()));
+
+        let spare = Spare::of(&list, "Spare key").unwrap();
+        let made = list.add_spare(&admin, &spare, 7);
+        let list = stored(&team, made, Place::List).await;
+        let other = Keys::generate();
+        let made = list.take_over(&spare.keys, &other, name, 8);
+        let list = stored(&team, made, Place::List).await;
+        let place = list.location.clone();
+        let (founded, _, _) = TeamList::found("N", name, &admin, place, 1, |_| Ok(())).unwrap();
+        for admin in list.admins().iter().chain(&founded.admins()) {
+            assert_eq!(admin.is_spare(), admin.key == spare.keys.public());
+        }
     }
 
     #[tokio::test]

@@ -58,6 +58,9 @@ pub enum TeamError {
     /// The last administrator cannot be removed.
     #[error("a list needs at least one administrator")]
     LastAdmin,
+    /// The spare key was removed from the list.
+    #[error("the spare key is not in the list any more")]
+    SpareGone,
     /// The folder or server could not be read or written.
     #[error(transparent)]
     Store(#[from] StoreError),

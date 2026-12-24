@@ -3421,7 +3421,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
+        <SettingsDialog teamAdmin={!!team?.lists.some((list) => list.isAdmin)} settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
       )}
       {update?.store && updateOpen && (
         <StoreUpdateDialog

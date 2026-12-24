@@ -607,6 +607,8 @@ pub struct PersonDto {
     name: String,
     code: String,
     admin: bool,
+    /// No person but a spare key in a file.
+    spare: bool,
     /// It is this person.
     me: bool,
     /// Groups of shared logins they are in; an administrator can use all.
@@ -615,6 +617,8 @@ pub struct PersonDto {
     has_key: bool,
     /// Shared logins whose password they could know.
     knows: Vec<String>,
+    /// Spare keys they made.
+    spares: Vec<String>,
 }
 
 /// Something that was deleted.
@@ -664,7 +668,7 @@ fn details(list: &TeamList, me: Option<PublicKey>) -> AppResult<TeamDetailsDto> 
         other_by: conflict.other_by.clone(),
         change: change_dto(doc, *id, doc.nodes.get(id), conflict.other.as_ref()),
     };
-    let person = |key: PublicKey, name: String, admin: bool| PersonDto {
+    let person = |key: PublicKey, name: String, admin: bool, spare: bool| PersonDto {
         code: key.code(),
         me: me == Some(key),
         groups: doc
@@ -679,20 +683,26 @@ fn details(list: &TeamList, me: Option<PublicKey>) -> AppResult<TeamDetailsDto> 
             .iter()
             .filter_map(|id| Some(doc.shared.get(id)?.name.clone()))
             .collect(),
+        spares: list
+            .spares_of(key)
+            .into_iter()
+            .map(|spare| spare.name)
+            .collect(),
         key,
         name,
         admin,
+        spare,
     };
     let admins = list.admins();
     let mut people: Vec<PersonDto> = admins
         .iter()
-        .map(|admin| person(admin.key, admin.name.clone(), true))
+        .map(|admin| person(admin.key, admin.name.clone(), true, admin.is_spare()))
         .collect();
     let members = doc.members.iter();
     people.extend(
         members
             .filter(|(key, _)| !list.is_admin(**key))
-            .map(|(key, member)| person(*key, member.name.clone(), false)),
+            .map(|(key, member)| person(*key, member.name.clone(), false, false)),
     );
     people.sort_by_key(|person| (!person.admin, person.name.to_lowercase()));
     let deleted = |id: Uuid| {

@@ -10,6 +10,8 @@ interface Props {
   /** Windows deletes the data folder of a Store copy when it is uninstalled. */
   store: boolean;
   status: AutoBackupStatus | null;
+  /** This person is administrator of a team list. */
+  teamAdmin: boolean;
   onChange: (patch: Partial<AppSettings["backup"]>) => void;
   onStatus: (status: AutoBackupStatus) => void;
 }
@@ -18,7 +20,7 @@ const button = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg
 const when = (secs: number) => new Date(secs * 1000).toLocaleString(getLang());
 
 /** Settings > Backup: automatic `.rustbackup` files while the vault is open. */
-export default function BackupSection({ value, store, status, onChange, onStatus }: Props) {
+export default function BackupSection({ value, store, status, teamAdmin, onChange, onStatus }: Props) {
   // Typed passwords stay in the inputs and are cleared once stored.
   const pw = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
@@ -59,6 +61,7 @@ export default function BackupSection({ value, store, status, onChange, onStatus
   return (
     <>
       <p className="mb-3 text-xs text-slate-500">{t("backup.info")}</p>
+      {teamAdmin && <p className="mb-3 text-xs text-slate-300">{t("backup.team_admin")}</p>}
       <Row label={t("backup.enabled")} hint={t("backup.enabled.hint")}>
         <Check checked={value.enabled} onChange={(enabled) => onChange({ enabled })} />
       </Row>

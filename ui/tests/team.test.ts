@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Tree, TreeNode } from "../src/api.ts";
-import { age, dropBefore, hostCount, nodeDiff, rightIn, teamSummary, withExpanded, withTeam, type TeamList, type TeamNode } from "../src/team.ts";
+import { age, dropBefore, hostCount, needsSpare, nodeDiff, rightIn, teamSummary, withExpanded, withTeam, type TeamList, type TeamNode } from "../src/team.ts";
 import { nodeRows } from "../src/treeRows.ts";
 
 const node = (id: string, extra: Partial<TreeNode> = {}) => ({ id, name: id, isFolder: false, expanded: false, children: [], ...extra }) as unknown as TreeNode;
@@ -47,6 +47,16 @@ test("only administrators have something to do, and members may propose", () => 
   assert.equal(rightIn(list({ isAdmin: true, role: "admin" })), "edit");
   assert.equal(rightIn(list({ role: "member" })), "propose");
   for (const none of [list({ role: "member", proposals: false }), list({ role: "asked" }), list({}), undefined]) assert.equal(rightIn(none), null);
+});
+
+test("the only administrator is told about a spare key until there is one", () => {
+  const admin = (name: string, spare = false) => ({ name, code: name, spare });
+  const list = (isAdmin: boolean, ...admins: TeamList["admins"]) => ({ isAdmin, admins }) as TeamList;
+  assert.equal(needsSpare(list(true, admin("A"))), true);
+  assert.equal(needsSpare(list(true, admin("A"), admin("key", true))), false);
+  assert.equal(needsSpare(list(true, admin("A"), admin("B"))), false);
+  // Others cannot make one.
+  assert.equal(needsSpare(list(false, admin("A"))), false);
 });
 
 test("hosts to delete are counted once", () => {

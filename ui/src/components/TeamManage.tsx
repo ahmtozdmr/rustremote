@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, confirmDelete, errorText } from "../api";
 import { getLang, t } from "../i18n";
-import type { TeamDetails, TeamGroup, TeamList, TeamPast, TeamPerson, TeamRequest, TeamState } from "../team";
+import { needsSpare, type TeamDetails, type TeamGroup, type TeamList, type TeamPast, type TeamPerson, type TeamRequest, type TeamState } from "../team";
 import CopyButton from "./CopyButton";
 import { input } from "./settingsForm";
 import { ChangeView } from "./TeamChange";
@@ -11,7 +11,7 @@ export const button = "rounded-md border border-slate-700 px-2.5 py-1 text-xs ho
 export const primary = "rounded-md bg-sky-700 px-2.5 py-1 text-xs text-white hover:bg-sky-600 disabled:opacity-50";
 const at = (unixSeconds: number) => new Date(unixSeconds * 1000).toLocaleString(getLang());
 
-type Tab = "todo" | "people" | "shared" | "usage" | "trash" | "history" | "rules" | "sent";
+export type Tab = "todo" | "people" | "shared" | "usage" | "trash" | "history" | "rules" | "sent";
 export type Act = (work: () => Promise<TeamState>) => Promise<boolean>;
 
 interface Props {
@@ -19,11 +19,14 @@ interface Props {
   /** Changes when the lists were read again. */
   revision: unknown;
   onState: (state: TeamState) => void;
+  /** Tab to start with. */
+  start?: Tab;
+  onMakeSpare: () => void;
 }
 
 /** Everything about one list beside its hosts. Administrators manage it here, others see what became of their requests. */
-export default function TeamManage({ list, revision, onState }: Props) {
-  const [tab, setTab] = useState<Tab>(list.isAdmin ? "todo" : "sent");
+export default function TeamManage({ list, revision, onState, start, onMakeSpare }: Props) {
+  const [tab, setTab] = useState<Tab>(start ?? (list.isAdmin ? "todo" : "sent"));
   const [details, setDetails] = useState<TeamDetails | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +85,7 @@ export default function TeamManage({ list, revision, onState }: Props) {
         {!details ? <p className="text-xs text-slate-500">{t("app.loading")}</p> : tab === "todo" ? (
           <Todo list={list} details={details} act={act} />
         ) : tab === "people" ? (
-          <People list={list} details={details} act={act} />
+          <People list={list} details={details} act={act} onMakeSpare={onMakeSpare} />
         ) : tab === "shared" ? (
           <SharedLogins list={list} details={details} act={act} />
         ) : tab === "usage" ? (
@@ -183,18 +186,23 @@ function RequestView({ list, request, groups, act }: { list: TeamList; request: 
   );
 }
 
-function People({ list, details, act }: { list: TeamList; details: TeamDetails; act: Act }) {
-  const admins = details.people.filter((person) => person.admin).length;
-  const remove = async ({ key, name, knows }: TeamPerson) => {
-    const left = knows.length > 0 ? `\n\n${t("shared.leaver_knows", { logins: knows.join(", ") })}` : "";
-    if (await confirmDelete(t("team.person_remove_confirm", { name }) + left)) await act(() => api.teamMemberRemove(list.id, key));
+function People({ list, details, act, onMakeSpare }: { list: TeamList; details: TeamDetails; act: Act; onMakeSpare: () => void }) {
+  const spares = details.people.filter((person) => person.spare);
+  const remove = async ({ key, name, spare, knows, spares: made }: TeamPerson) => {
+    const text = [t(spare ? "team.spare_remove_confirm" : "team.person_remove_confirm", { name })];
+    if (knows.length > 0) text.push(t(spare ? "team.spare_knows" : "shared.leaver_knows", { logins: knows.join(", ") }));
+    if (made.length > 0) text.push(t("team.spares_made", { names: made.join(", ") }));
+    if (await confirmDelete(text.join("\n\n"))) await act(() => api.teamMemberRemove(list.id, key));
+  };
+  const setAdmin = async ({ key, admin, spares: made }: TeamPerson) => {
+    if (made.length > 0 && !(await confirmDelete(t("team.spares_made", { names: made.join(", ") }), t("team.make_member")))) return;
+    await act(() => api.teamSetAdmin(list.id, key, !admin));
   };
   return (
     <>
       <p className="text-xs text-slate-500">{t("team.people_hint")}</p>
-      {admins === 1 && <p className="text-xs text-amber-400">{t("team.one_admin")}</p>}
       <ul className="divide-y divide-slate-800">
-        {details.people.map((person) => (
+        {details.people.filter((person) => !person.spare).map((person) => (
           <li key={person.key} data-person={person.name} className="flex items-center gap-2 py-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate">
               {person.name}
@@ -203,7 +211,7 @@ function People({ list, details, act }: { list: TeamList; details: TeamDetails; 
             <span className={`rounded px-1.5 text-xs ${person.admin ? "bg-sky-900/60 text-sky-200" : "bg-slate-800 text-slate-300"}`}>{t(person.admin ? "team.role_admin" : "team.role_member")}</span>
             {!person.me && (
               <>
-                <button type="button" className={button} onClick={() => void act(() => api.teamSetAdmin(list.id, person.key, !person.admin))}>
+                <button type="button" className={button} onClick={() => void setAdmin(person)}>
                   {t(person.admin ? "team.make_member" : "team.make_admin")}
                 </button>
                 <button type="button" className={`${button} text-red-400`} onClick={() => void remove(person)}>
@@ -215,6 +223,26 @@ function People({ list, details, act }: { list: TeamList; details: TeamDetails; 
         ))}
       </ul>
       <p className="text-xs text-slate-500">{t("team.leaver_hint")}</p>
+      <section data-spares className="space-y-2 border-t border-slate-800 pt-3">
+        <h4 className="text-sm font-medium">{t("team.spare_key")}</h4>
+        {needsSpare(list) && <p className="text-xs text-amber-400">{t("team.one_admin")}</p>}
+        <p className="text-xs text-slate-500">{t("team.spare_info")}</p>
+        {spares.length > 0 && (
+          <ul className="divide-y divide-slate-800">
+            {spares.map((spare) => (
+              <li key={spare.key} data-spare={spare.name} className="flex items-center gap-2 py-1.5 text-sm">
+                <span className="min-w-0 flex-1 truncate">{spare.name}</span>
+                <button type="button" className={`${button} text-red-400`} onClick={() => void remove(spare)}>
+                  {t("common.remove")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button type="button" data-make-spare className={button} onClick={onMakeSpare}>
+          {t("team.spare_make")}
+        </button>
+      </section>
     </>
   );
 }

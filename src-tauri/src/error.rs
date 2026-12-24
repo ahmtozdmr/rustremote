@@ -414,6 +414,7 @@ impl AppError {
                 TeamError::NoAccess => "team_no_access",
                 TeamError::InUse => "team_still_used",
                 TeamError::DomainUser => "team_domain_user",
+                TeamError::SpareGone => "team_spare_gone",
                 TeamError::Store(StoreError::NotFound(_)) => "team_store_missing",
                 TeamError::Store(StoreError::Denied(_)) => "team_store_denied",
                 TeamError::Store(StoreError::Login) => "team_store_login",

@@ -17,6 +17,7 @@ use crate::keys::PublicKey;
 use crate::record::RevId;
 use crate::roster::Roster;
 use crate::shared::{Group, Lock, SealCard, SharedLogin};
+use crate::spare::person;
 
 /// Newest content this version understands. A list that uses something newer
 /// says so in `needs`, and older versions keep the last list they understood.
@@ -316,7 +317,7 @@ impl TeamDoc {
             }
         }
         for member in self.members.values_mut() {
-            member.name = short(&member.name, MAX_NAME);
+            member.name = person(&member.name);
         }
         self.clean_shared();
     }

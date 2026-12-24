@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use rustremote_core::NodeId;
 use rustremote_crypto::SecretString;
 use rustremote_proto_ssh::{HostKeyPolicy, ProtoSshError};
-use rustremote_team::invite::MAX_INVITE;
+use rustremote_team::coded::MAX_FILE;
 use rustremote_team::sync::Location;
 use rustremote_team::{
     Invite, Place, PublicKey, RefreshReport, RevId, Store, TeamDoc, TeamError, TeamList, TeamLogin,
@@ -39,6 +39,8 @@ pub struct AdminDto {
     name: String,
     /// Short text for their key.
     code: String,
+    /// No person but a spare key in a file.
+    spare: bool,
 }
 
 fn admins_of(list: &TeamList) -> Vec<AdminDto> {
@@ -46,6 +48,7 @@ fn admins_of(list: &TeamList) -> Vec<AdminDto> {
         .into_iter()
         .map(|admin| AdminDto {
             code: admin.key.code(),
+            spare: admin.is_spare(),
             name: admin.name,
         })
         .collect()
@@ -419,7 +422,7 @@ pub enum PlaceDto {
 /// Turn what was typed into a location. The key of an SFTP server is settled
 /// like that of an SSH host: known, new and accepted, or a question to the
 /// person. No password is sent before that.
-async fn place(
+pub(crate) async fn place(
     typed: PlaceDto,
     known_key: Option<String>,
     state: &AppState,
@@ -569,14 +572,19 @@ pub async fn team_invite(
     .await?
 }
 
-async fn read_invite(path: String, code: String) -> AppResult<Invite> {
+/// Read a file that opens with a code.
+pub(crate) async fn read_coded<T: Send + 'static>(
+    path: String,
+    code: String,
+    open: impl FnOnce(&[u8], &SecretString) -> Result<T, TeamError> + Send + 'static,
+) -> AppResult<T> {
     let code = SecretString::new(code);
     tokio::task::spawn_blocking(move || {
         let io = |err: std::io::Error| AppError::Io(err.to_string());
-        if std::fs::metadata(&path).map_err(io)?.len() > MAX_INVITE as u64 {
+        if std::fs::metadata(&path).map_err(io)?.len() > MAX_FILE as u64 {
             return Err(TeamError::NotAFile.into());
         }
-        Ok(Invite::open(&std::fs::read(&path).map_err(io)?, &code)?)
+        Ok(open(&std::fs::read(&path).map_err(io)?, &code)?)
     })
     .await?
 }
@@ -615,7 +623,15 @@ pub async fn team_invite_open(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<InviteDto> {
-    let invite = read_invite(path, code).await?;
+    leads_to(read_coded(path, code, Invite::open).await?, &app, &state).await
+}
+
+/// Where an invitation leads to on this computer.
+pub(crate) async fn leads_to(
+    invite: Invite,
+    app: &AppHandle,
+    state: &AppState,
+) -> AppResult<InviteDto> {
     let id = invite.team;
     let known = with_vault(state.vault_slot(), move |vault| {
         Ok(list_ids(vault)?.contains(&id))
@@ -656,7 +672,7 @@ pub async fn team_join(
     login: Option<SftpLogin>,
     state: State<'_, AppState>,
 ) -> AppResult<TeamStateDto> {
-    let invite = read_invite(path, code).await?;
+    let invite = read_coded(path, code, Invite::open).await?;
     let _one = state.team_guard().lock().await;
     let (typed, key) = match (invite.location.clone(), folder) {
         (Location::Folder { path }, folder) => {

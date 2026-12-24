@@ -6,7 +6,7 @@ import type { Handover } from "./handover";
 import type { WindowTab } from "./tabWindows";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
-import type { SharedLogin, TeamDetails, TeamHost, TeamLocation, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin, TeamUsage } from "./team";
+import type { SharedLogin, TeamDetails, TeamFound, TeamHost, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin, TeamUsage } from "./team";
 
 /** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
 export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web" | "serial";
@@ -1291,8 +1291,13 @@ export const api = {
   /** Write an invitation; returns the code that opens it. */
   teamInvite: (id: string, path: string) => invoke<string>("team_invite", { id, path }),
   teamInviteOpen: (path: string, code: string) =>
-    invoke<{ name: string; location: TeamLocation; folder: string | null; known: boolean }>("team_invite_open", { path, code }),
+    invoke<TeamFound>("team_invite_open", { path, code }),
   teamJoin: (path: string, code: string, folder: string | null, login: TeamStoreLogin | null) => invoke<TeamState>("team_join", { path, code, folder, login }),
+  /** Write a spare key and make it an administrator called `name`; the code opens the file. */
+  teamSpareMake: (list: string, path: string, name: string) => invoke<{ code: string; state: TeamState }>("team_spare_make", { list, path, name }),
+  teamSpareOpen: (path: string, code: string) => invoke<TeamFound>("team_spare_open", { path, code }),
+  /** Become administrator with a spare key. `to` null = where the list on this computer is. */
+  teamSpareUse: (path: string, code: string, to: TeamPlace | null, myName: string) => invoke<TeamState>("team_spare_use", { path, code, to, myName }),
   /** The list is somewhere else, or the login at its server has changed. */
   teamMove: (id: string, to: TeamPlace) => invoke<TeamState>("team_move", { id, to }),
   /** Forget a list on this computer. */
@@ -1840,6 +1845,7 @@ const ERROR_TEXT: Record<string, string> = {
   team_no_shared: "error.team_no_shared",
   team_still_used: "error.team_still_used",
   team_domain_user: "error.team_domain_user",
+  team_spare_gone: "error.team_spare_gone",
   no_password_prompt: "error.no_password_prompt",
   tftp_port_in_use: "error.tftp_port_in_use",
   tftp_port_denied: "error.tftp_port_denied",
