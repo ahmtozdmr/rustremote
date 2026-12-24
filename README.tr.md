@@ -14,7 +14,7 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 
 [English](README.md) | Türkçe
 
-<a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
+<a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
 </div>
 
@@ -172,7 +172,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
 - Açılışta kısık lamba sesiyle yanan bir neon tabela sizi karşılar. Herhangi bir tuş veya tıklama geçer; tabela ve ses Ayarlar > Genel'den kapatılabilir.
-- Güncelleme denetimi: açılışta günde en fazla bir kez GitHub Releases'a sorulur, yeni sürüm varsa durum çubuğunda görünür. İndirme tarayıcıda açılır, uygulama kendini güncellemez. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
+- Güncelleme denetimi: yeni sürüm varsa durum çubuğunda görünür. Kurulu ve portable sürüm açılışta günde en fazla bir kez GitHub Releases'a sorar, indirme tarayıcıda açılır. Microsoft Store sürümü bunun yerine Store'a sorar; onay verirseniz yeni sürümü uygulamanın içinden indirip kurar. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
 
 </details>
 
@@ -223,13 +223,16 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 - Kasa açıkken Windows hesabınızı kullanan bir zararlı yazılıma veya kişiye ve bilgisayarın yöneticisine. Gizli veriler bellekten mümkün olduğunca silinir, ama tarayıcı motoru ve Windows kopya tutabilir.
 - Kasa dosyasının kopyasını ele geçiren birine karşı zayıf bir ana şifreye.
 - **Şifresiz mod:** kasa uygulamanın içindeki bir anahtarla açılır, yani dosyayı alan herkes şifreleri okuyabilir. Cihaz şifreleri bu modda kabul edilmez.
-- Değiştirilmiş bir kurulum dosyasına: paketler henüz imzalı değil. Yalnızca bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirin.
+- Değiştirilmiş bir kurulum dosyasına: GitHub'daki paketler henüz imzalı değil. Yalnızca bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirin veya uygulamayı, kendi kopyasını imzalayan [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)'dan kurun.
 
 Bir açık mı buldunuz? Ayrıntı yazmadan, yalnızca özel iletişim isteyen bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın; gerçek şifre veya adres paylaşmayın.
 
 ## İndirme ve kurulum
 
-Derlenmiş sürümler [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasındadır. Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Size uyan tek bir paketi indirin:
+Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Uygulamayı iki yerden alabilirsiniz:
+
+- **[Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)**: ücretsizdir, Store tarafından imzalanır ve güncellenir. Yeni sürümler Microsoft'un incelemesinden geçtiği için GitHub'dakinden sonra gelebilir.
+- **[GitHub Releases](https://github.com/ahmtozdmr/rustremote/releases)**: kurulum dosyaları ve portable sürüm. Size uyan tek bir paketi indirin:
 
 | Paket | Dosya |
 |---|---|
@@ -240,7 +243,7 @@ Güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisini
 
 ### Windows uyarı gösterirse
 
-Paketler henüz imzalı değil, bu yüzden Windows onları tanımaz. Ne yapılacağı ekrandaki yazıya bağlıdır:
+Bu bölüm GitHub'dan indirilen paketler içindir. Henüz imzalı değiller, bu yüzden Windows onları tanımaz. Ne yapılacağı ekrandaki yazıya bağlıdır:
 
 - **"Windows kişisel bilgisayarınızı korudu"** veya tarayıcıda dosyanın "yaygın olarak indirilmediği" uyarısı: SmartScreen dosyayı değerlendirecek kadar sık görmemiştir, virüs bulmuş değildir. Dosyayı bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirdiyseniz **Ek bilgi > Yine de çalıştır**, tarayıcıda **Sakla** seçin.
 - `Trojan:...` gibi bir adla **"Tehdit bulundu"**: Defender dosyayı engellemiştir. Defender'ı kapatmayın. Adı ve sürümü bir [issue](https://github.com/ahmtozdmr/rustremote/issues) ile bildirin.
@@ -250,7 +253,12 @@ Dosyayı yayımlananla karşılaştırmak için PowerShell'de `Get-FileHash <dos
 ### Veriler nerede durur
 
 - **Kurulu sürüm:** `%APPDATA%\org.rustremote.app\rustremote.db`
+- **Microsoft Store sürümü:** `%LOCALAPPDATA%\Packages\OzdemirLabs.RustRemote_b2njq6qgeznrg\LocalState\rustremote.db`
 - **Portable sürüm:** `rustremote.exe` yanındaki `data\` klasörü. Güncellerken bu klasörü yeni sürümün yanına kopyalayın.
+
+Her birinin kasası ayrıdır. Birinden diğerine geçmek için eskisinde şifreli yedek (`.rustbackup`) alın ve yenisinde geri yükleyin.
+
+**Microsoft Store sürümünü kaldırmak kasasını da siler**, veri klasöründeki otomatik yedekler de gider. Önce uygulamanın dışında, örneğin Belgeler altında bir yedek klasörü seçin (Ayarlar > Yedekleme).
 
 Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güvenlik) ve düzenli yedek alın (Ayarlar > Yedekleme).
 
