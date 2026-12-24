@@ -134,7 +134,8 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Search in the terminal (`Ctrl+Shift+F`): the whole scrollback (5,000 lines by default, up to 100,000 under Settings > Terminal > Terminal line limit), with case and regular expression options; new output is included while the search is open.
 - Web addresses in the terminal open in the browser with `Ctrl` + click. The address that really opens is shown first.
 - Coloured terminal: prompt, typed command, words such as error, warning, up and down, and IP addresses get a colour even when the server sends none (switches). The server's own colours, full-screen programs, copied text and the session log stay untouched. Can be switched off under Settings > Terminal.
-- SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the right-click menu of an SSH tab switches it on and off for that tab while it runs, and an icon on the tab shows that it is on.
+- SSH session logging: terminal output is written to a file, keyboard input is not recorded. Off by default; the right-click menu of an SSH tab switches it on and off for that tab while it runs, and an icon on the tab shows that it is on. If you like, every line begins with the date and time.
+- Session logs in the app: listed by host with the names of your connections, with a search in all of them or in one; a click on a result opens the log at that line. Open them from the main menu, the right-click menu of an SSH host or the icon in the bottom bar.
 
 </details>
 

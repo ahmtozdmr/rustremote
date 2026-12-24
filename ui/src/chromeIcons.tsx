@@ -68,6 +68,12 @@ const DRAW = {
       <path d="M7 9.5l3 2.5-3 2.5M12.5 15h4" />
     </>
   ),
+  log: (
+    <>
+      <path d="M6 3.5h8.5L19 8v12.5H6z" />
+      <path d="M9 10h6M9 13.5h6M9 17h4" />
+    </>
+  ),
   broadcast: (
     <>
       <circle cx="12" cy="12" r="1.8" />

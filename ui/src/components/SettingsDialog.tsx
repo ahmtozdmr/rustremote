@@ -512,6 +512,13 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.log.strip")} hint={t("settings.log.strip.hint")}>
                   <Check checked={draft.logging.strip_ansi} onChange={(v) => patch("logging", { strip_ansi: v })} />
                 </Row>
+                <Row label={t("settings.log.timestamps")} hint={t("settings.log.timestamps.hint")}>
+                  <Check
+                    checked={draft.logging.strip_ansi && draft.logging.timestamps}
+                    disabled={!draft.logging.strip_ansi}
+                    onChange={(v) => patch("logging", { timestamps: v })}
+                  />
+                </Row>
               </>
             )}
             {section === "sftp" && (

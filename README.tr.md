@@ -134,7 +134,8 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
 - Terminaldeki web adresleri `Ctrl` + tık ile tarayıcıda açılır. Gerçekte açılacak adres önce gösterilir.
 - Renkli terminal: istem, yazılan komut, hata, uyarı, up ve down gibi sözcükler ve IP adresleri sunucu hiç renk göndermese de (switchler) renklenir. Sunucunun kendi renkleri, tam ekran programlar, kopyalanan metin ve oturum logu değişmez. Ayarlar > Terminal bölümünden kapatılabilir.
-- SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesinin sağ tık menüsü oturum sürerken yalnızca o sekme için açıp kapatır, kayıt açıkken sekmede bir simge görünür.
+- SSH oturum kaydı: terminal çıktısı dosyaya yazılır, klavye girişi kaydedilmez. Varsayılan kapalıdır; SSH sekmesinin sağ tık menüsü oturum sürerken yalnızca o sekme için açıp kapatır, kayıt açıkken sekmede bir simge görünür. İsterseniz her satırın başına tarih ve saat yazılır.
+- Oturum kayıtları uygulama içinde: bağlantılarınızın adlarıyla hosta göre listelenir, hepsinde veya birinde arama yapılır; bir sonuca tıklayınca kayıt o satırda açılır. Ana menüden, SSH hostunun sağ tık menüsünden veya alt çubuktaki simgeden açılır.
 
 </details>
 

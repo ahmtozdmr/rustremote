@@ -1,6 +1,7 @@
 //! Shared application state: vault handle and active session registry.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rustremote_core::bulk::BulkUndo;
@@ -78,6 +79,7 @@ pub struct AppState {
     bulk_undo: Mutex<Option<BulkUndo>>,
     bulk_run: Mutex<Option<watch::Sender<bool>>>,
     inventory: Mutex<Option<(Uuid, Inventory)>>,
+    log_search: Arc<AtomicU64>,
 }
 
 /// Where the answers to the questions of an SSH login go.
@@ -136,6 +138,14 @@ impl AppState {
         if let Some(stop) = self.lock_bulk_run().as_ref() {
             stop.send_replace(true);
         }
+    }
+
+    /// Start a search in the session logs and stop the one before it. The result
+    /// tells whether this one has been stopped in turn.
+    pub fn start_log_search(&self) -> impl Fn() -> bool + Send + 'static {
+        let latest = Arc::clone(&self.log_search);
+        let own = latest.fetch_add(1, Ordering::Relaxed) + 1;
+        move || latest.load(Ordering::Relaxed) != own
     }
 
     /// Shared handle to the vault slot (used from `spawn_blocking`).
