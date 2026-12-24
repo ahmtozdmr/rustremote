@@ -286,6 +286,44 @@ pub async fn sftp_upload(
         .await?)
 }
 
+/// Copy a file from the server of one tab into a folder of another tab's server.
+/// The data passes through this computer's memory and is never written to disk.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn sftp_copy(
+    session_id: String,
+    source: String,
+    target_session_id: String,
+    target_dir: String,
+    name: String,
+    transfer_id: String,
+    on_progress: Channel<TransferProgress>,
+    state: State<'_, AppState>,
+) -> AppResult<u64> {
+    check_entry_name(&name)?;
+    let transfer = state.start_transfer(transfer_id);
+    let from = client(&state, &session_id).await?;
+    let to = client(&state, &target_session_id).await?;
+    Ok(from
+        .copy_file(
+            &source,
+            &to,
+            &join_remote_path(&target_dir, &name),
+            &transfer.cancel,
+            reporter(on_progress),
+        )
+        .await?)
+}
+
+/// A name must stay in its folder. Unlike for new files, a backslash is fine:
+/// Linux servers have such files.
+fn check_entry_name(name: &str) -> AppResult<()> {
+    if name.is_empty() || name.contains(['/', '\0']) || name == "." || name == ".." {
+        return Err(AppError::Invalid("bad file name".into()));
+    }
+    Ok(())
+}
+
 /// Decode an `encodeURIComponent` string (header values must be ASCII).
 fn uri_decode(raw: &str) -> AppResult<String> {
     let bytes = raw.as_bytes();
@@ -331,9 +369,7 @@ pub async fn sftp_write_chunk(
     let session_id = header("x-session")?;
     let dir = header("x-dir")?;
     let name = header("x-name")?;
-    if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-        return Err(AppError::Invalid("bad file name".into()));
-    }
+    check_entry_name(&name)?;
     let append = header("x-append")? == "1";
     let transfer = state.start_transfer(header("x-transfer")?);
     let sftp = client(&state, &session_id).await?;
@@ -349,7 +385,17 @@ pub async fn sftp_write_chunk(
 
 #[cfg(test)]
 mod chunk_tests {
-    use super::uri_decode;
+    use super::{check_entry_name, uri_decode};
+
+    #[test]
+    fn names_stay_in_their_folder() {
+        for good in ["a", "a\\b", "..."] {
+            assert!(check_entry_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", ".", "..", "../x", "a/b", "a\0"] {
+            assert!(check_entry_name(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn decodes_uri_components() {

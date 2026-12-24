@@ -918,6 +918,9 @@ export const api = {
     invoke<void>("sftp_remove", { sessionId, path, isDir }),
   sftpDownload: (sessionId: string, remote: string, local: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
     cancellable(signal, (transferId) => invoke<number>("sftp_download", { sessionId, remote, local, transferId, onProgress: progressChannel(onProgress) })),
+  /** Copy a file of one server into a folder of another one, without storing it on this computer. */
+  sftpCopy: (sessionId: string, source: string, targetSessionId: string, targetDir: string, name: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("sftp_copy", { sessionId, source, targetSessionId, targetDir, name, transferId, onProgress: progressChannel(onProgress) })),
   sftpUpload: (sessionId: string, local: string, remoteDir: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
     cancellable(signal, (transferId) => invoke<number>("sftp_upload", { sessionId, local, remoteDir, transferId, onProgress: progressChannel(onProgress) })),
   /** Upload a browser `File` (HTML5 drop) in chunks over a raw-body IPC call. */
@@ -994,6 +997,12 @@ const ERROR_TEXT: Record<string, string> = {
   file_modified: "error.file_modified",
   file_incomplete: "error.file_incomplete",
   folder_not_empty: "error.folder_not_empty",
+  copy_same_file: "error.copy_same_file",
+  copy_source_lost: "error.copy_source_lost",
+  copy_target_lost: "error.copy_target_lost",
+  copy_denied: "error.copy_denied",
+  copy_read: "error.copy_read",
+  copy_write: "error.copy_write",
   sudo_password_needed: "error.sudo_password_needed",
   sudo_wrong_password: "error.sudo_wrong_password",
   sudo_failed: "error.sudo_failed",
@@ -1018,7 +1027,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed)$|^proxmox_(not|unreachable)$/;
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed|copy_read|copy_write)$|^proxmox_(not|unreachable)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

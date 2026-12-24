@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type LocalFolder } from "../api";
 import { keep, NOTHING, sortFiles, type FileEntry, type Picked } from "../fileList";
+import type { Place } from "../filePlace";
 import { t } from "../i18n";
-import { localJoin } from "../localNames";
 import CopyButton from "./CopyButton";
 import FileList, { dragType, type Sort } from "./FileList";
 
-/** The folder shown last, for the next panel of this run. */
-let lastFolder: string | null = null;
+/** The folder shown last at each place, for the next panel of this run. */
+const lastFolders = new Map<string, string>();
 
 interface Props {
+  /** Fixed while the pane is mounted. */
+  place: Place;
+  /** Chooses the place; stands where the title was. */
+  chooser: React.ReactNode;
   startDir: string | null;
   showHidden: boolean;
   picked: Picked;
@@ -18,14 +22,15 @@ interface Props {
   onFolder: (folder: LocalFolder | null) => void;
   /** Counts up when files have arrived here. */
   changed: number;
-  onUpload: (entries: FileEntry[]) => void;
+  /** Double click on a file. */
+  onUpload?: (entries: FileEntry[]) => void;
   onMenu: (x: number, y: number, entry: FileEntry | null, newFolder: () => void, refresh: () => void) => void;
   /** Rows of the server were dropped here. */
   onDropRemote: () => void;
 }
 
-/** This computer, beside the server. Shows folders and creates them; it never changes or deletes files. */
-export default function LocalPane({ startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote }: Props) {
+/** This computer or a second server, beside the server of the tab. Shows folders and creates them; it never changes or deletes files. */
+export default function LocalPane({ place, chooser, startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote }: Props) {
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const [pathInput, setPathInput] = useState("");
   const [drives, setDrives] = useState<string[]>([]);
@@ -47,10 +52,10 @@ export default function LocalPane({ startDir, showHidden, picked, onPicked, onFo
     const id = ++request.current;
     setLoading(true);
     try {
-      const next = await api.localList(path);
+      const next = await place.list(path);
       if (id !== request.current) return true;
       const same = next.path === now.current.folder?.path;
-      lastFolder = next.path;
+      lastFolders.set(place.id, next.path);
       setFolder(next);
       setPathInput(next.path);
       setError(null);
@@ -63,14 +68,16 @@ export default function LocalPane({ startDir, showHidden, picked, onPicked, onFo
     } finally {
       if (id === request.current) setLoading(false);
     }
-  }, []);
+  }, [place]);
 
   useEffect(() => {
     let live = true;
-    void api.localDrives().then((list) => live && setDrives(list)).catch(() => undefined);
+    if (!place.server) void api.localDrives().then((list) => live && setDrives(list)).catch(() => undefined);
     void (async () => {
-      for (const dir of [lastFolder, startDir]) if (dir && live && (await load(dir))) return;
-      if (live) await load(await api.localStart());
+      // Also opens the SFTP channel of a server.
+      const home = await place.start();
+      for (const dir of [lastFolders.get(place.id), place.server ? null : startDir]) if (dir && live && (await load(dir))) return;
+      if (live) await load(home);
     })().catch((err) => live && setError(errorText(err)));
     return () => {
       live = false;
@@ -92,7 +99,7 @@ export default function LocalPane({ startDir, showHidden, picked, onPicked, onFo
     const name = folder && window.prompt(t("sftp.folder_name"));
     if (!folder || !name) return;
     try {
-      const created = await api.localEnsureDir(localJoin(folder.path, name));
+      const created = await place.ensureDir(place.join(folder.path, name));
       await load(folder.path);
       if (!created) setError(t("error.sftp_exists"));
     } catch (err) {
@@ -102,8 +109,8 @@ export default function LocalPane({ startDir, showHidden, picked, onPicked, onFo
 
   async function open(entry: FileEntry) {
     try {
-      if (entry.is_dir || (entry.is_symlink && (await api.localStat(entry.path)).is_dir)) await load(entry.path);
-      else onUpload([entry]);
+      if (entry.is_dir || (entry.is_symlink && (await place.stat(entry.path)).is_dir)) await load(entry.path);
+      else onUpload?.([entry]);
     } catch (err) {
       setError(errorText(err));
     }
@@ -131,7 +138,7 @@ export default function LocalPane({ startDir, showHidden, picked, onPicked, onFo
       }}
     >
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 p-1.5">
-        <span className="px-1 font-semibold text-sky-400">{t("sftp.computer")}</span>
+        {chooser}
         {drives.length > 0 && (
           <select className="rounded bg-slate-950 px-1 py-1 text-xs outline-none focus:ring-1 focus:ring-sky-500" aria-label={t("sftp.drive")} title={t("sftp.drive")} value={drive} onChange={(e) => void load(e.target.value)}>
             {!drive && <option value="" />}
