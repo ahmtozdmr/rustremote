@@ -6,6 +6,7 @@ pub mod bulk_run;
 pub mod command;
 pub mod config_audit;
 pub mod config_backup;
+pub mod config_daily;
 pub mod config_template;
 pub mod default_login;
 pub mod device;

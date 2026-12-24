@@ -18,13 +18,14 @@ use tauri::{AppHandle, Manager as _, State};
 use uuid::Uuid;
 
 use super::bulk_run::{on_every_host, ConfirmedHost, HostResult, ModeDto};
+use super::config_daily;
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
 use crate::team::full_tree;
 
 /// A large firewall takes a while, page by page.
-const LIMITS: RunLimits = RunLimits {
+pub(super) const LIMITS: RunLimits = RunLimits {
     timeout: Duration::from_secs(600),
     max_output: 32 * 1024 * 1024,
 };
@@ -61,20 +62,20 @@ impl ConfirmedDevice {
 pub struct DeviceReport {
     /// `first`, `same`, `changed`; else why there is no configuration:
     /// `not_config`, `too_long`, or a state of a command on several hosts.
-    state: &'static str,
+    pub(super) state: &'static str,
     /// The configuration that is the current one now.
-    version: Option<Uuid>,
+    pub(super) version: Option<Uuid>,
     /// The one it was compared with.
-    before: Option<Uuid>,
-    added: usize,
-    removed: usize,
+    pub(super) before: Option<Uuid>,
+    pub(super) added: usize,
+    pub(super) removed: usize,
     /// The line a configuration ends with is missing.
-    cut: bool,
+    pub(super) cut: bool,
     /// The beginning of an answer that is no configuration, or what was asked.
-    answer: Option<String>,
-    error: Option<AppError>,
+    pub(super) answer: Option<String>,
+    pub(super) error: Option<AppError>,
     /// From connecting to the end.
-    ms: u64,
+    pub(super) ms: u64,
 }
 
 /// Progress of a backup.
@@ -112,15 +113,17 @@ pub(super) fn first_lines(text: &str) -> String {
 /// Check what a device has written and store it.
 fn keep(
     vault: &mut Vault,
-    device: &ConfirmedDevice,
+    id: &str,
+    host: &str,
+    kind: ConfigKind,
     output: &str,
     now: i64,
 ) -> AppResult<DeviceReport> {
     if !vault.is_unlocked() {
         return Err(AppError::VaultClosed);
     }
-    let text = zeroize::Zeroizing::new(device.kind.clean(output));
-    let check = device.kind.check(&text);
+    let text = zeroize::Zeroizing::new(kind.clean(output));
+    let check = kind.check(&text);
     if check == ConfigState::NotConfig {
         return Ok(DeviceReport {
             state: "not_config",
@@ -128,13 +131,13 @@ fn keep(
             ..DeviceReport::default()
         });
     }
-    let node = parse_id(&device.id)?;
+    let node = parse_id(id)?;
     let tree = full_tree(vault)?;
     let new = NewConfig {
         node,
-        name: tree.get(node).map_or(&device.host, |node| &node.name),
-        host: &device.host,
-        kind: device.kind,
+        name: tree.get(node).map_or(host, |node| &node.name),
+        host,
+        kind,
         text: &text,
     };
     let report = DeviceReport {
@@ -168,7 +171,14 @@ fn keep(
     })
 }
 
-async fn report(device: ConfirmedDevice, result: HostResult, state: &AppState) -> DeviceReport {
+/// Store what the device `id` has written, or say why there is nothing to store.
+pub(super) async fn report(
+    id: String,
+    host: String,
+    kind: ConfigKind,
+    result: HostResult,
+    state: &AppState,
+) -> DeviceReport {
     let failed = |state, answer, error| DeviceReport {
         state,
         answer,
@@ -184,7 +194,7 @@ async fn report(device: ConfirmedDevice, result: HostResult, state: &AppState) -
         let output = zeroize::Zeroizing::new(result.text);
         let now = chrono::Utc::now().timestamp();
         with_vault(state.vault_slot(), move |vault| {
-            keep(vault, &device, &output, now)
+            keep(vault, &id, &host, kind, &output, now)
         })
         .await
         .unwrap_or_else(|err| failed("not_stored", None, Some(err)))
@@ -226,7 +236,17 @@ pub async fn config_backup_start(
         async move {
             let Some(device) = device else { return };
             let id = device.id.clone();
-            let result = Box::new(report(device, result, &app.state::<AppState>()).await);
+            let state = app.state::<AppState>();
+            let result = report(id.clone(), device.host, device.kind, result, &state).await;
+            if result.version.is_some() {
+                let (node, now) = (id.clone(), chrono::Utc::now().timestamp());
+                let noted = with_vault(state.vault_slot(), move |vault| {
+                    config_daily::note_read(vault, &node, now)
+                });
+                // Then the daily backup reads it once more.
+                let _ = noted.await;
+            }
+            let result = Box::new(result);
             let _ = on_event.send(ConfigBackupEvent::Finished { id, result });
         }
     };
@@ -303,23 +323,20 @@ mod tests {
             .add_connection(None, "omurga", Connection::default())
             .unwrap();
         vault.save_tree(&tree).unwrap();
-        let device = ConfirmedDevice {
-            id: id.to_string(),
-            host: "10.0.0.1".into(),
-            port: 22,
-            username: "ops".into(),
-            kind: ConfigKind::Juniper,
+        let (node, kind) = (id.to_string(), ConfigKind::Juniper);
+        let keep = |vault: &mut Vault, text: &str, now| {
+            super::keep(vault, &node, "10.0.0.1", kind, text, now)
         };
-        let refused = keep(&mut vault, &device, "error: permission denied\n", 1).unwrap();
+        let refused = keep(&mut vault, "error: permission denied\n", 1).unwrap();
         assert_eq!(refused.state, "not_config");
         assert_eq!(refused.answer.as_deref(), Some("error: permission denied"));
         assert!(!vault.has_device_configs().unwrap());
 
         let text = "set version 20.4\nset system host-name omurga\n\n{master:0}";
-        assert_eq!(keep(&mut vault, &device, text, 2).unwrap().state, "first");
-        assert_eq!(keep(&mut vault, &device, text, 3).unwrap().state, "same");
+        assert_eq!(keep(&mut vault, text, 2).unwrap().state, "first");
+        assert_eq!(keep(&mut vault, text, 3).unwrap().state, "same");
         let text = text.replace("20.4", "21.4");
-        let changed = keep(&mut vault, &device, &text, 4).unwrap();
+        let changed = keep(&mut vault, &text, 4).unwrap();
         assert_eq!(
             (changed.state, changed.added, changed.removed),
             ("changed", 1, 1)
@@ -330,7 +347,7 @@ mod tests {
 
         vault.lock();
         assert!(matches!(
-            keep(&mut vault, &device, &text, 5),
+            keep(&mut vault, &text, 5),
             Err(AppError::VaultClosed)
         ));
     }

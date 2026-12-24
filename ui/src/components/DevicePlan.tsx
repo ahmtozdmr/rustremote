@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, errorText, type ConfigKind, type ConfirmedDevice, type PlannedHost, type Tree, type TreeNode } from "../api";
 import { canRun, repeated } from "../bulkRun";
-import { CONFIG_KINDS, guessKinds, kindTitle } from "../configBackup";
-import { configKind, deviceKinds, learnKinds } from "../deviceKind";
+import { CONFIG_KINDS, guessKinds, kindTitle, knownKinds } from "../configBackup";
+import { configKind, learnKinds } from "../deviceKind";
 import { t } from "../i18n";
 import { hostsOf } from "../selection";
 import { scopeHosts, scopesOf, type Scope } from "../siteScope";
@@ -38,16 +38,7 @@ export default function DevicePlan({ title, ids, tree, commands, fixed, note, go
   const scopes = useMemo(() => (whole ? scopesOf(tree, guessKinds(tree, tree.nodes.filter(canRun)).keys(), null) : null), [tree, whole]);
   const hosts = useMemo(() => (whole ? scopeHosts(tree, scope) : hostsOf(tree, ids)).filter(canRun), [tree, ids, whole, scope]);
   const [read, setRead] = useState<Record<string, ConfigKind> | null>(null);
-  // What was set is right, then what worked the last time; the name is only a guess.
-  const guessed = useMemo(() => {
-    const kinds = guessKinds(tree, hosts);
-    const all = deviceKinds(tree);
-    for (const host of hosts) {
-      const kind = fixed?.get(host.id) ?? (all.get(host.id)?.from === "set" ? null : read?.[host.id]);
-      if (kind) kinds.set(host.id, kind);
-    }
-    return kinds;
-  }, [tree, hosts, fixed, read]);
+  const guessed = useMemo(() => knownKinds(tree, hosts, read ?? {}, fixed), [tree, hosts, fixed, read]);
   const [chosenKinds, setChosenKinds] = useState<ReadonlyMap<string, ConfigKind>>(new Map());
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());

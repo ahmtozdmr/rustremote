@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type AppSettings, type AutoBackupStatus } from "../api";
+import { useDaily } from "../dailyBackupStore";
 import { getLang, t } from "../i18n";
 import CopyButton from "./CopyButton";
 import { Check, input, Row } from "./settingsForm";
@@ -12,13 +13,17 @@ interface Props {
   status: AutoBackupStatus | null;
   onChange: (patch: Partial<AppSettings["backup"]>) => void;
   onStatus: (status: AutoBackupStatus) => void;
+  /** Show the daily backup of device configurations, which has a window of its own. */
+  onDaily: () => void;
+  /** Settings would be lost by leaving. */
+  unsaved: boolean;
 }
 
 const button = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50";
 const when = (secs: number) => new Date(secs * 1000).toLocaleString(getLang());
 
 /** Settings > Backup: automatic `.rustbackup` files while the vault is open. */
-export default function BackupSection({ value, store, status, onChange, onStatus }: Props) {
+export default function BackupSection({ value, store, status, onChange, onStatus, onDaily, unsaved }: Props) {
   // Typed passwords stay in the inputs and are cleared once stored.
   const pw = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
@@ -54,6 +59,7 @@ export default function BackupSection({ value, store, status, onChange, onStatus
     }
   }
 
+  const daily = useDaily();
   const lastError =
     status?.lastError === "no_password" ? t("backup.need_password") : status?.lastError === "unreadable" ? t("backup.unreadable") : status?.lastError;
   return (
@@ -139,6 +145,14 @@ export default function BackupSection({ value, store, status, onChange, onStatus
           <CopyButton text={lastError} />
         </div>
       )}
+      <div className="mt-5 flex items-center gap-3 border-t border-slate-800 pt-4">
+        <button type="button" className={button} disabled={unsaved} title={unsaved ? t("daily.save_first") : undefined} onClick={onDaily}>
+          {t("daily.button")}
+        </button>
+        <span className="min-w-0 text-xs text-slate-400">
+          {t("daily.settings_info")} <span className={daily?.enabled ? "text-emerald-400" : ""}>{t(daily?.enabled ? "daily.is_on" : "daily.is_off")}</span>
+        </span>
+      </div>
     </>
   );
 }

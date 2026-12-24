@@ -127,6 +127,7 @@ pub struct AppState {
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
     bulk_run: Mutex<Option<watch::Sender<bool>>>,
+    daily_run: Mutex<Option<watch::Sender<bool>>>,
     firewall_run: Mutex<Option<watch::Sender<bool>>>,
     capture: Mutex<Option<KeptCapture>>,
     inventory: Mutex<Option<(Uuid, Inventory)>>,
@@ -224,6 +225,17 @@ impl AppState {
     /// Stop the command running on several hosts, if there is one.
     pub fn stop_bulk_run(&self) {
         stop_run(&self.bulk_run);
+    }
+
+    /// The same for the daily backup of device configurations. It has a place of
+    /// its own: nobody has to wait for something that started by itself.
+    pub fn start_daily_run(&self) -> Option<(RunGuard<'_>, watch::Receiver<bool>)> {
+        start_run(&self.daily_run)
+    }
+
+    /// Stop the daily backup, if it runs.
+    pub fn stop_daily_run(&self) {
+        stop_run(&self.daily_run);
     }
 
     /// The same for the one question or capture on a firewall.

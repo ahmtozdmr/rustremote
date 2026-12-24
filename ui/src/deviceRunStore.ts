@@ -1,7 +1,7 @@
 // A run over confirmed switches and firewalls. Like the command on several
 // hosts it goes on while its window is closed.
 import { useSyncExternalStore } from "react";
-import { api, errorText, type ConfirmedDevice } from "./api";
+import { api, errorText } from "./api";
 
 export interface DeviceRow<Report> {
   id: string;
@@ -22,8 +22,8 @@ export interface DeviceRun<Report, Info> {
 
 type RunEvent<Report> = { type: "started"; id: string } | { type: "finished"; id: string; result: Report };
 
-/** `skipped` is the report of a device that was never reached. */
-export function deviceRunStore<Report, Info>(skipped: Report) {
+/** `skipped` is the report of a device that was never reached; `stop` ends a run of this kind. */
+export function deviceRunStore<Report, Info>(skipped: Report, stop: () => Promise<void> = api.bulkRunStop) {
   type Run = DeviceRun<Report, Info>;
   let run: Run | null = null;
   const listeners = new Set<() => void>();
@@ -46,7 +46,7 @@ export function deviceRunStore<Report, Info>(skipped: Report) {
     running: (): boolean => !!run?.running,
 
     /** Start with the devices the person has confirmed; `call` ends with the run and may say more about it. */
-    async start(info: Info, devices: ConfirmedDevice[], names: ReadonlyMap<string, string>, call: (onEvent: (event: RunEvent<Report>) => void) => Promise<Partial<Info> | void>) {
+    async start(info: Info, devices: { id: string; host: string }[], names: ReadonlyMap<string, string>, call: (onEvent: (event: RunEvent<Report>) => void) => Promise<Partial<Info> | void>) {
       if (run?.running) return;
       set({ info, rows: devices.map(({ id, host }) => ({ id, host, name: names.get(id) ?? host, state: "waiting", report: null })), running: true, stopping: false, error: null });
       // Many answers in a moment become a few redraws.
@@ -79,7 +79,7 @@ export function deviceRunStore<Report, Info>(skipped: Report) {
     stop() {
       if (!run?.running) return;
       set({ ...run, stopping: true });
-      void api.bulkRunStop().catch(() => undefined);
+      void stop().catch(() => undefined);
     },
 
     clear() {

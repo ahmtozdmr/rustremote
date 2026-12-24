@@ -145,6 +145,9 @@ pub enum AppError {
     /// A question or capture cannot be sent as typed.
     #[error(transparent)]
     Firewall(#[from] FirewallError),
+    /// Not tried: another device has refused the same login just before.
+    #[error("another device refused the same login, so it was not tried here")]
+    LoginHeld,
     /// The host is not the one that was confirmed any more.
     #[error("the connection was changed after it was confirmed")]
     HostChanged,
@@ -377,6 +380,7 @@ impl AppError {
                 FirewallError::Filter => "firewall_filter",
                 FirewallError::Count => "firewall_count",
             },
+            Self::LoginHeld => "login_held",
             Self::HostChanged => "host_changed",
             Self::Invalid(_) => "invalid",
             Self::Unsupported(_) => "unsupported",

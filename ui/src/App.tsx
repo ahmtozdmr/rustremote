@@ -62,6 +62,7 @@ import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { configRunning } from "./configRunStore";
+import { checkDaily, forgetDaily, loadDaily } from "./dailyBackupStore";
 import { readRunning } from "./deviceReadStore";
 import { forgetNet, netRunning } from "./netRunStore";
 import { isIp } from "./netTables";
@@ -783,6 +784,22 @@ export default function App() {
     // lock only touches setters and the API.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.unlocked, settings.security.auto_lock_minutes]);
+
+  // The daily backup of device configurations: not in the first minute, and never beside a run of the
+  // person. It does not count as activity, a lock only leaves the rest for the next time.
+  const treeRef = useRef(tree);
+  treeRef.current = tree;
+  useEffect(() => {
+    if (!status?.unlocked) return;
+    void loadDaily().catch(() => undefined);
+    const timer = window.setInterval(() => {
+      if (!(bulkRunning() || configRunning() || readRunning() || netRunning() || captureRunning())) void checkDaily(treeRef.current);
+    }, 60_000);
+    return () => {
+      window.clearInterval(timer);
+      forgetDaily();
+    };
+  }, [status?.unlocked]);
 
   const run = useCallback(async (action: () => Promise<Tree>) => {
     try {
@@ -2730,6 +2747,7 @@ export default function App() {
       ["config", t("config.title"), () => setConfigBackup({ ids: [], stored: true })],
       ["config-search", t("config.search_all"), () => setConfigBackup({ ids: [], stored: true, tab: "search" })],
       ["config-audit", t("config.audit_all"), () => setConfigBackup({ ids: [], stored: true, tab: "audit" })],
+      ["config-daily", t("daily.title"), () => setConfigBackup({ ids: [], tab: "daily" })],
       ["check", t("check.title"), () => setDeviceRead({ show: "check", ids: [] })],
       ["inventory", t("inv.title"), () => setDeviceRead({ show: "inventory", ids: [] })],
       ["where", t("where.title"), () => setNetWhere({})],
@@ -3342,6 +3360,7 @@ export default function App() {
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onCapture={() => setPacketCapture({ id: null })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
+        onDaily={() => setConfigBackup({ ids: [], tab: "daily" })}
         onReadRun={(purpose) => setDeviceRead({ show: purpose === "inventory" ? "inventory" : "check", ids: [], results: true })}
         onNetRun={() => setNetWhere({})}
         onNetTool={(kind) => setNetTool({ kind })}
@@ -3411,7 +3430,7 @@ export default function App() {
           onClose={() => setPortsOf(null)}
         />
       )}
-      {configBackup && <ConfigBackup start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
+      {configBackup && <ConfigBackup key={configBackup.tab} start={configBackup} tree={tree} onClose={() => setConfigBackup(null)} />}
       {deviceRead?.show === "check" && <DeviceCheck ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {deviceRead?.show === "inventory" && <Inventory ids={deviceRead.ids} results={deviceRead.results} tree={tree} onClose={() => setDeviceRead(null)} />}
       {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
@@ -3421,7 +3440,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onClose={() => setOverlay(null)} />
+        <SettingsDialog settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onDaily={() => { setOverlay(null); setConfigBackup({ ids: [], tab: "daily" }); }} onClose={() => setOverlay(null)} />
       )}
       {update?.store && updateOpen && (
         <StoreUpdateDialog

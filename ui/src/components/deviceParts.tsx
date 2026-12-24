@@ -32,6 +32,15 @@ export function Chip({ on, label, n, dot, onClick }: { on: boolean; label: strin
   );
 }
 
+/** Lines added and removed. */
+export function Counts({ added, removed }: { added: number; removed: number }) {
+  return (
+    <span className="shrink-0 tabular-nums">
+      <span className="text-emerald-400">+{added}</span> <span className="text-red-400">−{removed}</span>
+    </span>
+  );
+}
+
 /** What a device wrote, command by command, as it came. */
 export function RawOutput({ answers }: { answers: DeviceAnswer[] }) {
   const [command, setCommand] = useState(0);

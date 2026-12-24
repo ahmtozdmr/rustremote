@@ -3,13 +3,15 @@ import { ask, save } from "@tauri-apps/plugin-dialog";
 import { api, confirmDelete, errorText, type ConfigDiff, type ConfigKind, type ConfigVersion, type Tree } from "../api";
 import { baseOf, CONFIG_COMMANDS, CONFIG_KINDS, configFileName, groupOfReport, histories, kindTitle, REPORT_GROUPS, type DeviceHistory, type ReportGroup } from "../configBackup";
 import { clearConfigRun, startConfigRun, stopConfigRun, useConfigRun, type ConfigRow, type ConfigRun } from "../configRunStore";
+import { useDailyRun } from "../dailyBackupStore";
 import { t, useLang } from "../i18n";
 import { danger, Frame, plain, primary, quiet } from "./BulkCommand";
 import ConfigAudit from "./ConfigAudit";
 import ConfigSearch, { type SearchState } from "./ConfigSearch";
 import CopyButton from "./CopyButton";
+import DailyBackup from "./DailyBackup";
 import DevicePlan from "./DevicePlan";
-import { box, Chip, small, when } from "./deviceParts";
+import { box, Chip, Counts, small, when } from "./deviceParts";
 import { input } from "./nodeFields";
 
 /** What the window starts with. */
@@ -20,8 +22,8 @@ export interface ConfigBackupStart {
   stored?: boolean;
   /** Show the run that is there. */
   results?: boolean;
-  /** Start with the search or the rules. */
-  tab?: "search" | "audit";
+  /** Start with the search, the rules or the daily backup. */
+  tab?: "search" | "audit" | "daily";
 }
 
 interface Props {
@@ -30,7 +32,7 @@ interface Props {
   onClose: () => void;
 }
 
-type View = { name: "stored"; node?: string; version?: string; line?: number } | { name: "plan"; ids: string[] } | { name: "results" } | { name: "search" | "audit" };
+type View = { name: "stored"; node?: string; version?: string; line?: number } | { name: "plan"; ids: string[] } | { name: "results" } | { name: "search" | "audit" | "daily" };
 
 const PARALLEL = 5;
 const COMMANDS = Object.fromEntries(CONFIG_KINDS.map((kind) => [kind, [CONFIG_COMMANDS[kind]]])) as Record<ConfigKind, string[]>;
@@ -47,21 +49,13 @@ function size(bytes: number): string {
   return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function Counts({ added, removed }: { added: number; removed: number }) {
-  return (
-    <span className="shrink-0 tabular-nums">
-      <span className="text-emerald-400">+{added}</span> <span className="text-red-400">−{removed}</span>
-    </span>
-  );
-}
-
 /** Back up device configurations, see what is stored and what changed. */
 export default function ConfigBackup({ start, tree, onClose }: Props) {
   useLang();
   const run = useConfigRun();
   const [versions, setVersions] = useState<ConfigVersion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View | null>(start.results || run?.running ? { name: "results" } : start.tab ? { name: start.tab } : null);
+  const [view, setView] = useState<View | null>(start.tab === "daily" ? { name: "daily" } : start.results || run?.running ? { name: "results" } : start.tab ? { name: start.tab } : null);
   // Kept while a line of it is looked at.
   const [search, setSearch] = useState<SearchState>({ text: "", asked: "", found: null });
   const load = useCallback(
@@ -75,7 +69,8 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
         }),
     [],
   );
-  const running = !!run?.running;
+  const daily = useDailyRun();
+  const running = !!run?.running || !!daily?.running;
   // Also when a run ends: it has stored something.
   useEffect(() => void load(), [load, running]);
   const nodes = useMemo(() => new Map(tree.nodes.map((n) => [n.id, n])), [tree]);
@@ -87,6 +82,12 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
   const looking = view?.name === "search" || view?.name === "audit";
   // Nothing to look into: the list says what to do.
   const shown: View | null = looking ? (versions ? (devices.length > 0 ? view : ({ name: "stored" } as const)) : null) : (view ?? (versions ? first : null));
+
+  // Changes of a daily run are listed as they come.
+  const changed = daily?.running ? daily.rows.filter((r) => r.report?.state === "changed").length : 0;
+  useEffect(() => {
+    if (changed > 0) void load();
+  }, [load, changed]);
 
   if (!shown)
     return (
@@ -114,7 +115,12 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
         commands={COMMANDS}
         note={t("config.read_only")}
         go={(n) => t("config.go", { n })}
-        side={devices.length > 0 && <button type="button" className={plain} onClick={() => setView({ name: "stored" })}>{t("config.stored_button", { n: devices.length })}</button>}
+        side={
+          <>
+            <button type="button" className={plain} onClick={() => setView({ name: "daily" })}>{t("daily.button")}</button>
+            {devices.length > 0 && <button type="button" className={plain} onClick={() => setView({ name: "stored" })}>{t("config.stored_button", { n: devices.length })}</button>}
+          </>
+        }
         onClose={onClose}
         onGo={(list, names) => {
           void startConfigRun(list, names, PARALLEL);
@@ -122,9 +128,9 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
         }}
       />
     );
-  const tabs = devices.length > 0 && (
+  const tabs = (devices.length > 0 || shown.name === "daily") && (
     <div className="flex shrink-0 gap-1 border-b border-slate-800 text-xs" role="tablist">
-      {(["stored", "search", "audit"] as const).map((name) => (
+      {(["stored", "search", "audit", "daily"] as const).map((name) => (
         <button key={name} type="button" role="tab" aria-selected={shown.name === name} className={`-mb-px border-b-2 px-3 py-1.5 ${shown.name === name ? "border-sky-500 text-slate-100" : "border-transparent text-slate-400 hover:text-slate-200"}`} onClick={() => setView(name === "stored" ? { name } : { name })}>
           {t(`config.tab_${name}`)}
         </button>
@@ -133,6 +139,7 @@ export default function ConfigBackup({ start, tree, onClose }: Props) {
   );
   const onLine = (node: string, version: string, line?: number) => setView({ name: "stored", node, version, line });
   if (shown.name === "search") return <ConfigSearch tabs={tabs} devices={devices} state={search} onState={setSearch} onLine={onLine} onClose={onClose} />;
+  if (shown.name === "daily") return <DailyBackup tabs={tabs} tree={tree} devices={devices} onShow={(node, version) => setView({ name: "stored", node, version })} onClose={onClose} />;
   if (shown.name === "audit") return <ConfigAudit tabs={tabs} devices={devices} onLine={onLine} onClose={onClose} />;
   return (
     <Stored
