@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TreeNode } from "../src/api.ts";
-import { checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, HIDDEN_AT_ONCE, HIDDEN_INTERVAL_MS, type CheckRecords, type HostState } from "../src/hostCheck.ts";
+import { anyChecked, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, HIDDEN_AT_ONCE, HIDDEN_INTERVAL_MS, type CheckRecords, type HostState } from "../src/hostCheck.ts";
 
 function host(id: string, extra: Partial<TreeNode> = {}): TreeNode {
   return {
@@ -108,4 +108,10 @@ test("a folder sums up the hosts below it, subfolders included", () => {
   assert.deepEqual(health.get("top"), { total: 4, online: 1, service: 1, down: 1 });
   assert.deepEqual(health.get("sub"), { total: 3, online: 0, service: 1, down: 1 });
   assert.deepEqual(health.get("empty"), { total: 0, online: 0, service: 0, down: 0 });
+});
+
+test("hosts nobody has checked are not hosts that are offline", () => {
+  assert.equal(anyChecked({ total: 3, online: 0, service: 0, down: 0 }), false);
+  assert.equal(anyChecked({ total: 3, online: 0, service: 0, down: 1 }), true);
+  assert.equal(anyChecked({ total: 3, online: 1, service: 0, down: 0 }), true);
 });

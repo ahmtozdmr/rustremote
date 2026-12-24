@@ -8,6 +8,7 @@
 //!
 //! No domain or protocol business logic belongs in this crate.
 
+mod activity;
 mod app_log;
 mod auto_backup;
 mod backup_file;
@@ -111,6 +112,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            activity::app_in_use,
             commands::vault::vault_status,
             commands::update::check_for_updates,
             commands::update::update_dismiss,

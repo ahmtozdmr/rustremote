@@ -68,3 +68,13 @@ test("a copy between servers belongs to both tabs", async () => {
   assert.ok(stop.signal.aborted);
   assert.deepEqual(transfers.kinds(["tab1"]), []);
 });
+
+test("any transfer counts until it has ended", async () => {
+  const transfers = createTransfers();
+  assert.equal(transfers.any(), false);
+  const run = transfers.run("tab1", "sftp", new AbortController(), endless([])).catch(() => undefined);
+  assert.equal(transfers.any(), true);
+  await transfers.cancel(["tab1"], 1000);
+  await run;
+  assert.equal(transfers.any(), false);
+});
