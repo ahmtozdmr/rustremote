@@ -85,7 +85,37 @@ pub struct BackupPayload {
     pub smart_folders: Vec<SmartFolder>,
 }
 
+/// How much a backup holds, to compare a written file with what went into it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BackupCounts {
+    /// Connections.
+    pub hosts: usize,
+    /// Folders.
+    pub folders: usize,
+    /// Stored passwords, those of domain logins included.
+    pub passwords: usize,
+    /// Entries of the device password list.
+    pub device_logins: usize,
+    /// Commands of the command vault.
+    pub commands: usize,
+    /// Smart folders.
+    pub smart_folders: usize,
+}
+
 impl BackupPayload {
+    /// Number of entries of every kind.
+    pub fn counts(&self) -> BackupCounts {
+        let folders = self.tree.nodes().filter(|n| n.is_folder()).count();
+        BackupCounts {
+            hosts: self.tree.nodes().count() - folders,
+            folders,
+            passwords: self.credentials.len(),
+            device_logins: self.device_logins.len(),
+            commands: self.commands.commands.len(),
+            smart_folders: self.smart_folders.len(),
+        }
+    }
+
     /// Whether `cred` belongs to one of `domain_credentials`.
     pub fn is_domain_password(&self, cred: &BackupCredential) -> bool {
         self.domain_credentials
@@ -199,6 +229,10 @@ mod tests {
         assert_eq!(back.tree, payload.tree);
         assert_eq!(back.smart_folders, payload.smart_folders);
         assert_eq!(back.credentials[0].secret, "p@ss");
+        let counts = back.counts();
+        assert_eq!(counts, payload.counts());
+        assert_eq!((counts.hosts, counts.folders), (0, 1));
+        assert_eq!((counts.passwords, counts.smart_folders), (1, 1));
 
         assert!(matches!(
             open_backup(&bytes, &SecretString::new("wrong")),

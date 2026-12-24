@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TreeNode } from "../src/api.ts";
 import { createEscapeStack, ESC } from "../src/escapeStack.ts";
-import { fold, fuzzyScore, hostCounts, searchNodes } from "../src/search.ts";
+import { fold, fuzzyScore, hostCounts, paletteScore, searchNodes, shortNote } from "../src/search.ts";
 
 function node(id: string, name: string, extra: Partial<TreeNode> = {}): TreeNode {
   return {
     id, name, parent: null, isFolder: false, children: [], host: null, port: null, protocol: "ssh", username: null,
-    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false, management: null, managementUrl: null, ownManagement: false, tags: [], ownTags: [], ...extra,
+    hasCredential: false, sftpBadge: false, expanded: false, icon: null, isFavorite: false, panel: null, color: null, ownColor: false, management: null, managementUrl: null, ownManagement: false, tags: [], ownTags: [], description: null, ...extra,
   };
 }
 
@@ -42,6 +42,31 @@ test("quick search finds hosts by name or address and folders by name", () => {
   assert.deepEqual(searchNodes(tagged, "ceph").map((n) => n.id), ["b", "f", "a"]);
   assert.deepEqual(searchNodes(tagged, "#ceph").map((n) => n.id), ["f", "a"]);
   assert.deepEqual(searchNodes(tagged, "#"), []);
+});
+
+test("quick search finds hosts by their description, after every other match", () => {
+  const nodes = [
+    node("a", "sw-12", { host: "192.0.2.5", description: "\u0130stanbul depo, 2. kat" }),
+    node("b", "depo-01"),
+    node("c", "x", { description: null }),
+  ];
+  assert.deepEqual(searchNodes(nodes, "depo").map((n) => n.id), ["b", "a"]);
+  assert.deepEqual(searchNodes(nodes, "istanbul").map((n) => n.id), ["a"]);
+  assert.deepEqual(searchNodes(nodes, "#depo"), []);
+});
+
+test("the palette takes a description only as written, behind the names", () => {
+  assert.equal(paletteScore("kat", "sw-12", "2. kat")! > paletteScore("s2", "sw-12", "")!, true);
+  assert.equal(paletteScore("dk", "sw-12", "depo, 2. kat"), null);
+  assert.equal(paletteScore("sw", "sw-12", undefined), 0);
+});
+
+test("a long description is cut for a tooltip", () => {
+  assert.equal(shortNote("  one\ntwo "), "one\ntwo");
+  assert.equal(shortNote(null), "");
+  const cut = shortNote("\u{1F600}".repeat(500));
+  assert.equal([...cut].length, 301);
+  assert.equal(cut.endsWith("\u{1F600}\u2026"), true);
 });
 
 test("folder counts include subfolders", () => {

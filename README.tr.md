@@ -102,7 +102,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Akıllı klasörler `ssh + #proxmox + 10.20.*` gibi bir kurala uyan hostları gösterir; `|` veya, `-` değil demektir.
 - Renkler: bir klasöre veya hosta sağ tıklayıp **Renk**'i seçin. Hostlar klasörünün rengini alır, sekmelerinde de görünür.
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
-- Ağacın altındaki arama kutusu seçilen hostu klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
+- Ağacın altındaki arama kutusu hostu adından, adresinden, etiketinden veya açıklamasından bulur ve seçileni klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
 - Ağaçta ve klasörlerde host sayıları.
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
@@ -126,7 +126,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Yönetim sayfaları: bir SSH hostuna sağ tıklayıp Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate veya Palo Alto sayfasını ya da yazdığınız bir adresi sekmede açın. Seçim hatırlanır, bütün bir klasöre de verilebilir. Giriş için cihaz şifrelerindeki web satırı kullanılır; hostun kendi adresindeki `https` sayfada SSH girişi de kullanılabilir.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta (SSH hostları dışında) veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
 - Sunucudaki dosyalar için metin düzenleyici: satır numaraları, bul ve değiştir, `Ctrl+S` ile kaydetme, LF veya CRLF satır sonu. En çok 2 MB, UTF-8 metin. Kullanıcının yazma izni yoksa sunucuda hiçbir şey değişmez, düzenlemeleriniz açık kalır ve `sudo` ile kaydetme önerilir.
-- Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme.
+- Çoklu komut (broadcast): bir komutu veya yazdıklarınızı birden çok SSH sekmesine gönderme. Sekmeler Araçlar panelinden veya sekme menüsünden tek tek dışarıda bırakılabilir; komutun gittiği sekmeler işaretlidir.
 - Sekme açmadan birden çok hostta komut: hostları seçim, klasör, akıllı klasör veya kuralla belirleyin, adres, kullanıcı ve komut listesine bakıp onaylayın. Onaydan önce hiçbir hosta bağlanılmaz. Riskli komutta host sayısı yazılır ve önce tek hostta denenebilir. Tablo her hostun sonucunu gösterir, aynı çıktıları birleştirir ve CSV olarak kaydedilebilir.
 - Komut kasası (`Ctrl+Shift+K`): kayıtlı komutlar SSH sekmesinin yanında, o cihaz türüne ait olanlar önde. **Yeni grup**, her satırda bir komut olan yapıştırılmış bir listeyi ve hangi hostlar için olduğunu belirten kelimeleri alır; gruplar yeniden adlandırılabilir, birleştirilebilir, silinebilir ve dosya olarak başkasına verilebilir. Komutlar değer sorabilir (`{{container}}`, `{{satır=100}}`), çalışmadan önce son halini gösterir ve riskli olarak biliniyorsa bir kez daha sorar. Cihaz `---(more)---` gibi bir sayfalayıcıda beklerken hiçbir şey gönderilmez. Proxmox/Ceph, Docker, Ubuntu/Debian, PostgreSQL, ESXi, Nutanix, Huawei, Juniper, Cisco, FortiGate ve Palo Alto için yalnızca bilgi okuyan 161 hazır komut.
 - Terminalde arama (`Ctrl+Shift+F`): bütün geçmişte (varsayılan 5.000 satır, Ayarlar > Terminal > Terminal satır sınırı ile 100.000'e kadar), büyük/küçük harf ve regex seçenekleriyle; arama açıkken gelen yeni çıktı da aranır.
@@ -140,7 +140,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 <summary><b>Kasa ve yedekleme</b></summary>
 
 - Tek seferlik kurtarma kodu, otomatik kilit ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası ve cihaz şifreleri de yedeğe girer. Yedek parolası kasa şifresinden ayrıdır.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası ve cihaz şifreleri de yedeğe girer. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 

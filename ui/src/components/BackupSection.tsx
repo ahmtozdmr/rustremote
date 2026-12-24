@@ -54,7 +54,8 @@ export default function BackupSection({ value, store, status, onChange, onStatus
     }
   }
 
-  const lastError = status?.lastError === "no_password" ? t("backup.need_password") : status?.lastError;
+  const lastError =
+    status?.lastError === "no_password" ? t("backup.need_password") : status?.lastError === "unreadable" ? t("backup.unreadable") : status?.lastError;
   return (
     <>
       <p className="mb-3 text-xs text-slate-500">{t("backup.info")}</p>
@@ -125,6 +126,9 @@ export default function BackupSection({ value, store, status, onChange, onStatus
         </button>
         <span className="min-w-0 text-xs text-slate-400">
           {t("backup.last")} {status?.lastSuccess ? when(status.lastSuccess) : t("backup.never")}
+          {status?.lastSuccess && status.lastHosts !== null && (
+            <span className="block text-emerald-400">{t("backup.checked", { hosts: status.lastHosts, folders: status.lastFolders ?? 0 })}</span>
+          )}
           {status?.lastFile && <span className="block select-text break-all font-mono text-slate-500">{status.lastFile}</span>}
         </span>
       </div>

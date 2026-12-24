@@ -14,10 +14,12 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
 use rustremote_core::app_settings::BackupFrequency;
 use rustremote_core::settings::CredentialRef;
 use rustremote_crypto::SecretString;
-use rustremote_storage::{backup::seal_backup, Vault};
+use rustremote_storage::backup::{seal_backup, BackupCounts};
+use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::backup_file;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
 
@@ -32,6 +34,8 @@ const PASSWORD_REF: &str = "app:auto-backup";
 const STATE_KEY: &str = "backup.auto";
 /// Stored as the error when no backup password is set; the UI translates it.
 const NO_PASSWORD: &str = "no_password";
+/// The same for a written backup that cannot be opened again.
+const UNREADABLE: &str = "unreadable";
 
 /// Wait after the start, so a backup does not compete with opening the app.
 const START_DELAY: Duration = Duration::from_secs(60);
@@ -48,9 +52,14 @@ pub struct BackupState {
     pub last_success: Option<i64>,
     /// File written by it.
     pub last_file: Option<String>,
+    /// Hosts and folders found when that file was opened again after writing;
+    /// `None` for backups of versions that did not check.
+    pub last_hosts: Option<usize>,
+    /// See `last_hosts`.
+    pub last_folders: Option<usize>,
     /// Unix time of the last failure, cleared by the next success.
     pub last_error_at: Option<i64>,
-    /// Its message, or `no_password`.
+    /// Its message, `no_password` or `unreadable`.
     pub last_error: Option<String>,
 }
 
@@ -185,6 +194,10 @@ pub async fn run(
         // Locked in the meantime: not a failed backup, the next check retries.
         Err(AppError::VaultClosed) => return Err(AppError::VaultClosed),
         Err(AppError::PasswordRequired) => Some(NO_PASSWORD.to_owned()),
+        Err(err @ AppError::BackupUnreadable(_)) => {
+            tracing::warn!("{err}");
+            Some(UNREADABLE.to_owned())
+        }
         Err(err) => Some(err.to_string()),
     };
     if let Some(message) = &failure {
@@ -193,10 +206,12 @@ pub async fn run(
     with_vault(slot, move |vault| {
         let mut state = load_state(vault)?;
         match result {
-            Ok(path) => {
+            Ok((path, counts)) => {
                 state = BackupState {
                     last_success: Some(now),
                     last_file: Some(path.display().to_string()),
+                    last_hosts: Some(counts.hosts),
+                    last_folders: Some(counts.folders),
                     ..BackupState::default()
                 };
             }
@@ -211,7 +226,19 @@ pub async fn run(
     .await
 }
 
-async fn write_backup(slot: VaultSlot, dir: PathBuf, keep: Option<usize>) -> AppResult<PathBuf> {
+/// Open the new backup again. One that does not open is removed, so that it
+/// never counts as one of the backups to keep.
+fn check_or_remove(path: &Path, password: &SecretString, written: BackupCounts) -> AppResult<()> {
+    backup_file::check(path, password, written).inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
+}
+
+async fn write_backup(
+    slot: VaultSlot,
+    dir: PathBuf,
+    keep: Option<usize>,
+) -> AppResult<(PathBuf, BackupCounts)> {
     let (payload, password) = with_vault(slot, |vault| {
         if !vault.is_unlocked() {
             return Err(AppError::VaultClosed);
@@ -225,15 +252,17 @@ async fn write_backup(slot: VaultSlot, dir: PathBuf, keep: Option<usize>) -> App
     tokio::task::spawn_blocking(move || {
         let bytes = seal_backup(&payload, &password)?;
         let name = file_name(Local::now().naive_local());
+        let counts = payload.counts();
         let path =
             write_atomic(&dir, &name, &bytes).map_err(|err| AppError::Io(err.to_string()))?;
+        check_or_remove(&path, &password, counts)?;
         if let Some(keep) = keep {
             // The new backup is safe; failing to clean up is not a failed backup.
             if let Err(err) = prune(&dir, keep, &path) {
                 tracing::warn!("old automatic backups were not removed: {err}");
             }
         }
-        Ok(path)
+        Ok((path, counts))
     })
     .await?
 }
@@ -404,6 +433,17 @@ mod tests {
         assert_eq!(backup_dir(Some("/x"), base), PathBuf::from("/x"));
     }
 
+    #[test]
+    fn a_backup_that_does_not_open_is_removed_and_the_older_one_stays() {
+        let dir = temp_dir();
+        let older = write_atomic(&dir, &file_name(at("2026-01-01_10-00-00")), b"old").unwrap();
+        let new = write_atomic(&dir, &file_name(at("2026-01-02_10-00-00")), b"RRBAC").unwrap();
+        let result = check_or_remove(&new, &SecretString::new("x"), BackupCounts::default());
+        assert!(matches!(result, Err(AppError::BackupUnreadable(_))));
+        assert!(older.exists() && !new.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[tokio::test]
     async fn run_writes_an_openable_backup_and_records_failures() {
         let mut vault = Vault::open_in_memory().unwrap();
@@ -435,6 +475,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!((&out.last_error, out.last_error_at), (&None, None));
+        assert_eq!((out.last_hosts, out.last_folders), (Some(0), Some(1)));
         let bytes = fs::read(out.last_file.unwrap()).unwrap();
         let back = open_backup(&bytes, &SecretString::new("backup-password")).unwrap();
         assert_eq!(back.tree, tree);

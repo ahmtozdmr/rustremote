@@ -3,8 +3,9 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { t } from "../i18n";
+import { getLang, t } from "../i18n";
 import { waitsForKey } from "../commands";
+import { continueBelow, leaveOldSession } from "../terminalReconnect";
 import { clipboardKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
 import CopyButton from "./CopyButton";
@@ -48,6 +49,8 @@ export interface TerminalHandle {
 
 interface Props {
   target: Target;
+  /** Another number connects again, below the output that is there. */
+  attempt: number;
   visible: boolean;
   /** The active tab: the keyboard is for this terminal. In a split another one is visible too. */
   active: boolean;
@@ -85,7 +88,7 @@ function realAddress(uri: string): string {
   }
 }
 
-export default function TerminalView({ target, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
+export default function TerminalView({ target, attempt, visible, active, exposed, prefs, log, onStatus, onSession, onInput, onSftpSupport, onServerId, onHandle, onWeakCrypto, onLog, onWarning, onTree }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -110,7 +113,7 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
   const [search, setSearch] = useState<{ term: Terminal; query: string } | null>(null);
   /** Address of the link under the mouse. */
   const [link, setLink] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [retry, setRetry] = useState(0);
   /** Shown as an overlay, never written to the terminal buffer. */
   const [connecting, setConnecting] = useState(true);
   /** Why the connection could not be opened; a banner so it can be selected and copied. */
@@ -121,6 +124,9 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
   const [question, setQuestion] = useState<LoginQuestion | null>(null);
   /** Typed at the prompt and not stored; kept until the connection is up or has failed. */
   const oneTimeLogin = useRef<TypedLogin | null>(null);
+  const lastAttempt = useRef(attempt);
+  /** The terminal shows output of a session that was up. */
+  const hasOutput = useRef(false);
 
   useEffect(() => {
     const el = host.current;
@@ -136,6 +142,7 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
       allowProposedApi: true,
     });
     termRef.current = term;
+    hasOutput.current = false;
     const fit = new FitAddon();
     fitRef.current = fit;
     term.loadAddon(fit);
@@ -230,7 +237,32 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
     };
     el.addEventListener("mousedown", onMouseDown, true);
     window.addEventListener("mouseup", onMouseUp);
+    const observer = new ResizeObserver(() => {
+      if (el.offsetWidth > 0) fit.fit();
+    });
+    observer.observe(el);
 
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      el.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("mouseup", onMouseUp);
+      setSearch(null);
+      setLink(null);
+      termRef.current = null;
+      highlighterRef.current = null;
+      highlighter.dispose();
+      term.dispose();
+    };
+  }, []);
+
+  // One session. The terminal above outlives it, so its output stays after "Reconnect".
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    // A login typed for the last connection is not used again without asking.
+    if (lastAttempt.current !== attempt) oneTimeLogin.current = null;
+    lastAttempt.current = attempt;
     let disposed = false;
     let sessionId: string | null = null;
     /** The shell has ended: input and size changes would only fail. */
@@ -239,10 +271,32 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
     callbacks.current.onStatus("connecting");
     setConnecting(true);
     setFailure(null);
+    setHostKey(null);
+    setAskLogin(null);
 
-    const { cols, rows } = term;
-    api
-      .terminalOpen(target, cols, rows, logRef.current, oneTimeLogin.current, (event) => {
+    const again = hasOutput.current;
+    let begun = false;
+    let endHistoryGuard: (() => void) | null = null;
+    /** Before the first output: a failed attempt leaves no line. */
+    const begin = () => {
+      if (begun) return;
+      begun = true;
+      hasOutput.current = true;
+      if (!again) return;
+      const line = `──── ${t("terminal.reconnected", { time: new Date().toLocaleString(getLang()) })} ────`;
+      endHistoryGuard = continueBelow(term, `\x1b[36m${line}\x1b[0m`);
+    };
+    const keySub = term.onKey(() => endHistoryGuard?.());
+
+    /** Size the session was opened with. */
+    let cols = term.cols;
+    let rows = term.rows;
+    const connect = () => {
+      ({ cols, rows } = term);
+      return api.terminalOpen(target, cols, rows, logRef.current, oneTimeLogin.current, (event) => {
+        // Late output of a session that was replaced.
+        if (disposed && event.type !== "loginQuestion" && event.type !== "logError") return;
+        if (event.type === "data" || event.type === "weakCrypto" || event.type === "exit" || event.type === "closed") begin();
         if (event.type === "data") term.write(new Uint8Array(event.bytes));
         else if (event.type === "sftpSupport") {
           if (!disposed) callbacks.current.onSftpSupport?.(event.supported);
@@ -268,12 +322,18 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
           callbacks.current.onLog?.(null);
           callbacks.current.onStatus("closed");
         }
-      })
+      });
+    };
+    if (!again) term.reset();
+    // Not opened when the tab was closed or connected again in the meantime.
+    (again ? leaveOldSession(term).then(() => (disposed ? null : connect())) : connect())
       .then((id) => {
+        if (id === null) return;
         if (disposed) {
           void api.sessionClose(id);
           return;
         }
+        begin();
         sessionId = id;
         // The window or a panel may have changed the size during the login.
         if (term.cols !== cols || term.rows !== rows) void api.terminalResize(id, term.cols, term.rows).catch(() => undefined);
@@ -334,17 +394,10 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
     const resizeSub = term.onResize(({ cols, rows }) => {
       if (sessionId && !ended) void api.terminalResize(sessionId, cols, rows).catch(() => undefined);
     });
-    const observer = new ResizeObserver(() => {
-      if (el.offsetWidth > 0) fit.fit();
-    });
-    observer.observe(el);
 
     return () => {
       disposed = true;
-      observer.disconnect();
-      el.removeEventListener("wheel", onWheel, { capture: true });
-      el.removeEventListener("mousedown", onMouseDown, true);
-      window.removeEventListener("mouseup", onMouseUp);
+      keySub.dispose();
       dataSub.dispose();
       resizeSub.dispose();
       if (sessionId) {
@@ -352,17 +405,11 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
         callbacks.current.onSession(null);
         callbacks.current.onHandle?.(null);
       }
-      setSearch(null);
-      setLink(null);
       setQuestion(null);
       // A closed tab cancels its login; an answered question is gone already.
       if (asked && !sessionId) void api.terminalAnswer(asked, null).catch(() => undefined);
-      termRef.current = null;
-      highlighterRef.current = null;
-      highlighter.dispose();
-      term.dispose();
     };
-  }, [target, attempt]);
+  }, [target, attempt, retry]);
 
   // Apply preference changes to the live terminal without reconnecting.
   useEffect(() => {
@@ -420,7 +467,7 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
     try {
       await api.trustHost(hostKey.host, hostKey.port, hostKey.fingerprint);
       setHostKey(null);
-      setAttempt((a) => a + 1);
+      setRetry((n) => n + 1);
     } catch (err) {
       setHostKey({ ...hostKey, message: errorText(err) });
     }
@@ -476,7 +523,7 @@ export default function TerminalView({ target, visible, active, exposed, prefs, 
             onDone={(oneTime) => {
               oneTimeLogin.current = oneTime;
               setAskLogin(null);
-              setAttempt((a) => a + 1);
+              setRetry((n) => n + 1);
             }}
           />
         </div>

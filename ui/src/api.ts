@@ -76,6 +76,8 @@ export interface TreeNode {
   tags: string[];
   /** Tags set on this node itself. */
   ownTags: string[];
+  /** Hosts only. */
+  description: string | null;
 }
 
 /** A saved rule that lists the matching hosts, see smartFolder.ts. */
@@ -220,8 +222,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export interface BackupRun {
   lastSuccess: number | null;
   lastFile: string | null;
+  /** Found when the last file was opened again after writing; null = written by a version that did not check. */
+  lastHosts: number | null;
+  lastFolders: number | null;
   lastErrorAt: number | null;
-  /** Message, or `no_password`. */
+  /** Message, `no_password` or `unreadable`. */
   lastError: string | null;
 }
 
@@ -960,6 +965,7 @@ const ERROR_TEXT: Record<string, string> = {
   vault_closed: "error.vault_closed",
   session_not_found: "error.session_not_found",
   host_not_found: "error.host_not_found",
+  backup_unreadable: "backup.unreadable",
   domain_no_name: "error.domain_no_name",
   domain_bad_name: "error.domain_bad_name",
   domain_no_user: "error.domain_no_user",
