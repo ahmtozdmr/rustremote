@@ -51,7 +51,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ### Good to know
 - The tools for network devices were tried with simulated devices, not yet with real ones of every maker. They show their commands before they send them. Try them on a test device first and please report what does not fit.
 - Configuration backup, and managing a team list or using its shared passwords, need a master password; they do not work in passwordless mode.
-- The Microsoft Store copy now looks for updates in the Store and installs them from inside the app. This works from the version after 0.3.0 on.
+- The app now updates itself: it downloads the new version while you work, checks it and asks before it closes. The installed and the portable copy get it from GitHub, the Microsoft Store copy from the Store. This works from the version after 0.3.0 on; 0.3.0 itself has to be installed by hand once.
 - Team lists and the device configurations of their hosts are not part of a vault backup. After restoring one, join again with the invitation.
 
 ## 0.2.5

@@ -2,7 +2,7 @@
 
 English | [Türkçe](PRIVACY.tr.md)
 
-Last updated: 23 December 2026
+Last updated: 24 December 2026
 
 RustRemote is an open source remote connection manager for Windows. It has no account, no advertising, no analytics and no server of its own. **The developer receives no data from the app.**
 
@@ -25,7 +25,7 @@ Passwords are encrypted with AES-256-GCM; the key is derived from your master pa
 - **To the hosts in your list:** a TCP connection, and a ping if there is no answer, to see whether they are online. Settings > General turns this off.
 - **To hosts you monitor:** a ping every few seconds, or a TCP connection if there is no answer, only while live monitoring runs.
 - **To one device you name:** the files of the folder you choose, unencrypted over TFTP, only while the temporary file server is open.
-- **To GitHub:** a request for the newest version, at most once a day. GitHub sees your IP address and the app version ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). Settings > General turns this off. The version from the Microsoft Store does not make this request; it asks the Microsoft Store through Windows at startup, and the same setting turns that off.
+- **To GitHub:** a request for the newest version, at most once a day. GitHub sees your IP address and the app version ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)). Settings > General turns this off. If you agree to an update, the app downloads the new version from GitHub. The version from the Microsoft Store does not make these requests; it asks the Microsoft Store through Windows at startup, and the same setting turns that off.
 
 The interface uses Microsoft Edge WebView2, a part of Windows, which has its own [privacy statement](https://privacy.microsoft.com/privacystatement). If you install from the Microsoft Store, Microsoft processes data about the installation under the same statement and can show the developer statistics such as the number of installations and crash reports.
 

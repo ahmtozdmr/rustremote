@@ -1,19 +1,20 @@
 //! Update check against the project's GitHub releases.
 //!
 //! One anonymous request; nothing about the user, device or vault is sent.
-//! Nothing is downloaded or installed: the UI links to the release page.
+//! Nothing is downloaded here, see [`super::self_update`] for that.
 
 use std::time::Duration;
 
 use rustremote_core::update::{
-    check_due, is_matching_package, is_project_url, is_repository_url, Version,
+    check_due, is_matching_package, is_project_url, is_repository_url, self_update_file, Version,
 };
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-use super::store_update;
+use super::{self_update, store_update};
 use crate::error::{AppError, AppResult};
+use crate::self_update::InApp;
 use crate::state::{with_vault, AppState};
 
 const LATEST_RELEASE_URL: &str =
@@ -34,25 +35,27 @@ const LATEST_KEY: &str = "update.latest_release";
 
 /// The fields used from GitHub's release object.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Release {
-    tag_name: String,
+pub(super) struct Release {
+    pub(super) tag_name: String,
     html_url: String,
     #[serde(default)]
-    draft: bool,
+    pub(super) draft: bool,
     #[serde(default)]
-    prerelease: bool,
+    pub(super) prerelease: bool,
     published_at: Option<String>,
     body: Option<String>,
     #[serde(default)]
-    assets: Vec<Asset>,
+    pub(super) assets: Vec<Asset>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Asset {
-    name: String,
-    browser_download_url: String,
+pub(super) struct Asset {
+    pub(super) name: String,
+    pub(super) browser_download_url: String,
     #[serde(default)]
-    size: u64,
+    pub(super) size: u64,
+    /// `sha256:...`, computed by GitHub when the file was uploaded.
+    pub(super) digest: Option<String>,
 }
 
 /// A release newer than the running app.
@@ -70,6 +73,8 @@ pub struct UpdateInfo {
     portable: bool,
     /// Comes from the Microsoft Store: the app downloads and installs it.
     store: bool,
+    /// Whether the app can download and install it by itself.
+    in_app: InApp,
     /// Files that fit this copy (portable zip or installers).
     packages: Vec<Package>,
     /// The user chose to skip this version.
@@ -147,6 +152,7 @@ fn evaluate(
     release: &Release,
     current: &str,
     portable: bool,
+    place: InApp,
     dismissed: Option<&str>,
 ) -> Result<Option<UpdateInfo>, CheckError> {
     if release.draft || release.prerelease {
@@ -161,6 +167,12 @@ fn evaluate(
         return Ok(None);
     }
     let latest_version = latest.to_string();
+    let file = self_update_file(latest, portable);
+    let in_app = if release.assets.iter().any(|a| a.name == file) {
+        place
+    } else {
+        InApp::Manual
+    };
     Ok(Some(UpdateInfo {
         current_version: running.to_string(),
         published_at: release.published_at.clone(),
@@ -185,6 +197,7 @@ fn evaluate(
             })
             .collect(),
         store: false,
+        in_app,
         dismissed: dismissed == Some(latest_version.as_str()),
         latest_version: Some(latest_version),
     }))
@@ -200,6 +213,7 @@ fn from_store(current: String, version: Option<String>, dismissed: Option<&str>)
         release_url: String::new(),
         portable: false,
         store: true,
+        in_app: InApp::Manual,
         packages: Vec::new(),
         dismissed: version.is_some() && version.as_deref() == dismissed,
         latest_version: version,
@@ -207,7 +221,7 @@ fn from_store(current: String, version: Option<String>, dismissed: Option<&str>)
 }
 
 /// Map GitHub's answer to a release.
-fn parse_answer(status: u16, body: &[u8]) -> Result<Release, CheckError> {
+pub(super) fn parse_answer(status: u16, body: &[u8]) -> Result<Release, CheckError> {
     match status {
         200 => serde_json::from_slice(body).map_err(|_| CheckError::BadAnswer),
         404 => Err(CheckError::NoRelease),
@@ -225,13 +239,18 @@ fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
-/// Status code and body of the latest-release request.
-async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqwest::Error> {
+/// Settings every request to GitHub shares.
+pub(super) fn client(version: &str) -> reqwest::ClientBuilder {
     install_crypto_provider();
-    let client = reqwest::Client::builder()
+    reqwest::Client::builder()
         .user_agent(format!("RustRemote/{version}"))
-        .timeout(TIMEOUT)
         .https_only(true)
+}
+
+/// Status code and body of the latest-release request.
+pub(super) async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqwest::Error> {
+    let client = client(version)
+        .timeout(TIMEOUT)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             // A renamed repository redirects within the API host.
             if attempt.url().host_str() == Some("api.github.com") && attempt.previous().len() <= 3 {
@@ -270,6 +289,9 @@ pub async fn check_for_updates(
     let current = app.package_info().version.to_string();
     let store = crate::store_package::active();
     let portable = crate::portable::active_dir().is_some();
+    let place = tauri::async_runtime::spawn_blocking(move || self_update::place(portable))
+        .await
+        .unwrap_or(InApp::Manual);
     let memory = match with_vault(state.vault_slot(), |vault| load_memory(vault)).await {
         Ok(memory) => memory,
         Err(err) if manual => return Err(err),
@@ -285,9 +307,11 @@ pub async fn check_for_updates(
             return Ok(CheckResult::Skipped);
         }
         if !store && !check_due(memory.last_checked, now) {
-            let known = memory
-                .latest
-                .and_then(|r| evaluate(&r, &current, portable, dismissed).ok().flatten());
+            let known = memory.latest.and_then(|r| {
+                evaluate(&r, &current, portable, place, dismissed)
+                    .ok()
+                    .flatten()
+            });
             return Ok(match known {
                 Some(update) => CheckResult::UpdateAvailable { update },
                 None => CheckResult::Skipped,
@@ -319,7 +343,7 @@ pub async fn check_for_updates(
     let outcome = release
         .as_ref()
         .map_err(|reason| *reason)
-        .and_then(|r| evaluate(r, &current, portable, dismissed));
+        .and_then(|r| evaluate(r, &current, portable, place, dismissed));
     // Only a usable, newer release is worth remembering.
     let latest = match (&release, &outcome) {
         (Ok(release), Ok(Some(_))) => serde_json::to_string(release).unwrap_or_default(),
@@ -410,29 +434,45 @@ mod tests {
     #[test]
     fn newer_release_offers_the_files_for_this_copy() {
         let r = release(&answer("v0.2.1"));
-        let update = evaluate(&r, "0.2.0", true, None).unwrap().unwrap();
+        let update = evaluate(&r, "0.2.0", true, InApp::Ready, None)
+            .unwrap()
+            .unwrap();
         assert_eq!(update.latest_version.as_deref(), Some("0.2.1"));
         assert_eq!(update.release_url, format!("{REPO}/tag/v0.2.1"));
         assert_eq!(update.packages.len(), 1);
         assert!(update.packages[0].name.ends_with(".zip"));
         assert!(!update.dismissed);
-        let installed = evaluate(&r, "0.2.0", false, Some("0.2.1"))
+        let installed = evaluate(&r, "0.2.0", false, InApp::Ready, Some("0.2.1"))
             .unwrap()
             .unwrap();
         assert_eq!(installed.packages.len(), 2);
         assert!(installed.dismissed);
         // A skipped older version does not hide this one.
-        let next = evaluate(&r, "0.2.0", false, Some("0.2.0"))
+        let next = evaluate(&r, "0.2.0", false, InApp::Ready, Some("0.2.0"))
             .unwrap()
             .unwrap();
         assert!(!next.dismissed);
+        assert_eq!(update.in_app, InApp::Ready);
+        let read_only = evaluate(&r, "0.2.0", true, InApp::ReadOnly, None);
+        assert_eq!(read_only.unwrap().unwrap().in_app, InApp::ReadOnly);
+        // Without the file the app knows, only the release page is left.
+        let mut json = answer("v0.2.1");
+        json["assets"][2]["name"] = "RustRemote_0.2.1_arm64-setup.exe".into();
+        let other = evaluate(&release(&json), "0.2.0", false, InApp::Ready, None);
+        assert_eq!(other.unwrap().unwrap().in_app, InApp::Manual);
     }
 
     #[test]
     fn same_or_older_release_is_up_to_date() {
         for current in ["0.2.1", "0.2.2", "0.10.0"] {
             assert_eq!(
-                evaluate(&release(&answer("v0.2.1")), current, true, None),
+                evaluate(
+                    &release(&answer("v0.2.1")),
+                    current,
+                    true,
+                    InApp::Ready,
+                    None
+                ),
                 Ok(None)
             );
         }
@@ -444,12 +484,18 @@ mod tests {
             let mut json = answer("v0.2.1");
             json[field] = true.into();
             assert_eq!(
-                evaluate(&release(&json), "0.2.0", true, None),
+                evaluate(&release(&json), "0.2.0", true, InApp::Ready, None),
                 Err(CheckError::NoRelease)
             );
         }
         assert_eq!(
-            evaluate(&release(&answer("nightly")), "0.2.0", true, None),
+            evaluate(
+                &release(&answer("nightly")),
+                "0.2.0",
+                true,
+                InApp::Ready,
+                None
+            ),
             Err(CheckError::BadAnswer)
         );
     }
@@ -459,12 +505,12 @@ mod tests {
         let mut json = answer("v0.2.1");
         json["html_url"] = "https://example.com/releases/tag/v0.2.1".into();
         assert_eq!(
-            evaluate(&release(&json), "0.2.0", true, None),
+            evaluate(&release(&json), "0.2.0", true, InApp::Ready, None),
             Err(CheckError::BadAnswer)
         );
         let mut json = answer("v0.2.1");
         json["assets"][0]["browser_download_url"] = "https://example.com/x.zip".into();
-        let update = evaluate(&release(&json), "0.2.0", true, None)
+        let update = evaluate(&release(&json), "0.2.0", true, InApp::Ready, None)
             .unwrap()
             .unwrap();
         assert!(update.packages.is_empty());
@@ -484,7 +530,7 @@ mod tests {
         let mut json = answer("v0.2.1");
         json["body"] = serde_json::Value::Null;
         json["published_at"] = serde_json::Value::Null;
-        assert!(evaluate(&release(&json), "0.2.0", true, None)
+        assert!(evaluate(&release(&json), "0.2.0", true, InApp::Ready, None)
             .unwrap()
             .unwrap()
             .notes

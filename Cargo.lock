@@ -5142,6 +5142,7 @@ dependencies = [
  "rustremote-team",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -5154,6 +5155,7 @@ dependencies = [
  "windows-collections",
  "windows-future",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

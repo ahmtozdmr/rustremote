@@ -15,6 +15,8 @@ use tauri::Manager as _;
 /// How long a second start waits for the open copy to answer. A copy that is
 /// still starting needs a moment; one that hangs must not keep the user out.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a freshly updated copy waits for the old one to end.
+const HANDOVER: Duration = Duration::from_secs(20);
 /// Time between two questions to the open copy.
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -22,8 +24,9 @@ const RETRY: Duration = Duration::from_millis(250);
 static GATE: OnceLock<Gate> = OnceLock::new();
 
 /// Whether this process should go on starting. `false`: the copy that is
-/// already open came to the front instead.
-pub fn claim(data_dir: &Path) -> bool {
+/// already open came to the front instead. `after_update`: the copy that started
+/// this one is closing, so it is waited for and not asked to come to the front.
+pub fn claim(data_dir: &Path, after_update: bool) -> bool {
     if tauri::is_dev() {
         return true;
     }
@@ -32,7 +35,13 @@ pub fn claim(data_dir: &Path) -> bool {
         tracing::warn!("data folder: {err}");
     }
     let wanted = || only_one_allowed(&data_dir.join("rustremote.db"));
-    match enter(&gate_name(data_dir), wanted, PATIENCE) {
+    let name = gate_name(data_dir);
+    let result = if after_update {
+        take_over(&name, wanted, HANDOVER).map(Some)
+    } else {
+        enter(&name, wanted, PATIENCE)
+    };
+    match result {
         Ok(Some(gate)) => {
             let _ = GATE.set(gate);
             true
@@ -92,6 +101,24 @@ fn enter(
     }
     tracing::warn!("the running copy does not answer, starting another one");
     Ok(Some(gate))
+}
+
+/// Wait until the other copy has ended; go on regardless after `patience`.
+fn take_over(name: &str, only_one: impl FnOnce() -> bool, patience: Duration) -> io::Result<Gate> {
+    let (mut gate, mut alone) = Gate::open(name)?;
+    if !alone && only_one() {
+        let start = Instant::now();
+        while !alone && start.elapsed() < patience {
+            // Two waiting gates would keep each other from being alone.
+            drop(gate);
+            std::thread::sleep(RETRY);
+            (gate, alone) = Gate::open(name)?;
+        }
+        if !alone {
+            tracing::warn!("the copy from before the update is still open");
+        }
+    }
+    Ok(gate)
 }
 
 /// The saved setting; on when there is no vault yet or it cannot be read.
@@ -378,6 +405,27 @@ mod tests {
         let start = Instant::now();
         assert!(enter(&name, || true, PATIENCE).unwrap().is_some());
         assert!(start.elapsed() < PATIENCE);
+    }
+
+    #[test]
+    fn an_updated_copy_waits_for_the_old_one_without_calling_it() {
+        let name = unique_name();
+        let (closing, _) = Gate::open(&name).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(SHORT);
+            drop(closing);
+        });
+        let start = Instant::now();
+        take_over(&name, || true, PATIENCE).unwrap();
+        assert!(start.elapsed() >= SHORT && start.elapsed() < PATIENCE);
+        // One that never ends does not keep the user out.
+        let name = unique_name();
+        running_copy(&name, true);
+        take_over(&name, || true, SHORT).unwrap();
+        // Several copies are allowed: no reason to wait.
+        let start = Instant::now();
+        take_over(&name, || false, PATIENCE).unwrap();
+        assert!(start.elapsed() < SHORT);
     }
 
     #[test]

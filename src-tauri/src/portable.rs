@@ -3,7 +3,7 @@
 //! Active when the executable's folder holds a `portable.flag` file or a
 //! `data` folder, or when started with `--portable`. All app directories
 //! (vault `rustremote.db`, its backups, WebView2 profiles, logs) then live in
-//! `<exe folder>/data/`.
+//! `<exe folder>/data/`. An update replaces only the executable, see `self_update`.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

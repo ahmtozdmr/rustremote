@@ -81,6 +81,9 @@ md-5 = "0.10"
 # Reads Excel files (.xlsx, .xls) of the device password import; pure Rust, MIT.
 calamine = { version = "0.40", default-features = false }
 
+# Reads the portable package of an update; the version and features calamine already uses.
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+
 # Async & SSH/SFTP dependencies (Phase 4)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "process"] }
 tracing = "0.1"

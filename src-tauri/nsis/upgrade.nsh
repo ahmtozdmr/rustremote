@@ -106,3 +106,25 @@ Function RemoveMsiInstall
   StrCpy $WixUninstallKey "$MsiProductCode"
   Goto find_msi
 FunctionEnd
+
+; An update from inside the app starts the installer and then closes the app. Wait
+; up to 30 seconds until its file is free, so that the app ends by itself.
+Function WaitForApp
+  ${If} $UpdateMode <> 1
+  ${OrIfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    Return
+  ${EndIf}
+  StrCpy $1 0
+  ${Do}
+    ClearErrors
+    ; Opened for writing, nothing is written.
+    FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      ${ExitDo}
+    ${EndIf}
+    Sleep 250
+    IntOp $1 $1 + 1
+  ${LoopUntil} $1 >= 120
+  ClearErrors
+FunctionEnd

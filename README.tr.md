@@ -175,7 +175,7 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
 - Açılışta kısık lamba sesiyle yanan bir neon tabela sizi karşılar. Herhangi bir tuş veya tıklama geçer; tabela ve ses Ayarlar > Genel'den kapatılabilir.
-- Güncelleme denetimi: yeni sürüm varsa durum çubuğunda görünür. Kurulu ve portable sürüm açılışta günde en fazla bir kez GitHub Releases'a sorar, indirme tarayıcıda açılır. Microsoft Store sürümü bunun yerine Store'a sorar; onay verirseniz yeni sürümü uygulamanın içinden indirip kurar. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
+- Güncelleme denetimi: yeni sürüm varsa durum çubuğunda görünür. Kurulu ve portable sürüm açılışta günde en fazla bir kez GitHub Releases'a, Microsoft Store sürümü Store'a sorar. Onay verirseniz uygulama yeni sürümü siz çalışırken indirir, denetler ve ikinci bir sorudan sonra kurar. Yazmaya kapalı klasördeki veya ağ klasöründeki portable sürüm bunun yerine indirme sayfasını gösterir. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
 
 </details>
 
@@ -210,7 +210,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 [Gizlilik politikasına](PRIVACY.tr.md) da bakabilirsiniz.
 
-- Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez, hiçbir şey indirmez veya kurmaz. Microsoft Store sürümü bunun yerine Windows üzerinden Store'a sorar ve güncellemeyi yalnızca siz onaylarsanız kurar. Ayarlar > Genel'den kapatılabilir.
+- Günde en fazla bir kez GitHub'a yeni sürüm sorar, kişisel veri göndermez. Yeni sürümü yalnızca siz onaylarsanız ve dosya GitHub'ın verdiği SHA-256 değerine uyuyorsa indirip kurar. Bu, bozulan ve değiştirilen indirmeleri yakalar; projenin GitHub hesabı ele geçirilirse korumaz, çünkü dosyalar imzalı değil. Microsoft Store sürümü bunun yerine Windows üzerinden Store'a sorar. Ayarlar > Genel'den kapatılabilir.
 - Çevrimiçi/çevrimdışı noktaları için kayıtlı hostlara TCP bağlantısı açar, yanıt vermeyenlere ping atar (Windows). Ayarlar > Genel'den kapatılabilir.
 - Arayüzü Microsoft'un WebView2 Runtime bileşeni çizer; onun kendi gizlilik koşulları vardır.
 
@@ -242,7 +242,7 @@ Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklü
 | Kurulum (Türkçe ve İngilizce) | `RustRemote_<sürüm>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
 
-Güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
+0.3.0'dan sonraki sürümden itibaren uygulama kendini günceller: durum çubuğundaki yeni sürüme tıklayın. Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
 
 ### Windows uyarı gösterirse
 
@@ -257,7 +257,7 @@ Dosyayı yayımlananla karşılaştırmak için PowerShell'de `Get-FileHash <dos
 
 - **Kurulu sürüm:** `%APPDATA%\org.rustremote.app\rustremote.db`
 - **Microsoft Store sürümü:** `%LOCALAPPDATA%\Packages\OzdemirLabs.RustRemote_b2njq6qgeznrg\LocalState\rustremote.db`
-- **Portable sürüm:** `rustremote.exe` yanındaki `data\` klasörü. Güncellerken bu klasörü yeni sürümün yanına kopyalayın.
+- **Portable sürüm:** `rustremote.exe` yanındaki `data\` klasörü. Uygulama içinden güncelleme yalnızca `rustremote.exe` dosyasını değiştirir. Elle güncellerken bu klasörü yeni sürümün yanına kopyalayın.
 
 Her birinin kasası ayrıdır. Birinden diğerine geçmek için eskisinde şifreli yedek (`.rustbackup`) alın ve yenisinde geri yükleyin.
 

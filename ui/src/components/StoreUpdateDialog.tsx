@@ -4,6 +4,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
 import { working, type StorePhase } from "../storeUpdate";
+import UpdateProgress from "./UpdateProgress";
 
 interface Props {
   update: UpdateInfo;
@@ -22,7 +23,6 @@ export default function StoreUpdateDialog({ update, phase, sessions, onStart, on
   useLayer(ESC.dialog, onClose);
   const [error, setError] = useState<string | null>(null);
   const problem = "problem" in phase ? phase.problem : undefined;
-  const percent = phase.step === "downloading" ? Math.round(phase.share * 100) : 0;
 
   async function attempt(action: () => Promise<void>) {
     setError(null);
@@ -54,12 +54,7 @@ export default function StoreUpdateDialog({ update, phase, sessions, onStart, on
           {phase.step === "downloading" && (
             <>
               <p>{t("update.store_downloading")}</p>
-              <div className="flex items-center gap-3">
-                <div role="progressbar" aria-label={t("update.store_download")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-1.5 flex-1 overflow-hidden rounded bg-slate-800">
-                  <div className="h-full bg-sky-500" style={{ width: `${percent}%` }} />
-                </div>
-                <span className="w-10 text-right text-xs tabular-nums text-slate-400">{percent}%</span>
-              </div>
+              <UpdateProgress share={phase.share} label={t("update.store_download")} />
             </>
           )}
           {phase.step === "ready" && (

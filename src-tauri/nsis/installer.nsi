@@ -337,7 +337,14 @@ Function .onInit
   ${EndIf}
 
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
+    ; RustRemote: an update from inside the app asks nothing. The language chosen
+    ; before is used, or the one of Windows.
+    ${If} $UpdateMode = 1
+      ReadRegStr $0 "${MUI_LANGDLL_REGISTRY_ROOT}" "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}"
+      ${IfThen} $0 != "" ${|} StrCpy $LANGUAGE $0 ${|}
+    ${Else}
+      !insertmacro MUI_LANGDLL_DISPLAY
+    ${EndIf}
   !endif
 
   !insertmacro SetContext
@@ -413,6 +420,8 @@ Var InstalledDirCount
 Section Install
   ; RustRemote: a copy installed by the MSI would stay beside this one
   Call RemoveMsiInstall
+  ; RustRemote: started by the app, which is still closing
+  Call WaitForApp
 
   SetOutPath $INSTDIR
 

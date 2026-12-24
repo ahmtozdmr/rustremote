@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
@@ -46,7 +46,7 @@ import WorkspaceButtons from "./components/WorkspaceButtons";
 import TabBar from "./components/TabBar";
 import StoreUpdateDialog from "./components/StoreUpdateDialog";
 import UpdateDialog from "./components/UpdateDialog";
-import { begin, finish, type StorePhase } from "./storeUpdate";
+import { begin, finish, working, type StorePhase } from "./storeUpdate";
 import PaneHeader from "./components/PaneHeader";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
@@ -237,8 +237,8 @@ const TEAM_REFRESH_MS = 10 * 60_000;
 /** Notice in the status bar: the new version, or how far its download from the Store is. */
 function updateNotice(update: UpdateInfo | null, phase: StorePhase): { label: string; title: string } | null {
   if (!update) return null;
-  if (update.store && phase.step === "downloading") return { label: `${Math.round(phase.share * 100)}%`, title: t("update.store_downloading") };
-  if (update.store && phase.step === "ready") return { label: t("update.store_badge_ready"), title: t("update.store_ready") };
+  if (phase.step === "downloading") return { label: `${Math.round(phase.share * 100)}%`, title: t("update.store_downloading") };
+  if (phase.step === "ready") return { label: t("update.store_badge_ready"), title: t(update.store ? "update.store_ready" : "update.app_ready") };
   if (update.dismissed) return null;
   if (!update.latestVersion) return { label: t("update.store_badge_new"), title: t("update.available_unknown") };
   return { label: `v${update.latestVersion}`, title: t("update.badge", { version: update.latestVersion }) };
@@ -434,13 +434,23 @@ export default function App() {
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  /** Update from the Microsoft Store; goes on while its dialog is closed. */
+  const updateRef = useRef(update);
+  /** Update inside the app; goes on while its dialog is closed. */
   const [storePhase, setStorePhase] = useState<StorePhase>({ step: "offered" });
   const storePhaseRef = useRef(storePhase);
   const moveStorePhase = useCallback((next: StorePhase) => {
     storePhaseRef.current = next;
     setStorePhase(next);
   }, []);
+  const takeUpdate = useCallback(
+    (found: UpdateInfo) => {
+      // What was downloaded or went wrong belongs to the version found before.
+      if (!working(storePhaseRef.current) && updateRef.current?.latestVersion !== found.latestVersion) moveStorePhase({ step: "offered" });
+      updateRef.current = found;
+      setUpdate(found);
+    },
+    [moveStorePhase],
+  );
   const nativeRdp = useNativeRdp();
   const smbShares = useSmbShares();
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -449,9 +459,9 @@ export default function App() {
   /** A panel edge is being dragged. */
   const [dragging, setDragging] = useState(false);
   const showUpdate = useCallback((found: UpdateInfo) => {
-    setUpdate(found);
+    takeUpdate(found);
     setUpdateOpen(true);
-  }, []);
+  }, [takeUpdate]);
   // Quiet update check once per start, after the window has settled.
   useEffect(() => {
     if (!settingsLoaded) return;
@@ -460,12 +470,12 @@ export default function App() {
       api
         .checkForUpdates(false)
         .then((result) => {
-          if (result.status === "update_available") setUpdate(result.update);
+          if (result.status === "update_available") takeUpdate(result.update);
         })
         .catch(() => undefined);
     }, UPDATE_CHECK_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [settingsLoaded]);
+  }, [settingsLoaded, takeUpdate]);
   // UI language: the saved choice, else a suggestion from the OS language.
   const language = settings.general.language ?? null;
   useEffect(() => {
@@ -588,6 +598,7 @@ export default function App() {
       .vaultStatus()
       .then((st) => {
         setStatus(st);
+        void api.selfUpdateCleanup().catch(() => undefined);
         return api.getSettings().then((loaded) => {
           // Same render as the settings, or the default language would be saved over the chosen one.
           setSettingsLoaded(true);
@@ -642,7 +653,7 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
-        // Windows closes the app to replace it; the user has already agreed.
+        // The app closes to be replaced; the user has already agreed.
         if (storePhaseRef.current.step === "installing") return;
         if (!(await mayLeave(settingsRef.current.general.confirm_on_close))) event.preventDefault();
       })
@@ -650,23 +661,23 @@ export default function App() {
     return () => unlisten?.();
   }, []);
 
-  /** Next step of an update from the Microsoft Store: the download, then the installation. */
-  async function continueStoreUpdate() {
+  /** Next step of an update inside the app: the download, then the installation. */
+  async function continueUpdate({ store, latestVersion }: UpdateInfo) {
     const phase = storePhaseRef.current;
     if (begin(phase) === phase) return;
     // The dialog has told the number of open tabs.
     if (phase.step === "ready" && !(await mayLeave(false))) return;
     if (storePhaseRef.current !== phase) return;
     moveStorePhase(begin(phase));
-    let outcome: StoreOutcome = "failed";
+    const onShare = (share: number) => {
+      if (storePhaseRef.current.step === "downloading") moveStorePhase({ step: "downloading", share });
+    };
+    let outcome: StoreOutcome | SelfOutcome = "failed";
     try {
-      outcome = await (phase.step === "ready"
-        ? api.storeUpdateInstall()
-        : api.storeUpdateDownload((share) => {
-            if (storePhaseRef.current.step === "downloading") moveStorePhase({ step: "downloading", share });
-          }));
+      if (phase.step === "ready") outcome = await (store ? api.storeUpdateInstall() : api.selfUpdateInstall());
+      else outcome = await (store ? api.storeUpdateDownload(onShare) : api.selfUpdateDownload(latestVersion ?? "", onShare));
     } catch {
-      // The log has the details, the dialog offers the Store's page.
+      // The log has the details, the dialog offers the page of the Store or the release.
     }
     moveStorePhase(finish(storePhaseRef.current, outcome));
   }
@@ -3371,7 +3382,7 @@ export default function App() {
           update={update}
           phase={storePhase}
           sessions={tabs.length}
-          onStart={() => void continueStoreUpdate()}
+          onStart={() => void continueUpdate(update)}
           onDismissed={() => setUpdate({ ...update, dismissed: true })}
           onClose={() => setUpdateOpen(false)}
         />
@@ -3379,6 +3390,9 @@ export default function App() {
       {update && !update.store && updateOpen && (
         <UpdateDialog
           update={update}
+          phase={storePhase}
+          sessions={tabs.length}
+          onStart={() => void continueUpdate(update)}
           onDismissed={() => setUpdate({ ...update, dismissed: true })}
           onClose={() => setUpdateOpen(false)}
         />

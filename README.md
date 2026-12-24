@@ -175,7 +175,7 @@ Five looks, from the classic one to neon light and a bar on the left, each with 
 - English (`en`) and Turkish (`tr`) interface.
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
 - A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sign and the sound can be turned off under Settings > General.
-- Update check: shows a new version in the status bar. The installed and the portable copy ask GitHub Releases at startup, at most once a day; the download opens in the browser. The Microsoft Store copy asks the Store instead, and downloads and installs the new version from inside the app once you agree. No personal data is sent. It can be turned off under Settings > General.
+- Update check: shows a new version in the status bar. The installed and the portable copy ask GitHub Releases at startup, at most once a day; the Microsoft Store copy asks the Store. Once you agree, the app downloads the new version while you keep working, checks it, and installs it after a second question. A portable copy in a write-protected or network folder shows the download page instead. No personal data is sent. It can be turned off under Settings > General.
 
 </details>
 
@@ -210,7 +210,7 @@ For the `mstsc.exe` mode the login is placed in Windows Credential Manager with 
 
 See also the [privacy policy](PRIVACY.md).
 
-- Asks GitHub for the newest release, at most once a day, without personal data, and never downloads or installs anything. The Microsoft Store copy asks the Store through Windows instead and installs an update only after you agree. Can be turned off under Settings > General.
+- Asks GitHub for the newest release, at most once a day, without personal data. It downloads and installs a new version only after you agree, and only if the file has the SHA-256 value GitHub gives for it. That finds damaged and exchanged downloads; it does not help if someone takes over the GitHub account of the project, because the files are not signed. The Microsoft Store copy asks the Store through Windows instead. Can be turned off under Settings > General.
 - Opens a TCP connection to the saved hosts for the online/offline dots, and pings those that do not answer (Windows). Can be turned off under Settings > General.
 - The interface is drawn by Microsoft's WebView2 Runtime, which has its own privacy terms.
 
@@ -242,7 +242,7 @@ Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already inst
 | Installer (English and Turkish) | `RustRemote_<version>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
 
-To update, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
+From the version after 0.3.0 on, the app updates itself: click the new version in the status bar. By hand, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
 
 ### If Windows shows a warning
 
@@ -257,7 +257,7 @@ To compare a file with the release, run `Get-FileHash <file>` in PowerShell and 
 
 - **Installed version:** `%APPDATA%\org.rustremote.app\rustremote.db`
 - **Microsoft Store version:** `%LOCALAPPDATA%\Packages\OzdemirLabs.RustRemote_b2njq6qgeznrg\LocalState\rustremote.db`
-- **Portable version:** the `data\` folder next to `rustremote.exe`. When updating, copy this folder next to the new version.
+- **Portable version:** the `data\` folder next to `rustremote.exe`. The update inside the app replaces only `rustremote.exe`. When updating by hand, copy this folder next to the new version.
 
 Each of them has its own vault. To move from one to another, make an encrypted backup (`.rustbackup`) in the old one and restore it in the new one.
 

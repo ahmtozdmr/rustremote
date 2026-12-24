@@ -58,7 +58,8 @@ Kurulum gerekmez: rustremote.exe dosyasını çalıştırın.
 - Kasa (rustremote.db), yedekler (rustremote.db.bak), WebView2 profilleri ve
   günlükler %APPDATA% yerine bu klasördeki data\ altında tutulur.
 - Klasörü USB belleğe veya başka bir bilgisayara olduğu gibi taşıyabilirsiniz.
-- Eski sürümden geçerken eski klasördeki data\ klasörünü buraya kopyalayın.
+- Yeni sürüm çıkınca durum çubuğunda görünür; uygulama onayınızla kendini günceller.
+- Elle geçerken eski klasördeki data\ klasörünü buraya kopyalayın.
 - Klasör yazılabilir olmalıdır; değilse RustRemote standart konuma (%APPDATA%) döner.
 - Microsoft Edge WebView2 Runtime gerekir (Windows 10/11'de genellikle yüklüdür).
 - Çalışma modu ve veri dizini: Ayarlar > Genel sayfasının altında görünür.

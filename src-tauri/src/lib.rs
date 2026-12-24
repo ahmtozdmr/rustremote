@@ -24,6 +24,7 @@ mod login;
 mod password_prompt;
 mod portable;
 mod secret_clipboard;
+mod self_update;
 mod session_log;
 mod shell;
 mod single_instance;
@@ -42,6 +43,10 @@ use tauri::Manager as _;
 /// Build and run the Tauri application.
 pub fn run() {
     let mut context = tauri::generate_context!();
+    if let Some(code) = self_update::answer_trial(&context.package_info().version.to_string()) {
+        std::process::exit(code);
+    }
+    let after_update = self_update::started_by_update();
     // Show the build version in the window title ("RustRemote 0.1.3").
     let title = format!("RustRemote {}", context.package_info().version);
     for w in context.config_mut().app.windows.iter_mut() {
@@ -65,7 +70,7 @@ pub fn run() {
         .clone()
         .or_else(|| app_log::default_data_dir(&context.config().identifier));
     app_log::init(data_dir.clone(), requested.as_deref());
-    if data_dir.is_some_and(|dir| !single_instance::claim(&dir)) {
+    if data_dir.is_some_and(|dir| !single_instance::claim(&dir, after_update)) {
         tracing::info!("RustRemote is already open, its window was brought to the front");
         return;
     }
@@ -110,6 +115,9 @@ pub fn run() {
             commands::update::check_for_updates,
             commands::update::update_dismiss,
             commands::update::update_open_link,
+            commands::self_update::self_update_download,
+            commands::self_update::self_update_install,
+            commands::self_update::self_update_cleanup,
             commands::store_update::store_update_download,
             commands::store_update::store_update_install,
             commands::store_update::store_update_page,

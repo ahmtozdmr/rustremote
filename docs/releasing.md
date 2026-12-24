@@ -17,6 +17,15 @@
 3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installers and the portable package and creates a **draft** release. Only people with write access see a draft.
 4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
 
+The app installs updates by itself, so these things must stay as they are:
+
+- The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `vX.Y.Z`.
+- The contents of the portable zip: one folder with `rustremote.exe`, `portable.flag`, `README.txt` and `data\.keep`. With any other file in it, older versions show the download page instead.
+- The trial start (`answer_trial` in `src-tauri/src/self_update.rs`): older versions start the new program once with it before they install it.
+- Do not exchange a file of a published release. Publish a new version instead.
+
+Paste the release text with its Markdown marks (`###`, `-`); the app shows them as headings and lists.
+
 Publishing also starts the update in the Microsoft Store, once that is set up: [microsoft-store.md](microsoft-store.md). Until then, upload the MSIX in Partner Center by hand; it is attached to the workflow run as `microsoft-store`.
 
 **Trying the workflow:** Actions > Release > Run workflow tests and builds the chosen branch without creating a release.

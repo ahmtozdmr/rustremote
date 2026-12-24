@@ -26,6 +26,10 @@ test("a failed step can be repeated", () => {
   assert.deepEqual(begin(install), { step: "installing" });
 });
 
+test("a downloaded file that was changed is downloaded again", () => {
+  assert.deepEqual(finish({ step: "installing" }, "damaged"), { step: "offered", problem: "damaged" });
+});
+
 test("nothing starts twice", () => {
   const loading: StorePhase = { step: "downloading", share: 0.5 };
   assert.equal(begin(loading), loading);

@@ -737,6 +737,8 @@ export interface UpdateInfo {
   portable: boolean;
   /** Downloaded and installed by the app through the Microsoft Store. */
   store: boolean;
+  /** Whether a copy from GitHub can download and install it by itself; `manual`: only on the download page. */
+  inApp: "ready" | "network_folder" | "read_only" | "manual";
   packages: { name: string; url: string; size: number }[];
   /** The user chose to skip this version. */
   dismissed: boolean;
@@ -744,6 +746,9 @@ export interface UpdateInfo {
 
 /** How a download or an installation by the Microsoft Store ended. */
 export type StoreOutcome = "done" | "cancelled" | "no_update" | "low_battery" | "wifi_needed" | "failed";
+
+/** How a download or an installation of a copy from GitHub ended. */
+export type SelfOutcome = "done" | "changed" | "unverifiable" | "damaged" | "unknown_package" | "does_not_start" | "unreachable" | "no_space" | "failed";
 
 export type UpdateCheckResult =
   | { status: "up_to_date" }
@@ -1487,6 +1492,16 @@ export const api = {
   logOpenFolder: () => invoke<void>("log_open_folder"),
   appInfo: () => invoke<AppInfo>("app_info"),
   checkForUpdates: (manual: boolean) => invoke<UpdateCheckResult>("check_for_updates", { manual }),
+  /** Ends when the new version is downloaded, checked and ready; the app stays usable. */
+  selfUpdateDownload: (version: string, onProgress: (share: number) => void) => {
+    const channel = new Channel<number>();
+    channel.onmessage = onProgress;
+    return invoke<SelfOutcome>("self_update_download", { version, onProgress: channel });
+  },
+  /** Closes the app when it succeeds. */
+  selfUpdateInstall: () => invoke<SelfOutcome>("self_update_install"),
+  /** This version works: remove what its update left behind. */
+  selfUpdateCleanup: () => invoke<void>("self_update_cleanup"),
   /** Ends when the package is downloaded; the app stays usable. */
   storeUpdateDownload: (onProgress: (share: number) => void) => {
     const channel = new Channel<number>();

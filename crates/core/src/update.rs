@@ -87,6 +87,34 @@ pub fn is_matching_package(file_name: &str, portable: bool) -> bool {
     }
 }
 
+/// Name of the one file the app can install by itself. Releases must keep
+/// these names, see `docs/releasing.md`.
+pub fn self_update_file(version: Version, portable: bool) -> String {
+    if portable {
+        format!("RustRemote-Portable-{version}-x64.zip")
+    } else {
+        format!("RustRemote_{version}_x64-setup.exe")
+    }
+}
+
+/// The SHA-256 GitHub gives for a release file (`sha256:<64 hex digits>`).
+pub fn parse_digest(text: &str) -> Option<[u8; 32]> {
+    let hex = text.strip_prefix("sha256:")?;
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut digest = [0; 32];
+    for (i, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(digest)
+}
+
+/// Whether a download may be redirected to `host`: GitHub and its file servers.
+pub fn is_download_host(host: &str) -> bool {
+    host == "github.com" || host.ends_with(".githubusercontent.com")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +226,55 @@ mod tests {
             "",
         ] {
             assert!(!is_project_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_app_installs_only_files_with_the_known_names() {
+        let version = Version::parse("0.3.1").unwrap();
+        let zip = self_update_file(version, true);
+        let setup = self_update_file(version, false);
+        assert_eq!(zip, "RustRemote-Portable-0.3.1-x64.zip");
+        assert_eq!(setup, "RustRemote_0.3.1_x64-setup.exe");
+        assert!(is_matching_package(&zip, true) && is_matching_package(&setup, false));
+    }
+
+    #[test]
+    fn digests_are_complete_or_refused() {
+        let hex = "00ff".repeat(16);
+        let digest = parse_digest(&format!("sha256:{hex}")).unwrap();
+        assert_eq!(digest[..4], [0, 255, 0, 255]);
+        assert_eq!(
+            parse_digest(&format!("sha256:{}", hex.to_uppercase())),
+            Some(digest)
+        );
+        for text in [
+            "",
+            "sha256:",
+            &hex,
+            &format!("sha512:{hex}"),
+            &format!("sha256:{}", &hex[1..]),
+            &format!("sha256:{hex}00"),
+            &format!("sha256:+{}", &hex[1..]),
+            &format!("sha256:ğ{}", &hex[2..]),
+        ] {
+            assert_eq!(parse_digest(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn downloads_stay_on_the_servers_of_github() {
+        for host in ["github.com", "release-assets.githubusercontent.com"] {
+            assert!(is_download_host(host), "{host}");
+        }
+        for host in [
+            "",
+            "example.com",
+            "github.com.example.com",
+            "evilgithubusercontent.com",
+            "githubusercontent.com.example.com",
+        ] {
+            assert!(!is_download_host(host), "{host}");
         }
     }
 }

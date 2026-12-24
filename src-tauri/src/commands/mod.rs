@@ -22,6 +22,7 @@ pub mod net_read;
 pub mod node;
 pub mod port_test;
 pub mod proxmox;
+pub mod self_update;
 pub mod serial;
 pub mod session_logs;
 pub mod settings;

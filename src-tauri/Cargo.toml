@@ -42,6 +42,8 @@ zeroize = { workspace = true }
 arboard = { version = "3", default-features = false }
 reqwest = { workspace = true }
 rustls = { workspace = true }
+sha2 = { workspace = true }
+zip = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(windows)'.dependencies]
