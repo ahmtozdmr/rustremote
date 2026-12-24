@@ -162,6 +162,7 @@ pub fn run() {
             commands::tool::tool_save,
             commands::tool::tool_delete,
             commands::tool::tool_run,
+            commands::tool::tool_tracert,
             commands::command::command_list,
             commands::command::command_save,
             commands::command::command_delete,

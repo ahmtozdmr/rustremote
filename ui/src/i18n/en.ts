@@ -1248,7 +1248,7 @@ const dict: Dict = {
   "tools.add_first": "Add a tool…",
   "tools.new": "New tool",
   "tools.edit_title": "Edit tool",
-  "tools.intro": "Your own programs, started from the right-click menu of a host or its tab.",
+  "tools.intro": "Your own programs, started from the right-click menu of a host or its tab. Tracert is always there.",
   "tools.samples": "Start from:",
   "tools.program": "Program",
   "tools.browse": "Choose…",
@@ -1272,7 +1272,7 @@ const dict: Dict = {
   "error.tool_unsafe": "The program was not started: the value of this variable has characters that could run something else.",
   "error.program_not_found": "The program was not found. Choose it with its full path under External tools.",
   "help.tools.title": "External tools",
-  "help.tools.text": "Add your own programs, such as tracert, WinBox or Wireshark, under External tools in the main menu. They appear in the right-click menu of every host and its tab, and get its address, port and user name. The password is never passed on.",
+  "help.tools.text": "External tools in the right-click menu of a host or its tab starts Tracert in a command window. Add your own programs, such as WinBox or Wireshark, under External tools in the main menu. They appear in the same place and get its address, port and user name. The password is never passed on.",
 };
 
 export default dict;

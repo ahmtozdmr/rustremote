@@ -1486,23 +1486,28 @@ export default function App() {
     return items;
   }
 
-  async function runTool(tool: ExternalTool, target: Target) {
+  async function runTool(name: string, start: () => Promise<void>) {
     try {
-      await api.toolRun(tool.id, target);
+      await start();
       setError(null);
     } catch (err) {
       // "No" to the administrator question of Windows.
-      if (!isAppError(err) || err.code !== "cancelled") setError(`${tool.name}: ${errorText(err)}`);
+      if (!isAppError(err) || err.code !== "cancelled") setError(`${name}: ${errorText(err)}`);
     }
   }
 
-  /** "External tools" with its submenu: the user's own programs for this host. */
+  /** "External tools" with its submenu: tracert and the user's own programs for this host. */
   function toolItem(target: Target, address: string | null | undefined): MenuItem {
-    const own = tools.map((tool): MenuItem => ({ label: tool.name, disabled: !address, run: () => void runTool(tool, target) }));
+    const entry = (label: string, start: () => Promise<void>): MenuItem => ({ label, disabled: !address, run: () => void runTool(label, start) });
     return {
       label: t("tools.title"),
       run: () => undefined,
-      submenu: [...own, ...(own.length > 0 ? ["separator" as const] : []), { label: t(own.length > 0 ? "tools.edit" : "tools.add_first"), run: () => setToolsOpen(true) }],
+      submenu: [
+        entry("Tracert", () => api.toolTracert(target)),
+        ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
+        "separator",
+        { label: t(tools.length > 0 ? "tools.edit" : "tools.add_first"), run: () => setToolsOpen(true) },
+      ],
     };
   }
 

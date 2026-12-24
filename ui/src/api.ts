@@ -810,6 +810,7 @@ export const api = {
   toolSave: (tool: ExternalTool) => invoke<ExternalTool[]>("tool_save", { tool }),
   toolDelete: (id: string) => invoke<ExternalTool[]>("tool_delete", { id }),
   toolRun: (id: string, target: Target) => invoke<void>("tool_run", { id, target }),
+  toolTracert: (target: Target) => invoke<void>("tool_tracert", { target }),
   recentList: () => invoke<RecentEntry[]>("recent_list"),
   recentRecord: (id: string) => invoke<RecentEntry[]>("recent_record", { id }),
   /** Write a UI error to the app log. */
