@@ -19,6 +19,7 @@ use super::bulk_run::{on_every_host, ConfirmedHost, HostResult, ModeDto};
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
+use crate::team::full_tree;
 
 /// A large firewall takes a while, page by page.
 const LIMITS: RunLimits = RunLimits {
@@ -103,7 +104,7 @@ fn keep(
         });
     }
     let node = parse_id(&device.id)?;
-    let tree = vault.load_tree()?;
+    let tree = full_tree(vault)?;
     let new = NewConfig {
         node,
         name: tree.get(node).map_or(&device.host, |node| &node.name),

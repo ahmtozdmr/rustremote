@@ -105,6 +105,7 @@ Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayr�
 - Klasörden devralınan ayarlar: kullanıcı adı, şifre, protokol ve protokol seçenekleri.
 - Ağacın altındaki arama kutusu hostu adından, adresinden, etiketinden veya açıklamasından bulur ve seçileni klasöründe gösterir, her yerden `Ctrl+K` komut paleti açılır.
 - Ağaçta ve klasörlerde host sayıları.
+- Ekip listeleri: eşitlenen SharePoint kitaplığında, ağ klasöründe veya SFTP sunucusunda duran ortak ve şifreli host listesi. Ekip arkadaşları davet dosyası ve kodla katılır, listeyi yöneticiler değiştirir, diğerleri değişiklik önerebilir, silinenler geri alınabilir. [Nasıl çalışır, sınırları nedir](docs/team-list.md) (İngilizce).
 - Panele veya klasöre göre gruplanan, grubu içinde sürüklenerek sıralanan sekmeler; sekme menüsünde yeniden bağlanma ve toplu kapatma.
 - Dosya aktarımı sürerken paneli, sekmeyi veya uygulamayı kapatmak ve yeniden bağlanmak onay ister; onaylanırsa yarım dosyalar silinir.
 - İki SSH terminali yan yana veya alt alta: sekme menüsünden, durum çubuğundan veya hostun menüsünden. `Ctrl+Shift+E` diğerine geçer.
@@ -169,7 +170,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 ### Şifreleriniz nerede
 
-- **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)).
+- **Yalnızca bilgisayarınızda.** Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kasa tek bir SQLite dosyasıdır ([yeri](#veriler-nerede-durur)). Bilgisayarınızdan yalnızca, oluşturursanız, ekip listesi çıkar: içinde hostlar vardır, şifreleriniz hiçbir zaman yoktur ve yazılmadan önce şifrelenip imzalanır ([tasarım ve sınırlar](docs/team-list.md)).
 - **AES-256-GCM ile şifreli.** Her şifrenin kendi rastgele nonce değeri vardır ve şifre kendi kaydına bağlıdır; değiştirilen veya yeri değiştirilen veri reddedilir. Anahtar, ana şifrenizden Argon2id ile türetilir (64 MiB bellek, 3 geçiş, 4 hat, rastgele salt). Ana şifrenin kendisi hiçbir yere yazılmaz.
 - **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası, harici araçlar ve cihaz yapılandırmaları.
 - **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar ve SSH anahtar parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.
@@ -318,6 +319,7 @@ Hatalar veri dizinindeki `logs\app.log` dosyasına yazılır (en çok 5 MB, eski
 | `crates/proto-rdp` | Gömülü RDP, Windows RDP bileşeni (`mstscax`) ve `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
 | `crates/proxmox` | Proxmox VE envanterini okuma ve ağaçla karşılaştırma |
+| `crates/team` | Ortak ekip listelerinin biçimi: imza, şifreleme, yöneticiler |
 | `src-tauri` | Tauri kabuğu ve IPC komutları |
 | `ui` | React ve TypeScript arayüzü |
 

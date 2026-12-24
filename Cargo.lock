@@ -5119,6 +5119,7 @@ dependencies = [
  "rustremote-proto-vnc",
  "rustremote-proxmox",
  "rustremote-storage",
+ "rustremote-team",
  "serde",
  "serde_json",
  "tauri",
@@ -5263,6 +5264,24 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "rustremote-team"
+version = "0.2.4"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "rustremote-core",
+ "rustremote-crypto",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
  "uuid",
  "zeroize",
 ]

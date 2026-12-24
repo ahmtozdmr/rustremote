@@ -4,7 +4,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type PingResult, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type UpdateInfo, type VaultStatus, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView from "./components/TreeView";
-import NodeEditor, { type EditorTarget } from "./components/NodeEditor";
+import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import SessionLogs from "./components/SessionLogs";
 import { logHost, logName } from "./sessionLogs";
@@ -34,6 +34,9 @@ import UpdateDialog from "./components/UpdateDialog";
 import PaneHeader from "./components/PaneHeader";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
+import TeamDialog, { ageText } from "./components/TeamDialog";
+import { TeamDeleteDialog } from "./components/TeamChange";
+import TeamPanel from "./components/TeamPanel";
 import CommandPanel, { forgetCommandValues, type CommandTarget } from "./components/CommandPanel";
 import ToolsPanel, { type BroadcastState } from "./components/ToolsPanel";
 import { ChromeIcon, IconButton } from "./chromeIcons";
@@ -60,6 +63,7 @@ import { useTabDrag } from "./tabDrag";
 import { barBox, changeSplit, joinTabs, paneBox, partnerOf, ratioAt, splitOf, swapped, turned, withoutTabs, type Split, type SplitDirection } from "./split";
 import { moveInGroup, stableOrder } from "./tabOrder";
 import { filterLayout, layoutOf, openTabFor } from "./workspaces";
+import { dropBefore, hostCount, rightIn, teamSummary, withExpanded, withTeam, type TeamState } from "./team";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { COLOR_NAMES, markText, markTint, tone } from "./colors";
 import { NodeIcon } from "./icons";
@@ -191,6 +195,8 @@ function groupTabs(tabs: Tab[], nodes: Map<string, TreeNode>): TabGroup[] {
 
 /** Pause between the connections of "Open all", so they do not all start at once. */
 const OPEN_ALL_DELAY_MS = 300;
+/** How often the team lists are looked for again. */
+const TEAM_REFRESH_MS = 10 * 60_000;
 /** Pause between the start and the automatic update check. */
 const UPDATE_CHECK_DELAY_MS = 4000;
 
@@ -244,7 +250,19 @@ function isTyping(): boolean {
 export default function App() {
   useLang();
   const [status, setStatus] = useState<VaultStatus | null>(null);
-  const [tree, setTree] = useState<Tree>({ roots: [], nodes: [] });
+  /** The personal tree, the only one that can be changed here. */
+  const [ownTree, setTree] = useState<Tree>({ roots: [], nodes: [] });
+  const [team, setTeam] = useState<TeamState | null>(null);
+  const [teamBusy, setTeamBusy] = useState(false);
+  /** The window about team lists; `start` = folder for a new list. */
+  const [teamOpen, setTeamOpen] = useState<{ start: string | null; manage?: string } | null>(null);
+  /** Editor for a node of a team list. */
+  const [teamEditor, setTeamEditor] = useState<{ list: string; target: EditorTarget; propose: boolean } | null>(null);
+  /** Nodes of a team list to be deleted after a question. */
+  const [teamDelete, setTeamDelete] = useState<{ list: string; ids: string[]; propose: boolean } | null>(null);
+  const teamEditable = useMemo(() => new Set(team?.lists.filter((list) => list.isAdmin).map((list) => list.id)), [team]);
+  /** The personal tree and the lists of the team. */
+  const tree = useMemo(() => withTeam(ownTree, team?.tree ?? null), [ownTree, team]);
   const [selection, setSelection] = useState<Selection>(() => single(null));
   const selected = selection.id;
   /** Select one row; this ends a selection of several. */
@@ -326,6 +344,8 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const teamRef = useRef(team);
+  teamRef.current = team;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   /** Tabs are only remembered after the restore step of this unlock has run. */
@@ -523,10 +543,17 @@ export default function App() {
       return;
     }
     let current = true;
-    api
-      .treeLoad()
-      .then(async (loaded) => {
-        setTree(loaded);
+    // The personal hosts do not depend on the lists of the team.
+    const lists = api.teamState().catch((err) => {
+      setError(errorText(err));
+      return null;
+    });
+    Promise.all([api.treeLoad(), lists])
+      .then(async ([own, teams]) => {
+        setTree(own);
+        setTeam(teams);
+        const loaded = withTeam(own, teams?.tree ?? null);
+        if (teams?.lists.length) void refreshTeam();
         api.recentList().then(setRecent).catch(() => undefined);
         if (settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
           await openLayout(await api.lastSessionGet(), new Map(loaded.nodes.map((n) => [n.id, n])), 0);
@@ -546,6 +573,26 @@ export default function App() {
     // openLayout only touches setters, refs and stable functions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.unlocked]);
+
+  /** Look for newer versions of the team lists. What fails is told in the status bar and the window. */
+  const refreshTeam = useCallback(async () => {
+    setTeamBusy(true);
+    try {
+      const next = await api.teamRefresh();
+      // Not after the vault was locked meanwhile.
+      if (restoredRef.current) setTeam(next);
+    } catch (err) {
+      if (restoredRef.current) setError(errorText(err));
+    } finally {
+      setTeamBusy(false);
+    }
+  }, []);
+  const hasTeam = !!team?.lists.length;
+  useEffect(() => {
+    if (!hasTeam) return;
+    const timer = window.setInterval(() => void refreshTeam(), TEAM_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [hasTeam, refreshTeam]);
 
   // Remember open connection tabs and their splits for "restore last sessions"; a pane edge once it is let go.
   const layoutNow = useMemo(() => layoutOf(tabs, splits, activeTab), [tabs, splits, activeTab]);
@@ -589,21 +636,26 @@ export default function App() {
     }
   }, []);
 
+  /** Open or close folders of either tree: at once on the screen, then stored. */
+  const expandFolders = useCallback(async (ids: string[], expanded: boolean) => {
+    const wanted = new Set(ids);
+    setTree((prev) => withExpanded(prev, wanted, expanded));
+    setTeam((prev) => prev && { ...prev, tree: withExpanded(prev.tree, wanted, expanded) });
+    const ofTeam = new Set(teamRef.current?.tree.nodes.map((n) => n.id));
+    await Promise.all(ids.map((id): Promise<unknown> => (ofTeam.has(id) ? api.teamSetPrefs(id, { expanded }) : api.setExpanded(id, expanded))));
+  }, []);
+
   const toggleFolder = useCallback((id: string, expanded: boolean) => {
     // Optimistic: flip locally, persist in the background.
-    setTree((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (n.id === id ? { ...n, expanded } : n)) }));
-    api.setExpanded(id, expanded).catch((err) => setError(errorText(err)));
-  }, []);
+    void expandFolders([id], expanded).catch((err) => setError(errorText(err)));
+  }, [expandFolders]);
 
   const anyExpanded = tree.nodes.some((n) => n.isFolder && n.expanded);
   const toggleAllFolders = useCallback(() => {
     const expand = !tree.nodes.some((n) => n.isFolder && n.expanded);
     const changed = tree.nodes.filter((n) => n.isFolder && n.expanded !== expand).map((n) => n.id);
-    if (changed.length === 0) return;
-    const ids = new Set(changed);
-    setTree((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (ids.has(n.id) ? { ...n, expanded: expand } : n)) }));
-    Promise.all(changed.map((id) => api.setExpanded(id, expand))).catch((err) => setError(errorText(err)));
-  }, [tree]);
+    if (changed.length > 0) expandFolders(changed, expand).catch((err) => setError(errorText(err)));
+  }, [tree, expandFolders]);
 
   const duplicateNode = useCallback(async (id: string) => {
     try {
@@ -929,17 +981,13 @@ export default function App() {
       for (let cur = target?.parent ?? null; cur; cur = byId.get(cur)?.parent ?? null) {
         if (!byId.get(cur)?.expanded) closed.push(cur);
       }
-      if (closed.length > 0) {
-        const ids = new Set(closed);
-        setTree((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (ids.has(n.id) ? { ...n, expanded: true } : n)) }));
-        for (const folder of closed) void api.setExpanded(folder, true).catch(() => undefined);
-      }
+      if (closed.length > 0) expandFolders(closed, true).catch(() => undefined);
       setSidebarOpen(true);
       setSidebarView("servers");
       selectNode(id);
       setTreeFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
     },
-    [tree, selectNode],
+    [tree, selectNode, expandFolders],
   );
 
   const unlocked = !!status?.unlocked;
@@ -1005,10 +1053,11 @@ export default function App() {
   });
   // Folder choices for the panel's "Klasör" field (excluding the node itself and its subtree).
   const folderOptions = useMemo(
-    () => [{ id: null, label: t("app.root_option") }, ...folderChoices(tree, new Set(selected ? [selected] : []))],
-    [tree, selected],
+    () => [{ id: null, label: t("app.root_option") }, ...folderChoices(ownTree, new Set(selected ? [selected] : []))],
+    [ownTree, selected],
   );
-  const targetFolder = selectedNode ? (selectedNode.isFolder ? selectedNode.id : selectedNode.parent) : null;
+  // New hosts go into the personal tree, never into a list of the team.
+  const targetFolder = selectedNode && !selectedNode.team ? (selectedNode.isFolder ? selectedNode.id : selectedNode.parent) : null;
   const active = tabs.find((t) => t.key === activeTab) ?? null;
   const activeTerminal =
     active && TERMINAL_PROTOCOLS.includes(active.protocol) && active.sessionId && active.status === "connected" ? active : null;
@@ -1134,6 +1183,25 @@ export default function App() {
     window.setTimeout(() => document.querySelector(`[data-tab-key="${key}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }), 50);
   }, []);
 
+  /**
+   * A list of the team may give a host another address. Before the person's password goes
+   * there they are asked; false = do not connect.
+   */
+  const sameAddress = useCallback(async (node: TreeNode): Promise<boolean> => {
+    if (!node.team) return true;
+    try {
+      const { oldAddress } = await api.teamHostGet(node.id);
+      if (!oldAddress) return true;
+      const now = node.protocol === "web" ? node.host : `${node.host}:${node.port}`;
+      const ok = await ask(t("team.address_changed", { old: oldAddress, new: now ?? "" }), { title: node.name, kind: "warning", okLabel: t("team.address_accept"), cancelLabel: t("common.cancel") });
+      if (ok) await api.teamAcceptAddress(node.id);
+      return ok;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
+    }
+  }, []);
+
   /** Hosts whose tab is still being decided (web connections ask the backend first). */
   const opening = useRef(new Set<string>());
   /** Show a host's tab, reconnect it or open it. `another`: a second tab (SSH only). Returns whether a session was started. */
@@ -1145,11 +1213,13 @@ export default function App() {
         focusTab(action.key);
         if (options.sftp) setTabs((prev) => prev.map((tb) => (tb.key === action.key ? { ...tb, sftpOpen: true } : tb)));
         if (action.kind === "focus") return false;
+        if (!(await sameAddress(node))) return false;
         restartTab(action.key);
         return true;
       }
       opening.current.add(node.id);
       try {
+        if (!(await sameAddress(node))) return false;
         await openTarget({ kind: "node", id: node.id }, node.name, node.protocol, options.sftp || node.sftpBadge);
       } finally {
         opening.current.delete(node.id);
@@ -1163,7 +1233,7 @@ export default function App() {
 
   /** Open the management page `page` of an SSH host and remember it there. */
   async function openPage(node: TreeNode, page: string) {
-    if (page !== node.management) setTree(await api.setManagement(node.id, { value: page }));
+    if (page !== node.management && !node.team) setTree(await api.setManagement(node.id, { value: page }));
     const key = `${node.id}/page`;
     if (opening.current.has(key)) return;
     const own = tabsRef.current.find((tb) => tb.target.kind === "node" && tb.target.management && tb.target.id === node.id);
@@ -1241,7 +1311,7 @@ export default function App() {
 
   /** The built-in client cannot talk to this server and the Windows RDP control can: the host opens with it from now on. */
   async function rememberNativeRdp(tab: Tab) {
-    if (tab.target.kind !== "node") return;
+    if (tab.target.kind !== "node" || nodesById.get(tab.target.id)?.team) return;
     try {
       const next = await api.setRdpMode(tab.target.id, "embedded_native");
       // A mode picked from the menu for this tab must not bring the failing client back on reconnect.
@@ -1308,7 +1378,8 @@ export default function App() {
   }
 
   function toggleFavorite(node: TreeNode) {
-    void run(() => api.setFavorite(node.id, !node.isFavorite));
+    if (node.team) api.teamSetPrefs(node.id, { favorite: !node.isFavorite }).then(setTeam).catch((err) => setError(errorText(err)));
+    else void run(() => api.setFavorite(node.id, !node.isFavorite));
   }
 
   /** `focus`: tab to show if the active one is among the closed. */
@@ -1455,7 +1526,15 @@ export default function App() {
     setTabs(restart);
   }
 
+  /** A login typed at the connect prompt was stored: `next` is the personal tree. */
+  function loginStored(next: Tree) {
+    setTree(next);
+    if (hasTeam) api.teamState().then(setTeam).catch((err) => setError(errorText(err)));
+  }
+
   async function reconnectTab(tab: Tab) {
+    const node = tab.target.kind === "node" ? nodesById.get(tab.target.id) : undefined;
+    if (node && !(await sameAddress(node))) return;
     if (hasTransfers([tab.key], "reconnect") && !(await mayStop([tab.key], "reconnect"))) return;
     restartTab(tab.key);
     setActiveTab(tab.key);
@@ -1484,6 +1563,12 @@ export default function App() {
   }
 
   function moveNodes(ids: string[], parent: string | null, index: number | null) {
+    const list = nodesById.get(ids[0]!)?.team;
+    if (list) {
+      const before = dropBefore(nodesById.get(parent ?? "")?.children ?? [], index, ids);
+      if (parent) runTeam(() => api.teamNodesMove(list, ids, parent, before));
+      return;
+    }
     if (ids.length === 1) void run(() => api.move(ids[0]!, parent, index));
     else
       api
@@ -1588,12 +1673,14 @@ export default function App() {
   function pageItems(node: TreeNode): MenuItem[] {
     if (!SSH_PROTOCOLS.includes(node.protocol) || !node.host) return [];
     const open = (page: string) => () => void openPage(node, page).catch((err) => setError(errorText(err)));
-    const likely = node.management ?? guessPage(node);
+    const likely = node.management ?? (node.team ? null : guessPage(node));
     const items: MenuItem[] = [];
     if (likely) {
       const known = pageText(likely);
       items.push({ label: t("management.open", { name: known?.label ?? likely }), hint: known?.at, run: open(likely) });
     }
+    // The page of a team host comes from its list.
+    if (node.team) return items;
     const rest: (MenuItem | "separator")[] = [
       ...PAGES.map((page): MenuItem => ({ label: page.label, hint: page.at, checked: node.management === page.id, run: open(page.id) })),
       { label: t("management.other"), checked: !!node.management && !isKnownPage(node.management), run: () => setPageOf(node) },
@@ -1644,6 +1731,15 @@ export default function App() {
   /** "Colour" with its submenu, for a folder or host. */
   function colorItem(node: TreeNode): MenuItem {
     const own = node.ownColor ? node.color : undefined;
+    if (node.team) {
+      // Only on this computer. The list itself has no colours, so there is nothing to choose between "none" and "from above".
+      const mark = (color: string) => () => void api.teamSetPrefs(node.id, { color }).then(setTeam).catch((err) => setError(errorText(err)));
+      return {
+        label: t("color.label"),
+        run: () => undefined,
+        submenu: [...COLOR_NAMES.map((name) => ({ label: t(`color.${name}`), swatch: name, checked: own === name, run: mark(name) })), "separator", { label: t("color.none"), swatch: null, checked: !own, run: mark("") }],
+      };
+    }
     const set = (color: Inh<string | null>) => () => void api.setColor(node.id, color).then(setTree).catch((err) => setError(errorText(err)));
     return {
       label: t("color.label"),
@@ -1782,17 +1878,85 @@ export default function App() {
     setOverlay("import");
   }
 
+  /** Hosts of a team list are among the selected rows: they cannot be changed together. */
+  const pickedTeam = pickedIds.some((id) => nodesById.get(id)?.team);
+  const teamRight = (node: TreeNode) => rightIn(team?.lists.find((list) => list.id === node.team));
+
+  /** Change a team list; what comes back is the state after it. */
+  function runTeam(work: () => Promise<TeamState>) {
+    setNotice(t("team.saving"));
+    work()
+      .then((next) => {
+        setTeam(next);
+        setNotice(null);
+      })
+      .catch((err) => {
+        setNotice(null);
+        setError(errorText(err));
+        // Somebody else was faster: show what there is now.
+        void api.teamState().then(setTeam).catch(() => undefined);
+      });
+  }
+
+  /** Folders of a list a node can be put into; the list itself is the top. */
+  function teamFolders(list: string, target: EditorTarget): FolderOption[] {
+    const skip = new Set(target.mode === "edit" ? [target.id] : []);
+    return folderChoices({ roots: [list], nodes: tree.nodes }, skip);
+  }
+
+  function editTeamNode(node: TreeNode) {
+    const right = teamRight(node);
+    if (node.team && node.team !== node.id && right) setTeamEditor({ list: node.team, target: { mode: "edit", id: node.id }, propose: right === "propose" });
+    else setNotice(t("team.no_edit"));
+  }
+
+  /** Changing, adding and deleting in a team list, or proposing that. */
+  function teamItems(node: TreeNode): (MenuItem | "separator")[] {
+    const list = node.team!;
+    const right = teamRight(node);
+    if (!right) return [];
+    const propose = right === "propose";
+    const top = node.id === list;
+    const items: (MenuItem | "separator")[] = ["separator"];
+    if (!top) items.push({ label: t(propose ? "team.propose_edit" : "team.edit"), hint: "F2", run: () => editTeamNode(node) });
+    const parent = node.isFolder ? node.id : node.parent;
+    const add = (isFolder: boolean) => () => setTeamEditor({ list, target: { mode: "create", parent, isFolder }, propose });
+    items.push({ label: t(propose ? "team.propose_host" : "palette.new_conn"), run: add(false) });
+    if (!propose) items.push({ label: t("palette.new_folder"), run: add(true) });
+    if (!top) items.push({ label: t(propose ? "team.propose_delete" : "menu.delete"), danger: true, run: () => setTeamDelete({ list, ids: [node.id], propose }) });
+    return items;
+  }
+
+  /** The selection is within one list this person may change. */
+  function pickedTeamItems(): MenuItem[] {
+    const first = nodesById.get(pickedIds[0] ?? "");
+    const list = first?.team;
+    const right = first && teamRight(first);
+    if (!list || !right || pickedIds.some((id) => id === list || nodesById.get(id)?.team !== list)) return [];
+    const propose = right === "propose";
+    return [{ label: t(propose ? "team.propose_delete" : "menu.delete"), danger: true, run: () => setTeamDelete({ list, ids: pickedIds, propose }) }];
+  }
+
+  /** Copy a personal folder or host into a list this person manages. */
+  function copyToTeam(node: TreeNode): (MenuItem | "separator")[] {
+    const lists = team?.lists.filter((list) => list.isAdmin) ?? [];
+    if (lists.length === 0) return [];
+    const copy = (id: string) => () => runTeam(() => api.teamCopyIn(id, null, [node.id]));
+    return [{ label: t("team.copy_in"), run: () => undefined, submenu: lists.map((list) => ({ label: list.name, run: copy(list.id) })) }];
+  }
+
   function menuItems(node: TreeNode): (MenuItem | "separator")[] {
     if (picked.has(node.id)) {
       return [
-        { label: t("bulk.edit"), hint: "F2", run: () => setBulkOpen(true) },
+        { label: t("bulk.edit"), hint: "F2", disabled: pickedTeam, run: () => setBulkOpen(true) },
         { label: t("run.menu"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
         { label: t("config.menu_many"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setConfigBackup({ ids: pickedIds }) },
+        ...pickedTeamItems(),
         { label: t("bulk.clear"), hint: "Esc", run: clearPicked },
       ];
     }
     // The domain list may have one for an RDP host.
-    const mayHavePassword = node.hasCredential || node.protocol === "rdp";
+    const mayHavePassword = node.hasCredential || node.protocol === "rdp" || !!node.team;
     const items: (MenuItem | "separator")[] = [];
     if (!node.isFolder) {
       items.push({ label: t("menu.connect"), run: () => void openNode(node) });
@@ -1829,13 +1993,15 @@ export default function App() {
         "separator",
       );
     }
-    items.push(
-      { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
-      { label: t("menu.rename"), run: () => setRenaming(node.id) },
-      { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
-      colorItem(node),
-      tagItem(node),
-    );
+    if (node.team) items.push(colorItem(node));
+    else
+      items.push(
+        { label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) },
+        { label: t("menu.rename"), run: () => setRenaming(node.id) },
+        { label: t("menu.edit"), hint: "F2", run: () => setEditor({ mode: "edit", id: node.id }) },
+        colorItem(node),
+        tagItem(node),
+      );
     if (!node.isFolder) {
       items.push(
         "separator",
@@ -1853,10 +2019,14 @@ export default function App() {
         ...shareItems({ kind: "node", id: node.id }, node.name, node.host, node.protocol),
         ...(onNetwork(node.protocol) ? [toolItem({ kind: "node", id: node.id }, node.host)] : []),
       );
+    } else if (node.team) {
+      if (!node.parent) items.push("separator", { label: t("team.manage"), run: () => setTeamOpen({ start: null, manage: node.id }) }, { label: t("team.menu"), run: () => setTeamOpen({ start: null }) });
     } else {
+      items.push({ label: t("team.from_folder"), disabled: connectionsIn(node).length === 0, run: () => setTeamOpen({ start: node.id }) });
       items.push("separator", { label: t("menu.export"), disabled: connectionsIn(node).length === 0, run: () => openImport(node.id) });
     }
-    items.push("separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
+    if (node.team) items.push(...teamItems(node));
+    else items.push(...copyToTeam(node), "separator", { label: t("menu.delete"), danger: true, run: () => void removeNode(node) });
     return items;
   }
 
@@ -1870,6 +2040,10 @@ export default function App() {
     setSplits([]);
     setOverlay(null);
     setReveal(null);
+    setTeam(null);
+    setTeamOpen(null);
+    setTeamEditor(null);
+    setTeamDelete(null);
     setBulkOpen(false);
     setBulkCommand(null);
     setConfigBackup(null);
@@ -1895,7 +2069,7 @@ export default function App() {
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
-  const dialogOpen = !!(edited || overlay || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || pageOf || proxmoxAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -1935,15 +2109,18 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setOverlay("quick");
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !editor && !overlay && !renaming && !isTyping()) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !editor && !overlay && !teamOpen && !teamEditor && !teamDelete && !renaming && !isTyping()) {
         e.preventDefault();
-        void duplicateNode(selected);
+        if (!nodesById.get(selected)?.team) void duplicateNode(selected);
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setOverlay((o) => (o === "settings" ? null : "settings"));
-      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs) {
+      } else if (e.key === "F2" && selected && !editor && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !teamOpen && !teamEditor && !teamDelete) {
         e.preventDefault();
-        if (picked.size > 0) setBulkOpen(true);
+        const node = nodesById.get(selected);
+        if (picked.size > 0 && pickedTeam) setNotice(t("team.no_edit"));
+        else if (picked.size === 0 && node?.team) editTeamNode(node);
+        else if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "w" && activeTab) {
         e.preventDefault();
@@ -1961,7 +2138,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, sessionLogs, editor, activeTab, overlay, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
+  }, [status?.unlocked, selected, picked, bulkOpen, bulkCommand, configBackup, sessionLogs, editor, activeTab, overlay, teamOpen, teamEditor, teamDelete, team, pickedTeam, nodesById, renaming, duplicateNode, !!activeTerminal, active, covered, edited, splits]);
 
   /** Rows for a command on several hosts: the selection, or the one folder that is selected. */
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
@@ -2000,6 +2177,7 @@ export default function App() {
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["import", t("palette.import"), () => openImport(null)],
       ["proxmox", t("proxmox.title"), () => setProxmoxAt("")],
+      ["team", t("team.title"), () => setTeamOpen({ start: null })],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
       ["lock", t("palette.lock"), lock],
     ];
@@ -2028,6 +2206,7 @@ export default function App() {
           { label: t("config.main_menu"), run: () => setConfigBackup({ ids: [], stored: true }) },
           { label: t("logs.menu"), run: () => setSessionLogs({ host: null }) },
           { label: t("tools.menu"), run: () => setToolsOpen(true) },
+          { label: t("team.menu"), run: () => setTeamOpen({ start: null }) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           "separator",
           { label: t("palette.lock"), run: lock },
@@ -2153,6 +2332,8 @@ export default function App() {
           onSmartToggle={smart.setFolderOpen}
           onSmartContextMenu={(view, x, y) => setSmartMenu({ view, x, y })}
           flash={treeFlash}
+          teamAge={(id) => ageText(team?.lists.find((list) => list.id === id)?.syncedAt ?? null)}
+          teamEditable={teamEditable}
         />
         <HostSearch
           query={searchText}
@@ -2177,7 +2358,9 @@ export default function App() {
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
             {picked.size > 0 ? (
-              <SelectionPanel tree={tree} ids={pickedIds} onEdit={() => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onConfigs={() => setConfigBackup({ ids: pickedIds })} onClear={clearPicked} />
+              <SelectionPanel tree={tree} ids={pickedIds} onEdit={pickedTeam ? undefined : () => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onConfigs={() => setConfigBackup({ ids: pickedIds })} onClear={clearPicked} />
+            ) : selectedNode?.team ? (
+              <TeamPanel key={selectedNode.id} node={selectedNode} list={nodesById.get(selectedNode.team)?.name ?? ""} revision={team} onState={setTeam} right={teamRight(selectedNode)} onEdit={selectedNode.team === selectedNode.id ? undefined : () => editTeamNode(selectedNode)} />
             ) : panelTarget && selectedNode ? (
               <NodeEditor
                 key={`${selectedNode.id}:${selectedNode.name}:${selectedNode.host}:${selectedNode.port}:${selectedNode.protocol}:${selectedNode.parent}`}
@@ -2187,7 +2370,7 @@ export default function App() {
                 panels={panelNames}
                 knownTags={tagNames}
                 parent={selectedNode.parent}
-                revision={tree}
+                revision={ownTree}
                 shortcutsEnabled={!editor && !overlay && !bulkOpen && !bulkCommand && !configBackup && !sessionLogs && !edited}
                 onClose={() => undefined}
                 onSaved={(next) => {
@@ -2423,7 +2606,7 @@ export default function App() {
                     visible={activeTab === tab.key && !covered}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
-                    onTree={setTree}
+                    onTree={loginStored}
                     onExternal={(program) => {
                       closeTab(tab.key);
                       setNotice(t("app.opened_external", { title: tab.title, program }));
@@ -2440,7 +2623,7 @@ export default function App() {
                     reconnectAttempts={reconnectAttempts}
                     rdpMode={tab.rdpMode}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
-                    onTree={setTree}
+                    onTree={loginStored}
                     onOpenMstsc={tab.protocol === "rdp" ? () => void openInMstsc(tab) : undefined}
                     onNativeWorked={() => void rememberNativeRdp(tab)}
                     onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
@@ -2472,7 +2655,7 @@ export default function App() {
                     onKeyExchange={(keyExchange) => patchTab(tab.key, { keyExchange })}
                     onLog={(logPath) => patchTab(tab.key, { logPath })}
                     onWarning={(message) => setNotice(`${tab.title}: ${message}`)}
-                    onTree={setTree}
+                    onTree={loginStored}
                   />
                 )}
               </div>
@@ -2526,6 +2709,8 @@ export default function App() {
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onConfigRun={() => setConfigBackup({ ids: [], results: true })}
         logs={active && statusTab && TERMINAL_PROTOCOLS.includes(active.protocol) ? { on: active.logPath !== null, onOpen: () => setSessionLogs({ host: logName(active.protocol, statusTab.host, active.target.kind === "node" ? nodesById.get(active.target.id)?.name : undefined) }) } : null}
+        team={teamSummary(team?.lists ?? [])}
+        onTeam={() => setTeamOpen({ start: null })}
         split={active && canSplit(active) ? { on: !!activeSplit, open: popover?.kind === "split", onMenu: (anchor) => togglePopover("split", anchor) } : null}
         workspaces={{ open: popover?.kind === "workspaces", onMenu: (anchor) => togglePopover("workspaces", anchor) }}
       />
@@ -2545,7 +2730,7 @@ export default function App() {
       )}
       {bulkOpen && (
         <BulkEdit
-          tree={tree}
+          tree={ownTree}
           ids={pickedIds}
           panels={panelNames}
           onSaved={(next, summary) => bulkSaved(next, summary, pickedIds)}
@@ -2562,7 +2747,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog settings={settings} tree={tree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} onClose={() => setOverlay(null)} />
+        <SettingsDialog settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} onClose={() => setOverlay(null)} />
       )}
       {update && updateOpen && (
         <UpdateDialog
@@ -2622,7 +2807,57 @@ export default function App() {
           onClose={() => setPageOf(null)}
         />
       )}
-      {proxmoxAt !== null && <ProxmoxImport address={proxmoxAt} tree={tree} onImported={setTree} onClose={() => setProxmoxAt(null)} />}
+      {teamOpen && team && (
+        <TeamDialog
+          state={team}
+          own={ownTree}
+          start={teamOpen.start}
+          manage={teamOpen.manage ?? null}
+          refreshing={teamBusy}
+          onRefresh={() => {
+            if (hasTeam && !teamBusy) void refreshTeam();
+          }}
+          onState={setTeam}
+          onClose={() => setTeamOpen(null)}
+        />
+      )}
+      {teamEditor && team && (
+        <NodeEditor
+          target={teamEditor.target}
+          team={{
+            list: teamEditor.list,
+            propose: teamEditor.propose,
+            onState: (next, id, sent) => {
+              setTeam(next);
+              if (sent) setNotice(t("team.sent"));
+              else setSelected(id);
+            },
+          }}
+          parent={teamEditor.target.mode === "create" ? teamEditor.target.parent : (nodesById.get(teamEditor.target.id)?.parent ?? null)}
+          folders={teamFolders(teamEditor.list, teamEditor.target)}
+          panels={panelNames}
+          knownTags={tagNames}
+          onClose={() => setTeamEditor(null)}
+          onSaved={() => undefined}
+        />
+      )}
+      {teamDelete && team && (
+        <TeamDeleteDialog
+          names={teamDelete.ids.map((id) => nodesById.get(id)?.name ?? "")}
+          hosts={hostCount(tree, teamDelete.ids)}
+          propose={teamDelete.propose}
+          onDelete={async (note) => {
+            setTeam(await api.teamNodesDelete(teamDelete.list, teamDelete.ids, hostCount(tree, teamDelete.ids), note));
+            if (note !== null) setNotice(t("team.sent"));
+            else {
+              clearPicked();
+              setSelected(null);
+            }
+          }}
+          onClose={() => setTeamDelete(null)}
+        />
+      )}
+      {proxmoxAt !== null && <ProxmoxImport address={proxmoxAt} tree={ownTree} onImported={setTree} onClose={() => setProxmoxAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {portTest && <PortTestDialog {...portTest} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
@@ -2650,7 +2885,7 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog tree={tree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next) => {
+      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next) => {
         setTree(next);
         // A backup brings its smart folders and workspaces.
         void smart.reload();

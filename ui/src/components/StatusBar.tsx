@@ -5,6 +5,7 @@ import { t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
 import { useConfigRun } from "../configRunStore";
 import { onNetwork, protocolTag } from "../serial";
+import { ageText } from "./TeamDialog";
 import type { TabStatus } from "./TerminalView";
 
 /** Seconds between latency checks; each one is a TCP connect the server can log. */
@@ -52,6 +53,9 @@ interface Props {
   onConfigRun: () => void;
   /** Session logs of the host in the active SSH tab; `on`: this tab is being logged. Null for other tabs. */
   logs: { on: boolean; onOpen: () => void } | null;
+  /** Age of the team lists; null without any. */
+  team: { syncedAt: number | null; problem: boolean; todo: number } | null;
+  onTeam: () => void;
   /** Split of the active tab; null when it cannot be split. */
   split: { on: boolean; open: boolean; onMenu: (anchor: HTMLElement) => void } | null;
   /** Menu of the workspaces. */
@@ -77,6 +81,21 @@ function Duration({ since }: { since: number }) {
     <span className="tabular-nums" title={t("status.duration")}>
       {duration(now - since)}
     </span>
+  );
+}
+
+/** How old the team lists are; opens them. */
+function TeamAge({ syncedAt, problem, todo, onClick }: { syncedAt: number | null; problem: boolean; todo: number; onClick: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <button type="button" data-team-status className={`rounded px-1.5 leading-4 hover:bg-slate-800 ${problem ? "text-amber-400" : ""}`} title={t("team.status_hint")} onClick={onClick}>
+      {t(problem ? "team.status_problem" : "team.status", { age: ageText(syncedAt) })}
+      {todo > 0 && <span className="ml-1.5 text-amber-300">{t("team.status_todo", { n: todo })}</span>}
+    </button>
   );
 }
 
@@ -128,7 +147,7 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, logs, split, workspaces }: Props) {
+export default function StatusBar({ tab, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfigRun, logs, team, onTeam, split, workspaces }: Props) {
   useLang();
   const run = useBulkRun();
   const configs = useConfigRun();
@@ -199,6 +218,7 @@ export default function StatusBar({ tab, tabCount, broadcast, passwordless, upda
             {t("config.status_bar", { done: configs.rows.filter((r) => r.report).length, n: configs.rows.length })}
           </button>
         )}
+        {team && <TeamAge {...team} onClick={onTeam} />}
         <span>{t("status.tabs", { n: tabCount })}</span>
         <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
         {update && (

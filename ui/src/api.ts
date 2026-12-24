@@ -4,6 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
+import type { TeamDetails, TeamHost, TeamLocation, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin } from "./team";
 
 /** `telnet` can no longer be chosen or opened; old and imported records may still have it. */
 export type Protocol = "ssh" | "sftp" | "telnet" | "rdp" | "vnc" | "web" | "serial";
@@ -98,6 +99,8 @@ export interface TreeNode {
   ownTags: string[];
   /** Hosts only. */
   description: string | null;
+  /** List of the team this node is from; missing on personal ones. */
+  team?: string;
 }
 
 /** One tab of a layout. */
@@ -707,6 +710,29 @@ export interface NodeInput {
   tags?: string[];
 }
 
+/** Folder or host of a team list for the editor. */
+export interface TeamNodeDetail {
+  detail: NodeDetail;
+  /** Own choice of login; null = that of the folder. */
+  login: TeamLogin | null;
+  folderLogin: TeamLogin;
+  /** As it is in the list; goes back with the change. */
+  before: TeamNode | null;
+  /** Domains this person has a login for. */
+  domains: string[];
+}
+
+export interface TeamNodeInput {
+  name: string;
+  host: string;
+  port: number | null;
+  description: string;
+  settings: Settings;
+  icon: string | null;
+  tags: string[];
+  login: TeamLogin | null;
+}
+
 /** Asked by the SSH server during the login, e.g. for a one-time code. */
 export interface LoginQuestion {
   id: string;
@@ -772,6 +798,11 @@ export interface AppError {
   /** With `device_choice`. */
   choices?: DeviceLogin[];
   noUsername?: boolean;
+  /** With `team_address`. */
+  oldAddress?: string;
+  newAddress?: string;
+  /** With `team_domain`. */
+  domain?: string;
 }
 
 export function isAppError(err: unknown): err is AppError {
@@ -870,6 +901,55 @@ export const api = {
   vaultRecoveryCreate: () => invoke<string>("vault_recovery_create"),
   vaultRecover: (code: string, newPassword: string) => invoke<VaultStatus>("vault_recover", { code, newPassword }),
   vaultReset: (confirm: string) => invoke<{ backup: string; status: VaultStatus }>("vault_reset", { confirm }),
+
+  /** Lists of the team as known on this computer. */
+  teamState: () => invoke<TeamState>("team_state"),
+  /** Look for newer versions of all lists; a list that fails says why in `problem`. */
+  teamRefresh: () => invoke<TeamState>("team_refresh"),
+  /** Found a list with copies of these personal folders and hosts. */
+  teamCreate: (name: string, myName: string, to: TeamPlace, nodes: string[]) => invoke<TeamState>("team_create", { name, myName, to, nodes }),
+  /** Write an invitation; returns the code that opens it. */
+  teamInvite: (id: string, path: string) => invoke<string>("team_invite", { id, path }),
+  teamInviteOpen: (path: string, code: string) =>
+    invoke<{ name: string; location: TeamLocation; folder: string | null; known: boolean }>("team_invite_open", { path, code }),
+  teamJoin: (path: string, code: string, folder: string | null, login: TeamStoreLogin | null) => invoke<TeamState>("team_join", { path, code, folder, login }),
+  /** The list is somewhere else, or the login at its server has changed. */
+  teamMove: (id: string, to: TeamPlace) => invoke<TeamState>("team_move", { id, to }),
+  /** Forget a list on this computer. */
+  teamLeave: (id: string) => invoke<TeamState>("team_leave", { id }),
+  teamHostGet: (id: string) => invoke<TeamHost>("team_host_get", { id }),
+  /** `password` null keeps the stored one. */
+  teamSetLogin: (id: string, username: string, password: string | null, keyPath: string | null) =>
+    invoke<TeamState>("team_set_login", { id, username, password, keyPath }),
+  teamClearLogin: (id: string) => invoke<TeamState>("team_clear_login", { id }),
+  /** Use the stored login at the address the host has now. */
+  teamAcceptAddress: (id: string) => invoke<void>("team_accept_address", { id }),
+  /** Personal look of a team host or folder; an empty colour removes it. */
+  teamSetPrefs: (id: string, prefs: { favorite?: boolean; color?: string; expanded?: boolean }) => invoke<TeamState>("team_set_prefs", { id, ...prefs }),
+  /** A folder or host of a list; without an id an empty one in `parent`. */
+  teamNodeGet: (list: string, id: string | null, parent: string | null, isFolder: boolean) => invoke<TeamNodeDetail>("team_node_get", { list, id, parent, isFolder }),
+  /** Save it, or with a note propose it to the administrators. */
+  teamNodeSave: (args: { list: string; id: string | null; parent: string | null; isFolder: boolean; before: TeamNode | null; form: TeamNodeInput; note: string | null }) =>
+    invoke<{ id: string; state: TeamState }>("team_node_save", args),
+  /** Delete nodes with everything in them; `hosts` = how many the person was told. */
+  teamNodesDelete: (list: string, ids: string[], hosts: number, note: string | null) => invoke<TeamState>("team_nodes_delete", { list, ids, hosts, note }),
+  teamNodesMove: (list: string, ids: string[], parent: string, before: string | null) => invoke<TeamState>("team_nodes_move", { list, ids, parent, before }),
+  /** Copy personal folders and hosts into a list. */
+  teamCopyIn: (list: string, parent: string | null, nodes: string[]) => invoke<TeamState>("team_copy_in", { list, parent, nodes }),
+  teamDetails: (list: string) => invoke<TeamDetails>("team_details", { list }),
+  teamRestore: (list: string, id: string) => invoke<TeamState>("team_restore", { list, id }),
+  teamHistory: (list: string) => invoke<TeamPast[]>("team_history", { list }),
+  teamGoBack: (list: string, revision: string) => invoke<TeamState>("team_go_back", { list, revision }),
+  /** `other`: take the version that is not in the list. */
+  teamSettle: (list: string, id: string, other: boolean) => invoke<TeamState>("team_settle", { list, id, other }),
+  teamAnswer: (list: string, request: string, accept: boolean) => invoke<TeamState>("team_answer", { list, request, accept }),
+  teamSetAdmin: (list: string, key: string, admin: boolean) => invoke<TeamState>("team_set_admin", { list, key, admin }),
+  teamMemberRemove: (list: string, key: string) => invoke<TeamState>("team_member_remove", { list, key }),
+  teamSettings: (list: string, name: string, proposals: boolean) => invoke<TeamState>("team_settings", { list, name, proposals }),
+  /** Ask the administrators to confirm this person. */
+  teamAskJoin: (list: string, myName: string) => invoke<TeamState>("team_ask_join", { list, myName }),
+  /** Script for the SFTP server that gives everybody the access of their role. */
+  teamServerScript: (folder: string, admins: string, members: string) => invoke<string>("team_server_script", { folder, admins, members }),
 
   treeLoad: () => invoke<Tree>("tree_load"),
   addFolder: (parent: string | null, name: string) =>
@@ -1219,10 +1299,31 @@ const ERROR_TEXT: Record<string, string> = {
   serial_busy: "error.serial_busy",
   serial_timeout: "error.serial_timeout",
   serial_failed: "error.serial_failed",
+  team_not_a_file: "error.team_not_a_file",
+  team_wrong_code: "error.team_wrong_code",
+  team_newer: "error.team_newer",
+  team_other_admins: "error.team_other_admins",
+  team_no_list: "error.team_no_list",
+  team_not_admin: "error.team_not_admin",
+  team_last_admin: "error.team_last_admin",
+  team_store_missing: "error.team_store_missing",
+  team_store_denied: "error.team_store_denied",
+  team_store_login: "error.team_store_login",
+  team_store_key: "error.team_store_key",
+  team_store_unreachable: "error.team_store_unreachable",
+  team_unusable: "error.team_unusable",
+  team_store_in_use: "error.team_store_in_use",
+  team_master_password: "error.team_master_password",
+  team_refused: "error.team_refused",
+  team_changed: "error.team_changed",
+  team_gone: "error.team_gone",
+  team_server_folder: "error.team_server_folder",
+  team_account: "error.team_account",
+  team_user_name: "error.team_user_name",
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$/;
+const DETAILED = /^smb_(?!bad_)|^(file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^proxmox_(not|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {
@@ -1241,6 +1342,8 @@ export function missingLogin(err: unknown): MissingLogin | null {
 
 export function errorText(err: unknown): string {
   if (isAppError(err)) {
+    if (err.code === "team_domain") return t("error.team_domain", { domain: err.domain ?? "" });
+    if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
     const text = ERROR_TEXT[err.code];
     if (!text) return err.message;
     return DETAILED.test(err.code) ? `${t(text)}\n${err.message}` : t(text);
@@ -1370,6 +1473,6 @@ export const displayApi = {
  * Native yes/no confirmation for destructive actions. `window.confirm` is not
  * reliable inside the WebView (WebKitGTK returns before the user answers).
  */
-export function confirmDelete(message: string): Promise<boolean> {
-  return ask(message, { title: "RustRemote", kind: "warning", okLabel: t("common.delete"), cancelLabel: t("common.cancel") });
+export function confirmDelete(message: string, okLabel = t("common.delete")): Promise<boolean> {
+  return ask(message, { title: "RustRemote", kind: "warning", okLabel, cancelLabel: t("common.cancel") });
 }

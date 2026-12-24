@@ -55,6 +55,8 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "similar", version: "3.3.0", license: "Apache-2.0" },
       { name: "argon2", version: "0.5.3", license: DUAL },
       { name: "aes-gcm", version: "0.10.3", license: DUAL },
+      { name: "ed25519-dalek", version: "3.0.0", license: "BSD-3-Clause" },
+      { name: "flate2", version: "1.1.11", license: DUAL },
       { name: "zeroize", version: "1.9.2", license: DUAL },
       { name: "keyring", version: "3.6.3", license: DUAL },
       { name: "calamine", version: "0.40.0", license: "MIT" },

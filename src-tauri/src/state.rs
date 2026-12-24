@@ -117,6 +117,17 @@ pub struct AppState {
     bulk_run: Mutex<Option<watch::Sender<bool>>>,
     inventory: Mutex<Option<(Uuid, Inventory)>>,
     log_search: Arc<AtomicU64>,
+    team: AsyncMutex<()>,
+    team_problems: Mutex<HashMap<Uuid, TeamProblem>>,
+}
+
+/// Why the last look at the store of a team list failed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TeamProblem {
+    /// Error code.
+    pub code: &'static str,
+    /// Error text.
+    pub message: String,
 }
 
 /// Where the answers to the questions of an SSH login go.
@@ -227,6 +238,18 @@ impl AppState {
     /// Held while an automatic or "back up now" run writes its file.
     pub fn backup_guard(&self) -> &AsyncMutex<()> {
         &self.backup
+    }
+
+    /// Held while a team list is read from or written to its store.
+    pub fn team_guard(&self) -> &AsyncMutex<()> {
+        &self.team
+    }
+
+    /// Problems of the team lists, by list.
+    pub fn team_problems(&self) -> MutexGuard<'_, HashMap<Uuid, TeamProblem>> {
+        self.team_problems
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Native RDP tabs; locked while one is opened or closed.

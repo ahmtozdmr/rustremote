@@ -327,7 +327,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 }
 
 /** Under the tree while several rows are selected. */
-export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }: { tree: Tree; ids: string[]; onEdit: () => void; onRun: () => void; onConfigs: () => void; onClear: () => void }) {
+export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }: { tree: Tree; ids: string[]; /** Missing when hosts of a team list are among them. */ onEdit?: () => void; onRun: () => void; onConfigs: () => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
   const kinds = tally(hosts.map((h) => protocolTag(h.protocol)));
   return (
@@ -338,7 +338,7 @@ export function SelectionPanel({ tree, ids, onEdit, onRun, onConfigs, onClear }:
         {kinds.length > 0 && `: ${kinds.map((k) => `${k.value} ${k.count}`).join(", ")}`}
       </p>
       <div className="flex flex-wrap gap-2">
-        <button className="rounded-md bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500" title="F2" onClick={onEdit}>
+        <button className="rounded-md bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500 disabled:opacity-40" title={onEdit ? "F2" : t("team.no_edit")} disabled={!onEdit} onClick={onEdit}>
           {t("bulk.edit")}
         </button>
         <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>

@@ -37,6 +37,10 @@ pub enum StorageError {
     #[error("a master password is required for device passwords")]
     MasterPasswordRequired,
 
+    /// The key of a team member is not kept in a vault without a master password.
+    #[error("a master password is required for the team key")]
+    TeamKeyNeedsPassword,
+
     /// Supplied master password or master key failed verification.
     #[error("wrong master password or key")]
     WrongPassword,

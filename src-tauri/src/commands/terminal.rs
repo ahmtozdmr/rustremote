@@ -102,7 +102,7 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
 
 /// Decide about the key of a host whose connection was refused because no key
 /// (or another one) is pinned: pin it on first use, or tell the UI to ask.
-fn accept_host_key(
+pub(super) fn accept_host_key(
     vault: &rustremote_storage::Vault,
     host: String,
     port: u16,

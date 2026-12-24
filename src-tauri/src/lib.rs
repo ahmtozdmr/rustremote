@@ -31,6 +31,7 @@ mod smb;
 mod state;
 mod store_package;
 mod target;
+mod team;
 mod web_popup;
 
 use state::AppState;
@@ -209,6 +210,35 @@ pub fn run() {
             commands::sftp::sftp_write_chunk,
             commands::serial::serial_ports,
             commands::serial::serial_break,
+            commands::team::team_state,
+            commands::team::team_refresh,
+            commands::team::team_create,
+            commands::team::team_invite,
+            commands::team::team_invite_open,
+            commands::team::team_join,
+            commands::team::team_move,
+            commands::team::team_leave,
+            commands::team::team_host_get,
+            commands::team::team_set_login,
+            commands::team::team_clear_login,
+            commands::team::team_accept_address,
+            commands::team::team_set_prefs,
+            commands::team_edit::team_node_get,
+            commands::team_edit::team_node_save,
+            commands::team_edit::team_nodes_delete,
+            commands::team_edit::team_nodes_move,
+            commands::team_edit::team_copy_in,
+            commands::team_edit::team_details,
+            commands::team_edit::team_restore,
+            commands::team_edit::team_history,
+            commands::team_edit::team_go_back,
+            commands::team_edit::team_settle,
+            commands::team_edit::team_answer,
+            commands::team_edit::team_set_admin,
+            commands::team_edit::team_member_remove,
+            commands::team_edit::team_settings,
+            commands::team_edit::team_ask_join,
+            commands::team_edit::team_server_script,
             commands::settings::get_settings,
             commands::settings::app_info,
             commands::logs::log_frontend_error,

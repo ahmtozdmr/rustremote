@@ -35,6 +35,7 @@ rustremote-proto-vnc = { workspace = true }
 rustremote-importer = { workspace = true }
 rustremote-proxmox = { workspace = true }
 rustremote-storage = { workspace = true }
+rustremote-team = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
 arboard = { version = "3", default-features = false }

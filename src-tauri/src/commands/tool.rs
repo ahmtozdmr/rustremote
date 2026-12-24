@@ -11,6 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::launch::launch;
 use crate::state::{with_vault, AppState};
 use crate::target::{resolve, TargetDto};
+use crate::team::full_tree;
 
 /// All external tools in alphabetical order.
 #[tauri::command]
@@ -104,7 +105,7 @@ fn tool_host(vault: &Vault, target: TargetDto) -> AppResult<ToolHost> {
     let name = match &target {
         TargetDto::Node { id, .. } => {
             let id = parse_id(id)?;
-            vault.load_tree()?.get(id).map(|node| node.name.clone())
+            full_tree(vault)?.get(id).map(|node| node.name.clone())
         }
         TargetDto::Adhoc { host, .. } => Some(host.trim().to_owned()),
     };

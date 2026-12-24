@@ -65,7 +65,7 @@ pub struct Login {
 }
 
 impl Login {
-    fn new(resolved: ResolvedSettings) -> Self {
+    pub(crate) fn new(resolved: ResolvedSettings) -> Self {
         Self {
             resolved,
             password: None,
@@ -325,7 +325,32 @@ pub fn node_login(vault: &impl LoginStore, tree: &ConnectionTree, id: NodeId) ->
     Ok(login)
 }
 
+/// Fill the login of a team host without a stored one from the person's device
+/// password list. Nothing of the tree defaults gets in.
+pub(crate) fn own_device_login(
+    vault: &impl LoginStore,
+    tree: &ConnectionTree,
+    login: &mut Login,
+    id: NodeId,
+) -> AppResult<()> {
+    let Some(NodeKind::Connection(conn)) = tree.get(id).map(|node| &node.kind) else {
+        return Ok(());
+    };
+    let suggested = login.resolved.username.clone();
+    apply_device(
+        vault,
+        &ConnectionTree::new(),
+        login,
+        None,
+        suggested.as_deref(),
+        &conn.host,
+    )?;
+    Ok(())
+}
+
 /// Login for the management page at `url` of the saved SSH host `id`.
+///
+/// `ssh` is the login of the host itself.
 ///
 /// The device list comes first, with its rows for web pages: the user of the
 /// SSH connection when it is among them, else the only one or a choice. A page
@@ -336,9 +361,9 @@ pub fn page_login(
     vault: &impl LoginStore,
     tree: &ConnectionTree,
     id: NodeId,
+    ssh: Login,
     url: &str,
 ) -> AppResult<Login> {
-    let ssh = node_login(vault, tree, id)?;
     let own_address = match tree.get(id).map(|node| &node.kind) {
         Some(NodeKind::Connection(conn)) => Address::parse(&conn.host) == Address::parse(url),
         _ => false,
@@ -491,7 +516,8 @@ mod tests {
             ..Settings::default()
         };
         let page = |f: &Fixture, url: &str| {
-            let login = page_login(&f.vault, &f.tree, f.host, url).unwrap();
+            let ssh = node_login(&f.vault, &f.tree, f.host).unwrap();
+            let login = page_login(&f.vault, &f.tree, f.host, ssh, url).unwrap();
             let users: Vec<_> = login.choices.iter().map(|e| e.username.as_str()).collect();
             format!(
                 "{}:{} {}",

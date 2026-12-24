@@ -8,6 +8,7 @@ use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::DeviceLogin;
 use rustremote_proto_serial::SerialError;
 use rustremote_proxmox::ProxmoxError;
+use rustremote_team::{StoreError, TeamError};
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -154,6 +155,36 @@ pub enum AppError {
     /// A backup was written, but it cannot be opened again.
     #[error("the written backup cannot be opened: {0}")]
     BackupUnreadable(String),
+    /// A team list, an invitation or its store.
+    #[error(transparent)]
+    Team(#[from] rustremote_team::TeamError),
+    /// Team keys are not kept in a vault without a master password.
+    #[error("a master password is required for this")]
+    TeamMasterPassword,
+    /// The folder for a new list already holds one.
+    #[error("there is already a team list in this folder")]
+    TeamInUse,
+    /// The folder for the server script is none that is only for the list.
+    #[error("the folder needs a full path below another folder")]
+    TeamServerFolder,
+    /// Not the name of an account on the server, for the server script.
+    #[error("{0}")]
+    TeamAccount(String),
+    /// The user name for a host of a list is that of a domain account.
+    #[error("the user name of a list cannot contain a domain")]
+    TeamUserName,
+    /// A team host wants the person's account in a domain that has no entry.
+    #[error("there is no login for the domain {0}")]
+    TeamDomain(String),
+    /// The address of a team host is another one than the stored password was
+    /// used for.
+    #[error("the address was changed from {old} to {new}")]
+    TeamAddress {
+        /// Address before.
+        old: String,
+        /// Address now.
+        new: String,
+    },
     /// Filesystem / path resolution failure.
     #[error("io: {0}")]
     Io(String),
@@ -176,6 +207,8 @@ impl AppError {
             Self::Storage(rustremote_storage::StorageError::MasterPasswordRequired) => {
                 "master_password_required"
             }
+            Self::Storage(rustremote_storage::StorageError::TeamKeyNeedsPassword)
+            | Self::TeamMasterPassword => "team_master_password",
             Self::Storage(_) => "storage",
             Self::Core(_) => "core",
             Self::Import(rustremote_importer::ImportError::WrongPassword) => {
@@ -307,6 +340,29 @@ impl AppError {
             },
             Self::HostNotFound(_) => "host_not_found",
             Self::BackupUnreadable(_) => "backup_unreadable",
+            Self::Team(err) => match err {
+                TeamError::NotAFile => "team_not_a_file",
+                TeamError::WrongCode => "team_wrong_code",
+                TeamError::Newer => "team_newer",
+                TeamError::OtherAdmins => "team_other_admins",
+                TeamError::NoList => "team_no_list",
+                TeamError::NotAdmin => "team_not_admin",
+                TeamError::LastAdmin => "team_last_admin",
+                TeamError::Changed(_) => "team_changed",
+                TeamError::Gone => "team_gone",
+                TeamError::Store(StoreError::NotFound(_)) => "team_store_missing",
+                TeamError::Store(StoreError::Denied(_)) => "team_store_denied",
+                TeamError::Store(StoreError::Login) => "team_store_login",
+                TeamError::Store(StoreError::OtherKey) => "team_store_key",
+                TeamError::Store(StoreError::Unreachable(_)) => "team_store_unreachable",
+                _ => "team_unusable",
+            },
+            Self::TeamInUse => "team_store_in_use",
+            Self::TeamServerFolder => "team_server_folder",
+            Self::TeamAccount(_) => "team_account",
+            Self::TeamUserName => "team_user_name",
+            Self::TeamDomain(_) => "team_domain",
+            Self::TeamAddress { .. } => "team_address",
             Self::Io(_) => "io",
         }
     }
@@ -320,7 +376,7 @@ impl Serialize for AppError {
         if self.code() != "cancelled" {
             tracing::warn!("command failed [{}]: {self}", self.code());
         }
-        let mut st = serializer.serialize_struct("AppError", 7)?;
+        let mut st = serializer.serialize_struct("AppError", 10)?;
         st.serialize_field("code", self.code())?;
         st.serialize_field("message", &self.to_string())?;
         match self {
@@ -367,7 +423,27 @@ impl Serialize for AppError {
                 st.skip_field("fingerprint")?;
             }
         }
+        match self {
+            Self::TeamAddress { old, new } => {
+                st.serialize_field("oldAddress", old)?;
+                st.serialize_field("newAddress", new)?;
+            }
+            _ => {
+                st.skip_field("oldAddress")?;
+                st.skip_field("newAddress")?;
+            }
+        }
+        match self {
+            Self::TeamDomain(domain) => st.serialize_field("domain", domain)?,
+            _ => st.skip_field("domain")?,
+        }
         st.end()
+    }
+}
+
+impl From<StoreError> for AppError {
+    fn from(err: StoreError) -> Self {
+        Self::Team(err.into())
     }
 }
 

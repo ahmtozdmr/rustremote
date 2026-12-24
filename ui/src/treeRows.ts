@@ -36,10 +36,16 @@ export function rowKey(row: TreeRow, index: number): string {
 export function nodeRows(tree: Tree, picked: ReadonlySet<string>): TreeRow[] {
   const byId = new Map(tree.nodes.map((n) => [n.id, n]));
   const out: TreeRow[] = [];
+  let lined = false;
   const walk = (ids: string[], depth: number, inside: boolean) => {
     for (const id of ids) {
       const node = byId.get(id);
       if (!node) continue;
+      // The lists of the team follow the personal tree.
+      if (depth === 0 && node.team && !lined) {
+        if (out.length > 0) out.push({ kind: "divider" });
+        lined = true;
+      }
       out.push({ kind: "node", node, depth, inside });
       if (node.isFolder && node.expanded) walk(node.children, depth + 1, inside || picked.has(id));
     }

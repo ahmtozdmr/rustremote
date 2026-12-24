@@ -20,6 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::login::{node_login, DomainMiss, PasswordSource};
 use crate::state::{with_vault, AppState};
 use crate::target::TypedLogin;
+use crate::team::{self, full_tree, own_login};
 
 /// Prefix of credential refs owned by a single node (deleted with it).
 pub const OWN_CREDENTIAL_PREFIX: &str = "conn:";
@@ -157,7 +158,10 @@ pub struct Created {
     pub tree: TreeDto,
 }
 
-fn parent_resolved(tree: &ConnectionTree, parent: Option<NodeId>) -> AppResult<ResolvedSettings> {
+pub(crate) fn parent_resolved(
+    tree: &ConnectionTree,
+    parent: Option<NodeId>,
+) -> AppResult<ResolvedSettings> {
     Ok(match parent {
         Some(p) => tree.resolve_settings(p)?,
         None => {
@@ -451,6 +455,12 @@ pub async fn node_set_login(
 ) -> AppResult<TreeDto> {
     let id = parse_id(&id)?;
     with_vault(state.vault_slot(), move |vault| {
+        let full = full_tree(vault)?;
+        if full.team_host(id).is_some() {
+            let own = team::OwnLogin::typed(login, own_login(vault, id)?);
+            team::save_own_login(vault, &full, id, own)?;
+            return Ok(TreeDto::from_tree(&vault.load_tree()?));
+        }
         Ok(TreeDto::from_tree(&set_login(vault, id, login)?))
     })
     .await
@@ -526,7 +536,7 @@ fn node_password(
     vault: &Vault,
     id: NodeId,
 ) -> AppResult<Option<(Zeroizing<String>, PasswordSource)>> {
-    let login = node_login(vault, &vault.load_tree()?, id)?;
+    let login = full_tree(vault)?.login(vault, id)?;
     Ok(login.password.zip(login.source))
 }
 

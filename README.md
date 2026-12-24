@@ -105,6 +105,7 @@ Many themes, or simply the one your system uses. The terminal can have a colour 
 - Settings inherited from folders: user name, password, protocol and protocol options.
 - The search box below the tree finds hosts by name, address, tag or description and shows the chosen one in its folder; `Ctrl+K` opens the command palette from anywhere.
 - Host counts in the tree and on folders.
+- Team lists: a shared, encrypted host list in a synced SharePoint library, a network folder or on an SFTP server. Colleagues join with an invitation file and a code; administrators change it, others can propose changes, and what was deleted can be restored. [How it works and its limits](docs/team-list.md).
 - Tabs grouped by panel or folder and sorted by dragging within their group; reconnecting and closing several tabs from the tab menu. An SSH tab keeps its output when it is reconnected; a line with the time marks where the new session starts.
 - Closing the panel, the tab or the app, or reconnecting, asks for confirmation while files are being transferred; if confirmed, incomplete files are deleted.
 - Two SSH terminals side by side or one above the other, from the tab menu, the status bar or the menu of a host. `Ctrl+Shift+E` goes to the other one.
@@ -169,7 +170,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 
 ### Where your passwords are
 
-- **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)).
+- **On your computer only.** There is no account, no cloud service of ours and no telemetry. The vault is one SQLite file ([location](#where-data-is-stored)). A team list leaves your computer only if you found one: it holds hosts, never your passwords, and is encrypted and signed before it is written ([design and limits](docs/team-list.md)).
 - **Encrypted with AES-256-GCM.** Every password has its own random nonce and is bound to its entry, so changed or swapped data is refused. The key is derived from your master password with Argon2id (64 MiB memory, 3 passes, 4 lanes, random salt). The master password itself is never stored.
 - **Encrypted as a whole:** the device password list with its addresses and users, the command vault, the external tools, and device configurations.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and SSH host key fingerprints. Use disk encryption such as BitLocker if these must stay private too.
@@ -318,6 +319,7 @@ Errors are written to `logs\app.log` in the data directory (up to 5 MB, two olde
 | `crates/proto-rdp` | Embedded RDP, the Windows RDP control (`mstscax`) and `mstsc.exe` |
 | `crates/proto-vnc` | VNC |
 | `crates/proxmox` | Reading the Proxmox VE inventory and comparing it with the tree |
+| `crates/team` | Format of the shared team lists: signatures, encryption, administrators |
 | `src-tauri` | Tauri shell and IPC commands |
 | `ui` | React and TypeScript interface |
 

@@ -10,6 +10,7 @@ members = [
     "crates/proto-vnc",
     "crates/proto-serial",
     "crates/proxmox",
+    "crates/team",
     "src-tauri",
 ]
 # Exclude src-tauri by default so headless WSL Debian 13 builds/tests target core crates only.
@@ -24,6 +25,7 @@ default-members = [
     "crates/proto-vnc",
     "crates/proto-serial",
     "crates/proxmox",
+    "crates/team",
 ]
 
 [workspace.package]
@@ -43,6 +45,7 @@ rustremote-proto-rdp = { path = "crates/proto-rdp" }
 rustremote-proto-vnc = { path = "crates/proto-vnc" }
 rustremote-proto-serial = { path = "crates/proto-serial" }
 rustremote-proxmox = { path = "crates/proxmox" }
+rustremote-team = { path = "crates/team" }
 rustremote-importer = { path = "crates/importer" }
 
 # Core dependencies (Phase 1)
@@ -61,7 +64,7 @@ keyring = { version = "3", features = ["windows-native"] }
 
 # Storage dependencies (Phase 3)
 rusqlite = { version = "0.44", features = ["bundled"] }
-# Device configurations are compressed before they are encrypted; the version russh already uses.
+# Device configurations and team lists are compressed before they are encrypted; the version russh already uses.
 flate2 = "1"
 
 # Importer dependencies (Phase 3) — pinned to the RustCrypto generation used by aes-gcm 0.10 (cipher 0.4 / digest 0.10)
@@ -136,6 +139,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # the versions reqwest and russh already use.
 rustls-platform-verifier = "0.7"
 sha2 = "0.11"
+
+# Team list: signatures (the version russh already uses).
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "zeroize"] }
 
 [profile.release]
 codegen-units = 1

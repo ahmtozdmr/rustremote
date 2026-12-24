@@ -64,6 +64,10 @@ const DEVICE_ENTRY_PREFIX: &str = "device-entry:";
 /// can contain addresses, names or even a password.
 const COMMAND_PREFIX: &str = "command:";
 
+/// Credential holding the private keys of this person for their teams. Like
+/// device passwords they are not kept in a vault without a master password.
+pub const TEAM_IDENTITY: &str = "team-identity";
+
 /// Credential holding a command.
 fn command_ref(id: Uuid) -> CredentialRef {
     CredentialRef(format!("{COMMAND_PREFIX}{id}"))
@@ -363,6 +367,9 @@ impl Vault {
     ) -> Result<()> {
         if self.has_device_logins()? || self.has_device_configs()? {
             return Err(StorageError::MasterPasswordRequired);
+        }
+        if self.has_credential(TEAM_IDENTITY)? {
+            return Err(StorageError::TeamKeyNeedsPassword);
         }
         self.change_password_with_params(current, &passwordless_secret(), params)?;
         self.set_value(PASSWORDLESS_FLAG, "1")
@@ -782,6 +789,12 @@ impl Vault {
             .conn
             .execute("DELETE FROM credentials WHERE id = ?1", params![cref.0])?;
         Ok(affected > 0)
+    }
+
+    /// Whether there is an entry with this id. Works while locked.
+    fn has_credential(&self, id: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM credentials WHERE id = ?1)";
+        Ok(self.conn.query_row(sql, params![id], |row| row.get(0))?)
     }
 
     /// List all stored credential references without decrypting their secrets.

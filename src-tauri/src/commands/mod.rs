@@ -22,6 +22,8 @@ pub mod settings;
 pub mod sftp;
 pub mod smart_folder;
 pub mod smb;
+pub mod team;
+pub mod team_edit;
 pub mod terminal;
 pub mod tool;
 pub mod tree;

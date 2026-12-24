@@ -3,9 +3,7 @@
 
 use rustremote_core::management::page_url;
 use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
-use rustremote_core::{
-    ConnectionTree, DeviceLogin, NodeKind, Protocol, ResolvedSettings, SerialLine,
-};
+use rustremote_core::{DeviceLogin, NodeKind, Protocol, ResolvedSettings, SerialLine};
 use rustremote_storage::Vault;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -13,7 +11,8 @@ use zeroize::Zeroizing;
 
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
-use crate::login::{adhoc_login, node_login, page_login, Login};
+use crate::login::{adhoc_login, page_login, Login};
+use crate::team::{full_tree, FullTree};
 
 /// What the UI asks to open.
 #[derive(Debug, Clone, Deserialize)]
@@ -208,12 +207,12 @@ pub fn resolve(vault: &Vault, target: TargetDto) -> AppResult<Endpoint> {
 }
 
 fn resolve_chosen(vault: &Vault, target: TargetDto, chosen: Option<Uuid>) -> AppResult<Endpoint> {
-    resolve_in(vault, &vault.load_tree()?, target, chosen)
+    resolve_in(vault, &full_tree(vault)?, target, chosen)
 }
 
 /// Resolve a saved connection of a tree that is loaded already, for work on
 /// many hosts. Fails like [`resolve_with`] when the device list needs a choice.
-pub fn resolve_node(vault: &Vault, tree: &ConnectionTree, id: String) -> AppResult<Endpoint> {
+pub fn resolve_node(vault: &Vault, tree: &FullTree, id: String) -> AppResult<Endpoint> {
     let mut endpoint = resolve_in(vault, tree, TargetDto::node(id), None)?;
     endpoint.need_choice()?;
     Ok(endpoint)
@@ -221,7 +220,7 @@ pub fn resolve_node(vault: &Vault, tree: &ConnectionTree, id: String) -> AppResu
 
 fn resolve_in(
     vault: &Vault,
-    tree: &ConnectionTree,
+    tree: &FullTree,
     target: TargetDto,
     chosen: Option<Uuid>,
 ) -> AppResult<Endpoint> {
@@ -249,12 +248,12 @@ fn resolve_in(
                     .as_deref()
                     .and_then(|page| page_url(&conn.host, page))
                     .ok_or(AppError::ManagementAddress)?;
-                let login = choose(page_login(vault, tree, id, &url)?)?;
+                let login = choose(page_login(vault, tree, id, tree.login(vault, id)?, &url)?)?;
                 let mut endpoint = from_login(login, url, Protocol::Web.default_port());
                 endpoint.web_auto_login = true;
                 return Ok(endpoint);
             }
-            let login = choose(node_login(vault, tree, id)?)?;
+            let login = choose(tree.login(vault, id)?)?;
             let port = conn.effective_port(login.resolved.protocol);
             let mut endpoint = from_login(login, conn.host.clone(), port);
             endpoint.name = Some(node.name.clone());
@@ -328,7 +327,7 @@ mod tests {
         assert_eq!(ep.username.as_deref(), Some("bob"));
     }
     use rustremote_core::settings::{CredentialRef, Settings};
-    use rustremote_core::{Connection, Inheritable};
+    use rustremote_core::{Connection, ConnectionTree, Inheritable};
     use rustremote_crypto::SecretString;
 
     #[test]

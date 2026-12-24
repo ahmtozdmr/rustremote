@@ -18,7 +18,7 @@ export function rdpModes(nativeRdp: boolean, current: RdpMode): RdpMode[] {
 
 export const PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp", "vnc", "web", "serial"];
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   ssh: "SSH", sftp: "SFTP", telnet: "editor.telnet", rdp: "RDP", vnc: "VNC", web: "Web", serial: "opt.serial",
   none: "opt.none", odd: "opt.odd", even: "opt.even", software: "XON/XOFF", hardware: "RTS/CTS",
   password: "opt.password", agent: "opt.agent", private_key: "opt.private_key",
