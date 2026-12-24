@@ -1,0 +1,95 @@
+# Sends the package of a published release to the Microsoft Store.
+# Off until the repository variable MSSTORE_MODE is set. See docs/microsoft-store.md.
+#
+#   MSSTORE_MODE = draft    the submission stays a draft in Partner Center
+#   MSSTORE_MODE = submit   it is also handed in for certification
+name: Microsoft Store
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release (for example v0.2.6)
+        required: true
+        type: string
+      mode:
+        description: What to do with the submission
+        type: choice
+        options: [draft, submit]
+        default: draft
+      replace_draft:
+        description: Discard an unfinished submission in Partner Center
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: microsoft-store
+  cancel-in-progress: false
+
+jobs:
+  store:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.MSSTORE_MODE != '' && !github.event.release.prerelease)
+    # Windows, because msstore keeps the sign-in in the credential store of the system.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      MODE: ${{ inputs.mode || vars.MSSTORE_MODE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check the Store text
+        run: node scripts/store-submit.mjs check "$env:TAG"
+      # The very package that the release run built and tested, not a new build.
+      - name: Get the package of the release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = 'Stop'
+          $run = gh run list --workflow release.yml --event push --branch "$env:TAG" --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+          if (-not $run) { throw "No successful run of release.yml for the tag $env:TAG." }
+          gh run download $run --name microsoft-store --dir store-package
+          $files = @(Get-ChildItem store-package -Filter *.msix)
+          if ($files.Count -ne 1) { throw "Expected one .msix, found $($files.Count)." }
+          "PACKAGE=$($files[0].FullName)" >> $env:GITHUB_ENV
+      - uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.5
+      - name: Sign in to Partner Center
+        env:
+          TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          foreach ($name in 'TENANT_ID', 'CLIENT_ID', 'CLIENT_SECRET', 'SELLER_ID') {
+            if (-not (Get-Item "env:$name" -ErrorAction SilentlyContinue)) { throw "The secret for $name is missing. See docs/microsoft-store.md." }
+          }
+          msstore reconfigure --tenantId "$env:TENANT_ID" --sellerId "$env:SELLER_ID" --clientId "$env:CLIENT_ID" --clientSecret "$env:CLIENT_SECRET"
+          if ($LASTEXITCODE -ne 0) { throw 'The sign-in failed. An expired client secret is the usual reason.' }
+      - name: Send the package
+        env:
+          REPLACE_DRAFT: ${{ inputs.replace_draft }}
+        run: |
+          $more = if ($env:REPLACE_DRAFT -eq 'true') { @('--replace-draft') } else { @() }
+          node scripts/store-submit.mjs "$env:MODE" "$env:TAG" "$env:PACKAGE" @more

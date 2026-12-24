@@ -35,6 +35,9 @@ jobs:
       - name: Check tag, version and changelog
         if: github.event_name == 'push'
         run: node scripts/release-notes.mjs "$env:GITHUB_REF_NAME"
+      - name: Check the Store text
+        if: github.event_name == 'push' && vars.MSSTORE_MODE != ''
+        run: node scripts/store-submit.mjs check "$env:GITHUB_REF_NAME"
       - name: Install Rust
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -102,7 +105,7 @@ jobs:
           name: packages-unsigned
           path: packages
           if-no-files-found: error
-      # For Partner Center only; the Store signs it.
+      # For store.yml and Partner Center only; the Store signs it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: microsoft-store
