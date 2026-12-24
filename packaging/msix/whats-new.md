@@ -10,12 +10,13 @@ as plain text, so no links or bold.
 
 - Five looks to choose from in Settings, four of them with a start page.
 - Two SSH terminals side by side, and SSH tabs in their own window for a second monitor.
-- Tags, smart folders and named workspaces.
+- Tags, smart folders, named workspaces and shorter right-click menus.
 - Serial ports for console cables, login with an SSH agent, sound in the built-in RDP client.
 - SFTP: download folders, copy from server to server, save with sudo.
 - Import from Proxmox, and management pages such as iDRAC or FortiGate in a tab.
 - Run a command on several hosts and compare the results in a table.
-- For network devices: configuration backup with differences, check before and after a change, inventory, "where is this device plugged in?", firewall rule lookup and safe pasting.
+- For network devices: configuration backup with differences, check before and after a change, inventory, "where is this device plugged in?", firewall rule lookup and safe pasting. Shown only for switches and firewalls.
+- Ping window: add and remove hosts, set the packet size, see outages.
 - 584 ready-made commands for 34 device types.
 - Team lists: share hosts with colleagues, encrypted.
 - Updates from the Store can be installed from inside the app from the next version on.
@@ -26,12 +27,13 @@ Save a backup before you update (Settings > Backup). Try the tools for network d
 
 - Ayarlar'dan seçilen beş görünüm; dördünde başlangıç sayfası var.
 - Yan yana iki SSH terminali ve ikinci monitör için ayrı pencereye alınan SSH sekmesi.
-- Etiketler, akıllı klasörler ve adlandırılmış çalışma alanları.
+- Etiketler, akıllı klasörler, adlandırılmış çalışma alanları ve daha kısa sağ tık menüleri.
 - Konsol kablosu için seri port, SSH ajanı ile giriş, gömülü RDP'de ses.
 - SFTP: klasör indirme, sunucudan sunucuya kopyalama, sudo ile kaydetme.
 - Proxmox'tan içe aktarma; iDRAC veya FortiGate gibi yönetim sayfaları sekmede.
 - Bir komutu birden çok hostta çalıştırıp sonuçları tabloda karşılaştırma.
-- Ağ cihazları için: farkları gösteren yapılandırma yedeği, değişiklik öncesi ve sonrası denetimi, envanter, "Nereye takılı?", firewall kural sorgusu ve güvenli yapıştırma.
+- Ağ cihazları için: farkları gösteren yapılandırma yedeği, değişiklik öncesi ve sonrası denetimi, envanter, "Nereye takılı?", firewall kural sorgusu ve güvenli yapıştırma. Yalnızca switch ve firewall'larda görünür.
+- Ping penceresi: host ekleyip çıkarma, paket boyutu, kesintilerin kaydı.
 - 34 cihaz türü için 584 hazır komut.
 - Ekip listeleri: hostları iş arkadaşlarınızla şifreli olarak paylaşın.
 - Store güncellemeleri bir sonraki sürümden itibaren uygulamanın içinden kurulabilir.

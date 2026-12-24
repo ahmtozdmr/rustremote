@@ -19,6 +19,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - The neon sign at startup can be turned off, not only its sound.
 
 ### What's new: connections and files
+- Shorter right-click menus: what you need every day comes first, the rest is under Tools and Name, colour, tags, type.
 - Serial ports: the console cable of a switch in a terminal tab, with BREAK, colours and the command vault.
 - SSH login with the keys of an agent (OpenSSH agent of Windows or Pageant). The status bar shows whether the key exchange is post-quantum.
 - SFTP: select several items, download whole folders, show your own computer or another server in a second pane, copy from server to server, and save in the editor with sudo.
@@ -37,7 +38,8 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Ask a FortiGate, Palo Alto or Juniper SRX which rule applies to a connection, and capture packets on a FortiGate for Wireshark.
 - Pasting several lines asks first and can send them line by line, stopping at an error or a question of the device.
 - A countdown in the status bar for `commit confirmed` and similar commands, and a warning when a change on a device was not saved.
-- Live monitoring with ping, whose size you can set to find MTU problems, configurations from a template and an Excel or CSV table, a temporary TFTP server for one address, an IP calculator, and the maker of a selected MAC address.
+- Ping: right-click a host, a folder or a selection, and add or remove hosts in the open window, also addresses that are not saved. It shows loss, response time and outages, and tells you when a host is back. The size can be set and splitting forbidden (DF), to find MTU problems.
+- Configurations from a template and an Excel or CSV table, a temporary TFTP server for one address, an IP calculator, and the maker of a selected MAC address.
 - 584 ready-made commands for 34 device types that only read, switched on or off by type. Command groups can be passed on as a file.
 - Session logs inside the app, with a search in all of them and, if you like, the time on every line.
 
@@ -45,6 +47,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Team lists: a shared host list in a synced SharePoint library, a network folder or on an SFTP server, encrypted and signed. Administrators change it, others can propose changes. Passwords of devices can be shared with chosen members; the program does not show them to those members.
 
 ### Fixes
+- When a device closes the connection before the login, the app now says so and names the usual reasons: too many open sessions, or an access list.
 - With the automatic lock on, the app locked in the middle of the work in an Embedded Windows RDP or web page tab, and cut off a running file transfer.
 
 ### Security
@@ -53,9 +56,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - No independent audit has looked at the encryption of team lists. Read [how it works and its limits](https://github.com/ahmtozdmr/rustremote/blob/main/docs/team-list.md) before you put real passwords into one.
 
 ### Good to know
-- The tools for network devices were tried with simulated devices, not yet with real ones of every maker. They show their commands before they send them. Try them on a test device first and please report what does not fit.
+- The tools for network devices were tried with simulated devices. On real hardware only the configuration backup was tried so far, on one Huawei switch. They show their commands before they send them. Try them on a test device first and please report what does not fit.
 - Configuration backup, and managing a team list or using its shared passwords, need a master password; they do not work in passwordless mode.
-- The app now updates itself: it downloads the new version while you work, checks it and asks before it closes. The installed and the portable copy get it from GitHub, the Microsoft Store copy from the Store. This works from the version after 0.3.0 on; 0.3.0 itself has to be installed by hand once.
+- The app now updates itself: it shows what is new, downloads the new version while you work, checks it and asks before it closes. The installed and the portable copy get it from GitHub, the Microsoft Store copy from the Store. This works from the version after 0.3.0 on; 0.3.0 itself has to be installed by hand once.
 - Team lists and the device configurations of their hosts are not part of a vault backup. After restoring one, join again with the invitation.
 
 ## 0.2.5
