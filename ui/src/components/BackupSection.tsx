@@ -8,6 +8,8 @@ import { Check, input, Row } from "./settingsForm";
 
 interface Props {
   value: AppSettings["backup"];
+  /** Advanced mode, as chosen in the open settings. */
+  advanced: boolean;
   /** Windows deletes the data folder of a Store copy when it is uninstalled. */
   store: boolean;
   status: AutoBackupStatus | null;
@@ -25,7 +27,7 @@ const button = "shrink-0 rounded-md border border-slate-700 px-3 py-1.5 hover:bg
 const when = (secs: number) => new Date(secs * 1000).toLocaleString(getLang());
 
 /** Settings > Backup: automatic `.rustbackup` files while the vault is open. */
-export default function BackupSection({ value, store, status, teamAdmin, onChange, onStatus, onConfig, unsaved }: Props) {
+export default function BackupSection({ value, advanced, store, status, teamAdmin, onChange, onStatus, onConfig, unsaved }: Props) {
   // Typed passwords stay in the inputs and are cleared once stored.
   const pw = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
@@ -148,14 +150,14 @@ export default function BackupSection({ value, store, status, teamAdmin, onChang
           <CopyButton text={lastError} />
         </div>
       )}
-      <div className="mt-5 flex items-center gap-3 border-t border-slate-800 pt-4">
+      {(advanced || list?.enabled) && <div className="mt-5 flex items-center gap-3 border-t border-slate-800 pt-4">
         <button type="button" className={button} disabled={unsaved} title={unsaved ? t("daily.save_first") : undefined} onClick={onConfig}>
           {t("daily.button")}
         </button>
         <span className="min-w-0 text-xs text-slate-400">
           {t("daily.settings_info")} <span className={list?.enabled ? "text-emerald-400" : ""}>{t(list?.enabled ? "daily.is_on" : "daily.is_off")}</span>
         </span>
-      </div>
+      </div>}
     </>
   );
 }

@@ -35,7 +35,9 @@ import WorkspaceDialog from "./components/WorkspaceDialog";
 import SettingsDialog, { type Section } from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
 import { endSplash, setSplashShown, setSplashSound } from "./splash";
+import { resolveAdvanced } from "./advanced";
 import { CLASSIC, resolveLook } from "./looks";
+import { applyAdvanced } from "./useAdvanced";
 import { applyLook } from "./useLook";
 import { applyTheme, resolveTerminalTheme, resolveTheme, SYSTEM_THEME } from "./themes";
 import CopyButton from "./components/CopyButton";
@@ -302,6 +304,8 @@ function sftpShown(tab: Tab): boolean {
 }
 
 /** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
+/** Commands of the palette that basic mode shows only when they are searched for. */
+const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "virtual"]);
 /** How often the app looks which hosts are due for a check. */
 const CHECK_TICK_MS = 2000;
 
@@ -547,12 +551,15 @@ export default function App() {
   // The first start of a version with looks: nothing changes for who used the app before, but they are told once.
   const [looksNew, setLooksNew] = useState(false);
   const lookOpen = settingsLoaded && settings.general.look === null;
+  const modeOpen = settingsLoaded && settings.general.advanced === null;
+  const advanced = resolveAdvanced(settings.general.advanced, status?.initialized ?? true);
+  useLayoutEffect(() => applyAdvanced(advanced), [advanced]);
   const usedBefore = !!status?.unlocked;
   useEffect(() => {
-    if (!lookOpen || !usedBefore) return;
-    setLooksNew(true);
-    void saveGeneral({ look: CLASSIC.id });
-  }, [lookOpen, usedBefore, saveGeneral]);
+    if (!(lookOpen || modeOpen) || !usedBefore) return;
+    if (lookOpen) setLooksNew(true);
+    void saveGeneral({ ...(lookOpen && { look: CLASSIC.id }), ...(modeOpen && { advanced: resolveAdvanced(null, true) }) });
+  }, [lookOpen, modeOpen, usedBefore, saveGeneral]);
   // Native title bar. "system" clears the override: a forced window theme would
   // also pin prefers-color-scheme and hide later OS changes from the listener above.
   const windowTheme = theme === SYSTEM_THEME ? null : themeDef.mode;
@@ -614,8 +621,9 @@ export default function App() {
           setSettingsLoaded(true);
           setSettings(loaded);
           // Stored before the vault is created, which would then count as one from before.
-          if (!st.initialized && loaded.general.look === null) {
-            const first = { ...loaded, general: { ...loaded.general, look: resolveLook(null, false).id } };
+          const { look, advanced } = loaded.general;
+          if (!st.initialized && (look === null || advanced === null)) {
+            const first = { ...loaded, general: { ...loaded.general, look: look ?? resolveLook(null, false).id, advanced: resolveAdvanced(advanced, false) } };
             setSettings(first);
             return api.updateSettings(first).then(() => undefined);
           }
@@ -1643,6 +1651,7 @@ export default function App() {
       lang: getLang(),
       theme: themeDef,
       look,
+      advanced,
       windowTheme,
       prefs: termPrefs,
     };
@@ -2160,13 +2169,13 @@ export default function App() {
     const page = node && pageItem(node);
     return submenu(t("menu.tools"), [
       { label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(title, host, port, protocol, node?.id ?? null) },
-      { label: t("trace.title"), disabled: !host, run: () => host && setNetTool({ kind: "trace", target: { id: node?.id ?? title, name: title, protocol, host, port } }) },
+      { label: t("trace.title"), advanced: true, disabled: !host, run: () => host && setNetTool({ kind: "trace", target: { id: node?.id ?? title, name: title, protocol, host, port } }) },
       ...whereItems(host, node?.id ?? null),
       ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(host, node?.name)] : []),
-      ...(page && !page.likely ? [page.item] : []),
+      ...(page && !page.likely ? [{ ...page.item, advanced: true }] : []),
       "separator",
       ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
-      { label: t(tools.length > 0 ? "tools.edit" : "tools.add_first"), run: () => setToolsOpen(true) },
+      { label: t(tools.length > 0 ? "tools.edit" : "tools.add_first"), advanced: tools.length === 0, run: () => setToolsOpen(true) },
     ]);
   }
 
@@ -2179,7 +2188,7 @@ export default function App() {
   /** "Where is it plugged in?", as long as there are switches to ask. `near`: only the devices of its place are asked. */
   function whereItems(address: string | null | undefined, near: string | null): MenuItem[] {
     if (!address || !isIp(address) || !hasNetwork) return [];
-    return [{ label: t("where.menu"), run: () => setNetWhere({ query: address, near }) }];
+    return [{ label: t("where.menu"), advanced: true, run: () => setNetWhere({ query: address, near }) }];
   }
 
   /** Connections in a folder and its subfolders, in tree order. */
@@ -2231,6 +2240,7 @@ export default function App() {
     });
     return {
       label: t("tags.label"),
+      advanced: known.length === 0,
       run: () => undefined,
       submenu: [...known, ...(known.length > 0 ? ["separator" as const] : []), { label: t("tags.edit"), run: () => setTagsOf(node) }],
     };
@@ -2271,9 +2281,9 @@ export default function App() {
 
   const oneNetworkItem = (node: TreeNode): MenuItem[] => {
     const items = deviceItems(node);
-    return items.length > 0 ? [submenu(t("net.menu_one"), items)] : [];
+    return items.length > 0 ? [{ ...submenu(t("net.menu_one"), items), advanced: true }] : [];
   };
-  const networkItem = (ids: string[], hosts: TreeNode[]): MenuItem[] => (hosts.some(isReadable) ? [submenu(t("net.menu"), manyItems(ids))] : []);
+  const networkItem = (ids: string[], hosts: TreeNode[]): MenuItem[] => (hosts.some(isReadable) ? [{ ...submenu(t("net.menu"), manyItems(ids)), advanced: true }] : []);
 
   function smartMenuItems({ folder, hosts }: SmartView): (MenuItem | "separator")[] {
     const remove = async () => {
@@ -2282,7 +2292,7 @@ export default function App() {
     };
     return [
       { label: t("menu.open_all"), disabled: hosts.length === 0, run: () => void openAll(hosts, folder.name) },
-      { label: t("run.menu"), disabled: !hosts.some(canRun), run: () => setBulkCommand({ ids: hosts.map((h) => h.id) }) },
+      { label: t("run.menu"), advanced: true, disabled: !hosts.some(canRun), run: () => setBulkCommand({ ids: hosts.map((h) => h.id) }) },
       ...networkItem(hosts.map((h) => h.id), hosts),
       watchItem(hosts),
       {
@@ -2401,14 +2411,14 @@ export default function App() {
   function addressItems(address: Address): (MenuItem | "separator")[] {
     const copy = (text: string): MenuItem => ({ label: text, hint: t("common.copy"), run: () => void copyText(text) });
     /** Port of the switch it is plugged in at. */
-    const where = (query: string): MenuItem[] => (hasNetwork ? [{ label: t("where.menu"), run: () => setNetWhere({ query, near: nodeOfActive }) }] : []);
+    const where = (query: string): MenuItem[] => (hasNetwork ? [{ label: t("where.menu"), advanced: true, run: () => setNetWhere({ query, near: nodeOfActive }) }] : []);
     if (address.kind === "mac") return [...macForms(address.mac).map(copy), ...(hasNetwork ? ["separator" as const] : []), ...where(macForms(address.mac)[0]!)];
     const { ip, port, network } = address;
     const items: (MenuItem | "separator")[] = hostsAt(tree.nodes, ip)
       .slice(0, 5)
       .map((node) => ({ label: t("ip.connect", { name: node.name }), hint: protocolTag(node.protocol), run: () => void openNode(node) }));
     if (items.length > 0) items.push("separator");
-    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port, near: nodeOfActive }) }, { label: t("calc.title"), run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) }, ...where(ip));
+    items.push(copy(ip), { label: t("port.title"), run: () => setPortTest({ title: ip, host: ip, port, near: nodeOfActive }) }, { label: t("calc.title"), advanced: true, run: () => setCalc(network ?? `${ip}${ip.includes(":") ? "/64" : "/24"}`) }, ...where(ip));
     return items;
   }
 
@@ -2533,7 +2543,7 @@ export default function App() {
     if (picked.has(node.id)) {
       return [
         { label: t("bulk.edit"), hint: "F2", disabled: pickedTeam, run: () => setBulkOpen(true) },
-        { label: t("run.menu"), disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
+        { label: t("run.menu"), advanced: true, disabled: !hostsOf(tree, picked).some(canRun), run: () => setBulkCommand({ ids: pickedIds }) },
         ...networkItem(pickedIds, hostsOf(tree, picked)),
         watchItem(hostsOf(tree, picked)),
         ...pickedTeamItems(),
@@ -2562,7 +2572,7 @@ export default function App() {
       "separator",
       colorItem(node),
       tagItem(node),
-      ...(node.isFolder || SSH_PROTOCOLS.includes(node.protocol) ? [{ label: t("kind.menu"), run: () => setKindFor(node.id) }] : []),
+      ...(node.isFolder || SSH_PROTOCOLS.includes(node.protocol) ? [{ label: t("kind.menu"), advanced: true, run: () => setKindFor(node.id) }] : []),
       ...(place.length > 0 ? ["separator" as const, ...place] : []),
       ...copyToTeam(node),
     ]);
@@ -2609,7 +2619,7 @@ export default function App() {
     const none = inside.length === 0;
     const items: (MenuItem | "separator")[] = [
       { label: t("menu.open_all"), disabled: none, run: () => void openAll(inside, node.name) },
-      { label: t("run.menu"), disabled: !inside.some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
+      { label: t("run.menu"), advanced: true, disabled: !inside.some(canRun), run: () => setBulkCommand({ ids: [node.id] }) },
       checkItem(inside, node.name),
       watchItem(inside),
       ...networkItem([node.id], inside),
@@ -2625,7 +2635,7 @@ export default function App() {
       moreItem(node),
       "separator",
       { label: t("menu.export"), disabled: none, run: () => openImport(node.id) },
-      { label: t("team.from_folder"), disabled: none, run: () => setTeamOpen({ start: node.id }) },
+      { label: t("team.from_folder"), advanced: !hasTeam, disabled: none, run: () => setTeamOpen({ start: node.id }) },
     );
     return items;
   }
@@ -2813,9 +2823,10 @@ export default function App() {
       ["virtual", t("virtual.title"), () => setImportAt({ source: "proxmox", address: "" })],
       ["team", t("team.title"), () => setTeamOpen({ start: null })],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
+      ["mode", t(advanced ? "mode.to_basic" : "mode.to_advanced"), () => void saveGeneral({ advanced: !advanced })],
       ["lock", t("palette.lock"), lock],
     ];
-    for (const [id, label, fn] of actions) items.push({ id: `a-${id}`, group: t("palette.group_command"), label, run: fn });
+    for (const [id, label, fn] of actions) items.push({ id: `a-${id}`, group: t("palette.group_command"), label, advanced: !advanced && ADVANCED_ACTIONS.has(id), run: fn });
     return items;
   })();
 
@@ -2825,7 +2836,7 @@ export default function App() {
     const create: MenuItem[] = [
       { label: t("palette.new_conn"), run: newConnection },
       { label: t("palette.new_folder"), run: newFolder },
-      { label: t("smart.new"), run: () => setSmartEdit({ folder: null }) },
+      { label: t("smart.new"), advanced: smart.views.length === 0, run: () => setSmartEdit({ folder: null }) },
     ];
     switch (kind) {
       case "new":
@@ -2836,16 +2847,17 @@ export default function App() {
           submenu(t("workspace.menu"), workspaceItems()),
           submenu(t("menu.import_export"), [
             { label: t("menu.files"), run: () => openImport(null) },
-            { label: t("virtual.menu"), run: () => setImportAt({ source: "proxmox", address: "" }) },
+            { label: t("virtual.menu"), advanced: true, run: () => setImportAt({ source: "proxmox", address: "" }) },
           ]),
           "separator",
-          ...(hasNetwork ? [submenu(t("net.menu"), networkItems([]))] : []),
+          ...(hasNetwork ? [{ ...submenu(t("net.menu"), networkItems([])), advanced: true }] : []),
           submenu(t("menu.tools"), [
             { label: t("logs.menu"), run: () => setSessionLogs({ owner: null }) },
-            { label: t("tools.menu"), run: () => setToolsOpen(true) },
+            { label: t("tools.menu"), advanced: tools.length === 0, run: () => setToolsOpen(true) },
           ]),
           { label: t("team.menu"), run: () => setTeamOpen({ start: null }) },
           "separator",
+          { label: t("mode.menu"), checked: advanced, run: () => void saveGeneral({ advanced: !advanced }) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
           { label: t("palette.lock"), run: lock },
         ];
@@ -2965,7 +2977,7 @@ export default function App() {
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
             packChoices={settings.commands.packs}
             onPackChoices={changePacks}
-            netTools={netTools}
+            netTools={advanced ? netTools : netTools.filter(({ id }) => id === "monitor")}
           />
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
@@ -3033,7 +3045,7 @@ export default function App() {
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
             {picked.size > 0 ? (
-              <SelectionPanel tree={tree} ids={pickedIds} onEdit={pickedTeam ? undefined : () => setBulkOpen(true)} onRun={() => setBulkCommand({ ids: pickedIds })} onNetwork={hostsOf(tree, picked).some(isReadable) ? (anchor) => togglePopover("network", anchor) : undefined} onClear={clearPicked} />
+              <SelectionPanel tree={tree} ids={pickedIds} onEdit={pickedTeam ? undefined : () => setBulkOpen(true)} onRun={advanced ? () => setBulkCommand({ ids: pickedIds }) : undefined} onNetwork={advanced && hostsOf(tree, picked).some(isReadable) ? (anchor) => togglePopover("network", anchor) : undefined} onClear={clearPicked} />
             ) : selectedNode?.team ? (
               <TeamPanel key={selectedNode.id} node={selectedNode} list={nodesById.get(selectedNode.team)?.name ?? ""} revision={team} onState={setTeam} right={teamRight(selectedNode)} onEdit={selectedNode.team === selectedNode.id ? undefined : () => editTeamNode(selectedNode)} />
             ) : panelTarget && selectedNode ? (
@@ -3198,7 +3210,7 @@ export default function App() {
                 {broadcastTargets.length}
               </button>
             )}
-            {portsFit && <IconButton icon="ports" label={t("ports.title")} open={portsShown} onClick={() => toggleAside("ports")} />}
+            {portsFit && (advanced || portsShown) && <IconButton icon="ports" label={t("ports.title")} open={portsShown} onClick={() => toggleAside("ports")} />}
             {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
               <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => toggleAside("commands")} />
             )}

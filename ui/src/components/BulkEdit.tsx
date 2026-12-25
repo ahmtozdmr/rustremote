@@ -331,7 +331,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
 }
 
 /** Under the tree while several rows are selected. */
-export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }: { tree: Tree; ids: string[]; /** Missing when hosts of a team list are among them. */ onEdit?: () => void; onRun: () => void; /** Missing when no switch or firewall is among them. */ onNetwork?: (anchor: HTMLElement) => void; onClear: () => void }) {
+export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }: { tree: Tree; ids: string[]; /** Missing when hosts of a team list are among them. */ onEdit?: () => void; /** Missing in basic mode. */ onRun?: () => void; /** Missing when no switch or firewall is among them. */ onNetwork?: (anchor: HTMLElement) => void; onClear: () => void }) {
   const hosts = useMemo(() => hostsOf(tree, ids), [tree, ids]);
   const kinds = tally(hosts.map((h) => protocolTag(h.protocol)));
   return (
@@ -345,9 +345,9 @@ export function SelectionPanel({ tree, ids, onEdit, onRun, onNetwork, onClear }:
         <button className="rounded-md bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500 disabled:opacity-40" title={onEdit ? "F2" : t("team.no_edit")} disabled={!onEdit} onClick={onEdit}>
           {t("bulk.edit")}
         </button>
-        <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>
+        {onRun && <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-40" disabled={!hosts.some(canRun)} onClick={onRun}>
           {t("run.menu")}
-        </button>
+        </button>}
         {onNetwork && <button className="rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800" aria-haspopup="menu" onClick={(e) => onNetwork(e.currentTarget)}>
           {t("net.menu")} ▾
         </button>}

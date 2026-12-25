@@ -117,6 +117,7 @@ pub(crate) fn restore_settings(
         here.sftp.default_local_dir,
     );
     next.general.look = next.general.look.or(here.general.look);
+    next.general.advanced = next.general.advanced.or(here.general.advanced);
     next.general.language = next.general.language.or(here.general.language);
     // The backup password is not in the backup, and a restore never ends the
     // backups of this computer.
@@ -254,6 +255,7 @@ mod tests {
         let vault = Vault::open_in_memory().unwrap();
         let mut here = AppSettings::default();
         here.general.look = Some("neon".into());
+        here.general.advanced = Some(false);
         here.general.language = Some("en".into());
         here.logging.dir = Some("/here/logs".into());
         vault.save_app_settings(here.clone()).unwrap();
@@ -281,6 +283,7 @@ mod tests {
         assert_eq!(now.sftp.default_local_dir.as_deref(), Some("/both"));
         // Not chosen yet when the backup was written.
         assert_eq!(now.general.look.as_deref(), Some("neon"));
+        assert_eq!(now.general.advanced, Some(false));
         assert_eq!(now.general.language.as_deref(), Some("en"));
     }
 

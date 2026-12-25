@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ITheme } from "@xterm/xterm";
+import { hiddenSettings } from "../advanced";
+import { useConfigList } from "../configListStore";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { colourFor, type Kind } from "../highlight";
@@ -23,6 +25,7 @@ import PackSwitches from "./PackSwitches";
 import { Check, input, Row } from "./settingsForm";
 import {
   api,
+  DEFAULT_SETTINGS,
   errorText,
   type AppInfo,
   type AppSettings,
@@ -124,6 +127,27 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   useEffect(() => () => onPreview(null), [onPreview]);
   const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
   const terminalTheme = resolveTerminalTheme(draft.terminal.theme, resolveTheme(draft.general.theme, systemLight));
+  /** Not answered yet = everything, as for whoever used the app before. */
+  const advanced = draft.general.advanced ?? true;
+  // By the stored settings and, for logs, by what is being switched on: a row does not vanish under the mouse when it gets its default back.
+  const { ssh_auto_log } = draft.logging;
+  const hidden = useMemo(() => {
+    if (advanced) return new Set<string>();
+    const logging = { ...settings.logging, ssh_auto_log: settings.logging.ssh_auto_log || ssh_auto_log };
+    return hiddenSettings({ ...settings, logging }, DEFAULT_SETTINGS);
+  }, [advanced, settings, ssh_auto_log]);
+  const show = (key: string) => !hidden.has(key);
+  /** Lists with entries are in use, so basic mode shows them; also when they cannot be read. */
+  const [lists, setLists] = useState({ devices: false, domains: false });
+  useEffect(() => {
+    const seen = (list: keyof typeof lists) => (used: boolean) => setLists((now) => ({ ...now, [list]: used }));
+    void api.deviceLogins().then(({ entries }) => entries.length > 0, () => true).then(seen("devices"));
+    void api.domainCredentials().then((found) => found.length > 0, () => true).then(seen("domains"));
+  }, []);
+  const configList = useConfigList();
+  const sections = SECTIONS.filter(([id]) => id === section || (id === "devices" ? advanced || lists.devices : id !== "commands" || show("commands.packs")));
+  /** The open section has more in advanced mode. */
+  const more = !advanced && (section === "credentials" ? !lists.domains : section === "backup" ? !configList?.enabled : [...hidden].some((key) => key.startsWith(`${section}.`)));
   const [defaults, setDefaults] = useState<Settings | null>(null);
   const [rdpMode, setRdpMode] = useState<RdpMode>("embedded");
   // Default credentials (tree defaults): hosts with an empty user / domain / password use these.
@@ -327,11 +351,19 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <Movable className="flex h-[34rem] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
+      <Movable className="flex h-[36rem] max-h-[95vh] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
         <div className="flex min-h-0 flex-1">
-          <nav className="w-44 shrink-0 border-r border-slate-800 p-3">
-            <h2 className="mb-3 px-2 text-base font-semibold">{t("settings.title")}</h2>
-            {SECTIONS.map(([id, label]) => (
+          <nav className="w-44 shrink-0 overflow-y-auto border-r border-slate-800 p-3">
+            <h2 className="mb-2 px-2 text-base font-semibold">{t("settings.title")}</h2>
+            <div role="radiogroup" aria-label={t("mode.label")} title={t("mode.hint")} data-app-mode className="mb-3 grid grid-cols-2 gap-0.5 rounded-md bg-slate-800 p-0.5 text-center text-xs">
+              {[false, true].map((on) => (
+                <label key={String(on)} className={`cursor-pointer rounded px-1 py-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-sky-400 ${on === advanced ? "bg-sky-700 text-white" : "text-slate-400 hover:text-slate-200"}`}>
+                  <input type="radio" name="mode" className="sr-only" checked={on === advanced} onChange={() => patch("general", { advanced: on })} />
+                  {t(on ? "mode.advanced" : "mode.basic")}
+                </label>
+              ))}
+            </div>
+            {sections.map(([id, label]) => (
               <button
                 key={id}
                 className={`block w-full rounded-md px-2 py-1.5 text-left ${section === id ? "bg-sky-900/60 text-sky-200" : "hover:bg-slate-800"}`}
@@ -357,9 +389,11 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     ))}
                   </select>
                 </Row>
-                <Row label={t("settings.tab_protocol")} hint={t("settings.tab_protocol.hint")}>
-                  <Check checked={draft.general.tab_show_protocol} onChange={(v) => patch("general", { tab_show_protocol: v })} />
-                </Row>
+                {show("general.tab_show_protocol") && (
+                  <Row label={t("settings.tab_protocol")} hint={t("settings.tab_protocol.hint")}>
+                    <Check checked={draft.general.tab_show_protocol} onChange={(v) => patch("general", { tab_show_protocol: v })} />
+                  </Row>
+                )}
                 <Row label={t("settings.startup_animation")} hint={t("settings.startup_animation.hint")}>
                   <Check checked={draft.general.startup_animation} onChange={(v) => patch("general", { startup_animation: v })} />
                 </Row>
@@ -369,28 +403,34 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.restore")} hint={t("settings.restore.hint")}>
                   <Check checked={draft.general.restore_sessions} onChange={(v) => patch("general", { restore_sessions: v })} />
                 </Row>
-                <Row label={t("settings.single_instance")} hint={t("settings.single_instance.hint")}>
-                  <Check checked={draft.general.single_instance} onChange={(v) => patch("general", { single_instance: v })} />
-                </Row>
+                {show("general.single_instance") && (
+                  <Row label={t("settings.single_instance")} hint={t("settings.single_instance.hint")}>
+                    <Check checked={draft.general.single_instance} onChange={(v) => patch("general", { single_instance: v })} />
+                  </Row>
+                )}
                 <Row label={t("settings.confirm_close")} hint={t("settings.confirm_close.hint")}>
                   <Check checked={draft.general.confirm_on_close} onChange={(v) => patch("general", { confirm_on_close: v })} />
                 </Row>
-                <Row label={t("settings.host_status")} hint={t("settings.host_status.hint")}>
-                  <Check checked={draft.general.host_check_auto} onChange={(v) => patch("general", { host_check_auto: v })} />
-                </Row>
-                <Row label={t("settings.host_interval")} hint={t("settings.host_interval.hint")}>
-                  <select
-                    className={input}
-                    disabled={!draft.general.host_check_auto}
-                    value={draft.general.host_status_interval_secs}
-                    onChange={(e) => patch("general", { host_status_interval_secs: Number(e.target.value) })}
-                  >
-                    <option value={30}>{t("settings.seconds", { n: 30 })}</option>
-                    <option value={60}>{t("settings.seconds", { n: 60 })}</option>
-                    <option value={120}>{t("settings.seconds", { n: 120 })}</option>
-                    <option value={0}>{t("settings.manual_only")}</option>
-                  </select>
-                </Row>
+                {show("general.host_check_auto") && (
+                  <Row label={t("settings.host_status")} hint={t("settings.host_status.hint")}>
+                    <Check checked={draft.general.host_check_auto} onChange={(v) => patch("general", { host_check_auto: v })} />
+                  </Row>
+                )}
+                {show("general.host_status_interval_secs") && (
+                  <Row label={t("settings.host_interval")} hint={t("settings.host_interval.hint")}>
+                    <select
+                      className={input}
+                      disabled={!draft.general.host_check_auto}
+                      value={draft.general.host_status_interval_secs}
+                      onChange={(e) => patch("general", { host_status_interval_secs: Number(e.target.value) })}
+                    >
+                      <option value={30}>{t("settings.seconds", { n: 30 })}</option>
+                      <option value={60}>{t("settings.seconds", { n: 60 })}</option>
+                      <option value={120}>{t("settings.seconds", { n: 120 })}</option>
+                      <option value={0}>{t("settings.manual_only")}</option>
+                    </select>
+                  </Row>
+                )}
                 <Row label={t("settings.check_updates")} hint={t(info?.store ? "settings.check_updates.store_hint" : "settings.check_updates.hint")}>
                   <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
                 </Row>
@@ -446,7 +486,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     </button>
                   )}
                 </Row>
-                <DomainCredentials onChanged={reloadTree} />
+                {(advanced || lists.domains) && <DomainCredentials onChanged={reloadTree} />}
               </>
             )}
             {section === "devices" && <DevicePasswords onChanged={reloadTree} onSecurity={() => setSection("security")} />}
@@ -480,36 +520,44 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   fontFamily={draft.terminal.font_family}
                   fontSize={draft.terminal.font_size}
                 />
-                <Row label={t("settings.scrollback")} hint="100–100.000">
-                  <input
-                    type="number"
-                    min={100}
-                    max={100000}
-                    step={500}
-                    className={`${input} w-32`}
-                    value={draft.terminal.scrollback}
-                    onChange={(e) => patch("terminal", { scrollback: Number(e.target.value) })}
-                  />
-                </Row>
+                {show("terminal.scrollback") && (
+                  <Row label={t("settings.scrollback")} hint="100–100.000">
+                    <input
+                      type="number"
+                      min={100}
+                      max={100000}
+                      step={500}
+                      className={`${input} w-32`}
+                      value={draft.terminal.scrollback}
+                      onChange={(e) => patch("terminal", { scrollback: Number(e.target.value) })}
+                    />
+                  </Row>
+                )}
                 <Row label={t("settings.right_click_paste")}>
                   <Check checked={draft.terminal.right_click_paste} onChange={(v) => patch("terminal", { right_click_paste: v })} />
                 </Row>
-                <Row label={t("settings.paste_confirm")} hint={t("settings.paste_confirm.hint")}>
-                  <select className={input} value={draft.terminal.paste_confirm} onChange={(e) => patch("terminal", { paste_confirm: e.target.value as AppSettings["terminal"]["paste_confirm"] })}>
-                    <option value="always">{t("settings.paste_confirm.always")}</option>
-                    <option value="devices">{t("settings.paste_confirm.devices")}</option>
-                    <option value="never">{t("settings.paste_confirm.never")}</option>
-                  </select>
-                </Row>
-                <Row label={t("settings.unsaved_warning")} hint={t("settings.unsaved_warning.hint")}>
-                  <Check checked={draft.terminal.unsaved_warning} onChange={(v) => patch("terminal", { unsaved_warning: v })} />
-                </Row>
+                {show("terminal.paste_confirm") && (
+                  <Row label={t("settings.paste_confirm")} hint={t("settings.paste_confirm.hint")}>
+                    <select className={input} value={draft.terminal.paste_confirm} onChange={(e) => patch("terminal", { paste_confirm: e.target.value as AppSettings["terminal"]["paste_confirm"] })}>
+                      <option value="always">{t("settings.paste_confirm.always")}</option>
+                      <option value="devices">{t("settings.paste_confirm.devices")}</option>
+                      <option value="never">{t("settings.paste_confirm.never")}</option>
+                    </select>
+                  </Row>
+                )}
+                {show("terminal.unsaved_warning") && (
+                  <Row label={t("settings.unsaved_warning")} hint={t("settings.unsaved_warning.hint")}>
+                    <Check checked={draft.terminal.unsaved_warning} onChange={(v) => patch("terminal", { unsaved_warning: v })} />
+                  </Row>
+                )}
                 <Row label={t("settings.copy_on_select")}>
                   <Check checked={draft.terminal.copy_on_select} onChange={(v) => patch("terminal", { copy_on_select: v })} />
                 </Row>
-                <Row label={t("settings.highlight")} hint={t("settings.highlight.hint")}>
-                  <Check checked={draft.terminal.highlight} onChange={(v) => patch("terminal", { highlight: v })} />
-                </Row>
+                {show("terminal.highlight") && (
+                  <Row label={t("settings.highlight")} hint={t("settings.highlight.hint")}>
+                    <Check checked={draft.terminal.highlight} onChange={(v) => patch("terminal", { highlight: v })} />
+                  </Row>
+                )}
               </>
             )}
             {section === "commands" && (
@@ -541,17 +589,21 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     {t("common.browse")}
                   </button>
                 </Row>
-                <Row label={t("settings.log.strip")} hint={t("settings.log.strip.hint")}>
-                  <Check checked={draft.logging.strip_ansi} onChange={(v) => patch("logging", { strip_ansi: v })} />
-                </Row>
-                <Row label={t("settings.log.timestamps")} hint={t("settings.log.timestamps.hint")}>
-                  <Check
-                    checked={draft.logging.strip_ansi && draft.logging.timestamps}
-                    disabled={!draft.logging.strip_ansi}
-                    onChange={(v) => patch("logging", { timestamps: v })}
-                  />
-                </Row>
-                <LogLimits settings={draft} onChange={(limits) => patch("logging", limits)} />
+                {show("logging.strip_ansi") && (
+                  <Row label={t("settings.log.strip")} hint={t("settings.log.strip.hint")}>
+                    <Check checked={draft.logging.strip_ansi} onChange={(v) => patch("logging", { strip_ansi: v })} />
+                  </Row>
+                )}
+                {show("logging.timestamps") && (
+                  <Row label={t("settings.log.timestamps")} hint={t("settings.log.timestamps.hint")}>
+                    <Check
+                      checked={draft.logging.strip_ansi && draft.logging.timestamps}
+                      disabled={!draft.logging.strip_ansi}
+                      onChange={(v) => patch("logging", { timestamps: v })}
+                    />
+                  </Row>
+                )}
+                {show("logging.max_total_mb") && <LogLimits settings={draft} onChange={(limits) => patch("logging", limits)} />}
               </>
             )}
             {section === "sftp" && (
@@ -634,17 +686,19 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.reconnect")} hint={t("settings.reconnect.hint")}>
                   <Check checked={draft.display.auto_reconnect} onChange={(v) => patch("display", { auto_reconnect: v })} />
                 </Row>
-                <Row label={t("settings.attempts")} hint="0–10">
-                  <input
-                    type="number"
-                    min={0}
-                    max={10}
-                    className={`${input} w-24`}
-                    disabled={!draft.display.auto_reconnect}
-                    value={draft.display.reconnect_attempts}
-                    onChange={(e) => patch("display", { reconnect_attempts: Number(e.target.value) })}
-                  />
-                </Row>
+                {show("display.reconnect_attempts") && (
+                  <Row label={t("settings.attempts")} hint="0–10">
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      className={`${input} w-24`}
+                      disabled={!draft.display.auto_reconnect}
+                      value={draft.display.reconnect_attempts}
+                      onChange={(e) => patch("display", { reconnect_attempts: Number(e.target.value) })}
+                    />
+                  </Row>
+                )}
               </>
             )}
             {section === "security" && (
@@ -660,9 +714,11 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   />
                   <span className="text-slate-500">{t("settings.minutes")}</span>
                 </Row>
-                <Row label={t("settings.confirm_host_keys")} hint={t("settings.confirm_host_keys.hint")}>
-                  <Check checked={draft.security.confirm_new_host_keys} onChange={(v) => patch("security", { confirm_new_host_keys: v })} />
-                </Row>
+                {show("security.confirm_new_host_keys") && (
+                  <Row label={t("settings.confirm_host_keys")} hint={t("settings.confirm_host_keys.hint")}>
+                    <Check checked={draft.security.confirm_new_host_keys} onChange={(v) => patch("security", { confirm_new_host_keys: v })} />
+                  </Row>
+                )}
                 {passwordless ? (
                   <>
                     <h3 className="mt-5 mb-1 font-semibold">{t("settings.pw.set_title")}</h3>
@@ -757,10 +813,18 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
               </>
             )}
             {section === "backup" && (
-              <BackupSection teamAdmin={teamAdmin} store={info?.store ?? false} value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} onConfig={onConfig} unsaved={JSON.stringify(draft) !== JSON.stringify(settings)} />
+              <BackupSection advanced={advanced} teamAdmin={teamAdmin} store={info?.store ?? false} value={draft.backup} status={backup} onChange={(v) => patch("backup", v)} onStatus={(s) => { setBackup(s); setError(null); }} onConfig={onConfig} unsaved={JSON.stringify(draft) !== JSON.stringify(settings)} />
             )}
             {section === "about" && <AboutPanel info={info} onUpdate={onUpdate} />}
             {section === "help" && <HelpPanel info={info} />}
+            {more && (
+              <p className="mt-4 flex items-center gap-3 border-t border-slate-800 pt-3 text-xs text-slate-500" data-more-settings>
+                {t("mode.more_settings")}
+                <button type="button" className="shrink-0 rounded-md border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800" onClick={() => patch("general", { advanced: true })}>
+                  {t("mode.show")}
+                </button>
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 border-t border-slate-800 p-3">

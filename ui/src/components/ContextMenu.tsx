@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { menuFor } from "../advanced";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
+import { useAdvanced } from "../useAdvanced";
 import { Swatch } from "./nodeFields";
 
 export interface MenuItem {
@@ -8,6 +10,8 @@ export interface MenuItem {
   hint?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Left out in basic mode. */
+  advanced?: boolean;
   /** Marks the current choice with a check. */
   checked?: boolean;
   /** Colour sample before the label; `null` = no colour. */
@@ -142,6 +146,7 @@ function Rows({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: 
 /** Small floating menu, clamped to the viewport; closes on outside click, Escape, blur or scroll. */
 export default function ContextMenu({ x, y, above = false, items = [], children, footer, anchor, onClose }: Props) {
   useLayer(ESC.menu, onClose);
+  const advanced = useAdvanced();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -182,7 +187,7 @@ export default function ContextMenu({ x, y, above = false, items = [], children,
       onContextMenu={(e) => e.preventDefault()}
     >
       {children}
-      <Rows items={items} onClose={onClose} />
+      <Rows items={menuFor(items, advanced)} onClose={onClose} />
       {footer && <p className="mt-1 border-t border-slate-800 px-3 pb-0.5 pt-1.5 text-[11px] text-slate-500">{footer}</p>}
     </div>
   );

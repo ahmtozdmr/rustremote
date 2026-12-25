@@ -33,6 +33,7 @@ export interface WindowTab {
   lang: string;
   theme: ThemeDef;
   look: Look;
+  advanced: boolean;
   /** Title bar; null follows the system. */
   windowTheme: "dark" | "light" | null;
   prefs: TerminalPrefs;

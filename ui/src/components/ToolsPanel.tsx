@@ -3,6 +3,7 @@ import type { CommandLibrary, Target } from "../api";
 import { t } from "../i18n";
 import type { CommandValues } from "../commands";
 import type { PackChoices } from "../packs";
+import { useAdvanced } from "../useAdvanced";
 import CommandPanel, { type CommandNear, type CommandTarget } from "./CommandPanel";
 import { IpCalcForm } from "./IpCalc";
 import NetTools, { type NetTool } from "./NetTools";
@@ -103,6 +104,7 @@ export default function ToolsPanel({
   netTools,
   onFirewall,
 }: Props) {
+  const advanced = useAdvanced();
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
   if (vaultOpen)
     return (
@@ -123,15 +125,18 @@ export default function ToolsPanel({
         <Fold id="port" title={t("port.title")}>
           <PortTestForm onFirewall={onFirewall} />
         </Fold>
-        <Fold id="calc" title={t("calc.title")}>
-          <IpCalcForm />
-        </Fold>
+        {advanced && (
+          <Fold id="calc" title={t("calc.title")}>
+            <IpCalcForm />
+          </Fold>
+        )}
       </div>
       <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("nettools.title")}</h2>
         <NetTools tools={netTools} />
       </section>
-      <section className="border-t border-slate-800 pt-4">
+      {/* Never out of sight while it is on. */}
+      {(advanced || broadcast.on) && <section className="border-t border-slate-800 pt-4">
         <h2 className={heading}>{t("broadcast.button")}</h2>
         <label className="flex items-center gap-2" title={t("broadcast.toggle_title")}>
           <input type="checkbox" checked={broadcast.on} onChange={(e) => onBroadcast({ on: e.target.checked })} />
@@ -199,7 +204,7 @@ export default function ToolsPanel({
             </button>
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

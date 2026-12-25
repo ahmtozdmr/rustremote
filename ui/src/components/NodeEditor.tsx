@@ -18,6 +18,7 @@ import {
   type WebEngine,
 } from "../api";
 import { loginName } from "../domains";
+import { useAdvanced } from "../useAdvanced";
 import { NodeIcon } from "../icons";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
@@ -139,6 +140,9 @@ function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
 export default function NodeEditor({ target, onClose, onSaved, team, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
   useLang();
   const nativeRdp = useNativeRdp();
+  const advanced = useAdvanced();
+  /** Every field, although basic mode is on. */
+  const [allFields, setAllFields] = useState(false);
   const panel = variant === "panel";
   const panelListId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -234,6 +238,11 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
   const isFolder = detail.isFolder;
   const show = (...ps: Protocol[]) => isFolder || ps.includes(protocol);
 
+  const full = advanced || allFields;
+  /** Fields only for advanced mode: in basic mode those that this entry has a value of its own for. */
+  const used = (...keys: (keyof Settings)[]) => full || keys.some((key) => (detail.settings[key] ?? "inherit") !== "inherit");
+  /** The same for a folder, whose form has the fields of every protocol. */
+  const own = (key: keyof Settings) => !isFolder || used(key);
   const management = !s.management || s.management === "inherit" ? inh.management : s.management.value;
   const certificate = (
     <Field label={t("editor.certificate")} value={s.web_ignore_cert_errors} inherited={inh.web_ignore_cert_errors} fallback={false} onChange={set("web_ignore_cert_errors")}>
@@ -374,7 +383,7 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
             )}
           </div>
 
-          <div className="space-y-1">
+          {(full || knownTags.length > 0 || detail.tags.length > 0) && <div className="space-y-1">
             <span className="text-slate-400">{t("tags.label")}</span>
             <TagInput
               value={tags}
@@ -385,7 +394,7 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                 markDirty(setTags)(next);
               }}
             />
-          </div>
+          </div>}
 
           {folders && (
             <label className="block space-y-1">
@@ -441,17 +450,19 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
             </Field>
             {!isFolder && protocol === "serial" && serialLine}
 
-            <Field<string | null> label={t("editor.panel")} value={s.panel} inherited={inh.panel} fallback={""} onChange={set("panel")}>
-              {(v, setV) => (
-                <input
-                  className={input}
-                  list={panelListId}
-                  value={v ?? ""}
-                  placeholder={t("editor.panel_placeholder")}
-                  onChange={(e) => setV(e.target.value.trim() ? e.target.value : null)}
-                />
-              )}
-            </Field>
+            {used("panel") && (
+              <Field<string | null> label={t("editor.panel")} value={s.panel} inherited={inh.panel} fallback={""} onChange={set("panel")}>
+                {(v, setV) => (
+                  <input
+                    className={input}
+                    list={panelListId}
+                    value={v ?? ""}
+                    placeholder={t("editor.panel_placeholder")}
+                    onChange={(e) => setV(e.target.value.trim() ? e.target.value : null)}
+                  />
+                )}
+              </Field>
+            )}
             <datalist id={panelListId}>
               {panels.map((p) => (
                 <option key={p} value={p} />
@@ -532,7 +543,7 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                     {(v, setV) => <SshAuthInput value={v} onChange={setV} />}
                   </Field>
                 )}
-                {show("ssh") && (
+                {show("ssh") && used("sftp_access") && (
                   <Field<SftpAccess> label="SFTP" value={s.sftp_access} inherited={inh.sftp_access} fallback="auto" onChange={set("sftp_access")}>
                     {(v, setV) => (
                       <>
@@ -542,46 +553,60 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                     )}
                   </Field>
                 )}
-                <Field label={t("editor.auto_sftp")} value={s.auto_open_sftp} inherited={inh.auto_open_sftp} fallback={false} onChange={set("auto_open_sftp")}>
-                  {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_sftp_toggle")} />}
-                </Field>
-                <div className="space-y-1 border-l-2 border-transparent pl-2">
-                  <span className="block text-slate-400">{t("kind.label")}</span>
-                  <DeviceKindInput value={s.device_kind ?? "inherit"} inherited={inh.device_kind ?? null} onChange={set("device_kind")} />
-                  <p className="mt-1 text-xs text-slate-500">{t(isFolder ? "kind.hint_folder" : "kind.hint")}</p>
-                </div>
-                <Field<string | null> label={t("management.menu")} value={s.management ?? "inherit"} inherited={inh.management ?? null} fallback={null} onChange={set("management")}>
-                  {(v, setV) => (
-                    <>
-                      <ManagementInput value={v} onChange={setV} none />
-                      <p className="mt-1 text-xs text-slate-500">{t("management.hint")}</p>
-                    </>
-                  )}
-                </Field>
-                {!isFolder && management && certificate}
+                {used("auto_open_sftp") && (
+                  <Field label={t("editor.auto_sftp")} value={s.auto_open_sftp} inherited={inh.auto_open_sftp} fallback={false} onChange={set("auto_open_sftp")}>
+                    {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_sftp_toggle")} />}
+                  </Field>
+                )}
+                {used("device_kind") && (
+                  <div className="space-y-1 border-l-2 border-transparent pl-2">
+                    <span className="block text-slate-400">{t("kind.label")}</span>
+                    <DeviceKindInput value={s.device_kind ?? "inherit"} inherited={inh.device_kind ?? null} onChange={set("device_kind")} />
+                    <p className="mt-1 text-xs text-slate-500">{t(isFolder ? "kind.hint_folder" : "kind.hint")}</p>
+                  </div>
+                )}
+                {used("management") && (
+                  <Field<string | null> label={t("management.menu")} value={s.management ?? "inherit"} inherited={inh.management ?? null} fallback={null} onChange={set("management")}>
+                    {(v, setV) => (
+                      <>
+                        <ManagementInput value={v} onChange={setV} none />
+                        <p className="mt-1 text-xs text-slate-500">{t("management.hint")}</p>
+                      </>
+                    )}
+                  </Field>
+                )}
+                {!isFolder && management && used("management", "web_ignore_cert_errors") && certificate}
               </>
             )}
 
             {show("rdp") && (
               <>
-                <Field<RdpMode> label={t("editor.rdp_mode")} value={s.rdp_mode} inherited={inh.rdp_mode} fallback="embedded" onChange={set("rdp_mode")}>
-                  {(v, setV) => <Select<RdpMode> value={v} options={rdpModes(nativeRdp, v)} onChange={setV} />}
-                </Field>
-                <Field<RdpResolution> label={t("editor.resolution")} value={s.rdp_resolution} inherited={inh.rdp_resolution} fallback="fit_to_window" onChange={set("rdp_resolution")}>
-                  {(v, setV) => <ResolutionInput value={v} onChange={setV} />}
-                </Field>
-                <Field label={t("editor.rdp_security")} value={s.rdp_no_nla ?? "inherit"} inherited={inh.rdp_no_nla ?? false} fallback={false} onChange={set("rdp_no_nla")}>
-                  {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.nla")} />}
-                </Field>
-                <Field label={t("editor.rdp_sound")} value={s.rdp_no_sound ?? "inherit"} inherited={inh.rdp_no_sound ?? false} fallback={false} onChange={set("rdp_no_sound")}>
-                  {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.rdp_sound_toggle")} />}
-                </Field>
+                {used("rdp_mode") && (
+                  <Field<RdpMode> label={t("editor.rdp_mode")} value={s.rdp_mode} inherited={inh.rdp_mode} fallback="embedded" onChange={set("rdp_mode")}>
+                    {(v, setV) => <Select<RdpMode> value={v} options={rdpModes(nativeRdp, v)} onChange={setV} />}
+                  </Field>
+                )}
+                {own("rdp_resolution") && (
+                  <Field<RdpResolution> label={t("editor.resolution")} value={s.rdp_resolution} inherited={inh.rdp_resolution} fallback="fit_to_window" onChange={set("rdp_resolution")}>
+                    {(v, setV) => <ResolutionInput value={v} onChange={setV} />}
+                  </Field>
+                )}
+                {used("rdp_no_nla") && (
+                  <Field label={t("editor.rdp_security")} value={s.rdp_no_nla ?? "inherit"} inherited={inh.rdp_no_nla ?? false} fallback={false} onChange={set("rdp_no_nla")}>
+                    {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.nla")} />}
+                  </Field>
+                )}
+                {own("rdp_no_sound") && (
+                  <Field label={t("editor.rdp_sound")} value={s.rdp_no_sound ?? "inherit"} inherited={inh.rdp_no_sound ?? false} fallback={false} onChange={set("rdp_no_sound")}>
+                    {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.rdp_sound_toggle")} />}
+                  </Field>
+                )}
               </>
             )}
 
-            {isFolder && serialLine}
+            {isFolder && used("serial_line") && serialLine}
 
-            {show("vnc") && (
+            {show("vnc") && own("vnc_view_only") && (
               <Field label={t("editor.vnc")} value={s.vnc_view_only} inherited={inh.vnc_view_only} fallback={false} onChange={set("vnc_view_only")}>
                 {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.view_only")} />}
               </Field>
@@ -589,16 +614,25 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
 
             {show("web") && (
               <>
-                <Field<WebEngine> label={t("editor.web_engine")} value={s.web_engine} inherited={inh.web_engine} fallback="embedded_web_view" onChange={set("web_engine")}>
-                  {(v, setV) => <Select<WebEngine> value={v} options={["embedded_web_view", "external_chrome"]} onChange={setV} />}
-                </Field>
-                {certificate}
-                <Field label={t("editor.auto_login")} value={s.web_auto_login} inherited={inh.web_auto_login} fallback={false} onChange={set("web_auto_login")}>
-                  {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_login_toggle")} />}
-                </Field>
+                {used("web_engine") && (
+                  <Field<WebEngine> label={t("editor.web_engine")} value={s.web_engine} inherited={inh.web_engine} fallback="embedded_web_view" onChange={set("web_engine")}>
+                    {(v, setV) => <Select<WebEngine> value={v} options={["embedded_web_view", "external_chrome"]} onChange={setV} />}
+                  </Field>
+                )}
+                {own("web_ignore_cert_errors") && certificate}
+                {own("web_auto_login") && (
+                  <Field label={t("editor.auto_login")} value={s.web_auto_login} inherited={inh.web_auto_login} fallback={false} onChange={set("web_auto_login")}>
+                    {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_login_toggle")} />}
+                  </Field>
+                )}
               </>
             )}
           </div>
+          {!full && (
+            <button type="button" data-all-fields className="w-full rounded-md border border-slate-800 px-3 py-1.5 text-left text-slate-400 hover:bg-slate-800" onClick={() => setAllFields(true)}>
+              {t("mode.more_fields")}
+            </button>
+          )}
           {team?.propose && <NoteField value={note} onChange={markDirty(setNote)} />}
         </div>
         {error && <p className={panel ? "px-2 pb-1 text-red-400" : "mt-2 max-w-prose whitespace-pre-line text-red-400"}>{error}</p>}

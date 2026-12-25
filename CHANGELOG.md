@@ -9,6 +9,11 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - This is the first version that 0.3.0 can install by itself: click the new version in the status bar. If that does not work, run the setup.exe or unpack the portable zip as before, and please report it.
 - The online status of hosts is no longer checked automatically, also in existing installations. Settings > General switches it on again.
 
+### New: basic and advanced mode
+- New installations start in basic mode, with shorter settings, menus and host forms. **Basic / Advanced** at the top left of the settings window shows everything; it is in the main menu too.
+- If you update, nothing changes: you stay in advanced mode until you choose otherwise.
+- Basic mode switches nothing off. What is running goes on, settings you have changed stay visible, and `Ctrl+K` still finds a hidden tool by its name.
+
 ### New: Linux (beta)
 - A `.deb` package for Ubuntu 22.04 and 24.04. It was tried on a virtual screen only, with Linux test servers; RDP to Windows, serial ports and real desktops still need tests. [How to install it, and what is different from Windows](https://github.com/ahmtozdmr/rustremote#linux-beta).
 

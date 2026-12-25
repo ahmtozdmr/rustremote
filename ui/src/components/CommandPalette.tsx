@@ -15,6 +15,8 @@ export interface PaletteItem {
   /** Hosts only: tree node whose online state is shown next to the address. */
   nodeId?: string;
   group: string;
+  /** Hidden in basic mode: found by typing, not listed before. */
+  advanced?: boolean;
   run: () => void;
   /** Show the item in the connection tree (hosts only). */
   reveal?: () => void;
@@ -36,6 +38,7 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
 
   const results = useMemo(() => {
     const found = items
+      .filter((item) => !item.advanced || query.trim() !== "")
       .map((item) => ({ item, s: paletteScore(query, `${item.label} ${item.hint ?? ""} ${item.group}`, item.description) }))
       .filter((r): r is { item: PaletteItem; s: number } => r.s !== null)
       .sort((a, b) => a.s - b.s)
@@ -94,6 +97,7 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
                   <span className="truncate">{item.hint}</span>
                 </span>
               )}
+              {item.advanced && <span className="ml-auto shrink-0 pl-3 text-xs text-slate-500">{t("mode.advanced")}</span>}
               {item.reveal && (
                 <button
                   className={`shrink-0 rounded px-1 text-xs text-slate-400 hover:bg-slate-700 hover:text-sky-300 ${item.hint ? "" : "ml-auto"}`}

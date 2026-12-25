@@ -11,6 +11,7 @@ import { setLang, t, useLang } from "../i18n";
 import { listenHere, onOrder, PROPS_EVENT, report, type TerminalReports, type WindowTab } from "../tabWindows";
 import type { PasteState } from "../safePaste";
 import { applyTheme } from "../themes";
+import { applyAdvanced } from "../useAdvanced";
 import { applyLook } from "../useLook";
 import type { MenuItem } from "./ContextMenu";
 import IpCalcDialog from "./IpCalc";
@@ -133,6 +134,10 @@ export default function TabWindow() {
   useLayoutEffect(() => {
     if (look) applyLook(look);
   }, [look]);
+  const advanced = tab?.advanced;
+  useLayoutEffect(() => {
+    if (advanced !== undefined) applyAdvanced(advanced);
+  }, [advanced]);
   const windowTheme = tab?.windowTheme ?? null;
   useEffect(() => {
     if (key) getCurrentWindow().setTheme(windowTheme).catch(() => undefined);
@@ -162,7 +167,7 @@ export default function TabWindow() {
   function addressItems(at: Address): (MenuItem | "separator")[] {
     const copy = (text: string): MenuItem => ({ label: text, hint: t("common.copy"), run: () => void copyText(text) });
     if (at.kind === "mac") return macForms(at.mac).map(copy);
-    return [copy(at.ip), { label: t("calc.title"), run: () => setCalc(at.network ?? `${at.ip}${at.ip.includes(":") ? "/64" : "/24"}`) }];
+    return [copy(at.ip), { label: t("calc.title"), advanced: true, run: () => setCalc(at.network ?? `${at.ip}${at.ip.includes(":") ? "/64" : "/24"}`) }];
   }
   /** Only what the dialog has shown, and only at a prompt of the device it is for. */
   function sendForRollback(command: string) {
