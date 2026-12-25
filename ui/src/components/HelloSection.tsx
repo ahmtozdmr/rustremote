@@ -89,6 +89,7 @@ export default function HelloSection({ onVault }: { onVault: (status: VaultStatu
           ))}
           {(!on || changed) && (
             <>
+              {!on && <p className="text-xs text-amber-400">{t("hello.asks_twice")}</p>}
               <input className={input} type="password" autoComplete="off" placeholder={t("settings.pw.current")} value={password} onChange={(e) => setPassword(e.target.value)} />
               <button
                 type="button"
@@ -98,7 +99,6 @@ export default function HelloSection({ onVault }: { onVault: (status: VaultStatu
               >
                 {busy ? t("common.wait") : t(on ? "hello.change_level" : "hello.enable")}
               </button>
-              {busy && !on && <p className="text-xs text-slate-400">{t("hello.asks_twice")}</p>}
             </>
           )}
           {status.hello !== "off" && (

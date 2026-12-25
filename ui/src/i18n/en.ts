@@ -612,7 +612,7 @@ const dict: Dict = {
   "error.hello_not_ready": "Windows Hello cannot be used right now. Type your master password.",
   "error.hello_unavailable": "Windows Hello is not set up for this Windows account. You can set it up in Windows under Settings > Accounts > Sign-in options.",
   "error.hello_unstable": "Windows Hello on this computer answers the same question differently every time. It cannot be used for the vault and was not turned on.",
-  "hello.asks_twice": "Windows may ask two or three times.",
+  "hello.asks_twice": "Windows asks two or three times in a row. Confirm every one, otherwise Windows Hello stays off.",
   "hello.cancelled": "Windows Hello was not confirmed, nothing was changed.",
   "hello.change_level": "Change the choice",
   "hello.disable": "Turn off Windows Hello",

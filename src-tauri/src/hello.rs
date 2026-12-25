@@ -73,6 +73,25 @@ impl HelloError {
     }
 }
 
+/// Where Windows asks while Hello is turned on. Each is a window of its own,
+/// and all of them have to be confirmed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Create,
+    FirstSignature,
+    SecondSignature,
+}
+
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Create => "creating the key",
+            Self::FirstSignature => "the first signature",
+            Self::SecondSignature => "the second signature",
+        })
+    }
+}
+
 /// What this computer offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct HelloSupport {
@@ -125,16 +144,20 @@ trait Hello {
     fn unprotect(&self, data: &[u8]) -> Result<Zeroizing<Vec<u8>>, HelloError>;
 }
 
-fn set_up_with(windows: &impl Hello) -> Result<(HelloRequest, MasterKey), HelloError> {
+fn set_up_with(windows: &impl Hello) -> Result<(HelloRequest, MasterKey), (Step, HelloError)> {
     let challenge = MasterKey::generate().as_bytes().to_vec();
     let user_part = MasterKey::generate();
-    let protected = windows.protect(user_part.as_bytes())?;
+    let at = |step| move |err| (step, err);
+    let protected = windows
+        .protect(user_part.as_bytes())
+        .map_err(at(Step::Create))?;
     let key_name = new_key_name();
-    windows.create(&key_name)?;
+    windows.create(&key_name).map_err(at(Step::Create))?;
+    let sign = |step| windows.sign(&key_name, &challenge).map_err(at(step));
     let signed_twice = || {
-        let first = windows.sign(&key_name, &challenge)?;
-        if first.is_empty() || first != windows.sign(&key_name, &challenge)? {
-            return Err(HelloError::Unstable);
+        let first = sign(Step::FirstSignature)?;
+        if first.is_empty() || first != sign(Step::SecondSignature)? {
+            return Err((Step::SecondSignature, HelloError::Unstable));
         }
         Ok(derive(user_part.as_bytes(), &first))
     };
@@ -164,7 +187,12 @@ fn ask_with(windows: &impl Hello, request: &HelloRequest) -> Result<MasterKey, H
 /// Create a Windows key and make the vault's Hello key from it. Blocks while
 /// Windows asks, two or three times.
 pub fn set_up() -> Result<(HelloRequest, MasterKey), HelloError> {
-    set_up_with(&system::Windows)
+    set_up_with(&system::Windows).map_err(|(step, err)| {
+        // A question that was not confirmed is no failure and is logged nowhere
+        // else; without this line nobody can tell why Hello stayed off.
+        tracing::warn!("Windows Hello was not turned on, stopped at {step}: {err}");
+        err
+    })
 }
 
 /// Ask Windows Hello for the key again. Blocks while Windows asks.
@@ -420,19 +448,28 @@ mod tests {
         signed: Cell<u8>,
         /// Signs differently every time, like RSA-PSS.
         unstable: bool,
-        cancel: bool,
+        /// The question of the set-up that the person does not confirm.
+        cancel: Option<Step>,
+        asked: Cell<u8>,
         user: u8,
     }
 
     impl Hello for Fake {
         fn create(&self, name: &str) -> Result<(), HelloError> {
+            if self.cancel == Some(Step::Create) {
+                return Err(HelloError::Cancelled);
+            }
             let secret = self.keys.borrow().len() as u8 + 1;
             self.keys.borrow_mut().insert(name.into(), secret);
             Ok(())
         }
         fn sign(&self, name: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>, HelloError> {
             let secret = *self.keys.borrow().get(name).ok_or(HelloError::Lost)?;
-            if self.cancel {
+            let step = match self.asked.replace(self.asked.get() + 1) {
+                0 => Step::FirstSignature,
+                _ => Step::SecondSignature,
+            };
+            if self.cancel == Some(step) {
                 return Err(HelloError::Cancelled);
             }
             self.signed.set(self.signed.get() + 1);
@@ -480,18 +517,26 @@ mod tests {
             unstable: true,
             ..Fake::default()
         };
-        assert_eq!(set_up_with(&windows).unwrap_err(), HelloError::Unstable);
+        assert_eq!(
+            set_up_with(&windows).unwrap_err(),
+            (Step::SecondSignature, HelloError::Unstable)
+        );
         assert!(windows.keys.borrow().is_empty());
     }
 
     #[test]
-    fn a_cancelled_set_up_leaves_no_windows_key() {
-        let windows = Fake {
-            cancel: true,
-            ..Fake::default()
-        };
-        assert_eq!(set_up_with(&windows).unwrap_err(), HelloError::Cancelled);
-        assert!(windows.keys.borrow().is_empty());
+    fn a_cancelled_set_up_tells_the_step_and_leaves_no_windows_key() {
+        for step in [Step::Create, Step::FirstSignature, Step::SecondSignature] {
+            let windows = Fake {
+                cancel: Some(step),
+                ..Fake::default()
+            };
+            assert_eq!(
+                set_up_with(&windows).unwrap_err(),
+                (step, HelloError::Cancelled)
+            );
+            assert!(windows.keys.borrow().is_empty());
+        }
     }
 
     #[test]
