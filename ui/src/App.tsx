@@ -3344,7 +3344,7 @@ export default function App() {
                     rdpMode={tab.rdpMode}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onTree={loginStored}
-                    onOpenMstsc={tab.protocol === "rdp" && !usesSharedLogin(tab) ? () => void openInMstsc(tab) : undefined}
+                    onOpenMstsc={tab.protocol === "rdp" && nativeRdp && !usesSharedLogin(tab) ? () => void openInMstsc(tab) : undefined}
                     onNativeWorked={() => void rememberNativeRdp(tab)}
                     onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
                     onSignedOut={() => {
