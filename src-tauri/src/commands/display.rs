@@ -31,6 +31,7 @@ use tauri::ipc::{Channel, Response};
 use tauri::State;
 use uuid::Uuid;
 
+use crate::clipboard_access::{change_number, exclusive};
 use crate::error::{AppError, AppResult};
 use crate::rdp_files::SharedFiles;
 use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
@@ -233,6 +234,8 @@ async fn spawn_embedded_rdp(
                 // offered to the remote without waiting for a focus/paste event.
                 let mut poll = tokio::time::interval(CLIPBOARD_POLL);
                 let mut last_seen: Option<LocalClip> = None;
+                // Change number of the clipboard that was read last.
+                let mut read_at: Option<u32> = None;
                 let mut transfers = TransferReporter {
                     session_id,
                     last: None,
@@ -252,12 +255,18 @@ async fn spawn_embedded_rdp(
                             continue;
                         }
                         _ = poll.tick() => {
+                            // Before reading: a change in between is read next time.
+                            let now = change_number();
+                            if now.is_some() && now == read_at {
+                                continue;
+                            }
                             if clipboard.is_none() {
                                 clipboard = arboard::Clipboard::new().ok();
                             }
                             let current = clipboard.as_mut().and_then(read_clip);
                             polled = true;
                             if let Some(current) = current {
+                                read_at = now;
                                 if last_seen.as_ref() != Some(&current) {
                                     if last_seen.is_some() {
                                         others.replaced();
@@ -352,11 +361,11 @@ fn write_local_clipboard(slot: &mut Option<arboard::Clipboard>, text: String) {
         *slot = arboard::Clipboard::new().ok();
     }
     if let Some(clipboard) = slot.as_mut() {
-        if clipboard.set_text(text.as_str()).is_err() {
+        if exclusive(|| clipboard.set_text(text.as_str())).is_err() {
             // The clipboard owner may have gone away; retry once with a fresh handle.
             *slot = arboard::Clipboard::new().ok();
             if let Some(clipboard) = slot.as_mut() {
-                let _ = clipboard.set_text(text.as_str());
+                let _ = exclusive(|| clipboard.set_text(text.as_str()));
             }
         }
     }
@@ -367,7 +376,7 @@ fn write_local_clipboard(slot: &mut Option<arboard::Clipboard>, text: String) {
 async fn offer_files(slot: &mut Option<arboard::Clipboard>, paths: &[std::path::PathBuf]) -> bool {
     const ATTEMPTS: u32 = 5;
     for attempt in 1..=ATTEMPTS {
-        match crate::clipboard_files::offer(slot, paths) {
+        match exclusive(|| crate::clipboard_files::offer(slot, paths)) {
             Ok(()) => {
                 tracing::info!(count = paths.len(), "rdp: copied files are ready to paste");
                 return true;
@@ -403,13 +412,13 @@ impl LocalClip {
 
 /// Read local files (preferred, e.g. copied in Explorer) or text.
 fn read_clip(clipboard: &mut arboard::Clipboard) -> Option<LocalClip> {
-    match clipboard.get().file_list() {
+    exclusive(|| match clipboard.get().file_list() {
         Ok(paths) if !paths.is_empty() => Some(LocalClip::Files(paths)),
         _ => clipboard
             .get_text()
             .ok()
             .map(|t| LocalClip::Text(zeroize::Zeroizing::new(t))),
-    }
+    })
 }
 
 /// Read the local clipboard (files or text), if any.

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
+use crate::clipboard_access::exclusive;
 use crate::error::{AppError, AppResult};
 
 /// How long a copied password stays on the clipboard.
@@ -43,19 +44,21 @@ pub async fn copy_password(password: Zeroizing<String>) -> AppResult<()> {
                     return;
                 }
             };
-            if let Err(err) = set(&mut clipboard, &password) {
+            if let Err(err) = exclusive(|| set(&mut clipboard, &password)) {
                 let _ = tx.send(Err(AppError::Io(err.to_string())));
                 return;
             }
             let _ = tx.send(Ok(()));
             std::thread::sleep(Duration::from_secs(PASSWORD_CLIPBOARD_SECS));
-            let still_ours = clipboard
-                .get_text()
-                .map(|current| Zeroizing::new(current).as_str() == password.as_str())
-                .unwrap_or(false);
-            if still_ours {
-                let _ = clipboard.clear();
-            }
+            exclusive(|| {
+                let still_ours = clipboard
+                    .get_text()
+                    .map(|current| Zeroizing::new(current).as_str() == password.as_str())
+                    .unwrap_or(false);
+                if still_ours {
+                    let _ = clipboard.clear();
+                }
+            });
         })
         .map_err(|err| AppError::Io(err.to_string()))?;
     rx.await.map_err(|_| AppError::Join)?
