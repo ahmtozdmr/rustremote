@@ -357,8 +357,10 @@ mod imp {
         placement: Placement,
         on_event: Channel<MstscEvent>,
     ) -> AppResult<NativeOpened> {
+        // Not `get_webview_window`: it finds nothing while a web tab is open,
+        // because the window then holds more than one webview.
         let window = app
-            .get_webview_window("main")
+            .get_window("main")
             .ok_or_else(|| AppError::Io("the main window is gone".into()))?;
         let config = MstscConfig::from(&config);
         let endpoint = format!("{}:{}", config.server, config.port);
@@ -392,7 +394,7 @@ mod imp {
     }
 
     fn open_now(
-        window: &tauri::WebviewWindow,
+        window: &tauri::Window,
         id: Uuid,
         config: &MstscConfig,
         placement: Placement,

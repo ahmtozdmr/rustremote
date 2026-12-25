@@ -11,6 +11,7 @@ A small version with fixes. Everyone who uses embedded RDP (IronRDP) should inst
 
 ### Fixes
 - RustRemote could close by itself while an embedded RDP tab (IronRDP) was open, more likely with several of them: two parts of the program read the clipboard at the same moment. They now take turns. All earlier versions have this fault. If it still happens, please report it.
+- Embedded Windows RDP could not be opened while a web tab was open. 0.3.0 and 0.3.1 have this fault too.
 - Windows Hello: the settings now say beforehand that Windows asks more than once and that every question has to be confirmed. If you cancel one, the app log says which.
 - Linux (beta): after a refused RDP connection the app no longer offers `mstsc.exe`, which does not exist there.
 
