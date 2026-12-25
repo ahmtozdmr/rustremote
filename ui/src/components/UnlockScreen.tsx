@@ -89,7 +89,7 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
         if (!sure) return;
         const out = await api.vaultReset(resetText);
         go("unlock");
-        setNotice(`Eski kasa yedeklendi: ${out.backup}. Yeni bir ana parola belirleyin.`);
+        setNotice(t("unlock.reset_done", { path: out.backup }));
         await onUnlocked(out.status);
         return;
       }

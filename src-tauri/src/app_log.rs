@@ -361,6 +361,8 @@ mod tests {
         let mut again = RotatingFile::new(dir.clone(), 1000);
         again.append("more\n").unwrap();
         assert_eq!(read("app.log"), "line number 9\nmore\n");
+        // Not every Windows deletes a folder with open files.
+        drop((log, again));
         fs::remove_dir_all(&dir).unwrap();
     }
 
