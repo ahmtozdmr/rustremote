@@ -83,3 +83,7 @@ export function rowsBetween(offsets: number[], top: number, bottom: number): { f
   const first = search((row) => offsets[row + 1]! > top);
   return { first, end: Math.max(first, search((row) => offsets[row]! >= bottom)) };
 }
+
+/** Scroll position that shows the row from `top` to `bottom`: unchanged when all of it is on the screen already, else the row is in the middle. */
+export const scrollToShow = (top: number, bottom: number, scrolled: number, height: number): number =>
+  top >= scrolled && bottom <= scrolled + height ? scrolled : Math.max(0, (top + bottom - height) / 2);

@@ -11,12 +11,14 @@ as plain text, so no links or bold.
 - Fixed: RustRemote could close by itself while an embedded RDP tab (IronRDP) was open, more likely with several of them. If you use embedded RDP, please update.
 - Fixed: Embedded Windows RDP could not be opened while a web tab was open.
 - Windows Hello: the settings now say beforehand that Windows asks more than once and that every question has to be confirmed.
+- Choosing a host in the search box goes straight to it, the list on the left no longer slides past.
 
 ### tr-tr
 
 - Düzeltildi: Uygulama içi RDP sekmesi (IronRDP) açıkken RustRemote kendiliğinden kapanabiliyordu, birden çok sekmede daha sık. Uygulama içi RDP kullanıyorsanız lütfen güncelleyin.
 - Düzeltildi: Bir web sekmesi açıkken Gömülü Windows RDP açılamıyordu.
 - Windows Hello: Ayarlar artık Windows'un birden çok kez soracağını ve her soruyu onaylamak gerektiğini önceden söylüyor.
+- Arama kutusunda seçilen hosta doğrudan gidiliyor, soldaki liste artık baştan sona kaymıyor.
 
 ## 0.3.1
 

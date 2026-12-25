@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { RecentEntry, Tree, TreeNode } from "../api";
 import { markText, tone } from "../colors";
 import { allChecked, anyChecked, canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
@@ -7,7 +7,7 @@ import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
 import { shortNote } from "../search";
 import { lineText, protocolTag } from "../serial";
-import { nodeRows, rowKey, rowOffsets, rowsBetween, rowHeight, type QuickSection, type TreeRow } from "../treeRows";
+import { nodeRows, rowKey, rowOffsets, rowsBetween, rowHeight, scrollToShow, type QuickSection, type TreeRow } from "../treeRows";
 import { useLook } from "../useLook";
 import type { SmartView } from "../useSmartFolders";
 
@@ -59,6 +59,7 @@ const OVERSCAN = 336;
 const PADDING = 4;
 /** The list is drawn again after scrolling this far. */
 const SCROLL_STEP = 112;
+const scrollStep = (top: number) => Math.floor(top / SCROLL_STEP) * SCROLL_STEP;
 const QUICK_COLLAPSED_KEY = "rustremote.tree.quickCollapsed";
 
 function loadCollapsed(): Set<QuickSection> {
@@ -138,22 +139,6 @@ export default function TreeView(props: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const flash = props.flash;
-  useEffect(() => {
-    if (!flash) return;
-    // Wait a frame so freshly expanded parents are part of the list.
-    const raf = requestAnimationFrame(() => {
-      const list = listRef.current;
-      const { rows, offsets } = layout.current;
-      const at = rows.findIndex((row) => row.kind === "node" && row.node.id === flash.id);
-      if (list && at >= 0) list.scrollTo({ top: (offsets[at]! + offsets[at + 1]!) / 2 + PADDING - list.clientHeight / 2, behavior: "smooth" });
-    });
-    setHighlight(flash.id);
-    const timer = window.setTimeout(() => setHighlight(null), 1800);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
-    };
-  }, [flash]);
   const [quickCollapsed, setQuickCollapsed] = useState<Set<QuickSection>>(loadCollapsed);
   const favorites = useMemo(() => tree.nodes.filter((n) => n.isFavorite && !n.isFolder), [tree]);
   const recentNodes = useMemo(
@@ -187,6 +172,20 @@ export default function TreeView(props: Props) {
 
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(0);
+  // Straight to the row, without the rows in between passing by: place and rows change before the next picture.
+  useLayoutEffect(() => {
+    if (!flash) return;
+    const list = listRef.current;
+    const { rows, offsets } = layout.current;
+    const at = rows.findIndex((row) => row.kind === "node" && row.node.id === flash.id);
+    if (list && at >= 0) {
+      list.scrollTop = scrollToShow(offsets[at]! + PADDING, offsets[at + 1]! + PADDING, list.scrollTop, list.clientHeight);
+      setTop(scrollStep(list.scrollTop));
+    }
+    setHighlight(flash.id);
+    const timer = window.setTimeout(() => setHighlight(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -505,7 +504,7 @@ export default function TreeView(props: Props) {
       data-tree
       className="flex-1 overflow-y-auto"
       style={{ paddingBlock: PADDING }}
-      onScroll={(e) => setTop(Math.floor(e.currentTarget.scrollTop / SCROLL_STEP) * SCROLL_STEP)}
+      onScroll={(e) => setTop(scrollStep(e.currentTarget.scrollTop))}
       onDragOver={(e) => {
         if (dragging.current) e.preventDefault();
       }}

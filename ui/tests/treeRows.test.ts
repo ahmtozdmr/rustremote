@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Tree, TreeNode } from "../src/api.ts";
-import { nodeRows, ROW_HEIGHT, rowOffsets, rowsBetween, TALL_HOST_HEIGHT, type TreeRow } from "../src/treeRows.ts";
+import { nodeRows, ROW_HEIGHT, rowOffsets, rowsBetween, scrollToShow, TALL_HOST_HEIGHT, type TreeRow } from "../src/treeRows.ts";
 
 const node = (id: string, extra: Partial<TreeNode> = {}) => ({ id, name: id, isFolder: false, expanded: false, children: [], ...extra }) as unknown as TreeNode;
 
@@ -39,4 +39,12 @@ test("only rows that touch the visible area are drawn", () => {
   // Scrolled further than the list is long, as after closing a folder.
   assert.deepEqual(rowsBetween(offsets, 999999, 1000600), { first: 5001, end: 5001 });
   assert.deepEqual(rowsBetween([0], 0, 600), { first: 0, end: 0 });
+});
+
+test("a row that is on the screen stays where it is, any other comes to the middle", () => {
+  assert.equal(scrollToShow(100, 128, 80, 600), 80);
+  assert.equal(scrollToShow(80, 108, 80, 600), 80, "right at the upper edge");
+  assert.equal(scrollToShow(70, 98, 80, 600), 0, "cut off, near the start of the list");
+  assert.equal(scrollToShow(70000, 70028, 0, 600), 69714);
+  assert.equal(scrollToShow(1000, 1028, 69714, 600), 714);
 });
