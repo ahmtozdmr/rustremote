@@ -5122,7 +5122,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-app"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "arboard",
  "chrono",
@@ -5160,7 +5160,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5171,7 +5171,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-crypto"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-importer"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -5203,7 +5203,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-rdp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ironrdp",
  "ironrdp-rdpsnd-native",
@@ -5222,7 +5222,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-serial"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "rustremote-core",
  "serialport",
@@ -5233,7 +5233,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-ssh"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "libc",
  "rand 0.10.5",
@@ -5252,7 +5252,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-tftp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
@@ -5261,7 +5261,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-vnc"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5273,7 +5273,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-storage"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -5289,7 +5289,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-team"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -5308,7 +5308,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-virtualization"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "reqwest",
  "roxmltree",
