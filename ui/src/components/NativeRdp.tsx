@@ -13,6 +13,8 @@ interface Props {
   /** A menu or list of the page is open; it is shown through a hole in the native window. */
   menuOpen: boolean;
   onStatus: (status: TabStatus) => void;
+  /** The user signed out or disconnected inside the remote desktop. */
+  onSignedOut: () => void;
   onOpenMstsc?: () => void;
   /** Remote desktop size, on connect and whenever it changes. */
   onSize?: (w: number, h: number) => void;
@@ -30,11 +32,11 @@ const FIT_DELAY_MS = 400;
  * in the window instead, so the picture stays.
  * Credentials stay in Rust; this component syncs geometry and shows the state.
  */
-export default function NativeRdp({ target, exposed, menuOpen, onStatus, onOpenMstsc, onSize, onTree }: Props) {
+export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSignedOut, onOpenMstsc, onSize, onTree }: Props) {
   const area = useRef<HTMLDivElement>(null);
   const idRef = useRef<string | null>(null);
-  const callbacks = useRef({ onStatus, onSize });
-  callbacks.current = { onStatus, onSize };
+  const callbacks = useRef({ onStatus, onSignedOut, onSize });
+  callbacks.current = { onStatus, onSignedOut, onSize };
   const [attempt, setAttempt] = useState(0);
   const [up, setUp] = useState(false);
   const [end, setEnd] = useState<NativeEnd | null>(null);
@@ -64,6 +66,7 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onOpenM
       } else if (event.type === "disconnected" || event.type === "fatal_error") {
         const ended: NativeEnd = event.type === "disconnected" ? event : { type: "fatal", code: event.code };
         setUp(false);
+        if (event.type === "disconnected" && event.kind === "signed_out") return callbacks.current.onSignedOut();
         setEnd(ended);
         callbacks.current.onStatus(isFailure(ended) ? "error" : "closed");
       }

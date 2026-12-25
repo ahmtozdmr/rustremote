@@ -21,6 +21,8 @@ interface Props {
   reconnectAttempts: number;
   onStatus: (status: TabStatus) => void;
   onExternal: (program: string) => void;
+  /** The user signed out or disconnected inside the remote desktop. */
+  onSignedOut: () => void;
   /** RDP mode chosen for this tab from the menu; the host's saved mode otherwise. */
   rdpMode?: RdpMode;
   /** Offered when the server is too old for the embedded client. */
@@ -35,14 +37,14 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onOpenMstsc, onNativeWorked, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onSignedOut, onOpenMstsc, onNativeWorked, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
   const lastMove = useRef(0);
   const { items: copies, onTransfer, reset: resetCopies, cancel: cancelCopy } = useRdpTransfers(tabKey);
-  const callbacks = useRef({ onStatus, onExternal, onSize });
-  callbacks.current = { onStatus, onExternal, onSize };
+  const callbacks = useRef({ onStatus, onExternal, onSignedOut, onSize });
+  callbacks.current = { onStatus, onExternal, onSignedOut, onSize };
   const [message, setMessage] = useState<string | null>(() => t("terminal.connecting"));
   /** `message` is a failure (shown with a copy button), not progress. */
   const [failed, setFailed] = useState(false);
@@ -121,9 +123,11 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         if (sessionRef.current) void api.sessionClose(sessionRef.current);
         sessionRef.current = null;
         resetCopies();
-        const reason = new TextDecoder().decode(new Uint8Array(data, 1));
-        if (maybeReconnect(t("display.dropped", { reason }))) return;
-        setMessage(t("display.closed", { reason }));
+        const [end, reason] = [u16(0), new TextDecoder().decode(new Uint8Array(data, 3))];
+        if (end === 2) return callbacks.current.onSignedOut();
+        // Connecting again after the server ended it would throw out whoever took over the session.
+        if (end !== 1 && maybeReconnect(t("display.dropped", { reason }))) return;
+        setMessage(end === 1 ? `${t("mstsc.reason.by_server")}\n\n${reason}` : t("display.closed", { reason }));
         setFailed(true);
         callbacks.current.onStatus("closed");
       }
@@ -242,7 +246,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
       nativeChosen.current = false;
       onNativeWorked?.();
     };
-    return <NativeRdp target={target} exposed={exposed} menuOpen={menuOpen} onStatus={nativeStatus} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
+    return <NativeRdp target={target} exposed={exposed} menuOpen={menuOpen} onStatus={nativeStatus} onSignedOut={onSignedOut} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
   }
 
   return (

@@ -6,6 +6,7 @@ import { endCode, endTextKey, isFailure, menuAreas, placementOf } from "../src/n
 
 const KINDS = [
   "closed",
+  "signed_out",
   "by_server",
   "host_not_found",
   "timeout",
@@ -33,7 +34,7 @@ test("every way a Windows RDP session ends has a text in both languages", () => 
 
 test("only a close by the user or the server is not a failure", () => {
   for (const kind of KINDS) {
-    assert.equal(isFailure({ type: "disconnected", reason: 1, kind }), kind !== "closed" && kind !== "by_server", kind);
+    assert.equal(isFailure({ type: "disconnected", reason: 1, kind }), !["closed", "signed_out", "by_server"].includes(kind), kind);
   }
   assert.equal(isFailure({ type: "fatal", code: 0 }), true);
 });

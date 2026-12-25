@@ -4,7 +4,7 @@ import type { DisconnectKind } from "./api";
 export type NativeEnd = { type: "disconnected"; reason: number; kind: DisconnectKind } | { type: "fatal"; code: number };
 
 /** Ends the user or the server chose; everything else is shown as a failure. */
-const EXPECTED: DisconnectKind[] = ["closed", "by_server"];
+const EXPECTED: DisconnectKind[] = ["closed", "signed_out", "by_server"];
 
 export function isFailure(end: NativeEnd): boolean {
   return end.type === "fatal" || !EXPECTED.includes(end.kind);

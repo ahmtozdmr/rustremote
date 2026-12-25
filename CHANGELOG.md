@@ -47,6 +47,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Clone is back in the right-click menu of a host. Web hosts no longer offer Windows shares.
 - The password window opens with the password hidden; an eye button shows it, and it can be copied without showing it.
 - `Ctrl+K` no longer shows the description of a host, but still finds hosts by it.
+- Signing out or disconnecting inside a remote desktop closes its tab; before, the embedded viewer connected again. It also stays away when the same account signs in elsewhere. A lost connection or a restart of the server still reconnects.
 
 ### Good to know
 - The import from VMware was tried with a simulator and the one from Nutanix with a stand-in, not yet with real servers. Both only read.

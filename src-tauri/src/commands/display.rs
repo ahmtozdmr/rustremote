@@ -8,7 +8,7 @@
 //! | `1` resize | `w, h` |
 //! | `2` rect | `x, y, w, h, rgba...` |
 //! | `3` copy | `src_x, src_y, dst_x, dst_y, w, h` |
-//! | `4` closed | UTF-8 reason |
+//! | `4` closed | `end`, UTF-8 reason; `end`: 0 lost, 1 ended by the server, 2 signed out |
 //! | `5` bell | — |
 //! | `6` file copy | JSON [`TransferEvent`] |
 //!
@@ -23,7 +23,7 @@ use rustremote_core::protocol::RdpMode;
 use rustremote_core::Protocol;
 use rustremote_proto_rdp::{
     launch_mstsc, EmbeddedRdpSession, ExternalRdpSession, FileTransfer, RdpConnectConfig, RdpEvent,
-    RdpInput, RdpMouseButton, TransferDirection, TransferState,
+    RdpInput, RdpMouseButton, SessionEnd, TransferDirection, TransferState,
 };
 use rustremote_proto_vnc::{VncClientEvent, VncConnectConfig, VncInput, VncSession};
 use serde::{Deserialize, Serialize};
@@ -324,8 +324,13 @@ async fn spawn_embedded_rdp(
                                 None => continue,
                             }
                         }
-                        RdpEvent::Terminated { reason } => {
-                            let _ = on_frame.send(message(KIND_CLOSED, &[], reason.as_bytes()));
+                        RdpEvent::Terminated { end, reason } => {
+                            let end = match end {
+                                SessionEnd::Lost => 0,
+                                SessionEnd::ByServer => 1,
+                                SessionEnd::SignedOut => 2,
+                            };
+                            let _ = on_frame.send(message(KIND_CLOSED, &[end], reason.as_bytes()));
                             return;
                         }
                     };
@@ -333,7 +338,7 @@ async fn spawn_embedded_rdp(
                         return;
                     }
                 }
-                let _ = on_frame.send(message(KIND_CLOSED, &[], b"closed"));
+                let _ = on_frame.send(message(KIND_CLOSED, &[0], b"closed"));
             });
         })
         .map_err(|err| AppError::Io(err.to_string()))?;
@@ -472,7 +477,7 @@ async fn connect(
                         VncClientEvent::Bell => message(KIND_BELL, &[], &[]),
                         VncClientEvent::ClipboardText(_) => continue,
                         VncClientEvent::Disconnected { reason } => {
-                            let _ = on_frame.send(message(KIND_CLOSED, &[], reason.as_bytes()));
+                            let _ = on_frame.send(message(KIND_CLOSED, &[0], reason.as_bytes()));
                             return;
                         }
                     };
@@ -480,7 +485,7 @@ async fn connect(
                         return;
                     }
                 }
-                let _ = on_frame.send(message(KIND_CLOSED, &[], b"closed"));
+                let _ = on_frame.send(message(KIND_CLOSED, &[0], b"closed"));
             });
             DisplayHandle::Vnc(session)
         }

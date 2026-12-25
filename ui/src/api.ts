@@ -2009,6 +2009,7 @@ export type DisplayOpened = { kind: "embedded"; sessionId: string } | { kind: "e
 /** Why the Windows RDP control ended a session, grouped from its reason codes. */
 export type DisconnectKind =
   | "closed"
+  | "signed_out"
   | "by_server"
   | "host_not_found"
   | "timeout"

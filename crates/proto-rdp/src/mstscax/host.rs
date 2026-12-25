@@ -327,6 +327,8 @@ impl IMsTscAxEvents_Impl for EventSink_Impl {}
 /// Receives the control's events.
 #[implement(IMsTscAxEvents)]
 struct EventSink {
+    /// Released with the subscription in `close`.
+    control: IDispatch,
     handler: Box<dyn Fn(MstscEvent)>,
 }
 
@@ -383,7 +385,18 @@ impl IDispatch_Impl for EventSink_Impl {
             .rev()
             .map(|arg| int_of(arg).unwrap_or_default())
             .collect();
-        if let Some(event) = event_from_dispatch(id, &numbers) {
+        let extended = if id == event_id::DISCONNECTED {
+            get(&self.control, "ExtendedDisconnectReason")
+                .ok()
+                .and_then(|value| value.int())
+                .unwrap_or_default()
+        } else {
+            0
+        };
+        if extended != 0 {
+            tracing::info!("mstscax: extended disconnect reason {extended}");
+        }
+        if let Some(event) = event_from_dispatch(id, &numbers, extended) {
             // A panic must not cross into the control.
             if catch_unwind(AssertUnwindSafe(|| (self.handler)(event))).is_err() {
                 tracing::error!("mstscax: the event handler panicked");
@@ -603,7 +616,11 @@ impl MstscHost {
         tracing::info!("mstscax: activated, {}", self.describe());
         // SAFETY: as above.
         unsafe {
-            let sink: IUnknown = EventSink { handler: on_event }.into();
+            let sink: IUnknown = EventSink {
+                control: self.control.clone(),
+                handler: on_event,
+            }
+            .into();
             let container = com(
                 "IConnectionPointContainer",
                 self.control.cast::<IConnectionPointContainer>(),

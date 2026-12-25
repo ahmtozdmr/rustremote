@@ -15,7 +15,7 @@ use ironrdp::pdu::geometry::Rectangle as _;
 use ironrdp::pdu::rdp::capability_sets::{MajorPlatformType, RailSupportLevel};
 use ironrdp::pdu::rdp::client_info::{PerformanceFlags, TimezoneInfo};
 use ironrdp::session::image::DecodedImage;
-use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput};
+use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, GracefulDisconnectReason};
 use ironrdp_tokio::{FramedWrite as _, NetworkClient, TokioFramed};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
@@ -53,6 +53,43 @@ pub struct RdpFrameUpdate {
     pub rgba: Vec<u8>,
 }
 
+/// How a session ended, as far as connecting again is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionEnd {
+    /// The user signed out or disconnected from inside the remote desktop.
+    SignedOut,
+    /// The server ended it on purpose: an administrator, a time limit, or the
+    /// same account signed in elsewhere. Connecting again would undo that.
+    ByServer,
+    /// Everything else: the network, a restart or a fault.
+    Lost,
+}
+
+impl SessionEnd {
+    /// From the server's Set Error Info code (MS-RDPBCGR 2.2.5.1.1). The Windows
+    /// RDP control reports the same codes as `ExtendedDisconnectReason`.
+    pub fn from_code(code: u32) -> Self {
+        match code {
+            // Logoff by a tool in the session, disconnect by the user, logoff by the user.
+            0x02 | 0x0B | 0x0C => Self::SignedOut,
+            // Disconnect by a tool, idle and active limit, another connection,
+            // denied, no privileges, fresh credentials, session locked.
+            0x01 | 0x03..=0x05 | 0x07 | 0x09 | 0x0A | 0x1C => Self::ByServer,
+            _ => Self::Lost,
+        }
+    }
+
+    /// A server that sends no code only tells who asked for the disconnect.
+    fn from_disconnect(code: Option<u32>, reason: &GracefulDisconnectReason) -> Self {
+        match (code, reason) {
+            (Some(code), _) => Self::from_code(code),
+            (None, GracefulDisconnectReason::UserInitiated) => Self::SignedOut,
+            (None, GracefulDisconnectReason::ServerInitiated) => Self::ByServer,
+            (None, GracefulDisconnectReason::Other(_)) => Self::Lost,
+        }
+    }
+}
+
 /// Events emitted by an active [`EmbeddedRdpSession`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RdpEvent {
@@ -78,6 +115,8 @@ pub enum RdpEvent {
     FileTransfer(FileTransfer),
     /// Session ended gracefully or due to an error.
     Terminated {
+        /// What it ended with, which decides whether to connect again.
+        end: SessionEnd,
         /// Human-readable termination reason.
         reason: String,
     },
@@ -366,6 +405,7 @@ impl EmbeddedRdpSession {
             let mut clip = ClipState::new(clipboard_download_dir(), clip_tx);
             let mut clip_tick = tokio::time::interval(CLIP_TICK);
             clip_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut end = SessionEnd::Lost;
             let reason = loop {
                 // Whatever the last step did on the clipboard: tell the host
                 // application, then offer content that had to wait.
@@ -434,7 +474,9 @@ impl EmbeddedRdpSession {
                                                     }
                                                 }
                                                 ActiveStageOutput::Terminate(graceful) => {
-                                                    terminate_reason = Some(format!("{graceful:?}"));
+                                                    let code = active_stage.take_server_error_info().map(|info| info.as_u32());
+                                                    end = SessionEnd::from_disconnect(code, &graceful);
+                                                    terminate_reason = Some(graceful.to_string());
                                                     break;
                                                 }
                                                 _ => {}
@@ -525,8 +567,8 @@ impl EmbeddedRdpSession {
             let _ = send_outputs(&mut clip, &event_tx).await;
             // Deletes its downloaded files.
             drop(clip);
-            tracing::debug!(reason = %reason, "embedded rdp session terminated");
-            let _ = event_tx.send(RdpEvent::Terminated { reason }).await;
+            tracing::info!("embedded rdp session ended ({end:?}): {reason}");
+            let _ = event_tx.send(RdpEvent::Terminated { end, reason }).await;
         });
 
         Ok((Self { input_tx }, event_rx))
@@ -812,6 +854,35 @@ mod tests {
     use rustremote_core::protocol::{RdpMode, RdpResolution};
     use std::time::Duration;
     use zeroize::Zeroizing;
+
+    #[test]
+    fn a_sign_out_is_told_apart_from_a_lost_connection() {
+        use super::SessionEnd::{self, ByServer, Lost, SignedOut};
+        use ironrdp::session::GracefulDisconnectReason as Reason;
+        for (code, end) in [
+            (0x02, SignedOut),
+            (0x0B, SignedOut),
+            (0x0C, SignedOut),
+            (0x01, ByServer),
+            (0x03, ByServer),
+            (0x05, ByServer),
+            (0x1C, ByServer),
+            // The remote computer restarts or something in it crashed.
+            (0x19, Lost),
+            (0x1A, Lost),
+            (0x17, Lost),
+            (0x10C9, Lost),
+        ] {
+            assert_eq!(SessionEnd::from_code(code), end, "{code:#x}");
+        }
+        // The code wins over the bare reason, which old servers send alone.
+        let of = |code, reason| SessionEnd::from_disconnect(code, &reason);
+        assert_eq!(of(Some(0x0C), Reason::Other("x".into())), SignedOut);
+        assert_eq!(of(Some(0x1A), Reason::UserInitiated), Lost);
+        assert_eq!(of(None, Reason::UserInitiated), SignedOut);
+        assert_eq!(of(None, Reason::ServerInitiated), ByServer);
+        assert_eq!(of(None, Reason::Other("x".into())), Lost);
+    }
 
     #[test]
     fn build_connector_config_maps_fields() {

@@ -3335,6 +3335,10 @@ export default function App() {
                     onOpenMstsc={tab.protocol === "rdp" && !usesSharedLogin(tab) ? () => void openInMstsc(tab) : undefined}
                     onNativeWorked={() => void rememberNativeRdp(tab)}
                     onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
+                    onSignedOut={() => {
+                      closeTab(tab.key);
+                      setNotice(t("app.signed_out", { title: tab.title }));
+                    }}
                     onExternal={(program) => {
                       closeTab(tab.key);
                       setNotice(t("app.opened_external", { title: tab.title, program }));
