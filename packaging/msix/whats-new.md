@@ -15,6 +15,8 @@ as plain text, so no links or bold.
 - Command vault: a copy button on every command and 50 commands for Windows Server.
 - Embedded RDP (IronRDP): copied files go from one RDP tab straight to another. They are downloaded to this PC only when you ask for it.
 - Session logs in a folder per device, with a size limit for automatic logs.
+- Basic and Advanced mode: new installations start with short menus. If you update, everything stays as it is.
+- Signing out of a remote desktop closes its tab.
 - Windows inside the app can be moved.
 - Backups now hold the app settings too. You choose whether to restore them.
 - Team lists: a spare key for the administrator.
@@ -32,6 +34,8 @@ Save a backup before you update (Settings > Backup).
 - Komut kasası: her komutta kopyalama düğmesi ve Windows Server için 50 komut.
 - Gömülü RDP (IronRDP): kopyalanan dosyalar bir RDP sekmesinden diğerine doğrudan gider. Bu bilgisayara yalnızca siz isteyince indirilir.
 - Oturum kayıtları cihaz başına ayrı klasörde, otomatik kayıtlarda boyut sınırı var.
+- Basit ve Gelişmiş mod: yeni kurulumlar kısa menülerle açılır. Güncelleyenlerde her şey olduğu gibi kalır.
+- Uzak masaüstünde oturumu kapatınca sekmesi de kapanır.
 - Uygulama içindeki pencereler taşınabilir.
 - Yedekler artık uygulama ayarlarını da içerir. Geri yükleyip yüklememeyi siz seçersiniz.
 - Ekip listeleri: yönetici için yedek anahtar.

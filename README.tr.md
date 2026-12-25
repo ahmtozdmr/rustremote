@@ -45,7 +45,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [
 |---|---|
 | **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre, özel anahtar, SSH ajanındaki anahtarlar (Windows OpenSSH ajanı veya Pageant, özel anahtar uygulamaya hiç gelmez) veya sunucunun sorularıyla giriş (keyboard-interactive, ör. ESXi veya tek kullanımlık kod): kayıtlı şifre yalnızca şifre sorusuna verilir, diğer sorular sekmede size sorulur. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. Durum çubuğu kullanılan anahtar değişimini ve kuantum sonrası olup olmadığını gösterir. |
 | **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, klasör indirme, çoklu seçim, yeni dosya ve klasör, yeniden adlandırma, silme (klasörler yalnızca boşken). İstenirse ikinci panelde kendi bilgisayarınız veya başka bir sunucu görünür; dosya ve klasörler bilgisayarınıza kaydedilmeden bir sunucudan diğerine kopyalanabilir. Küçük metin dosyaları yerleşik düzenleyicide açılır ve `sudo` ile de kaydedilebilir. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
-| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, otomatik yeniden bağlanma. Kendi parolası olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur; alt çubuk ilerlemeyi her sekmeden gösterir. |
+| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, kopan bağlantıda otomatik yeniden bağlanma; oturumu kapatınca sekme de kapanır. Kendi parolası olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur; alt çubuk ilerlemeyi her sekmeden gösterir. |
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **SMB** | Windows'ta bir hostun `C$`, `D$`, `ADMIN$` veya başka bir paylaşımı, kasadaki giriş bilgisiyle Dosya Gezgini'nde açılır. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
@@ -106,6 +106,8 @@ Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayl
 [![Özellikler paneli açık, açık tema](docs/readme/light.png)](docs/readme/light.png)
 
 ### Bütün özellikler
+
+Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duymadığı ağ araçlarını, birden çok hosta komut göndermeyi ve az kullanılan ayarları gizler. Ayarlar penceresinin sol üstündeki veya ana menüdeki **Basit / Gelişmiş** seçimiyle hepsi görünür. `Ctrl+K` gizli bir aracı her iki modda da adıyla bulur, değiştirdiğiniz ayarlar görünür kalır.
 
 <details>
 <summary><b>Düzen ve arama</b></summary>
