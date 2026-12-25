@@ -4,6 +4,7 @@ import { ChromeIcon } from "../chromeIcons";
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
+import { PointerPick } from "../pointerPick";
 import { shortNote } from "../search";
 import { t, useLang } from "../i18n";
 import { canCheck, type HostState } from "../hostCheck";
@@ -32,6 +33,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
+  const [pointer] = useState(() => new PointerPick());
   const rows = useMemo(() => matches.slice(0, MAX_ROWS), [matches]);
   const at = Math.min(index, Math.max(0, rows.length - 1));
   const showing = open && query.trim() !== "";
@@ -74,6 +76,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
         <div
           ref={list}
           role="listbox"
+          onMouseEnter={(e) => pointer.enter(e)}
           className="absolute inset-x-1 bottom-full z-20 mb-1 max-h-72 overflow-y-auto rounded-md border border-slate-700 bg-slate-900 py-1 text-slate-200 shadow-xl"
         >
           {rows.length === 0 && <p className="px-3 py-2 text-[13px] text-slate-500">{t("filter.none")}</p>}
@@ -85,7 +88,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
                 key={node.id}
                 role="option"
                 aria-selected={i === at}
-                onMouseEnter={() => setIndex(i)}
+                onMouseMove={(e) => pointer.moved(e) && setIndex(i)}
                 onClick={() => pick(node)}
                 className={`cursor-pointer px-2.5 py-1 ${i === at ? "bg-sky-900/60" : ""}`}
               >
