@@ -13,6 +13,7 @@ mod app_log;
 mod auto_backup;
 mod auto_logs;
 mod backup_file;
+mod clipboard_access;
 mod clipboard_files;
 mod commands;
 mod device_import;
