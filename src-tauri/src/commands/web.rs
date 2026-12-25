@@ -453,6 +453,53 @@ pub fn web_embed_visible(label: String, visible: bool, app: AppHandle) -> AppRes
     .map_err(|err| AppError::Io(err.to_string()))
 }
 
+/// Leave the areas of open menus to the app's own page, so that they show over
+/// a web tab that stays visible. `bounds` is the tab's area; all in CSS pixels
+/// with the page's pixel ratio `scale`. No holes: no menu is open. Only on
+/// Windows; elsewhere the page hides the tab under a menu.
+#[tauri::command]
+pub fn web_embed_holes(
+    label: String,
+    bounds: Bounds,
+    holes: Vec<Bounds>,
+    scale: f64,
+    app: AppHandle,
+) -> AppResult<()> {
+    let webview = embedded(&app, &label)?;
+    #[cfg(windows)]
+    webview
+        .with_webview(move |platform| cut_holes(&platform, bounds, &holes, scale))
+        .map_err(|err| AppError::Io(err.to_string()))?;
+    #[cfg(not(windows))]
+    let _ = (webview, bounds, holes, scale);
+    Ok(())
+}
+
+/// Runs on the UI thread.
+#[cfg(windows)]
+fn cut_holes(
+    platform: &tauri::webview::PlatformWebview,
+    bounds: Bounds,
+    holes: &[Bounds],
+    scale: f64,
+) {
+    use rustremote_proto_rdp::mstscax::{shape_window, PixelRect};
+
+    let pixels = |b: &Bounds| PixelRect::from_logical(b.x, b.y, b.width, b.height, scale);
+    let area = pixels(&bounds);
+    let cut: Vec<PixelRect> = holes
+        .iter()
+        .filter_map(|hole| area.cut_out(&pixels(hole)))
+        .collect();
+    let mut hwnd = windows::Win32::Foundation::HWND::default();
+    // SAFETY: the controller is alive while this closure runs on its thread;
+    // it writes the handle of the window that holds the web tab.
+    let found = unsafe { platform.controller().ParentWindow(&mut hwnd) };
+    if found.is_err() || !shape_window(hwnd, &area, &cut) {
+        tracing::warn!("a web tab did not make room for a menu");
+    }
+}
+
 /// Reload an embedded web tab.
 #[tauri::command]
 pub fn web_embed_reload(label: String, app: AppHandle) -> AppResult<()> {

@@ -473,6 +473,32 @@ fn register_class() -> bool {
 
 /// One hosted RDP control with its container window.
 ///
+/// Give a child window the shape of its rectangle without `cut` (seen from its
+/// top left corner); without any the whole rectangle is back. `false` when the
+/// window did not take the shape. Call it on the thread that owns the window.
+pub fn shape_window(hwnd: HWND, bounds: &PixelRect, cut: &[PixelRect]) -> bool {
+    // SAFETY: window and region calls on the owning thread. Every region is
+    // freed here, except the one the window takes over.
+    unsafe {
+        let region = (!cut.is_empty()).then(|| {
+            let region = CreateRectRgn(0, 0, bounds.width, bounds.height);
+            for hole in cut {
+                let part = CreateRectRgn(hole.x, hole.y, hole.x + hole.width, hole.y + hole.height);
+                let _ = CombineRgn(Some(region), Some(region), Some(part), RGN_DIFF);
+                let _ = DeleteObject(part.into());
+            }
+            region
+        });
+        let taken = SetWindowRgn(hwnd, region, true) != 0;
+        if let (false, Some(region)) = (taken, region) {
+            let _ = DeleteObject(region.into());
+        }
+        // The window paints the parts that are free again.
+        let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        taken
+    }
+}
+
 /// Dropping a host without [`MstscHost::close`] leaks the control; it is not
 /// torn down implicitly because that must happen at a chosen moment on the UI
 /// thread.
@@ -759,32 +785,8 @@ impl MstscHost {
             .iter()
             .filter_map(|hole| bounds.cut_out(hole))
             .collect();
-        // SAFETY: window and region calls on the owning thread. Every region
-        // is freed here, except the one the window takes over.
-        unsafe {
-            let region = (!cut.is_empty()).then(|| {
-                let region = CreateRectRgn(0, 0, bounds.width, bounds.height);
-                for hole in &cut {
-                    let part =
-                        CreateRectRgn(hole.x, hole.y, hole.x + hole.width, hole.y + hole.height);
-                    let _ = CombineRgn(Some(region), Some(region), Some(part), RGN_DIFF);
-                    let _ = DeleteObject(part.into());
-                }
-                region
-            });
-            if SetWindowRgn(self.hwnd, region, true) == 0 {
-                tracing::warn!("mstscax: the window did not take its new shape");
-                if let Some(region) = region {
-                    let _ = DeleteObject(region.into());
-                }
-            }
-            // The control paints the parts that are free again.
-            let _ = RedrawWindow(
-                Some(self.hwnd),
-                None,
-                None,
-                RDW_INVALIDATE | RDW_ALLCHILDREN,
-            );
+        if !shape_window(self.hwnd, &bounds, &cut) {
+            tracing::warn!("mstscax: the window did not take its new shape");
         }
     }
 

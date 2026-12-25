@@ -1685,6 +1685,8 @@ export const api = {
   webOpenExternal: (target: Target) => invoke<string>("web_open_external", { target }),
   webEmbedOpen: (target: Target, bounds: WebBounds, login: TypedLogin | null) => invoke<string>("web_embed_open", { target, bounds, login }),
   webEmbedBounds: (label: string, bounds: WebBounds) => invoke<void>("web_embed_bounds", { label, bounds }),
+  /** Leave the areas of open menus to the page (Windows only). */
+  webEmbedHoles: (label: string, bounds: WebBounds, holes: WebBounds[], scale: number) => invoke<void>("web_embed_holes", { label, bounds, holes, scale }),
   webEmbedVisible: (label: string, visible: boolean) => invoke<void>("web_embed_visible", { label, visible }),
   webEmbedReload: (label: string) => invoke<void>("web_embed_reload", { label }),
   webEmbedClose: (label: string) => invoke<void>("web_embed_close", { label }),
