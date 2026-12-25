@@ -7,7 +7,17 @@
 **Bütün uzak bağlantılarınız tek pencerede.**<br>
 SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşımları bir tık uzağınızda, arkalarında şifreli bir kasa.
 
-[![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/tr%20light.svg">
+<img src="https://get.microsoft.com/images/tr%20dark.svg" width="220" alt="Microsoft Store'dan indirin">
+</picture>
+</a>
+
+**Microsoft Store'da ücretsiz.** Microsoft zararlı yazılıma karşı denetler ve imzalar, güncellemeler Store'dan gelir.<br>
+<sub>[GitHub](https://github.com/ahmtozdmr/rustremote/releases)'da kurulum dosyası ve portable sürüm, ayrıca [Ubuntu için beta](#linux-beta) da var.</sub>
+
+[![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR)
 [![Ubuntu 22.04 ve 24.04 için beta](https://img.shields.io/badge/beta-Ubuntu_22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux-beta)
 [![Toplam indirme](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
@@ -15,7 +25,7 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 
 [English](README.md) | Türkçe
 
-<a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
 </div>
 
@@ -245,10 +255,21 @@ Bir açık mı buldunuz? Ayrıntı yazmadan, yalnızca özel iletişim isteyen b
 
 ## İndirme ve kurulum
 
-Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür. Uygulamayı iki yerden alabilirsiniz:
+Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür.
 
-- **[Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)**: ücretsizdir, Store tarafından imzalanır ve güncellenir. Yeni sürümler Microsoft'un incelemesinden geçtiği için GitHub'dakinden sonra gelebilir.
-- **[GitHub Releases](https://github.com/ahmtozdmr/rustremote/releases)**: kurulum dosyaları ve portable sürüm. Size uyan tek bir paketi indirin:
+### Microsoft Store (önerilen)
+
+**[RustRemote'u Microsoft Store'dan kurun](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR)**. Ücretsizdir ve GitHub'dakiyle aynı uygulamadır.
+
+- Microsoft [her sürümü](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msix/app-certification-process) yayımlanmadan önce virüs ve zararlı yazılıma, ayrıca Store kurallarına karşı denetler.
+- Paketi Microsoft imzalar. Windows bu yüzden SmartScreen uyarısı göstermeden kurar ve değiştirilmiş bir dosyayı fark eder.
+- Güncellemeler Store'dan gelir. Her biri önce denetlendiği için GitHub'dakinden sonra gelebilir.
+
+Bu denetim bir güvenlik incelemesi değildir: Microsoft, uygulamanın kasanızı nasıl şifrelediğini incelemez. Bunun nasıl çalıştığı ve sınırları [Güvenlik](#güvenlik) bölümünde yazılıdır; kaynak kodu da burada, okuyabilirsiniz.
+
+### GitHub Releases
+
+[Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasında Windows için kurulum dosyası ve portable sürüm, Ubuntu için beta bulunur. Bu paketler henüz imzalı değil, bu yüzden [Windows uyarı gösterebilir](#windows-uyarı-gösterirse). Size uyan tek bir paketi indirin:
 
 | Paket | Dosya |
 |---|---|
@@ -282,7 +303,7 @@ Ubuntu 20.04'te çalışmaz.
 
 ### Windows uyarı gösterirse
 
-Bu bölüm GitHub'dan indirilen paketler içindir. Henüz imzalı değiller, bu yüzden Windows onları tanımaz. Ne yapılacağı ekrandaki yazıya bağlıdır:
+Bu bölüm GitHub'dan indirilen paketler içindir. Henüz imzalı değiller, bu yüzden Windows onları tanımaz; [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR) sürümü imzalıdır. Ne yapılacağı ekrandaki yazıya bağlıdır:
 
 - **"Windows kişisel bilgisayarınızı korudu"** veya tarayıcıda dosyanın "yaygın olarak indirilmediği" uyarısı: SmartScreen dosyayı değerlendirecek kadar sık görmemiştir, virüs bulmuş değildir. Dosyayı bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirdiyseniz **Ek bilgi > Yine de çalıştır**, tarayıcıda **Sakla** seçin.
 - `Trojan:...` gibi bir adla **"Tehdit bulundu"**: Defender dosyayı engellemiştir. Defender'ı kapatmayın. Adı ve sürümü bir [issue](https://github.com/ahmtozdmr/rustremote/issues) ile bildirin.

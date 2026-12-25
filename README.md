@@ -7,7 +7,17 @@
 **All your remote connections in one window.**<br>
 SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one click away, with an encrypted vault behind them.
 
-[![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://github.com/ahmtozdmr/rustremote/releases)
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg">
+<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="220" alt="Download from the Microsoft Store">
+</picture>
+</a>
+
+**Free on the Microsoft Store.** Checked for malware and signed by Microsoft, with updates through the Store.<br>
+<sub>Also on [GitHub](https://github.com/ahmtozdmr/rustremote/releases) as an installer and a portable version, and as a [beta for Ubuntu](#linux-beta).</sub>
+
+[![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://apps.microsoft.com/detail/9PJ9T9NL17GG)
 [![Beta for Ubuntu 22.04 and 24.04](https://img.shields.io/badge/beta-Ubuntu_22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux-beta)
 [![Total downloads](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
@@ -15,7 +25,7 @@ SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one c
 
 English | [Türkçe](README.tr.md)
 
-<a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
 
 </div>
 
@@ -245,10 +255,21 @@ Found a weakness? Please open an [issue](https://github.com/ahmtozdmr/rustremote
 
 ## Download and installation
 
-Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already installed on most systems. There are two ways to get the app:
+Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already installed on most systems.
 
-- **[Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)**: free, signed by the Store and updated by it. A new version can arrive there later than on GitHub, because Microsoft reviews it first.
-- **[GitHub Releases](https://github.com/ahmtozdmr/rustremote/releases)**: installers and a portable version. Download the one package that suits you:
+### Microsoft Store (recommended)
+
+**[Get RustRemote from the Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)**. It is free and the same app as on GitHub.
+
+- Microsoft [checks every version](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msix/app-certification-process) for viruses and malware and against the rules of the Store before it is published.
+- Microsoft signs the package, so Windows installs it without a SmartScreen warning and would notice a changed file.
+- Updates come from the Store. They can arrive later than on GitHub, because each one is checked first.
+
+This check is not a security audit: nobody at Microsoft reviews how the app encrypts your vault. How that works, and where its limits are, is under [Security](#security); the source code is here to read.
+
+### GitHub Releases
+
+The [Releases](https://github.com/ahmtozdmr/rustremote/releases) page has the installer and a portable version for Windows and the beta for Ubuntu. These packages are not signed yet, so [Windows may show a warning](#if-windows-shows-a-warning). Download the one that suits you:
 
 | Package | File |
 |---|---|
@@ -282,7 +303,7 @@ Ubuntu 20.04 cannot run it.
 
 ### If Windows shows a warning
 
-This is about the packages from GitHub. They are not signed yet, so Windows does not know them. What the message says makes the difference:
+This is about the packages from GitHub. They are not signed yet, so Windows does not know them; the version from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG) is signed. What the message says makes the difference:
 
 - **"Windows protected your PC"**, or the browser calls the file "not commonly downloaded": SmartScreen has seen the file too rarely to judge it. It has not found a virus. If you downloaded the file from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, choose **More info > Run anyway**, or **Keep** in the browser.
 - **"Threat found"** with a name such as `Trojan:...`: Defender blocked the file. Do not turn Defender off. Please report the name and the version in an [issue](https://github.com/ahmtozdmr/rustremote/issues).
