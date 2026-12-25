@@ -40,7 +40,7 @@ function resultText(item: Transfer): string {
 }
 
 /** Running and finished transfers of the panel. */
-export default function TransferList({ transfers, onDismiss }: { transfers: Transfer[]; onDismiss: (id: number) => void }) {
+export default function TransferList({ transfers, onDismiss }: { transfers: readonly Transfer[]; onDismiss: (id: number) => void }) {
   if (transfers.length === 0) return null;
   const button = "ml-2 shrink-0 rounded px-1 text-slate-500 hover:bg-slate-700 disabled:opacity-40";
   return (

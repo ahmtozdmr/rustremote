@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use rustremote_core::app_settings::SmbSettings;
 use rustremote_core::health::HealthStatus;
 use rustremote_core::protocol::SshAuthMethod;
 use rustremote_core::smb::{Share, SmbError, SmbHost};
@@ -82,7 +83,7 @@ pub struct SmbDisconnected {
 
 /// Who to log in to the server as.
 #[cfg_attr(not(windows), allow(dead_code))]
-enum SmbLogin {
+pub(super) enum SmbLogin {
     /// The user signed in to Windows.
     WindowsSession,
     /// This user.
@@ -142,42 +143,83 @@ pub async fn smb_open_share(
         return Err(not_available());
     }
     let share = Share::parse(&share)?;
-    let typed = one_time_creds.and_then(SmbLogin::typed);
-    let target = match node_id {
-        Some(id) => TargetDto::node(id),
-        None => {
-            let (protocol, username, password) = quick_connect
-                .map_or((Protocol::Ssh, None, None), |q| {
-                    (q.protocol, q.username, q.password)
-                });
-            TargetDto::Adhoc {
-                protocol,
-                host: host_override.clone().unwrap_or_default(),
-                port: None,
-                username,
-                password,
-                serial_line: None,
-            }
-        }
+    let asked = Asked {
+        node_id,
+        host_override,
+        one_time_creds,
+        quick_connect,
     };
-    let endpoint = with_vault(state.vault_slot(), move |vault| {
-        if !vault.is_unlocked() {
-            return Err(AppError::VaultClosed);
-        }
-        resolve(vault, target)
-    })
-    .await?;
-    if endpoint.hidden && host_override.as_ref().is_some_and(|h| *h != endpoint.host) {
-        // A shared login is for the host the list names.
-        return Err(AppError::TeamHidden);
+    let (host, login, settings) = asked.find(&state).await?;
+    if settings.require_encryption && share == Share::Root {
+        return Err(SmbError::OneShare.into());
     }
-    let host = SmbHost::parse(host_override.as_deref().unwrap_or(&endpoint.host))?;
-    check_port(&host, SMB_PORT, PORT_TIMEOUT).await?;
-    let login = match typed.map_or_else(|| SmbLogin::stored(endpoint), Ok) {
+    let login = match login {
         Ok(login) => login,
         Err(required) => return Ok(required),
     };
-    tokio::task::spawn_blocking(move || open(&host, &share, &login)).await?
+    tokio::task::spawn_blocking(move || open(&host, &share, &login, settings.require_encryption))
+        .await?
+}
+
+/// A host as the UI names it, and the login typed for it.
+pub(super) struct Asked {
+    pub node_id: Option<String>,
+    pub host_override: Option<String>,
+    pub one_time_creds: Option<SmbCredentials>,
+    pub quick_connect: Option<QuickLogin>,
+}
+
+impl Asked {
+    /// Address and login of the host, after a look at its port. The login may
+    /// be incomplete: then the UI asks for one.
+    pub async fn find(
+        self,
+        state: &AppState,
+    ) -> AppResult<(SmbHost, Result<SmbLogin, SmbOpened>, SmbSettings)> {
+        let Self {
+            node_id,
+            host_override,
+            one_time_creds,
+            quick_connect,
+        } = self;
+        let typed = one_time_creds.and_then(SmbLogin::typed);
+        let target = match node_id {
+            Some(id) => TargetDto::node(id),
+            None => {
+                let (protocol, username, password) = quick_connect
+                    .map_or((Protocol::Ssh, None, None), |q| {
+                        (q.protocol, q.username, q.password)
+                    });
+                TargetDto::Adhoc {
+                    protocol,
+                    host: host_override.clone().unwrap_or_default(),
+                    port: None,
+                    username,
+                    password,
+                    serial_line: None,
+                }
+            }
+        };
+        let (endpoint, settings) = with_vault(state.vault_slot(), move |vault| {
+            if !vault.is_unlocked() {
+                return Err(AppError::VaultClosed);
+            }
+            let settings = vault.load_app_settings()?.smb;
+            if !settings.enabled {
+                return Err(SmbError::Off.into());
+            }
+            Ok((resolve(vault, target)?, settings))
+        })
+        .await?;
+        if endpoint.hidden && host_override.as_ref().is_some_and(|h| *h != endpoint.host) {
+            // A shared login is for the host the list names.
+            return Err(AppError::TeamHidden);
+        }
+        let host = SmbHost::parse(host_override.as_deref().unwrap_or(&endpoint.host))?;
+        check_port(&host, SMB_PORT, PORT_TIMEOUT).await?;
+        let login = typed.map_or_else(|| SmbLogin::stored(endpoint), Ok);
+        Ok((host, login, settings))
+    }
 }
 
 /// Close the connections of this Windows session to the shares of `host`.
@@ -190,7 +232,7 @@ pub async fn smb_disconnect_host(host: String) -> AppResult<SmbDisconnected> {
     tokio::task::spawn_blocking(move || disconnect(&host)).await?
 }
 
-fn not_available() -> AppError {
+pub(super) fn not_available() -> AppError {
     AppError::Unsupported("Windows shares can only be opened on Windows".into())
 }
 
@@ -211,8 +253,15 @@ async fn check_port(host: &SmbHost, port: u16, timeout: Duration) -> Result<(), 
     }
 }
 
+/// Connect to `share` as `login`; with `encrypt` only if the connection is
+/// encrypted. Belongs to the Windows session of the calling thread.
 #[cfg(windows)]
-fn open(host: &SmbHost, share: &Share, login: &SmbLogin) -> AppResult<SmbOpened> {
+pub(super) fn log_in(
+    host: &SmbHost,
+    share: &Share,
+    login: &SmbLogin,
+    encrypt: bool,
+) -> Result<(), SmbError> {
     use crate::smb;
     use rustremote_core::smb::{connect_first, login_names, SmbFailure, NO_ERROR};
 
@@ -222,11 +271,12 @@ fn open(host: &SmbHost, share: &Share, login: &SmbLogin) -> AppResult<SmbOpened>
         smb::cancel(&target);
         smb::cancel(&Share::Root.login_path(host));
     };
-    let mut session = smb::ExplorerSession::find();
-    let code = session.run(|| match login {
-        SmbLogin::WindowsSession => {
-            connect_first(&[()], |()| smb::connect(&target, disk, None), release)
-        }
+    let attempt = || match login {
+        SmbLogin::WindowsSession => connect_first(
+            &[()],
+            |()| smb::connect(&target, disk, None, encrypt),
+            release,
+        ),
         SmbLogin::User {
             username,
             domain,
@@ -235,23 +285,52 @@ fn open(host: &SmbHost, share: &Share, login: &SmbLogin) -> AppResult<SmbOpened>
             let password = smb::wide(password);
             connect_first(
                 &login_names(host, domain.as_deref(), username),
-                |name| smb::connect(&target, disk, Some((name, &password))),
+                |name| smb::connect(&target, disk, Some((name, &password)), encrypt),
                 release,
             )
         }
-    });
-    if code != NO_ERROR {
-        let system = std::io::Error::from_raw_os_error(code as i32).to_string();
-        return Err(SmbError::Failed {
-            failure: SmbFailure::from_code(code, share),
+    };
+    let mut code = attempt();
+    // The login to `IPC$` carries no files, and nothing can be opened there.
+    if encrypt && disk && code == NO_ERROR && !smb::is_encrypted(&target) {
+        // Windows keeps a connection that was made without encryption before.
+        release();
+        code = attempt();
+        if code == NO_ERROR && !smb::is_encrypted(&target) {
+            smb::cancel(&target);
+            return Err(SmbError::NotEncrypted { target });
+        }
+    }
+    if code == NO_ERROR {
+        return Ok(());
+    }
+    let system = std::io::Error::from_raw_os_error(code as i32).to_string();
+    // The code is in the message already.
+    let system = system.replace(&format!(" (os error {code})"), "");
+    Err(match SmbFailure::from_code(code, share) {
+        SmbFailure::Other if encrypt => SmbError::EncryptionFailed {
             target,
             code,
-            // The code is in the message already.
-            system: system.replace(&format!(" (os error {code})"), ""),
-        }
-        .into());
-    }
+            system,
+        },
+        failure => SmbError::Failed {
+            failure,
+            target,
+            code,
+            system,
+        },
+    })
+}
+
+#[cfg(windows)]
+fn open(host: &SmbHost, share: &Share, login: &SmbLogin, encrypt: bool) -> AppResult<SmbOpened> {
+    let mut session = crate::smb::ExplorerSession::find();
+    session.run(|| log_in(host, share, login, encrypt))?;
     let path = share.explorer_path(host);
+    if encrypt && session.out_of_reach {
+        // File Explorer would make a connection of its own, without encryption.
+        return Err(SmbError::NotEncrypted { target: path }.into());
+    }
     // The connection stays: File Explorer works through it.
     session.open(&path)?;
     tracing::info!("smb: opened {path}");
@@ -304,7 +383,7 @@ fn disconnect(host: &SmbHost) -> AppResult<SmbDisconnected> {
 }
 
 #[cfg(not(windows))]
-fn open(_: &SmbHost, _: &Share, _: &SmbLogin) -> AppResult<SmbOpened> {
+fn open(_: &SmbHost, _: &Share, _: &SmbLogin, _: bool) -> AppResult<SmbOpened> {
     Err(not_available())
 }
 

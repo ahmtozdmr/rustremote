@@ -716,6 +716,8 @@ export interface AppSettings {
   };
   terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean; paste_confirm: "always" | "devices" | "never"; unsaved_warning: boolean };
   sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
+  /** Windows shares; `require_encryption`: only over an encrypted connection. */
+  smb: { enabled: boolean; require_encryption: boolean };
   display: { auto_reconnect: boolean; reconnect_attempts: number };
   security: {
     auto_lock_minutes: number;
@@ -757,6 +759,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true, paste_confirm: "always", unsaved_warning: true },
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
+  smb: { enabled: true, require_encryption: false },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, confirm_new_host_keys: false },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
@@ -1252,6 +1255,13 @@ export function isAppError(err: unknown): err is AppError {
   return typeof err === "object" && err !== null && "code" in err && "message" in err;
 }
 
+/** How the SMB commands name a host. */
+const smbTarget = (target: Target) => ({
+  nodeId: target.kind === "node" ? target.id : null,
+  hostOverride: target.kind === "node" ? null : target.host,
+  quickConnect: target.kind === "node" ? null : { protocol: target.protocol, username: target.username, password: target.password },
+});
+
 function progressChannel(onProgress: (p: TransferProgress) => void) {
   const channel = new Channel<TransferProgress>();
   channel.onmessage = onProgress;
@@ -1636,13 +1646,16 @@ export const api = {
   portTest: (host: string, ports: string) => invoke<PortResult[]>("port_test", { host, ports }),
   /** Open a share ("" = all shares) of a host in File Explorer, with its stored login or `creds`. */
   smbOpenShare: (target: Target, share: string, creds: SmbCredentials | null) =>
-    invoke<SmbOpened>("smb_open_share", {
-      nodeId: target.kind === "node" ? target.id : null,
-      hostOverride: target.kind === "node" ? null : target.host,
-      share,
-      oneTimeCreds: creds,
-      quickConnect: target.kind === "node" ? null : { protocol: target.protocol, username: target.username, password: target.password },
-    }),
+    invoke<SmbOpened>("smb_open_share", { ...smbTarget(target), share, oneTimeCreds: creds }),
+  /** Sign in to a host for the copy between two servers; `path` of the answer is `\\\\host`. */
+  smbFilesOpen: (target: Target, creds: SmbCredentials | null) => invoke<SmbOpened>("smb_files_open", { ...smbTarget(target), oneTimeCreds: creds }),
+  /** Shares of `\\\\host`, or a folder in one of them. */
+  smbFilesList: (path: string) => invoke<LocalFolder>("smb_files_list", { path }),
+  /** Copy a file between shares; an unfinished copy is deleted. */
+  smbFilesCopy: (source: string, targetDir: string, name: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("smb_files_copy", { source, targetDir, name, transferId, onProgress: progressChannel(onProgress) })),
+  /** Close the connections made for these copies. */
+  smbFilesClose: () => invoke<void>("smb_files_close"),
   /** `kept`: connections with open files, and mapped drives. */
   smbDisconnectHost: (host: string) => invoke<{ closed: number; kept: string[] }>("smb_disconnect_host", { host }),
   getSettings: () => invoke<AppSettings>("get_settings"),
@@ -1889,6 +1902,12 @@ const ERROR_TEXT: Record<string, string> = {
   sudo_failed: "error.sudo_failed",
   smb_bad_host: "error.smb_bad_host",
   smb_bad_share: "error.smb_bad_share",
+  smb_off: "error.smb_off",
+  smb_not_encrypted: "error.smb_not_encrypted",
+  smb_encryption_failed: "error.smb_encryption_failed",
+  smb_one_share: "error.smb_one_share",
+  smb_not_open: "error.smb_not_open",
+  smb_same_file: "error.smb_same_file",
   smb_port_closed: "error.smb_port_closed",
   smb_logon: "error.smb_logon",
   smb_account: "error.smb_account",
@@ -1961,7 +1980,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

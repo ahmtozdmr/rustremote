@@ -55,7 +55,7 @@ export default function CopyStatus({ tabTitle, onTab, onFetch }: Props) {
         <button
           type="button"
           className={`${button} bg-sky-900/60 text-sky-200`}
-          title={[`${title}: ${copy.label}`, transferText(copy.transferred, copy.total, copy.rate), t("copies.open_tab")].join("\n")}
+          title={[`${title}: ${copy.label}`, transferText(copy.transferred, copy.total, copy.rate), t(copy.kind === "smb" ? "copies.open_window" : "copies.open_tab")].join("\n")}
           onClick={() => onTab(copy.tab)}
         >
           <span className="truncate">{[copy.arrow, title].filter(Boolean).join(" ")}</span>
@@ -90,7 +90,7 @@ export default function CopyStatus({ tabTitle, onTab, onFetch }: Props) {
       )}
       {(copy.state === "done" || copy.state === "failed") && (
         <>
-          <button type="button" className={`${button} ${copy.state === "failed" ? "bg-red-900 text-red-300" : "bg-emerald-900/60 text-emerald-300"}`} title={t("copies.open_tab")} onClick={() => onTab(copy.tab)}>
+          <button type="button" className={`${button} ${copy.state === "failed" ? "bg-red-900 text-red-300" : "bg-emerald-900/60 text-emerald-300"}`} title={t(copy.kind === "smb" ? "copies.open_window" : "copies.open_tab")} onClick={() => onTab(copy.tab)}>
             <span className="shrink-0">{copy.state === "failed" ? t("copies.failed") : `✓ ${t("copies.done")}`}</span>
             <span className="truncate opacity-80">{[title, copy.label].join(" \u00b7 ")}</span>
           </button>

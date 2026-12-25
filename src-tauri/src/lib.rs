@@ -18,6 +18,7 @@ mod commands;
 mod device_import;
 mod dto;
 mod error;
+mod file_copy;
 mod folder_export;
 mod hello;
 mod launch;
@@ -361,6 +362,10 @@ pub fn run() {
             commands::port_test::port_test,
             commands::smb::smb_open_share,
             commands::smb::smb_disconnect_host,
+            commands::smb_files::smb_files_open,
+            commands::smb_files::smb_files_list,
+            commands::smb_files::smb_files_copy,
+            commands::smb_files::smb_files_close,
             commands::sftp::sftp_open,
             commands::sftp::sftp_list,
             commands::sftp::sftp_realpath,

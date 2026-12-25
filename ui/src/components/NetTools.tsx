@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 
 export interface NetTool {
-  id: "monitor" | "trace" | "template" | "tftp";
+  id: "monitor" | "trace" | "template" | "tftp" | "smb";
   run: () => void;
 }
 

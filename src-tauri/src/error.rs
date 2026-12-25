@@ -401,6 +401,12 @@ impl AppError {
             Self::InvalidPorts(_) => "invalid_ports",
             Self::Smb(SmbError::BadHost) => "smb_bad_host",
             Self::Smb(SmbError::BadShare) => "smb_bad_share",
+            Self::Smb(SmbError::Off) => "smb_off",
+            Self::Smb(SmbError::NotEncrypted { .. }) => "smb_not_encrypted",
+            Self::Smb(SmbError::EncryptionFailed { .. }) => "smb_encryption_failed",
+            Self::Smb(SmbError::OneShare) => "smb_one_share",
+            Self::Smb(SmbError::NotOpen(_)) => "smb_not_open",
+            Self::Smb(SmbError::SameFile) => "smb_same_file",
             Self::Smb(SmbError::PortClosed { .. }) => "smb_port_closed",
             Self::Smb(SmbError::Failed { failure, .. }) => match failure {
                 SmbFailure::Logon => "smb_logon",

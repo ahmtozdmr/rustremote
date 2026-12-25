@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type LocalFolder } from "../api";
 import { keep, NOTHING, sortFiles, type FileEntry, type Picked } from "../fileList";
-import type { Place } from "../filePlace";
+import { COMPUTER, type Place } from "../filePlace";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
-import FileList, { dragType, type Sort } from "./FileList";
+import FileList, { dragType, type Side, type Sort } from "./FileList";
 
 /** The folder shown last at each place, for the next panel of this run. */
 const lastFolders = new Map<string, string>();
@@ -12,6 +12,10 @@ const lastFolders = new Map<string, string>();
 interface Props {
   /** Fixed while the pane is mounted. */
   place: Place;
+  /** Which of two panes it is; by default the one beside the server of a tab. */
+  side?: "local" | "left" | "right";
+  /** Name of the file list. */
+  label?: string;
   /** Chooses the place; stands where the title was. */
   chooser: React.ReactNode;
   startDir: string | null;
@@ -25,12 +29,14 @@ interface Props {
   /** Double click on a file. */
   onUpload?: (entries: FileEntry[]) => void;
   onMenu: (x: number, y: number, entry: FileEntry | null, newFolder: () => void, refresh: () => void) => void;
-  /** Rows of the server were dropped here. */
+  /** Rows of the other pane were dropped here. */
   onDropRemote: () => void;
 }
 
+const BESIDE: Record<"local" | "left" | "right", Side> = { local: "remote", left: "right", right: "left" };
+
 /** This computer or a second server, beside the server of the tab. Shows folders and creates them; it never changes or deletes files. */
-export default function LocalPane({ place, chooser, startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote }: Props) {
+export default function LocalPane({ place, side = "local", label, chooser, startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote }: Props) {
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const [pathInput, setPathInput] = useState("");
   const [drives, setDrives] = useState<string[]>([]);
@@ -72,11 +78,11 @@ export default function LocalPane({ place, chooser, startDir, showHidden, picked
 
   useEffect(() => {
     let live = true;
-    if (!place.server) void api.localDrives().then((list) => live && setDrives(list)).catch(() => undefined);
+    if (place === COMPUTER) void api.localDrives().then((list) => live && setDrives(list)).catch(() => undefined);
     void (async () => {
       // Also opens the SFTP channel of a server.
       const home = await place.start();
-      for (const dir of [lastFolders.get(place.id), place.server ? null : startDir]) if (dir && live && (await load(dir))) return;
+      for (const dir of [lastFolders.get(place.id), place === COMPUTER ? startDir : null]) if (dir && live && (await load(dir))) return;
       if (live) await load(home);
     })().catch((err) => live && setError(errorText(err)));
     return () => {
@@ -122,7 +128,7 @@ export default function LocalPane({ place, chooser, startDir, showHidden, picked
     <div
       className={`@container relative flex min-w-0 flex-1 flex-col ${hover ? "ring-2 ring-inset ring-sky-500" : ""}`}
       onDragOver={(e) => {
-        if (!folder || !e.dataTransfer.types.includes(dragType("remote"))) return;
+        if (!folder || !e.dataTransfer.types.includes(dragType(BESIDE[side]))) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         setHover(true);
@@ -131,7 +137,7 @@ export default function LocalPane({ place, chooser, startDir, showHidden, picked
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHover(false);
       }}
       onDrop={(e) => {
-        if (!e.dataTransfer.types.includes(dragType("remote"))) return;
+        if (!e.dataTransfer.types.includes(dragType(BESIDE[side]))) return;
         e.preventDefault();
         setHover(false);
         onDropRemote();
@@ -149,7 +155,7 @@ export default function LocalPane({ place, chooser, startDir, showHidden, picked
         )}
         <button className={btn} title={t("sftp.up")} aria-label={t("sftp.up")} disabled={!folder?.parent} onClick={() => folder?.parent && void load(folder.parent)}>⬆</button>
         <button className={btn} title={t("sftp.refresh")} aria-label={t("sftp.refresh")} disabled={!folder} onClick={refresh}>⟳</button>
-        <button className={btn} title={t("sftp.new_folder")} aria-label={t("sftp.new_folder")} disabled={!folder} onClick={() => void newFolder()}>+📁</button>
+        <button className={btn} title={t("sftp.new_folder")} aria-label={t("sftp.new_folder")} disabled={!folder || place.fixed?.(folder.path)} onClick={() => void newFolder()}>+📁</button>
       </div>
       <form
         className="border-b border-slate-800 p-1.5"
@@ -174,7 +180,8 @@ export default function LocalPane({ place, chooser, startDir, showHidden, picked
         </div>
       )}
       <FileList
-        side="local"
+        side={side}
+        label={label}
         entries={shown}
         sort={sort}
         onSort={setSort}

@@ -35,6 +35,34 @@ pub enum SmbError {
         /// Reason of the failed connection.
         reason: String,
     },
+    /// Switched off in the settings.
+    #[error("Windows shares are switched off in the settings")]
+    Off,
+    /// Encryption is required, and the connection has none.
+    #[error("{target}: the connection is not encrypted")]
+    NotEncrypted {
+        /// UNC path.
+        target: String,
+    },
+    /// Encryption is required, and Windows could not connect with it.
+    #[error("{target}: no encrypted connection, Windows error {code}. {system}")]
+    EncryptionFailed {
+        /// UNC path.
+        target: String,
+        /// Win32 error code.
+        code: u32,
+        /// Text of the system for this code; may be empty.
+        system: String,
+    },
+    /// Encryption is asked for share by share, so all shares at once cannot be opened.
+    #[error("encryption is required: open one share, not all of them")]
+    OneShare,
+    /// Not in a share that was opened for copying.
+    #[error("{0} is not in an open share")]
+    NotOpen(String),
+    /// The file would replace itself.
+    #[error("source and target are the same file")]
+    SameFile,
     /// Windows refused the connection.
     #[error("{target}: Windows error {code}. {system}")]
     Failed {
@@ -207,6 +235,23 @@ impl Share {
     }
 }
 
+/// The share a UNC path is in: `\\\\host\\share`. None for `\\\\host` alone and
+/// for any other path; `..` is not followed but refused.
+pub fn share_of(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(r"\\")?;
+    let mut parts = rest.split('\\');
+    let (host, share) = (parts.next()?, parts.next()?);
+    if host.is_empty()
+        || matches!(host, "." | "?")
+        || Share::parse(share).ok()? == Share::Root
+        || path.contains('/')
+        || parts.any(|part| part == "..")
+    {
+        return None;
+    }
+    Some(&path[..2 + host.len() + 1 + share.len()])
+}
+
 /// Login names to try, in this order.
 ///
 /// A name without a domain means an account of the server first. The plain
@@ -373,6 +418,30 @@ mod tests {
         }
         assert!(Share::parse(&"a".repeat(80)).is_ok());
         assert!(Share::parse(&"a".repeat(81)).is_err());
+    }
+
+    #[test]
+    fn the_share_is_taken_out_of_a_path() {
+        for (path, share) in [
+            (r"\\srv\c$", Some(r"\\srv\c$")),
+            (r"\\srv\c$\", Some(r"\\srv\c$")),
+            (
+                r"\\srv\Ortak Dosyalar\a\b.txt",
+                Some(r"\\srv\Ortak Dosyalar"),
+            ),
+            (r"\\srv\c$\a..b", Some(r"\\srv\c$")),
+            (r"\\srv", None),
+            (r"\\srv\", None),
+            (r"\\srv\c$\..\d$", None),
+            (r"\\srv\c$\a/../b", None),
+            (r"\\?\C:\x", None),
+            (r"\\.\pipe\x", None),
+            (r"C:\Windows", None),
+            ("/etc/passwd", None),
+            ("", None),
+        ] {
+            assert_eq!(share_of(path), share, "{path}");
+        }
     }
 
     #[test]

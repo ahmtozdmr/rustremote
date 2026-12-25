@@ -59,7 +59,7 @@ interface Props {
   onClose: () => void;
 }
 
-export type Section = "general" | "look" | "credentials" | "devices" | "terminal" | "commands" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
+export type Section = "general" | "look" | "credentials" | "devices" | "terminal" | "commands" | "logging" | "sftp" | "smb" | "display" | "security" | "backup" | "help" | "about";
 
 const SECTIONS: [Section, string][] = [
   ["general", "settings.section.general"],
@@ -70,6 +70,7 @@ const SECTIONS: [Section, string][] = [
   ["commands", "command.title"],
   ["logging", "settings.section.logging"],
   ["sftp", "settings.section.sftp"],
+  ["smb", "settings.section.smb"],
   ["display", "settings.section.display"],
   ["security", "settings.section.security"],
   ["backup", "settings.section.backup"],
@@ -327,9 +328,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60">
-      <Movable className="flex h-[34rem] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
+      <Movable className="flex h-[36rem] max-h-[95vh] w-[52rem] max-w-[95vw] flex-col rounded-xl border border-slate-700 bg-slate-900 text-sm">
         <div className="flex min-h-0 flex-1">
-          <nav className="w-44 shrink-0 border-r border-slate-800 p-3">
+          <nav className="w-44 shrink-0 overflow-y-auto border-r border-slate-800 p-3">
             <h2 className="mb-3 px-2 text-base font-semibold">{t("settings.title")}</h2>
             {SECTIONS.map(([id, label]) => (
               <button
@@ -552,6 +553,18 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   />
                 </Row>
                 <LogLimits settings={draft} onChange={(limits) => patch("logging", limits)} />
+              </>
+            )}
+            {section === "smb" && info && !info.smbShares && <p className="text-slate-400">{t("settings.smb.windows_only")}</p>}
+            {section === "smb" && info?.smbShares && (
+              <>
+                <Row label={t("settings.smb.enabled")} hint={t("settings.smb.enabled.hint")}>
+                  <Check checked={draft.smb.enabled} onChange={(v) => patch("smb", { enabled: v })} />
+                </Row>
+                <Row label={t("settings.smb.encryption")} hint={t("settings.smb.encryption.hint")}>
+                  <Check checked={draft.smb.require_encryption} disabled={!draft.smb.enabled} onChange={(v) => patch("smb", { require_encryption: v })} />
+                </Row>
+                <p className="mt-3 border-t border-slate-800 pt-3 text-xs text-slate-500">{t("settings.smb.note")}</p>
               </>
             )}
             {section === "sftp" && (

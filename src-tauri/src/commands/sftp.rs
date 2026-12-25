@@ -31,7 +31,7 @@ async fn client(state: &AppState, session_id: &str) -> AppResult<Arc<SftpClient>
 }
 
 /// Throttled progress reporter that always emits the final snapshot.
-fn reporter(channel: Channel<TransferProgress>) -> impl FnMut(TransferProgress) {
+pub(super) fn reporter(channel: Channel<TransferProgress>) -> impl FnMut(TransferProgress) {
     let mut last = Instant::now() - PROGRESS_INTERVAL;
     move |progress: TransferProgress| {
         let done = progress.total.is_some_and(|t| progress.transferred >= t);
