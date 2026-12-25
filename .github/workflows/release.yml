@@ -1,4 +1,4 @@
-# Builds the Windows packages of a version tag and puts them on a DRAFT release.
+# Builds the packages of a version tag and puts them on a DRAFT release.
 # Nothing is public until the draft is published by hand. See docs/releasing.md.
 #
 # Started by hand (Actions > Release > Run workflow) it only tests and builds;
@@ -133,6 +133,53 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
+  # The Ubuntu package (beta). It is built with the libraries of Ubuntu 22.04:
+  # one built on a newer Ubuntu does not start there.
+  deb:
+    needs: gate
+    if: needs.gate.outputs.released != 'true'
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang cmake curl file git pkg-config \
+            libasound2-dev libayatana-appindicator3-dev libdbus-1-dev librsvg2-dev \
+            libssl-dev libudev-dev libwebkit2gtk-4.1-dev libxdo-dev xauth xvfb
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSfo /tmp/rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+          chmod +x /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Install npm packages
+        run: |
+          npm ci
+          npm --prefix ui ci
+      - name: Package
+        run: npm run tauri build -- --bundles deb -- --locked
+      - name: Install the package and start it once
+        run: bash scripts/check-deb.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ubuntu-package
+          path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
   # Skipped until the repository variable SIGNPATH_ORGANIZATION_ID exists.
   sign:
     needs: [test, build]
@@ -166,11 +213,12 @@ jobs:
           if-no-files-found: error
 
   draft:
-    needs: [test, build, sign]
+    needs: [test, build, deb, sign]
     # Also when signing is not set up (skipped), but never when it failed.
     if: >-
       !cancelled() && github.event_name == 'push' &&
       needs.test.result == 'success' && needs.build.result == 'success' &&
+      needs.deb.result == 'success' &&
       (needs.sign.result == 'success' || needs.sign.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -180,6 +228,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.sign.result == 'success' && 'packages-signed' || 'packages-unsigned' }}
+          path: packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ubuntu-package
           path: packages
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

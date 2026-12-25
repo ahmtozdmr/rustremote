@@ -4,6 +4,18 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
+## 0.3.2
+
+### en-us
+
+- Fixed: RustRemote could close by itself while an embedded RDP tab (IronRDP) was open, more likely with several of them. If you use embedded RDP, please update.
+- Windows Hello: the settings now say beforehand that Windows asks more than once and that every question has to be confirmed.
+
+### tr-tr
+
+- Düzeltildi: Uygulama içi RDP sekmesi (IronRDP) açıkken RustRemote kendiliğinden kapanabiliyordu, birden çok sekmede daha sık. Uygulama içi RDP kullanıyorsanız lütfen güncelleyin.
+- Windows Hello: Ayarlar artık Windows'un birden çok kez soracağını ve her soruyu onaylamak gerektiğini önceden söylüyor.
+
 ## 0.3.1
 
 ### en-us

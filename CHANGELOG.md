@@ -2,6 +2,18 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.2
+
+A small version with fixes. Everyone who uses embedded RDP (IronRDP) should install it.
+
+### Before you update
+- From 0.3.0 or 0.3.1 click the new version in the status bar. If that does not work, run the setup.exe or unpack the portable zip as before, and please report it.
+
+### Fixes
+- RustRemote could close by itself while an embedded RDP tab (IronRDP) was open, more likely with several of them: two parts of the program read the clipboard at the same moment. They now take turns. All earlier versions have this fault. If it still happens, please report it.
+- Windows Hello: the settings now say beforehand that Windows asks more than once and that every question has to be confirmed. If you cancel one, the app log says which.
+- Linux (beta): after a refused RDP connection the app no longer offers `mstsc.exe`, which does not exist there.
+
 ## 0.3.1
 
 ### Before you update

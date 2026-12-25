@@ -14,9 +14,8 @@
    git push origin main vX.Y.Z
    ```
 
-3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installers and the portable package and creates a **draft** release. Only people with write access see a draft.
-4. Attach [the Ubuntu package](#the-ubuntu-package-beta). The workflow does not build it, but the release text names it.
-5. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
+3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package-beta) and creates a **draft** release. Only people with write access see a draft.
+4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
 
 The app installs updates by itself, so these things must stay as they are:
 
@@ -37,14 +36,16 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 
 ## The Ubuntu package (beta)
 
-The workflow does not build the `.deb`. Build it on Ubuntu 22.04 (a package built on 24.04 does not start on 22.04), from the commit of the release:
+The workflow builds the `.deb` in a container with Ubuntu 22.04 (a package built on 24.04 does not start on 22.04), installs it there and starts it once on a virtual screen (`scripts/check-deb.sh`). That shows that it starts, not that connections work: install and open it on Ubuntu 22.04 and 24.04 before you publish.
+
+To build it by hand on Ubuntu 22.04:
 
 ```bash
 npm run setup
 npx tauri build --bundles deb
 ```
 
-Install and open `target/release/bundle/deb/RustRemote_X.Y.Z_amd64.deb` on Ubuntu 22.04 and 24.04, then attach it to the draft release before publishing. Keep the file name: the update notice on Linux links to the `.deb` of the release.
+Keep the file name `RustRemote_X.Y.Z_amd64.deb`: the update notice on Linux links to the `.deb` of the release.
 
 ## On your own computer
 
