@@ -228,6 +228,7 @@ const dict: Dict = {
   "unlock.recover_title": "Open with the recovery key",
   "unlock.recovery_wrong": "The recovery key is wrong.",
   "unlock.reset_confirm": "The vault will be backed up and reset. This cannot be undone. Continue?",
+  "unlock.reset_done": "The old vault was backed up: {path}. Set a new master password.",
   "unlock.reset_info": "The current vault is backed up as rustremote.db.bak, then all connections, folders, passwords, saved commands, device configurations, team lists and known host keys are deleted and an empty vault is started. Application settings are kept.",
   "unlock.reset_ok": "Reset",
   "unlock.reset_option": "b) Reset the vault (connections and passwords are deleted)",

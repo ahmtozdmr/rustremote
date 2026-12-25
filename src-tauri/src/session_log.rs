@@ -783,8 +783,13 @@ mod tests {
     #[test]
     fn a_log_is_open_until_it_is_finished() {
         let dir = Dir::new("open");
-        let log = SessionLog::create(&dir.0, &device(), PLAIN, None).unwrap();
-        let id = format!("core sw (sw1)/{}", name(log.path()));
+        // A name of its own: the other tests write logs of the same second.
+        let device = LogDevice {
+            name: Some("open sw".into()),
+            ..device()
+        };
+        let log = SessionLog::create(&dir.0, &device, PLAIN, None).unwrap();
+        let id = format!("open sw (sw1)/{}", name(log.path()));
         assert!(is_open(&id));
         log.finish().unwrap();
         assert!(!is_open(&id));

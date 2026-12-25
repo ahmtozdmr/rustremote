@@ -228,6 +228,7 @@ const dict: Dict = {
   "unlock.recover_title": "Kurtarma anahtarıyla aç",
   "unlock.recovery_wrong": "Kurtarma anahtarı hatalı.",
   "unlock.reset_confirm": "Kasa yedeklenip sıfırlanacak. Bu işlem geri alınamaz. Devam edilsin mi?",
+  "unlock.reset_done": "Eski kasa yedeklendi: {path}. Yeni bir ana şifre belirleyin.",
   "unlock.reset_info": "Mevcut kasa rustremote.db.bak olarak yedeklenir, ardından tüm bağlantılar, klasörler, şifreler, kayıtlı komutlar, cihaz yapılandırmaları, ekip listeleri ve tanınan host anahtarları silinip boş bir kasa başlatılır. Uygulama ayarları korunur.",
   "unlock.reset_ok": "Sıfırla",
   "unlock.reset_option": "b) Kasayı sıfırla (bağlantılar ve şifreler silinir)",

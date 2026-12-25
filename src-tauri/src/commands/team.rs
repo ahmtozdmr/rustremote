@@ -906,12 +906,15 @@ mod tests {
     #[test]
     fn the_folder_of_the_administrator_is_found_in_the_own_home() {
         let home = Path::new("/home/ayse");
-        let own = |path: &str| in_own_home(path, home).map(|p| p.display().to_string());
+        let own = |path: &str| in_own_home(path, home);
         assert_eq!(
             own(r"C:\Users\ahmet\Firma\IT - Belgeler\RustRemote").as_deref(),
-            Some("/home/ayse/Firma/IT - Belgeler/RustRemote")
+            Some(Path::new("/home/ayse/Firma/IT - Belgeler/RustRemote"))
         );
-        assert_eq!(own("/home/ahmet/x").as_deref(), Some("/home/ayse/x"));
+        assert_eq!(
+            own("/home/ahmet/x").as_deref(),
+            Some(Path::new("/home/ayse/x"))
+        );
         assert_eq!(own(r"\\server\share\list"), None);
         assert_eq!(own(r"C:\Users"), None);
     }

@@ -74,10 +74,13 @@ pub struct Tried {
 }
 
 fn load(vault: &Vault) -> AppResult<Daily> {
-    Ok(vault
+    let mut daily: Daily = vault
         .get_value(KEY)?
         .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default())
+        .unwrap_or_default();
+    // It needs a master password, which can be taken off while nothing is stored.
+    daily.enabled = daily.enabled && !vault.is_passwordless()?;
+    Ok(daily)
 }
 
 fn save(vault: &Vault, daily: &Daily) -> AppResult<()> {
@@ -534,6 +537,13 @@ mod tests {
             Err(AppError::Storage(StorageError::MasterPasswordRequired))
         ));
         assert!(set(&open, false, BTreeMap::new()).is_ok());
+        // The password was taken off later: nothing is to be started any more.
+        let on = Daily {
+            enabled: true,
+            ..Daily::default()
+        };
+        save(&open, &on).unwrap();
+        assert!(!load(&open).unwrap().enabled);
         let mut locked = vault();
         locked.lock();
         assert!(matches!(

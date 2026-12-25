@@ -93,6 +93,10 @@ pub async fn trace(host: &str, mut on_event: impl FnMut(Event) -> bool) {
 }
 
 async fn look_up(host: &str) -> Result<Ipv4Addr, Failure> {
+    // For Windows, no name is the name of this computer.
+    if host.trim().is_empty() {
+        return Err(Failure::NameNotFound);
+    }
     let found = timeout(LOOK_UP_PATIENCE, tokio::net::lookup_host((host, 0))).await;
     let Ok(Ok(found)) = found else {
         return Err(Failure::NameNotFound);
@@ -240,11 +244,13 @@ fn system_name(ip: Ipv4Addr) -> Option<String> {
         },
         ..Default::default()
     };
+    // Starts the sockets of Windows for this program, which the standard library
+    // does with its first one; an address as text was looked up without any.
+    let _started = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0));
     // Longest name with its end, as in NI_MAXHOST.
     let mut name = [0u16; 1025];
     // SAFETY: the address lives through the call, its size is that of its type;
-    // the buffer is passed with its length. The sockets were started by the
-    // standard library, which looked up the host before.
+    // the buffer is passed with its length. The sockets are started.
     let failed = unsafe {
         GetNameInfoW(
             (&raw const address).cast(),
