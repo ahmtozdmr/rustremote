@@ -612,7 +612,7 @@ const dict: Dict = {
   "error.hello_not_ready": "Windows Hello şu anda kullanılamıyor. Ana şifrenizi yazın.",
   "error.hello_unavailable": "Windows Hello bu Windows hesabında kurulu değil. Windows'ta Ayarlar > Hesaplar > Oturum açma seçenekleri bölümünden kurabilirsiniz.",
   "error.hello_unstable": "Bu bilgisayardaki Windows Hello aynı soruya her seferinde farklı yanıt veriyor. Kasa için kullanılamaz, açılmadı.",
-  "hello.asks_twice": "Windows iki veya üç kez onay isteyebilir.",
+  "hello.asks_twice": "Windows art arda iki veya üç kez onay ister. Hepsini onaylayın, yoksa Windows Hello açılmaz.",
   "hello.cancelled": "Windows Hello onaylanmadı, değişiklik yapılmadı.",
   "hello.change_level": "Seçimi değiştir",
   "hello.disable": "Windows Hello'yu kapat",
