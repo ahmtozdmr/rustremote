@@ -79,7 +79,7 @@ import { hostsAt, macForms, readAddress, type Address } from "./address";
 import { calcNetwork, calcRows } from "./ipCalc";
 import { openMatters, type WatchState } from "./deviceWatch";
 import type { PasteState } from "./safePaste";
-import { guessPage, isKnownPage, PAGES, pageText } from "./management";
+import { guessPage, guessWebPage, isKnownPage, PAGES, pageText } from "./management";
 import DeviceKindDialog from "./components/DeviceKindDialog";
 import ManagementDialog from "./components/ManagementDialog";
 import VirtualImport from "./components/VirtualImport";
@@ -305,7 +305,7 @@ function sftpShown(tab: Tab): boolean {
 
 /** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
 /** Commands of the palette that basic mode shows only when they are searched for. */
-const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "virtual"]);
+const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp"]);
 /** How often the app looks which hosts are due for a check. */
 const CHECK_TICK_MS = 2000;
 
@@ -2123,11 +2123,27 @@ export default function App() {
     ];
   }
 
+  /** Page an SSH host has, or probably has. */
+  const likelyPage = (node: TreeNode): string | null => node.management ?? (node.team ? null : (pageKind(kindOfNode(node)) ?? guessPage(node)));
+
+  /** The import window for the vCenter, ESXi, Prism or Proxmox VE behind a host. */
+  function importStart(node: TreeNode | null | undefined): { source: VirtualSource; address: string } | null {
+    // The machines go into the user's own list, so a team host does not offer it.
+    if (!node?.host || node.team) return null;
+    const source = node.protocol === "web" ? sourceOfPage(guessWebPage(node)) : SSH_PROTOCOLS.includes(node.protocol) ? sourceOfPage(likelyPage(node)) : null;
+    return source && { source, address: node.host };
+  }
+
+  function importItem(node: TreeNode): MenuItem[] {
+    const start = importStart(node);
+    return start ? [{ label: t(`virtual.menu.${start.source}`), run: () => setImportAt(start) }] : [];
+  }
+
   /** Management page of an SSH host, the remembered or likely one first. `likely`: this host probably has one. */
   function pageItem(node: TreeNode): { item: MenuItem; likely: boolean } | null {
     if (!SSH_PROTOCOLS.includes(node.protocol) || !node.host) return null;
     const open = (page: string) => () => void openPage(node, page).catch((err) => setError(errorText(err)));
-    const likely = node.management ?? (node.team ? null : (pageKind(kindOfNode(node)) ?? guessPage(node)));
+    const likely = likelyPage(node);
     const first: MenuItem[] = [];
     if (likely) {
       const known = pageText(likely);
@@ -2135,8 +2151,7 @@ export default function App() {
     }
     // The page of a team host comes from its list.
     if (node.team) return first[0] ? { item: first[0], likely: true } : null;
-    const source = sourceOfPage(likely);
-    if (source) first.push({ label: t(`virtual.menu.${source}`), run: () => setImportAt({ source, address: node.host ?? "" }) });
+    first.push(...importItem(node));
     const rest: (MenuItem | "separator")[] = [
       ...first,
       ...(first.length > 0 ? ["separator" as const] : []),
@@ -2378,6 +2393,8 @@ export default function App() {
       const management = pageItem(node);
       if (management?.likely) items.push(management.item);
     }
+    // The page of a vCenter is in front: its machines are one step away.
+    if (node && tab.protocol === "web") items.push(...importItem(node));
     if (onNetwork(tab.protocol)) {
       // The page of a host has an address of its own, for the port test only.
       if (page) items.push({ label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(tab.title, host, null, tab.protocol, node?.id ?? null) });
@@ -2602,6 +2619,7 @@ export default function App() {
     items.push("separator", ...oneNetworkItem(node), ...shareItems({ kind: "node", id: node.id }, node.name, host, protocol));
     const page = pageItem(node);
     if (page?.likely) items.push(page.item);
+    if (protocol === "web") items.push(...importItem(node));
     if (onNetwork(protocol)) items.push(toolItem({ target: { kind: "node", id: node.id }, title: node.name, host, port: node.port, protocol, node }));
     else if (protocol === "serial") items.push(logsItem(host, node.name));
     items.push("separator");
@@ -2820,7 +2838,7 @@ export default function App() {
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
       ["import", t("palette.import"), () => openImport(null)],
-      ["virtual", t("virtual.title"), () => setImportAt({ source: "proxmox", address: "" })],
+      ["virtual", t("virtual.title"), openVirtualImport],
       ["team", t("team.title"), () => setTeamOpen({ start: null })],
       ["settings", t("palette.settings"), () => setOverlay("settings")],
       ["mode", t(advanced ? "mode.to_basic" : "mode.to_advanced"), () => void saveGeneral({ advanced: !advanced })],
@@ -2830,6 +2848,10 @@ export default function App() {
     return items;
   })();
 
+  /** With the system and address of the chosen host, when it is one that can be read. */
+  function openVirtualImport() {
+    setImportAt(importStart(selectedNode) ?? { source: "proxmox", address: "" });
+  }
   const newConnection = () => setEditor({ mode: "create", parent: targetFolder, isFolder: false });
   const newFolder = () => setEditor({ mode: "create", parent: targetFolder, isFolder: true });
   const popoverItems = (kind: Exclude<Popover["kind"], "theme">): (MenuItem | "separator")[] => {
@@ -2840,14 +2862,14 @@ export default function App() {
     ];
     switch (kind) {
       case "new":
-        return create;
+        return [...create, "separator", { label: t("virtual.menu"), run: openVirtualImport }];
       case "main":
         return [
           submenu(t("menu.new"), create),
           submenu(t("workspace.menu"), workspaceItems()),
           submenu(t("menu.import_export"), [
             { label: t("menu.files"), run: () => openImport(null) },
-            { label: t("virtual.menu"), advanced: true, run: () => setImportAt({ source: "proxmox", address: "" }) },
+            { label: t("virtual.menu"), run: openVirtualImport },
           ]),
           "separator",
           ...(hasNetwork ? [{ ...submenu(t("net.menu"), networkItems([])), advanced: true }] : []),
@@ -3271,6 +3293,7 @@ export default function App() {
               onQuick={() => setOverlay("quick")}
               onNew={newConnection}
               onImport={() => openImport(null)}
+              onVirtual={openVirtualImport}
             />
           )}
           {!fresh && !active && (

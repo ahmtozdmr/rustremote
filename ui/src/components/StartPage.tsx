@@ -31,6 +31,8 @@ interface Props {
   onQuick: () => void;
   onNew: () => void;
   onImport: () => void;
+  /** Import from Proxmox, VMware or Nutanix. */
+  onVirtual: () => void;
 }
 
 /** The sign of the start-up screen, drawn once more and not animated. */
@@ -50,7 +52,7 @@ function Sign() {
 }
 
 /** Shown while no tab is in front: search, the last hosts, and how all hosts are doing. */
-export default function StartPage({ tree, recent, workspaces, hostStatus, checking, onCheck, onOpen, onWorkspace, onReveal, onSearch, onQuick, onNew, onImport }: Props) {
+export default function StartPage({ tree, recent, workspaces, hostStatus, checking, onCheck, onOpen, onWorkspace, onReveal, onSearch, onQuick, onNew, onImport, onVirtual }: Props) {
   useLang();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -90,6 +92,7 @@ export default function StartPage({ tree, recent, workspaces, hostStatus, checki
         <div className="flex flex-wrap justify-center gap-2 text-sm">
           <button type="button" className="rounded-md bg-sky-700 px-4 py-2 text-white hover:bg-sky-600" onClick={onNew}>{t("palette.new_conn")}</button>
           <button type="button" className="rounded-md border border-slate-700 px-4 py-2 hover:bg-slate-800" onClick={onImport}>{t("start.empty_import")}</button>
+          <button type="button" className="rounded-md border border-slate-700 px-4 py-2 hover:bg-slate-800" onClick={onVirtual}>{t("virtual.title")}</button>
         </div>
         <button type="button" className="text-[13px] text-sky-400 hover:underline" onClick={onQuick}>{t("start.quick")}</button>
       </div>
