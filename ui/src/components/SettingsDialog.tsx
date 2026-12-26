@@ -62,7 +62,7 @@ interface Props {
   onClose: () => void;
 }
 
-export type Section = "general" | "look" | "credentials" | "devices" | "terminal" | "commands" | "logging" | "sftp" | "display" | "security" | "backup" | "help" | "about";
+export type Section = "general" | "look" | "credentials" | "devices" | "terminal" | "commands" | "logging" | "sftp" | "smb" | "display" | "security" | "backup" | "help" | "about";
 
 const SECTIONS: [Section, string][] = [
   ["general", "settings.section.general"],
@@ -73,6 +73,7 @@ const SECTIONS: [Section, string][] = [
   ["commands", "command.title"],
   ["logging", "settings.section.logging"],
   ["sftp", "settings.section.sftp"],
+  ["smb", "settings.section.smb"],
   ["display", "settings.section.display"],
   ["security", "settings.section.security"],
   ["backup", "settings.section.backup"],
@@ -604,6 +605,20 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   </Row>
                 )}
                 {show("logging.max_total_mb") && <LogLimits settings={draft} onChange={(limits) => patch("logging", limits)} />}
+              </>
+            )}
+            {section === "smb" && info && !info.smbShares && <p className="text-slate-400">{t("settings.smb.windows_only")}</p>}
+            {section === "smb" && info?.smbShares && (
+              <>
+                <Row label={t("settings.smb.enabled")} hint={t("settings.smb.enabled.hint")}>
+                  <Check checked={draft.smb.enabled} onChange={(v) => patch("smb", { enabled: v })} />
+                </Row>
+                {show("smb.require_encryption") && (
+                  <Row label={t("settings.smb.encryption")} hint={t("settings.smb.encryption.hint")}>
+                    <Check checked={draft.smb.require_encryption} disabled={!draft.smb.enabled} onChange={(v) => patch("smb", { require_encryption: v })} />
+                  </Row>
+                )}
+                <p className="mt-3 border-t border-slate-800 pt-3 text-xs text-slate-500">{t("settings.smb.note")}</p>
               </>
             )}
             {section === "sftp" && (

@@ -156,6 +156,25 @@ pub struct SftpSettings {
     pub overwrite: OverwritePolicy,
 }
 
+/// Windows shares of the hosts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmbSettings {
+    /// Offer the shares of a host and the copy between two servers.
+    pub enabled: bool,
+    /// Use a share only while its connection is encrypted.
+    pub require_encryption: bool,
+}
+
+impl Default for SmbSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            require_encryption: false,
+        }
+    }
+}
+
 /// RDP / VNC viewer behaviour (default mode and resolution live in the tree defaults).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -298,6 +317,8 @@ pub struct AppSettings {
     pub terminal: TerminalSettings,
     /// SFTP preferences.
     pub sftp: SftpSettings,
+    /// Windows shares.
+    pub smb: SmbSettings,
     /// RDP / VNC preferences.
     pub display: DisplaySettings,
     /// Security preferences.

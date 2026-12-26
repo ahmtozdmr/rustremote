@@ -1,19 +1,28 @@
 //! Windows share connections through the system's own network API (`mpr.dll`).
 //! No `net use`: a password must never be on a command line.
 
+use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
+
 use rustremote_core::smb::NO_ERROR;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::NetworkManagement::NetManagement::NetApiBufferFree;
 use windows::Win32::NetworkManagement::WNet::{
     WNetAddConnection2W, WNetCancelConnection2W, WNetCloseEnum, WNetEnumResourceW, WNetOpenEnumW,
-    NETRESOURCEW, NET_CONNECT_FLAGS, RESOURCETYPE_ANY, RESOURCETYPE_DISK, RESOURCE_CONNECTED,
-    WNET_OPEN_ENUM_USAGE,
+    CONNECT_REQUIRE_PRIVACY, NETRESOURCEW, NET_CONNECT_FLAGS, RESOURCETYPE_ANY, RESOURCETYPE_DISK,
+    RESOURCE_CONNECTED, WNET_OPEN_ENUM_USAGE,
 };
 use windows::Win32::Security::{
     DuplicateTokenEx, GetTokenInformation, ImpersonateLoggedOnUser, RevertToSelf,
     SecurityImpersonation, TokenElevationType, TokenElevationTypeFull, TokenPrimary,
     TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
     TOKEN_ELEVATION_TYPE, TOKEN_IMPERSONATE, TOKEN_QUERY,
+};
+use windows::Win32::Storage::FileSystem::{
+    FileRemoteProtocolInfo, GetFileInformationByHandleEx, NetShareEnum, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_READ_ATTRIBUTES, FILE_REMOTE_PROTOCOL_INFO, SHARE_INFO_1, STYPE_DISKTREE, STYPE_MASK,
 };
 use windows::Win32::System::Threading::{
     CreateProcessWithTokenW, GetCurrentProcess, OpenProcess, OpenProcessToken,
@@ -36,8 +45,16 @@ pub fn wide(text: &str) -> Zeroizing<Vec<u16>> {
 
 /// Connect to `path` without a drive letter, until the user signs out of
 /// Windows at the latest. `login` is a user name and its password; `None` uses
-/// the Windows session. Blocks; returns the Win32 error code.
-pub fn connect(path: &str, disk: bool, login: Option<(&str, &Zeroizing<Vec<u16>>)>) -> u32 {
+/// the Windows session. `encrypt` allows only an encrypted connection, like
+/// `net use /requireprivacy`; [`is_encrypted`] tells whether it is one, because
+/// a connection that was there before stays as it is. Blocks; returns the Win32
+/// error code.
+pub fn connect(
+    path: &str,
+    disk: bool,
+    login: Option<(&str, &Zeroizing<Vec<u16>>)>,
+    encrypt: bool,
+) -> u32 {
     let mut remote = wide(path);
     let resource = NETRESOURCEW {
         dwType: if disk {
@@ -53,8 +70,88 @@ pub fn connect(path: &str, disk: bool, login: Option<(&str, &Zeroizing<Vec<u16>>
     let password = login.map_or(PCWSTR::null(), |(_, p)| PCWSTR(p.as_ptr()));
     // No flags: nothing is remembered, and Windows shows no window of its own
     // that could wait unseen behind the app.
+    let flags = if encrypt {
+        CONNECT_REQUIRE_PRIVACY
+    } else {
+        NET_CONNECT_FLAGS(0)
+    };
     // SAFETY: every pointer is null or a NUL-terminated buffer outliving the call.
-    unsafe { WNetAddConnection2W(&resource, password, user, NET_CONNECT_FLAGS(0)).0 }
+    unsafe { WNetAddConnection2W(&resource, password, user, flags).0 }
+}
+
+/// Whether what is read from and written to the folder `path` of a share is
+/// encrypted on its way. False when Windows does not say.
+pub fn is_encrypted(path: &str) -> bool {
+    /// `REMOTE_PROTOCOL_INFO_FLAG_PRIVACY`
+    const PRIVACY: u32 = 8;
+
+    let folder = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(path);
+    let Ok(folder) = folder else {
+        return false;
+    };
+    let mut info = FILE_REMOTE_PROTOCOL_INFO::default();
+    // SAFETY: the handle is open, and the buffer is a structure of the size given.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(folder.as_raw_handle()),
+            FileRemoteProtocolInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_REMOTE_PROTOCOL_INFO>() as u32,
+        )
+    };
+    // Windows 7 (version 1) does not know this flag.
+    read.is_ok() && info.StructureVersion >= 2 && info.Flags & PRIVACY != 0
+}
+
+/// Names of the folders `host` (`\\\\host`) shares, `C$` too for its
+/// administrators. Blocks; `Err` has the Win32 error code.
+pub fn shares(host: &str) -> Result<Vec<String>, u32> {
+    /// `ERROR_MORE_DATA`
+    const MORE: u32 = 234;
+
+    let server = wide(host);
+    let mut names = Vec::new();
+    let mut next = 0;
+    loop {
+        let mut buffer = std::ptr::null_mut();
+        let (mut count, mut total) = (0, 0);
+        // SAFETY: `server` is NUL-terminated; the other pointers are valid for the call.
+        let code = unsafe {
+            NetShareEnum(
+                PCWSTR(server.as_ptr()),
+                1,
+                &mut buffer,
+                u32::MAX,
+                &mut count,
+                &mut total,
+                Some(&mut next),
+            )
+        };
+        if !buffer.is_null() {
+            if code == NO_ERROR || code == MORE {
+                // SAFETY: Windows wrote `count` structures of level 1.
+                let found = unsafe {
+                    std::slice::from_raw_parts(buffer.cast::<SHARE_INFO_1>(), count as usize)
+                };
+                for share in found {
+                    // SAFETY: a NUL-terminated string inside the buffer.
+                    let name = unsafe { share.shi1_netname.to_string() };
+                    let folder = share.shi1_type.0 & STYPE_MASK.0 == STYPE_DISKTREE.0;
+                    names.extend(name.ok().filter(|_| folder));
+                }
+            }
+            // SAFETY: allocated by the call above and not used again.
+            unsafe { NetApiBufferFree(Some(buffer.cast())) };
+        }
+        match code {
+            NO_ERROR => return Ok(names),
+            MORE if count > 0 => {}
+            code => return Err(code),
+        }
+    }
 }
 
 /// Close the connection to `path` unless files are open on it. Mapped drives

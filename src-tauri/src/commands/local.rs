@@ -24,12 +24,32 @@ pub struct LocalFolder {
     entries: Vec<RemoteEntry>,
 }
 
+impl LocalFolder {
+    /// The shares of a server, as folders of `\\\\host`.
+    pub(super) fn of_shares(host: &str, shares: Vec<String>) -> Self {
+        let entries = shares.into_iter().map(|name| RemoteEntry {
+            path: format!(r"{host}\{name}"),
+            name,
+            is_dir: true,
+            is_symlink: false,
+            size: 0,
+            modified_unix: None,
+            permissions: None,
+        });
+        Self {
+            path: host.to_owned(),
+            parent: None,
+            entries: entries.collect(),
+        }
+    }
+}
+
 fn io(err: std::io::Error) -> AppError {
     AppError::Io(err.to_string())
 }
 
 /// File work may wait for a disk or a network drive.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> AppResult<T> + Send + 'static,
 ) -> AppResult<T> {
     tokio::task::spawn_blocking(work)
@@ -48,13 +68,14 @@ fn mode(_: &Metadata) -> Option<u32> {
     None
 }
 
-fn list(path: &Path) -> AppResult<LocalFolder> {
+pub(super) fn list(path: &Path) -> AppResult<LocalFolder> {
     let path = std::path::absolute(path).map_err(io)?;
     let mut entries = Vec::new();
     for item in fs::read_dir(&path).map_err(io)? {
         let item = item.map_err(io)?;
-        // Of the entry itself, not of a link's target.
-        let Ok(meta) = fs::symlink_metadata(item.path()) else {
+        // Of the entry itself, not of a link's target. On Windows it comes with
+        // the list, without asking a server again for every file.
+        let Ok(meta) = item.metadata() else {
             continue;
         };
         entries.push(RemoteEntry {

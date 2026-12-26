@@ -21,6 +21,7 @@ const ADVANCED_SETTINGS: { [S in keyof AppSettings]?: (keyof AppSettings[S])[][]
     // They delete old logs, so they are shown as soon as logs start by themselves.
     ["ssh_auto_log", "max_file_mb", "max_file_lines", "max_total_mb", "keep_days"],
   ],
+  smb: [["require_encryption"]],
   display: [["reconnect_attempts"]],
   commands: [["packs"]],
 };

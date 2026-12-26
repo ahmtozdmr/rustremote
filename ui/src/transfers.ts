@@ -1,6 +1,6 @@
 // File transfers that are running right now, by tab. Plain logic, also run by `npm --prefix ui test`.
 
-export type TransferKind = "sftp" | "rdp";
+export type TransferKind = "sftp" | "rdp" | "smb";
 
 interface Running {
   /** The tabs whose connection it needs. */

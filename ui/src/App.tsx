@@ -52,6 +52,8 @@ import UpdateDialog from "./components/UpdateDialog";
 import { begin, finish, working, type StorePhase } from "./storeUpdate";
 import PaneHeader from "./components/PaneHeader";
 import CopyStatus from "./components/CopyStatus";
+import SmbCopy, { type SmbHost } from "./components/SmbCopy";
+import { SMB_COPY } from "./smbCopyStore";
 import { fetchCopied } from "./components/RdpTransfers";
 import StatusBar, { type StatusBarTab } from "./components/StatusBar";
 import HostSearch, { MAX_ROWS } from "./components/HostSearch";
@@ -177,6 +179,8 @@ type Overlay = "quick" | "palette" | "import" | "settings" | null;
 
 const TERMINAL_PROTOCOLS: Protocol[] = ["ssh", "sftp", "serial"];
 const SSH_PROTOCOLS: Protocol[] = ["ssh", "sftp"];
+/** SSH servers and web pages rarely offer Windows shares; there the entry was only in the way. */
+const sharesFiles = (protocol: Protocol) => protocol !== "web" && !TERMINAL_PROTOCOLS.includes(protocol);
 /** Tags offered in a host's menu, the most frequent ones. */
 const MENU_TAGS = 20;
 const NOTHING_OPEN: WatchState = { rollback: null, unsaved: null };
@@ -396,7 +400,7 @@ export default function App() {
   /** Window with the list of external tools. */
   const [toolsOpen, setToolsOpen] = useState(false);
   /** Window of a network tool; `device` = address to start the file server with. */
-  const [netTool, setNetTool] = useState<{ kind: NetTool["id"]; device?: string; target?: MonitorTarget } | null>(null);
+  const [netTool, setNetTool] = useState<{ kind: NetTool["id"]; device?: string; target?: MonitorTarget; host?: string } | null>(null);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
   /** Address selected in a terminal. */
@@ -406,6 +410,8 @@ export default function App() {
   /** Tab whose countdown is being looked at. */
   const [rollbackOf, setRollbackOf] = useState<string | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null; near: string | null } | null>(null);
+  /** Opened in the Windows RDP client: whether they are still connected is not known. */
+  const [openedOutside, setOpenedOutside] = useState<Pick<Tab, "target" | "title">[]>([]);
   /** Window asking for a share name. */
   const [shareName, setShareName] = useState<ShareHost | null>(null);
   /** Window asking for the login of a share. */
@@ -468,7 +474,8 @@ export default function App() {
     [moveStorePhase],
   );
   const nativeRdp = useNativeRdp();
-  const smbShares = useSmbShares();
+  const smbAvailable = useSmbShares();
+  const smbShares = smbAvailable && settings.smb.enabled;
   const [updateOpen, setUpdateOpen] = useState(false);
   /** The quick search shows its result list. */
   const [searchOpen, setSearchOpen] = useState(false);
@@ -663,7 +670,8 @@ export default function App() {
     const open = [openTexts(tabsRef.current), server].filter(Boolean).join("\n\n");
     if (open && !(await quit(open))) return false;
     // Asked even without "confirm on close": files would be cut off.
-    if (hasTransfers(keys, "quit")) return mayStop(keys, "quit");
+    const copying = [...keys, SMB_COPY];
+    if (hasTransfers(copying, "quit")) return mayStop(copying, "quit");
     if (open || !tabsToo || keys.length === 0) return true;
     return quit(t("app.quit_confirm", { n: keys.length }));
   }
@@ -2018,6 +2026,7 @@ export default function App() {
     try {
       const program = await displayApi.openMstsc(tab.target);
       closeTab(tab.key);
+      setOpenedOutside((now) => [...now, tab]);
       setNotice(t("app.opened_external", { title: tab.title, program }));
     } catch (err) {
       setError(errorText(err));
@@ -2101,23 +2110,45 @@ export default function App() {
     }
   }
 
+  /**
+   * Hosts with a session, whose shares can be used: nothing is sent to port 445
+   * of a host before the person has connected to it.
+   */
+  const smbHosts: SmbHost[] = (() => {
+    const found = new Map<string, SmbHost>();
+    const add = (target: Target, title: string, protocol: Protocol) => {
+      const address = target.kind === "node" ? nodesById.get(target.id)?.host : target.host;
+      if (!smbShares || !address || !sharesFiles(protocol)) return;
+      const key = servicePort(address, null, protocol).host.toLowerCase();
+      if (key && !found.has(key)) found.set(key, { key, title, target });
+    };
+    for (const tab of tabs) if (tab.status === "connected" && !(tab.target.kind === "node" && tab.target.management)) add(tab.target, tab.title, tab.protocol);
+    for (const { target, title } of openedOutside) add(target, title, "rdp");
+    return [...found.values()];
+  })();
+
   /** "Open in File Explorer" with its submenu; nothing for SSH hosts and where it is not available. */
   function shareItems(target: Target, title: string, address: string | null | undefined, protocol: Protocol): MenuItem[] {
-    // SSH servers and web pages rarely offer Windows shares; there the entry was only in the way.
-    if (!smbShares || protocol === "web" || TERMINAL_PROTOCOLS.includes(protocol)) return [];
+    if (!smbShares || !sharesFiles(protocol)) return [];
     const at: ShareHost = { target, title, host: address ? servicePort(address, null, protocol).host : "" };
-    const open = (label: string, share: string): MenuItem => ({ label, hint: sharePath(at.host, share), run: () => void openShare(at, share) });
+    const key = at.host.toLowerCase();
+    const connected = smbHosts.some((host) => host.key === key);
+    const open = (label: string, share: string, disabled = !connected): MenuItem => ({ label, hint: sharePath(at.host, share), disabled, run: () => void openShare(at, share) });
     return [
       {
         label: t("smb.menu"),
         disabled: !at.host,
         run: () => undefined,
         submenu: [
+          ...(connected ? [] : [{ label: t("smb.connect_first"), disabled: true, run: () => undefined }, "separator" as const]),
+          { label: t("smbcopy.menu"), disabled: !connected, run: () => setNetTool({ kind: "smb", host: key }) },
+          "separator",
           open("C$", "c$"),
           open("D$", "d$"),
           open("ADMIN$", "ADMIN$"),
-          open(t("smb.all_shares"), ""),
-          { label: t("smb.custom"), run: () => setShareName(at) },
+          // Encryption is asked for share by share.
+          open(t("smb.all_shares"), "", !connected || settings.smb.require_encryption),
+          { label: t("smb.custom"), disabled: !connected, run: () => setShareName(at) },
           "separator",
           { label: t("smb.disconnect"), run: () => void closeShares(at) },
         ],
@@ -2794,6 +2825,7 @@ export default function App() {
     { id: "trace", run: () => setNetTool({ kind: "trace" }) },
     { id: "template", run: () => setNetTool({ kind: "template" }) },
     { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
+    ...(smbShares ? [{ id: "smb" as const, run: () => setNetTool({ kind: "smb" }) }] : []),
   ];
   const chosenFirewall = selectedNode && picked.size === 0 && canRun(selectedNode) ? selectedNode.id : null;
   const paletteItems: PaletteItem[] = (() => {
@@ -3379,6 +3411,7 @@ export default function App() {
                     }}
                     onExternal={(program) => {
                       closeTab(tab.key);
+                      setOpenedOutside((now) => [...now, tab]);
                       setNotice(t("app.opened_external", { title: tab.title, program }));
                     }}
                   />
@@ -3453,7 +3486,7 @@ export default function App() {
       </main>
       </div>
       <StatusBar
-        copies={<CopyStatus tabTitle={(key) => tabs.find((tb) => tb.key === key)?.title ?? ""} onTab={focusTab} onFetch={(key) => fetchCopied(key).catch((err) => setError(errorText(err)))} />}
+        copies={<CopyStatus tabTitle={(key) => (key === SMB_COPY ? t("smbcopy.short") : (tabs.find((tb) => tb.key === key)?.title ?? ""))} onTab={(key) => (key === SMB_COPY ? setNetTool({ kind: "smb" }) : focusTab(key))} onFetch={(key) => fetchCopied(key).catch((err) => setError(errorText(err)))} />}
         terminal={
           <TerminalStatus
             paste={pasteTab?.paste ? { title: pasteTab.title, state: pasteTab.paste, onOpen: () => focusTab(pasteTab.key) } : null}
@@ -3511,6 +3544,7 @@ export default function App() {
       {netTool?.kind === "monitor" && <LiveMonitor nodes={tree.nodes} targetsOf={watchTargets} onAdd={(targets) => void watch(targets)} onClose={() => setNetTool(null)} />}
       {netTool?.kind === "trace" && <RouteTrace nodes={tree.nodes} targetsOf={watchTargets} target={netTool.target ?? null} onClose={() => setNetTool(null)} />}
       {netTool?.kind === "template" && <ConfigTemplates onClose={() => setNetTool(null)} />}
+      {netTool?.kind === "smb" && <SmbCopy hosts={smbHosts} start={netTool.host ?? null} showHidden={settings.sftp.show_hidden} onClose={() => setNetTool(null)} />}
       {netTool?.kind === "tftp" && <FileServer device={netTool.device ?? null} onClose={() => setNetTool(null)} />}
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} packChoices={settings.commands.packs} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />

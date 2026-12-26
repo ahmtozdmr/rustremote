@@ -9,10 +9,10 @@ export type StopReason = "panel" | "tab" | "reconnect" | "quit";
 const CLEANUP_MS = 10_000;
 
 const MESSAGES: Record<StopReason, Record<TransferKind, string>> = {
-  panel: { sftp: "transfer.sftp_panel", rdp: "transfer.rdp_close" },
-  tab: { sftp: "transfer.sftp_tab", rdp: "transfer.rdp_close" },
-  reconnect: { sftp: "transfer.sftp_reconnect", rdp: "transfer.rdp_reconnect" },
-  quit: { sftp: "transfer.sftp_quit", rdp: "transfer.rdp_close" },
+  panel: { sftp: "transfer.sftp_panel", rdp: "transfer.rdp_close", smb: "transfer.smb_quit" },
+  tab: { sftp: "transfer.sftp_tab", rdp: "transfer.rdp_close", smb: "transfer.smb_quit" },
+  reconnect: { sftp: "transfer.sftp_reconnect", rdp: "transfer.rdp_reconnect", smb: "transfer.smb_quit" },
+  quit: { sftp: "transfer.sftp_quit", rdp: "transfer.rdp_close", smb: "transfer.smb_quit" },
 };
 
 let asking = false;

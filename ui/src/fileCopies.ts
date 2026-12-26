@@ -10,7 +10,7 @@ export type CopyState = "running" | "offered" | "ready" | "done" | "failed";
 export interface CopyInfo {
   /** The tab it belongs to. */
   tab: string;
-  kind: "rdp" | "sftp";
+  kind: "rdp" | "sftp" | "smb";
   /** File name, or what is copied. */
   label: string;
   /** Which way it goes, as an arrow; empty when the label says it. */

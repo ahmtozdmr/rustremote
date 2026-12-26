@@ -17,6 +17,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::commands::native_rdp::NativeTabs;
+use crate::commands::smb_files::OpenHosts;
 use crate::commands::tab_window::TabWindows;
 use crate::commands::terminal::TerminalPrompt;
 use crate::commands::web::WebTabs;
@@ -124,6 +125,7 @@ pub struct AppState {
     web_tabs: AsyncMutex<WebTabs>,
     native_tabs: AsyncMutex<NativeTabs>,
     rdp_files: SharedFiles,
+    smb_hosts: Mutex<OpenHosts>,
     tab_windows: Mutex<TabWindows>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
@@ -427,6 +429,13 @@ impl AppState {
             id,
             cancel,
         }
+    }
+
+    /// Hosts whose shares are open for copying.
+    pub fn smb_hosts(&self) -> MutexGuard<'_, OpenHosts> {
+        self.smb_hosts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Stop a transfer. One that has not started yet (or is between two chunks)

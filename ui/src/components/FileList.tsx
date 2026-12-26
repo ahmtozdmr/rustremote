@@ -3,7 +3,7 @@ import { formatBytes } from "../api";
 import { all, click, move, NOTHING, only, type FileEntry, type Picked, type SortKey } from "../fileList";
 import { getLang, t } from "../i18n";
 
-export type Side = "remote" | "local";
+export type Side = "remote" | "local" | "left" | "right";
 export type ListKey = "delete" | "rename" | "up";
 export interface Sort {
   key: SortKey;
@@ -17,6 +17,8 @@ const PAGE = 15;
 
 interface Props {
   side: Side;
+  /** Name of the list; else it is that of the server or of this computer. */
+  label?: string;
   /** Sorted, hidden files left out. */
   entries: FileEntry[];
   sort: Sort;
@@ -43,7 +45,7 @@ const WIDTH: Record<SortKey, string> = { name: "min-w-0 flex-1 text-left", size:
  * Files of one folder, on the server or on this computer. The pane around it is
  * a `@container`: a narrow one shows no dates.
  */
-export default function FileList({ side, entries, sort, onSort, picked, onPicked, loading, wide, onOpen, onMenu, onKey }: Props) {
+export default function FileList({ side, label, entries, sort, onSort, picked, onPicked, loading, wide, onOpen, onMenu, onKey }: Props) {
   const order = useMemo(() => entries.map((e) => e.path), [entries]);
   const focusRow = useRef<HTMLDivElement>(null);
   const date = useMemo(() => new Intl.DateTimeFormat(getLang(), { dateStyle: "short", timeStyle: "short" }), []);
@@ -93,7 +95,7 @@ export default function FileList({ side, entries, sort, onSort, picked, onPicked
       <div
         role="listbox"
         aria-multiselectable="true"
-        aria-label={t(side === "remote" ? "sftp.server" : "sftp.computer")}
+        aria-label={label ?? t(side === "remote" ? "sftp.server" : "sftp.computer")}
         tabIndex={0}
         data-files={side}
         className={`group min-h-0 flex-1 overflow-y-auto outline-none ${loading ? "opacity-60" : ""}`}
