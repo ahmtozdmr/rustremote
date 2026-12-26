@@ -114,15 +114,15 @@ export default function ToolsPanel({
     );
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
+      <Fold id="quick" title={t("app.quick")} first>
+        <QuickConnectForm stacked onConnect={onConnect} />
+      </Fold>
       <button type="button" data-open-vault className="block w-full rounded-md border border-slate-700 px-3 py-1.5 text-left hover:border-slate-600 hover:bg-slate-800" onClick={() => onVault(true)}>
         <span className="block">{t("command.title")}</span>
         <span className="block text-xs text-slate-500">{t("command.tools_hint")}</span>
       </button>
       <div className="space-y-3">
-        <Fold id="quick" title={t("app.quick")} first>
-          <QuickConnectForm stacked onConnect={onConnect} />
-        </Fold>
-        <Fold id="port" title={t("port.title")}>
+        <Fold id="port" title={t("port.title")} first>
           <PortTestForm onFirewall={onFirewall} />
         </Fold>
         {advanced && (
