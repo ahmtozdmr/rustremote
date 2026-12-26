@@ -14,7 +14,7 @@ as plain text, so no links or bold.
 - RDP with mstsc.exe: the password no longer appears for a moment on a command line, where other programs on the PC could read it.
 - Importing virtual machines (vCenter, ESXi, Nutanix, Proxmox VE) is easier to find, for example under + above the list.
 - The port test accepts ranges such as 8000-8010.
-- Fixed: an open web tab turned black under menus.
+- Fixed: an open web tab turned black under menus and searches.
 
 ### tr-tr
 
@@ -24,7 +24,7 @@ as plain text, so no links or bold.
 - mstsc.exe ile RDP: Parola artık kısa süreliğine bir komut satırında görünmüyor; bilgisayardaki başka programlar onu orada okuyabiliyordu.
 - Sanal makine aktarma (vCenter, ESXi, Nutanix, Proxmox VE) daha kolay bulunuyor, örneğin listenin üstündeki + altında.
 - Port testi 8000-8010 gibi aralıkları kabul ediyor.
-- Düzeltildi: Açık web sekmesi menülerin altında siyaha dönüyordu.
+- Düzeltildi: Açık web sekmesi menü veya arama açılınca siyaha dönüyordu.
 
 ## 0.3.2
 

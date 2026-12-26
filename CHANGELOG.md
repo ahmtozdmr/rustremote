@@ -23,7 +23,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 
 ### Fixes
 - RDP with `mstsc.exe`: the password no longer appears for a moment on the command line of a Windows tool, where other programs on the PC could read it.
-- An open web tab stays visible under menus instead of turning black (Windows).
+- An open web tab stays visible under menus and searches instead of turning black (Windows).
 
 ## 0.3.2
 
