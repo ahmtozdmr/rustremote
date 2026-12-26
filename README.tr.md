@@ -221,7 +221,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
   - Windows hesabınızda çalışan başka bir program da aynı Windows Hello sorusunu gösterebilir. Onaylarsanız anahtarı alabilir. Yalnızca kendiniz istediğinizde onaylayın.
   - Ana şifre her zaman geçerlidir, 14 günde bir sorulur; değiştirmek, kurtarma kodu oluşturmak ve Windows Hello'yu açmak için gerekir. Bunlar uygulamanın kurallarıdır: PIN'inizi bilen ve kendi programını kullanan birini bağlamaz.
   - Kayıt hiçbir yedeğe girmez ve başka bilgisayarda işe yaramaz. Ana şifre değişince Windows Hello kapanır. TPM çipi olmayan bilgisayarda yalnızca kilitlendikten sonra kullanılabilir, program açılırken kullanılamaz.
-- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Silinen şifrelerin dosyadaki yeri ezilir.
+- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Kasa açıkken anahtarı, Windows izin verdiği sürece sayfa dosyasına yazılmayan bir bellek sayfasında durur; hazırda bekletme (hibernate) bunun dışındadır. Silinen şifrelerin dosyadaki yeri ezilir.
 - **Kopyalanan şifreler** Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.
 
 ### Bağlantılar nasıl korunur

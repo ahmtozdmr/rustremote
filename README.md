@@ -221,7 +221,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
   - A program that runs under your Windows account can show the same Windows Hello question. If you approve it, that program can get the key. Approve only when you have just asked for it.
   - The master password always works, is asked for every 14 days, and is needed to change it, to create a recovery code and to turn Windows Hello on. These are rules of the app: they do not bind somebody who has your PIN and a program of their own.
   - The record is in no backup and is of no use on another computer. Changing the master password turns Windows Hello off. A computer without a TPM chip can use it only after locking, not when the app starts.
-- **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. Deleted passwords are overwritten in the file.
+- **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. While the vault is open, its key is kept in a page of memory that Windows does not write to the page file, as long as Windows allows it; hibernation is not covered. Deleted passwords are overwritten in the file.
 - **Copied passwords** are kept out of the Windows clipboard history and cloud clipboard and are cleared after 30 seconds.
 
 ### How connections are protected

@@ -4,6 +4,22 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
+## 0.3.4
+
+### en-us
+
+- New: IP scanner. Scan one subnet such as 192.168.1.x (at most 256 addresses at a time), see which hosts answer with their name and open ports, and add the ones you pick to a folder. Open it with + above the list. Scan only networks you are allowed to scan.
+- New: import from Proxmox Datacenter Manager. All its clusters are shown in one list, each in a folder of its own. Addresses from the guest agent are read from each cluster with a read-only login of its own.
+- The port test names the usual service of an open port.
+- The key of an open vault is kept out of the Windows page file.
+
+### tr-tr
+
+- Yeni: IP tarayıcı. 192.168.1.x gibi tek bir subneti tarar (bir seferde en çok 256 adres), yanıt veren hostları adları ve açık portlarıyla gösterir, seçtiklerinizi bir klasöre ekler. Listenin üstündeki + düğmesinden açılır. Yalnızca taramaya yetkili olduğunuz ağları tarayın.
+- Yeni: Proxmox Datacenter Manager'dan içe aktarma. Yönettiği bütün cluster'lar tek listede çıkar, her biri kendi klasörüne girer. Misafir ajanının bildirdiği adresler, her cluster'ın kendi salt okunur girişiyle okunur.
+- Port testi, açık portta genellikle hangi servisin çalıştığını yazar.
+- Açık kasanın anahtarı Windows'un sayfa dosyasına yazılmaz.
+
 ## 0.3.3
 
 ### en-us
