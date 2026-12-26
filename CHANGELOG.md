@@ -5,12 +5,13 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ## 0.3.3
 
 ### Before you update
-- RustRemote now asks before it trusts a new SSH server or an RDP certificate this computer cannot verify, also in existing installations. Servers whose SSH key is already known are not asked about again. Settings > Security turns either question off.
+- Save a backup first (Settings > Backup).
+- RustRemote now asks before it trusts a new SSH server or an RDP certificate this computer cannot verify, also in existing installations. Most Windows servers use a certificate they made themselves, so expect the question once for each of them. Servers whose SSH key is already known are not asked about again. Settings > Security turns either question off.
 
 ### New: copy between two servers (SMB)
-- Copy files between the Windows shares of two connected servers in a window with two panes. Nothing is saved on this computer, and the status bar shows the progress.
+- Copy files and folders between the Windows shares of two connected servers in a window with two panes: right-click a connected host, **Open in File Explorer (SMB) > Copy to another server**. Nothing is saved on this computer, and the status bar shows the progress.
 - Settings > Shares (SMB): switch Windows shares off, or require encryption for the shares RustRemote opens.
-- The shares of a host can be used only after you connect to the host.
+- The shares of a host can be used only after you connect to the host with RDP or VNC.
 
 ### New: server identity
 - Embedded RDP checks the server's certificate before the password is sent.

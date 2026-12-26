@@ -81,9 +81,13 @@ Metin ve ayar dosyaları indirilmeden düzenlenebilir: dosyaya sağ tıklayıp *
 
 ### Windows paylaşımları Dosya Gezgini'nde
 
-Bir hosta veya sekmesine sağ tıklayıp `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşımı açın. RustRemote o hostun kayıtlı bilgileriyle giriş yapar; sürücü eşlenmez, Windows'a parola kaydedilmez.
+Bir hosta RDP veya VNC ile bağlanın, sonra hosta veya sekmesine sağ tıklayıp `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşımı açın. RustRemote o hostun kayıtlı bilgileriyle giriş yapar; sürücü eşlenmez, Windows'a parola kaydedilmez.
 
 [![Bir Windows hostunun sağ tık menüsünde paylaşımları](docs/readme/smb.png)](docs/readme/smb.png)
+
+Aynı menüdeki **Başka Sunucuya Kopyala**, bağlı iki sunucunun paylaşımlarını yan yana açar. Dosya ve klasörler bu bilgisayara kaydedilmeden birinden diğerine gider.
+
+[![Yan yana iki dosya sunucusu, birinden diğerine dosya kopyalanırken](docs/readme/smbcopy.png)](docs/readme/smbcopy.png)
 
 ### Uzak masaüstü sekmenin içinde
 
@@ -147,7 +151,8 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 - Switch veya firewall yazılımı için geçici dosya sunucusu (TFTP). Tek klasördeki dosyaları tek adrese, yalnızca okunur olarak verir ve seçtiğiniz süre dolunca kapanır (en çok iki saat). TFTP'nin kendisinde parola ve şifreleme yoktur.
 - Cihaz türleri: bir hosta veya klasöre switch, firewall ya da sunucu türü verilir; klasördeki hostlar türü devralır. Tür seçilmemişse SSH kimliğinden, addan veya klasör adından tanınmaya çalışılır. Ağ araçları yalnızca ağ cihazlarında, hazır komutlar türe göre görünür.
 - Yönetim sayfaları: bir SSH hostuna sağ tıklayıp Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate veya Palo Alto sayfasını ya da yazdığınız bir adresi sekmede açın. Seçim hatırlanır, bütün bir klasöre de verilebilir. Giriş için cihaz şifrelerindeki web satırı kullanılır; hostun kendi adresindeki `https` sayfada SSH girişi de kullanılabilir.
-- Dosya Gezgini'nde paylaşımlar (Windows): bir hosta (SSH ve web hostları dışında) veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır.
+- Dosya Gezgini'nde paylaşımlar (Windows): bir hosta RDP veya VNC ile bağlandıktan sonra hosta veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır. Ayarlar > Paylaşımlar (SMB) altında şifreleme zorunlu tutulabilir veya paylaşımlar kapatılabilir.
+- İki sunucu arasında kopyalama (Windows, SMB): bağlı iki sunucunun paylaşımlarını gösteren pencerede dosya ve klasörler iki yöne de düğmeyle veya sürükleyip bırakarak kopyalanır. Veri bu bilgisayarın belleğinden ve ağından geçer, diskine yazılmaz. Pencereyi kapatsanız da kopya sürer, ilerlemesi alt çubukta görünür. Var olan dosyalar değiştirilmeden önce bir kez sorulur; bir dosya ancak kopyası tamamlanınca değişir, yarım kalan kopya silinir.
 - Tracert: bir hosta veya sekmesine sağ tıklayıp Araçlar > Tracert'i seçin. Hosta giden yol RustRemote'un içinde adım adım görünür; her adımın adresi, adı ve üç süresi yazılır. Yoldaki kayıtlı hostlar listenizdeki adlarıyla görünür. Araçlar panelinden kayıtlı olmayan bir adres için de açılır. Sonuç metin olarak kopyalanabilir. Yalnızca IPv4.
 - Her hostun sağ tık menüsünde, Araçlar altında harici araçlar: WinBox veya Wireshark gibi kendi programlarınızı ekleyebilirsiniz. Hostun adresi, portu, kullanıcı adı, domain'i ve adı `{{host}}` gibi değişkenlerle programa verilir; program, bitince açık kalan bir komut penceresinde de çalışabilir. Şifre için bilerek değişken yoktur.
 - Sunucudaki dosyalar için metin düzenleyici: satır numaraları, bul ve değiştir, `Ctrl+S` ile kaydetme, LF veya CRLF satır sonu. En çok 2 MB, UTF-8 metin. Kullanıcının yazma izni yoksa sunucuda hiçbir şey değişmez, düzenlemeleriniz açık kalır ve `sudo` ile kaydetme önerilir.
@@ -352,6 +357,8 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Gömülü RDP uzak bilgisayarın sesini çalar (yalnızca Windows'ta, host veya klasör bazında kapatılabilir), ama mikrofon, yazıcı ve sürücü yönlendirme yoktur; gerekirse `mstsc.exe` modunu kullanın.
 - Gömülü RDP'de (IronRDP) sunucuda kopyalanan dosyalar orada kalır. Başka bir IronRDP sekmesine yapıştırınca doğrudan o sunucuya gider: bu bilgisayarın belleğinden geçer, diskine yazılmaz, boyut sınırı yoktur. O zamana kadar ilk sekmeyi açık tutun. Bu bilgisayara ya da Windows RDP bileşeniyle açılmış bir sekmeye yapıştırmak için önce alt çubuktaki Bu bilgisayara indir düğmesine basın; orada sınır kopya başına 4 GB'tır.
 - Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir. Gömülü olan bağlanırsa uygulama o hostta hep onu kullanır.
+- Windows, RDP için kendi ürettiği sertifikayı yaklaşık altı ayda bir yeniler; RustRemote o zaman bu sunucuyu yeniden sorar. Tek adresin arkasında birden çok sunucu varsa (uzak masaüstü grubu), sunucu her değiştiğinde sertifikanın değiştiği uyarısı çıkar; orada bilgisayarlarınızın güvendiği bir kurumun sertifikasını kullanın.
+- Paylaşımlarda şifreleme zorunlu tutulursa Windows Server 2008 R2 gibi eski sunucular açılamaz, Tüm Paylaşımlar da kullanılamaz.
 - SSH ajanındaki anahtarlar sırayla denenir. Yalnızca birkaç denemeye izin veren bir sunucu, ajanda çok anahtar varsa bağlantıyı kapatabilir; o host için anahtar dosyasını seçin.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz; yalnızca sunucudan sunucuya kopyalanan yeni dosyalar kaynağın izinlerini alır. Okuma izni olmayan dosya `sudo` ile de açılamaz.

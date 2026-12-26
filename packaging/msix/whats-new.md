@@ -4,6 +4,28 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
+## 0.3.3
+
+### en-us
+
+- Please note: RustRemote now asks before it trusts a new SSH server or an RDP certificate this computer cannot verify. Most Windows servers use a certificate they made themselves, so expect the question once for each of them. Settings > Security turns either question off.
+- New: copy files between the Windows shares of two connected servers in a window with two panes. Nothing is saved on this computer.
+- New: Settings > Shares (SMB) can switch Windows shares off or require encryption. The shares of a host can be used only after you connect to it.
+- RDP with mstsc.exe: the password no longer appears for a moment on a command line, where other programs on the PC could read it.
+- Importing virtual machines (vCenter, ESXi, Nutanix, Proxmox VE) is easier to find, for example under + above the list.
+- The port test accepts ranges such as 8000-8010.
+- Fixed: an open web tab turned black under menus.
+
+### tr-tr
+
+- Lütfen dikkat: RustRemote artık yeni bir SSH sunucusuna veya bu bilgisayarın doğrulayamadığı bir RDP sertifikasına güvenmeden önce soruyor. Çoğu Windows sunucusu kendi ürettiği sertifikayı kullanır, bu yüzden her biri için bir kez soru gelir. İki soru da Ayarlar > Güvenlik altından kapatılabilir.
+- Yeni: Bağlı iki sunucunun Windows paylaşımları arasında, iki bölmeli bir pencerede dosya kopyalama. Bu bilgisayara hiçbir şey kaydedilmez.
+- Yeni: Ayarlar > Paylaşımlar (SMB) altında Windows paylaşımları kapatılabilir veya şifreleme zorunlu tutulabilir. Bir hostun paylaşımları ancak hosta bağlandıktan sonra kullanılır.
+- mstsc.exe ile RDP: Parola artık kısa süreliğine bir komut satırında görünmüyor; bilgisayardaki başka programlar onu orada okuyabiliyordu.
+- Sanal makine aktarma (vCenter, ESXi, Nutanix, Proxmox VE) daha kolay bulunuyor, örneğin listenin üstündeki + altında.
+- Port testi 8000-8010 gibi aralıkları kabul ediyor.
+- Düzeltildi: Açık web sekmesi menülerin altında siyaha dönüyordu.
+
 ## 0.3.2
 
 ### en-us

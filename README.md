@@ -81,9 +81,13 @@ Text and configuration files can be edited without downloading them: right-click
 
 ### Windows shares in File Explorer
 
-Right-click a host or its tab and open `C$`, `D$`, `ADMIN$`, all shares or one of your choice. RustRemote signs in with the login stored for that host; no drive is mapped and no password is saved in Windows.
+Connect to a host with RDP or VNC, then right-click it or its tab and open `C$`, `D$`, `ADMIN$`, all shares or one of your choice. RustRemote signs in with the login stored for that host; no drive is mapped and no password is saved in Windows.
 
 [![Right-click menu of a Windows host with its shares](docs/readme/smb.png)](docs/readme/smb.png)
+
+**Copy to another server** in the same menu puts the shares of two connected servers side by side. Files and folders go from one to the other without being saved on this computer.
+
+[![Two file servers side by side while files are copied from one to the other](docs/readme/smbcopy.png)](docs/readme/smbcopy.png)
 
 ### Remote desktops inside the tab
 
@@ -147,7 +151,8 @@ New installations start in **Basic** mode, which hides what most people do not n
 - Temporary file server (TFTP) for the software of a switch or firewall. It gives the files of one folder to one address, read-only, and closes after the time you chose (two hours at most). TFTP itself has no password and no encryption.
 - Device types: give a host or a folder a type such as a switch, firewall or server; the hosts in the folder inherit it. Without one, RustRemote tries to tell the type from the SSH identification, the name or the folder's name. Network tools appear only on network devices, and the ready-made commands follow the type.
 - Management pages: right-click an SSH host to open its Proxmox, Proxmox Backup, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate or Palo Alto page, or an address of your own, in a tab. The choice is remembered and can be set for a whole folder. The login is the web entry of the device passwords; an `https` page on the host's own address can also use the SSH login.
-- Shares in File Explorer (Windows): right-click a host (except SSH and web hosts) or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable.
+- Shares in File Explorer (Windows): connect to a host with RDP or VNC, then right-click it or its tab to open `C$`, `D$`, `ADMIN$`, all shares or a share of your choice with the login stored for that host. Nothing is mapped or saved in Windows, and the connection can be closed from the same menu. TCP port 445 must be reachable. Settings > Shares (SMB) can require encryption or switch the shares off.
+- Copy between two servers (Windows, SMB): a window with the shares of two connected servers, for files and folders in both directions, by button or drag and drop. The data goes through the memory and the network of this computer, not over its disk. The copy goes on when you close the window, with its progress in the status bar. Before existing files are replaced you are asked once; a file is replaced only when its copy is complete, and an unfinished copy is removed.
 - Tracert: right-click a host or its tab and choose Tools > Tracert. The way to the host appears inside RustRemote, hop by hop, with address, name and three times each; saved hosts on the way show their name from your list. In the Tools panel it also takes an address that is not saved. The result can be copied as text. IPv4 only.
 - External tools under Tools in the right-click menu of every host: add your own programs, such as WinBox or Wireshark. They get its address, port, user name, domain and name through variables like `{{host}}` and can run in a command window that stays open. There is no variable for the password on purpose.
 - Text editor for files on the server: line numbers, find and replace, `Ctrl+S` to save, LF or CRLF line endings. UTF-8 text up to 2 MB. If the login may not write the file, nothing changes on the server, your edits stay open and saving with `sudo` is offered.
@@ -352,6 +357,8 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Embedded RDP plays the sound of the remote computer (Windows only, can be turned off per host or folder), but has no microphone, printer or drive redirection; use the `mstsc.exe` mode if you need them.
 - In embedded RDP (IronRDP), files copied on a server stay there. Pasted in another IronRDP tab, they go straight to that server: through the memory of this computer, not over its disk, and without a size limit. Keep the first tab open until then. To paste them on this computer or in a tab with the Windows RDP control, press Download to this PC in the status bar first; the limit there is 4 GB per copy.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`. Once the embedded one connects, the app keeps using it for that host.
+- Windows renews the certificate it makes for RDP itself about every six months, so RustRemote then asks about that server again. Behind one address with several servers (a remote desktop farm) every change of server gives the warning about a changed certificate; use a certificate from an authority your computers trust there.
+- When encryption is required for shares, old servers such as Windows Server 2008 R2 cannot be opened, and All shares is not available.
 - With an SSH agent, its keys are tried in turn. A server that allows only a few attempts may hang up when the agent holds many; choose the key file for that host then.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
 - SFTP transfers do not carry over permissions and dates; only new files copied from server to server get the permissions of the source. A file that the login may not read cannot be opened with `sudo` either.
