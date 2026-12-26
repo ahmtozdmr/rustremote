@@ -32,6 +32,7 @@ pub mod serial;
 pub mod settings;
 pub mod smart_folder;
 pub mod smb;
+pub mod subnet;
 pub mod tags;
 pub mod tree;
 pub mod update;

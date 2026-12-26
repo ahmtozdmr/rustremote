@@ -86,6 +86,8 @@ import { guessPage, guessWebPage, isKnownPage, PAGES, pageText } from "./managem
 import DeviceKindDialog from "./components/DeviceKindDialog";
 import ManagementDialog from "./components/ManagementDialog";
 import VirtualImport from "./components/VirtualImport";
+import IpScan, { type ScanStart } from "./components/IpScan";
+import { subnetOf } from "./ipScan";
 import { sourceOfPage } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
@@ -395,6 +397,7 @@ export default function App() {
   /** SSH host whose management page gets an address of its own. */
   const [pageOf, setPageOf] = useState<TreeNode | null>(null);
   /** The import from Proxmox, VMware or Nutanix is open, with this address to start with. */
+  const [ipScan, setIpScan] = useState<ScanStart | null>(null);
   const [importAt, setImportAt] = useState<{ source: VirtualSource; address: string } | null>(null);
   const [tools, setTools] = useState<ExternalTool[]>([]);
   /** Window with the list of external tools. */
@@ -2744,7 +2747,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -2823,6 +2826,7 @@ export default function App() {
   const netTools: NetTool[] = [
     // With hosts chosen in the tree their monitoring starts at once.
     { id: "monitor", run: () => (chosenIds.length === 0 || monitorNow() ? setNetTool({ kind: "monitor" }) : watchItem(hostsOf(tree, chosenIds)).run()) },
+    { id: "scan", run: () => openIpScan() },
     { id: "trace", run: () => setNetTool({ kind: "trace" }) },
     { id: "template", run: () => setNetTool({ kind: "template" }) },
     { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
@@ -2887,6 +2891,11 @@ export default function App() {
   function openVirtualImport() {
     setImportAt(importStart(selectedNode) ?? { source: "proxmox", address: "" });
   }
+  /** With the subnet of the chosen host, unless another one was typed. */
+  function openIpScan(start?: ScanStart) {
+    setPortTest(null);
+    setIpScan(start ?? { range: subnetOf(selectedNode?.host) });
+  }
   const newConnection = () => setEditor({ mode: "create", parent: targetFolder, isFolder: false });
   const newFolder = () => setEditor({ mode: "create", parent: targetFolder, isFolder: true });
   const popoverItems = (kind: Exclude<Popover["kind"], "theme">): (MenuItem | "separator")[] => {
@@ -2897,13 +2906,14 @@ export default function App() {
     ];
     switch (kind) {
       case "new":
-        return [...create, "separator", { label: t("virtual.menu"), run: openVirtualImport }];
+        return [...create, "separator", { label: t("scan.menu"), run: () => openIpScan() }, { label: t("virtual.menu"), run: openVirtualImport }];
       case "main":
         return [
           submenu(t("menu.new"), create),
           submenu(t("workspace.menu"), workspaceItems()),
           submenu(t("menu.import_export"), [
             { label: t("menu.files"), run: () => openImport(null) },
+            { label: t("scan.menu"), run: () => openIpScan() },
             { label: t("virtual.menu"), run: openVirtualImport },
           ]),
           "separator",
@@ -3031,6 +3041,7 @@ export default function App() {
             commandPick={commandPick}
             onCommand={sendCommand}
             onFirewall={askFirewall}
+            onScan={openIpScan}
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
             packChoices={settings.commands.packs}
             onPackChoices={changePacks}
@@ -3717,6 +3728,7 @@ export default function App() {
           onClose={() => setTeamDelete(null)}
         />
       )}
+      {ipScan && <IpScan start={ipScan} ownTree={ownTree} tree={tree} folder={targetFolder ?? null} onAdded={setTree} onClose={() => setIpScan(null)} />}
       {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {calc !== null && <IpCalcDialog start={calc} onClose={() => setCalc(null)} />}
@@ -3736,7 +3748,7 @@ export default function App() {
           onClose={() => setRollbackOf(null)}
         />
       )}
-      {portTest && <PortTestDialog title={portTest.title} host={portTest.host} port={portTest.port} onFirewall={askFirewall} onClose={() => setPortTest(null)} />}
+      {portTest && <PortTestDialog title={portTest.title} host={portTest.host} port={portTest.port} onFirewall={askFirewall} onScan={openIpScan} onClose={() => setPortTest(null)} />}
       {shareName && <SmbShareDialog title={shareName.title} onOpen={(share) => void openShare(shareName, share)} onClose={() => setShareName(null)} />}
       {shareLogin && (
         <SmbLoginDialog

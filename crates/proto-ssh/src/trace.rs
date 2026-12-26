@@ -221,7 +221,7 @@ fn tell_name(
 }
 
 /// The name the name server has for an address.
-async fn name_of(ip: Ipv4Addr) -> Option<String> {
+pub(crate) async fn name_of(ip: Ipv4Addr) -> Option<String> {
     let name = tokio::task::spawn_blocking(move || system_name(ip))
         .await
         .ok()??;

@@ -3,6 +3,8 @@ import { api, errorText, type PortResult } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import { looksLikeSubnet } from "../ipScan";
+import { serviceOf } from "../services";
 import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 
@@ -27,13 +29,14 @@ function describe(r: PortResult): string {
 }
 
 /** TCP port test form with its results; used in the Tools panel and in a dialog. */
-export function PortTestForm({ host: initialHost = "", ports: initialPorts = "", autoFocus, onFirewall }: { host?: string; ports?: string; autoFocus?: boolean; onFirewall?: (host: string, port: number) => void }) {
+export function PortTestForm({ host: initialHost = "", ports: initialPorts = "", autoFocus, onFirewall, onScan }: { host?: string; ports?: string; autoFocus?: boolean; onFirewall?: (host: string, port: number) => void; /** A subnet was typed instead of a host. */ onScan: (start: { range: string; ports: string }) => void }) {
   const [host, setHost] = useState(initialHost);
   const [ports, setPorts] = useState(initialPorts);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ host: string; results: PortResult[] } | null>(null);
 
+  const subnet = looksLikeSubnet(host);
   const typed = ports.split(/[\s,;]+/).filter(Boolean);
   const toggle = (port: number) => {
     const p = String(port);
@@ -43,6 +46,7 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (subnet) return onScan({ range: host.trim(), ports });
     setBusy(true);
     setError(null);
     setDone(null);
@@ -89,10 +93,10 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
       </div>
       <button
         type="submit"
-        disabled={busy || !host.trim() || typed.length === 0}
+        disabled={busy || !host.trim() || (typed.length === 0 && !subnet)}
         className="w-full rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
       >
-        {busy ? t("port.running") : t("port.run")}
+        {busy ? t("port.running") : t(subnet ? "scan.open_window" : "port.run")}
       </button>
       {error && <p className="select-text break-words text-red-400">{error}</p>}
       {done && (
@@ -107,6 +111,7 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
                 <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[r.state]}`} />
                 <span className="w-12 font-mono tabular-nums">{r.port}</span>
                 <span className={TEXT[r.state]}>{describe(r)}</span>
+                {r.state === "open" && serviceOf(r.port) && <span className="truncate text-xs text-slate-500" title={t("port.usual")}>{serviceOf(r.port)}</span>}
                 {r.state === "timeout" && onFirewall && (
                   <button type="button" className="ml-auto shrink-0 rounded px-1.5 text-xs text-sky-400 hover:bg-slate-800" onClick={() => onFirewall(done.host, r.port)}>
                     {t("fw.from_port_test")}
@@ -121,7 +126,7 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
   );
 }
 
-export default function PortTestDialog({ title, host, port, onFirewall, onClose }: { title: string; host: string; port: number | null; onFirewall: (host: string, port: number) => void; onClose: () => void }) {
+export default function PortTestDialog({ title, host, port, onFirewall, onScan, onClose }: { title: string; host: string; port: number | null; onFirewall: (host: string, port: number) => void; onScan: (start: { range: string; ports: string }) => void; onClose: () => void }) {
   useLayer(ESC.dialog, onClose);
   return (
     // The press counts, not the click: moving the window or marking a result may end out here.
@@ -135,7 +140,7 @@ export default function PortTestDialog({ title, host, port, onFirewall, onClose 
             ×
           </button>
         </div>
-        <PortTestForm host={host} ports={port ? String(port) : ""} autoFocus onFirewall={onFirewall} />
+        <PortTestForm host={host} ports={port ? String(port) : ""} autoFocus onFirewall={onFirewall} onScan={onScan} />
       </Movable>
     </div>
   );

@@ -62,13 +62,18 @@ export function findMaker(list: string, mac: string): string | null {
   return null;
 }
 
+/** Host name or address of a stored host, which can be a web address, without port and brackets. */
+export function bareHost(stored: string): string {
+  const host = stored.trim().replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "");
+  return /^\[(.*)\]/.exec(host)?.[1] ?? (host.split(":").length === 2 ? host.split(":")[0]! : host);
+}
+
 /** Connections to this address, also those that store it in a web address. */
 export function hostsAt(nodes: TreeNode[], ip: string): TreeNode[] {
   const wanted = parseIpv4(ip) ?? parseIpv6(ip);
   return nodes.filter((node) => {
     if (node.isFolder || !node.host) return false;
-    const host = node.host.trim().replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "");
-    const bare = /^\[(.*)\]/.exec(host)?.[1] ?? (host.split(":").length === 2 ? host.split(":")[0]! : host);
+    const bare = bareHost(node.host);
     return (ip.includes(":") ? parseIpv6(bare) : parseIpv4(bare)) === wanted && wanted !== null;
   });
 }

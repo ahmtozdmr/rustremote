@@ -93,7 +93,7 @@ impl<'a> ByPort<'a> {
 impl PortTarget {
     /// What a well-known port says; `None` when it says nothing sure. Port 23
     /// is left open on purpose: Telnet cannot be connected.
-    fn of_port(port: u16) -> Option<Self> {
+    pub fn of_port(port: u16) -> Option<Self> {
         Some(match port {
             22 => Self::Ssh,
             3389 => Self::Rdp,
@@ -106,7 +106,7 @@ impl PortTarget {
     }
 
     /// Protocol of the host.
-    pub(crate) fn protocol(self) -> Protocol {
+    pub fn protocol(self) -> Protocol {
         match self {
             Self::Ssh => Protocol::Ssh,
             Self::Rdp => Protocol::Rdp,
@@ -116,7 +116,7 @@ impl PortTarget {
     }
 
     /// Address of the host: a web page needs its scheme and port in it.
-    pub(crate) fn host(self, host: &str, port: Option<u16>) -> String {
+    pub fn host(self, host: &str, port: Option<u16>) -> String {
         let (scheme, default_port) = match self {
             Self::Http => ("http", 80),
             Self::Https => ("https", 443),
