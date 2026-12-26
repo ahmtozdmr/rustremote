@@ -22,7 +22,6 @@ const ADVANCED_SETTINGS: { [S in keyof AppSettings]?: (keyof AppSettings[S])[][]
     ["ssh_auto_log", "max_file_mb", "max_file_lines", "max_total_mb", "keep_days"],
   ],
   display: [["reconnect_attempts"]],
-  security: [["confirm_new_host_keys"]],
   commands: [["packs"]],
 };
 

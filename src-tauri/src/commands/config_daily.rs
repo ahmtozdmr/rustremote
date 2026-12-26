@@ -23,8 +23,9 @@ use tauri::{AppHandle, Manager as _, State};
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
-use super::bulk_run::{each, in_time, run_on, timed, ConfirmedHost, HostResult, ModeDto};
+use super::bulk_run::{in_time, run_on, timed, ConfirmedHost, HostResult, ModeDto};
 use super::config_backup::{report, ConfigBackupEvent, DeviceReport, LIMITS};
+use super::new_keys::{each_asking, NewKey};
 use super::terminal::{connect_known, connect_unattended, unattended};
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
@@ -429,24 +430,31 @@ pub async fn config_daily_start(
         if by_hand { "by hand" } else { "daily" }
     );
     let (tree, logins) = (Arc::new(tree), Arc::new(Logins::default()));
-    let work = move |app: AppHandle, device: DailyDevice, stop: watch::Receiver<bool>| {
-        let (tree, logins, on_event) = (Arc::clone(&tree), Arc::clone(&logins), on_event.clone());
+    let starts = on_event.clone();
+    let run = move |app: AppHandle, device: DailyDevice, stop: watch::Receiver<bool>| {
+        let (tree, logins, on_event) = (Arc::clone(&tree), Arc::clone(&logins), starts.clone());
         async move {
             let state = app.state::<AppState>();
             let DailyDevice { id, kind } = device;
-            let (host, result) = if *stop.borrow() {
-                (String::new(), HostResult::without_output("skipped", None))
-            } else {
-                let started = ConfigBackupEvent::Started { id: id.clone() };
-                if on_event.send(started).is_err() {
-                    // Nobody sees the results any more.
-                    state.stop_daily_run();
-                }
-                let config = config_of(id.clone(), tree, &state).await;
-                let host = config.as_ref().map(|c| c.host.clone()).unwrap_or_default();
-                let run = async { read(config?, kind, &logins, by_hand, stop, &state).await };
-                (host, timed(run).await)
-            };
+            if *stop.borrow() {
+                return (String::new(), HostResult::without_output("skipped", None));
+            }
+            let started = ConfigBackupEvent::Started { id: id.clone() };
+            if on_event.send(started).is_err() {
+                // Nobody sees the results any more.
+                state.stop_daily_run();
+            }
+            let config = config_of(id, tree, &state).await;
+            let host = config.as_ref().map(|c| c.host.clone()).unwrap_or_default();
+            let run = async { read(config?, kind, &logins, by_hand, stop, &state).await };
+            (host, timed(run).await)
+        }
+    };
+    let done = move |app: AppHandle, device: DailyDevice, (host, result)| {
+        let on_event = on_event.clone();
+        async move {
+            let state = app.state::<AppState>();
+            let DailyDevice { id, kind } = device;
             let mut report = report(id.clone(), host, kind, result, &state).await;
             report.problem = problem(&report).map(|(problem, _)| problem);
             let (node, now) = (id.clone(), chrono::Utc::now().timestamp());
@@ -465,7 +473,13 @@ pub async fn config_daily_start(
             }
         }
     };
-    each(devices, parallel, &app, &stop, work).await;
+    // The daily reading asks nobody: a device with a new key is on its list.
+    let new_key = if by_hand {
+        |(_, result): &(String, HostResult)| NewKey::of(result)
+    } else {
+        |_: &(String, HostResult)| None
+    };
+    each_asking(devices, parallel, &app, &stop, run, new_key, done).await;
     Ok(())
 }
 

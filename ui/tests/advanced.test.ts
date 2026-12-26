@@ -17,7 +17,7 @@ const defaults = {
   terminal: { scrollback: 5000, paste_confirm: "always", unsaved_warning: true, highlight: true, font_size: 14 },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
   display: { reconnect_attempts: 3 },
-  security: { confirm_new_host_keys: false },
+  security: { ask_new_host_keys: true, check_rdp_certificates: true },
   commands: { packs: {} },
 } as unknown as AppSettings;
 
@@ -25,6 +25,8 @@ test("a setting that was changed stays visible, with those that belong to it", (
   const all = hiddenSettings(defaults, defaults);
   assert.ok(all.has("general.host_status_interval_secs") && all.has("commands.packs") && all.has("logging.keep_days"));
   assert.ok(!all.has("terminal.font_size"));
+  // Whether servers are checked is for everyone to see.
+  assert.ok(![...all].some((key) => key.startsWith("security.")));
 
   const changed = { ...defaults, general: { ...defaults.general, host_check_auto: true }, commands: { packs: { cisco: false } } } as AppSettings;
   const hidden = hiddenSettings(changed, defaults);

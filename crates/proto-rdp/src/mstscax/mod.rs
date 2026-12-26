@@ -8,7 +8,7 @@
 use serde::Serialize;
 use zeroize::Zeroizing;
 
-use crate::config::RdpConnectConfig;
+use crate::config::{CertificateCheck, RdpConnectConfig};
 use crate::embedded::SessionEnd;
 use rustremote_core::protocol::RdpResolution;
 
@@ -128,6 +128,8 @@ pub struct MstscConfig {
     pub password: Zeroizing<String>,
     /// Use NLA (CredSSP).
     pub nla: bool,
+    /// Let Windows ask when it cannot verify the server's certificate.
+    pub check_certificate: bool,
     /// Fixed remote desktop size; `None` follows the tab.
     pub fixed_size: Option<(u32, u32)>,
 }
@@ -141,6 +143,7 @@ impl std::fmt::Debug for MstscConfig {
             .field("domain", &self.domain)
             .field("password", &"***")
             .field("nla", &self.nla)
+            .field("check_certificate", &self.check_certificate)
             .field("fixed_size", &self.fixed_size)
             .finish()
     }
@@ -157,6 +160,7 @@ impl From<&RdpConnectConfig> for MstscConfig {
             domain,
             password: config.password.clone(),
             nla: config.nla,
+            check_certificate: config.certificate != CertificateCheck::Off,
             fixed_size: match config.resolution {
                 RdpResolution::Fixed { width, height } => Some((fit(width), fit(height))),
                 RdpResolution::FitToWindow | RdpResolution::Fullscreen => None,
@@ -258,6 +262,11 @@ pub enum MstscEvent {
         /// The control's error code.
         code: i32,
     },
+    /// Windows has opened or closed its question about the server's certificate.
+    CertificateQuestion {
+        /// Whether it is on the screen.
+        open: bool,
+    },
     /// Size of the remote desktop, in remote pixels.
     DesktopSize {
         /// Width.
@@ -278,6 +287,8 @@ pub mod event_id {
     pub const CONFIRM_CLOSE: i32 = 15;
     pub const RECEIVED_TS_PUBLIC_KEY: i32 = 16;
     pub const AUTO_RECONNECTING: i32 = 17;
+    pub const AUTHENTICATION_WARNING_DISPLAYED: i32 = 18;
+    pub const AUTHENTICATION_WARNING_DISMISSED: i32 = 19;
 }
 
 /// Translate one event of the control. `args` are its integer arguments in
@@ -293,6 +304,12 @@ pub fn event_from_dispatch(id: i32, args: &[i32], extended: i32) -> Option<Mstsc
             kind: DisconnectKind::from_reason(arg(0), extended),
         }),
         event_id::FATAL_ERROR => Some(MstscEvent::FatalError { code: arg(0) }),
+        event_id::AUTHENTICATION_WARNING_DISPLAYED => {
+            Some(MstscEvent::CertificateQuestion { open: true })
+        }
+        event_id::AUTHENTICATION_WARNING_DISMISSED => {
+            Some(MstscEvent::CertificateQuestion { open: false })
+        }
         event_id::REMOTE_DESKTOP_SIZE_CHANGE => Some(MstscEvent::DesktopSize {
             width: arg(0).max(0) as u32,
             height: arg(1).max(0) as u32,
@@ -409,6 +426,12 @@ mod tests {
                 height: 1080
             })
         );
+        for (id, open) in [(18, true), (19, false)] {
+            assert_eq!(
+                event_from_dispatch(id, &[], 0),
+                Some(MstscEvent::CertificateQuestion { open })
+            );
+        }
         // Events without a meaning here, and missing arguments.
         assert_eq!(event_from_dispatch(5, &[], 0), None);
         assert_eq!(
@@ -503,9 +526,11 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: false,
             sound: true,
+            certificate: CertificateCheck::On { accepted: None },
         };
         let native = MstscConfig::from(&config);
         assert_eq!(native.server, "server.example");
+        assert!(native.check_certificate);
         assert_eq!(native.port, 3390);
         assert_eq!(
             (native.username.as_str(), native.domain.as_deref()),

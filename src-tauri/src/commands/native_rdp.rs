@@ -346,6 +346,12 @@ mod imp {
             MstscEvent::FatalError { code } => {
                 tracing::error!("native rdp {id}: fatal error {code}");
             }
+            MstscEvent::CertificateQuestion { open } => {
+                tracing::info!(
+                    "native rdp {id}: Windows question about the certificate {}",
+                    if *open { "opened" } else { "closed" }
+                );
+            }
             MstscEvent::Connecting | MstscEvent::DesktopSize { .. } => {}
         }
     }

@@ -127,6 +127,7 @@ pub struct AppState {
     tab_windows: Mutex<TabWindows>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
+    new_keys: Mutex<HashMap<Uuid, oneshot::Sender<bool>>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
     bulk_run: Mutex<Option<watch::Sender<bool>>>,
     daily_run: Mutex<Option<watch::Sender<bool>>>,
@@ -223,6 +224,28 @@ impl AppState {
     /// `true` when it is to stop; `None` while another one runs.
     pub fn start_bulk_run(&self) -> Option<(RunGuard<'_>, watch::Receiver<bool>)> {
         start_run(&self.bulk_run)
+    }
+
+    /// Keep the place for the answer to a question about new SSH keys.
+    pub fn ask_new_keys(&self, id: Uuid) -> oneshot::Receiver<bool> {
+        let (tx, rx) = oneshot::channel();
+        self.new_keys
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, tx);
+        rx
+    }
+
+    /// Hand the answer over, if somebody still waits for it.
+    pub fn answer_new_keys(&self, id: Uuid, trust: bool) {
+        let waiting = self
+            .new_keys
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+        if let Some(waiting) = waiting {
+            let _ = waiting.send(trust);
+        }
     }
 
     /// Stop the command running on several hosts, if there is one.

@@ -22,10 +22,12 @@ use std::time::{Duration, Instant};
 use rustremote_core::protocol::RdpMode;
 use rustremote_core::Protocol;
 use rustremote_proto_rdp::{
-    launch_mstsc, EmbeddedRdpSession, ExternalRdpSession, FileTransfer, RdpConnectConfig, RdpEvent,
-    RdpInput, RdpMouseButton, SessionEnd, TransferDirection, TransferState,
+    launch_mstsc, CertificateCheck, EmbeddedRdpSession, ExternalRdpSession, FileTransfer,
+    ProtoRdpError, RdpConnectConfig, RdpEvent, RdpInput, RdpMouseButton, SessionEnd,
+    TransferDirection, TransferState,
 };
 use rustremote_proto_vnc::{VncClientEvent, VncConnectConfig, VncInput, VncSession};
+use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, Response};
 use tauri::State;
@@ -36,6 +38,7 @@ use crate::error::{AppError, AppResult};
 use crate::rdp_files::SharedFiles;
 use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
+use crate::trust::Identity;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// How often the local clipboard is checked while an embedded RDP session runs.
@@ -145,9 +148,23 @@ enum Plan {
     Vnc(VncConnectConfig),
 }
 
-fn plan_for(ep: Endpoint) -> AppResult<Plan> {
+/// How an embedded session checks the certificate of `host:port`.
+fn certificate_check(vault: &Vault, host: &str, port: u16) -> AppResult<CertificateCheck> {
+    Ok(
+        if vault.load_app_settings()?.security.check_rdp_certificates {
+            CertificateCheck::On {
+                accepted: Identity::RdpCertificate.pinned(vault, host, port)?,
+            }
+        } else {
+            CertificateCheck::Off
+        },
+    )
+}
+
+fn plan_for(ep: Endpoint, vault: &Vault) -> AppResult<Plan> {
     match ep.protocol {
         Protocol::Rdp => Ok(Plan::Rdp(RdpConnectConfig {
+            certificate: certificate_check(vault, &ep.host, ep.port)?,
             host: ep.host,
             port: ep.port,
             username: ep.username.unwrap_or_default(),
@@ -502,7 +519,25 @@ async fn connect(
     Ok(Ok(handle))
 }
 
+/// Pin (or replace) the certificate of an RDP server after the user confirmed it.
+#[tauri::command]
+pub async fn rdp_trust_certificate(
+    host: String,
+    port: u16,
+    fingerprint: String,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    with_vault(state.vault_slot(), move |vault| {
+        Identity::RdpCertificate.pin(vault, &host, port, &fingerprint)
+    })
+    .await
+}
+
 /// Open an RDP or VNC connection node.
+///
+/// Unless the settings say otherwise, the certificate of an embedded RDP session
+/// is checked: one that no trusted authority vouches for fails with
+/// `rdp_certificate_unknown` or `rdp_certificate_changed` until it is accepted.
 ///
 /// Embedded sessions stream frames to `on_frame`; external RDP modes launch the
 /// native client window and return immediately.
@@ -521,7 +556,7 @@ pub async fn display_open(
         if rdp_mode == Some(RdpMode::ExternalMstsc) {
             endpoint = endpoint.not_hidden()?;
         }
-        plan_for(endpoint)
+        plan_for(endpoint, vault)
     })
     .await?;
     if let Plan::Rdp(cfg) = &mut plan {
@@ -542,9 +577,13 @@ pub async fn display_open(
         }
     }
     let session_id = Uuid::new_v4();
+    let server = match &plan {
+        Plan::Rdp(cfg) => Some((cfg.host.clone(), cfg.port)),
+        Plan::Vnc(_) => None,
+    };
     // Connect on a spawned task: IronRDP's connect future trips a rustc
     // higher-ranked `Send` limitation when awaited directly next to `State`.
-    let handle = match tauri::async_runtime::spawn(connect(
+    let connected = tauri::async_runtime::spawn(connect(
         session_id,
         plan,
         width,
@@ -553,11 +592,21 @@ pub async fn display_open(
         state.rdp_files().clone(),
     ))
     .await
-    {
-        Ok(result) => result?,
-        Err(_) => return Err(AppError::Join),
+    .map_err(|_| AppError::Join)?;
+    let connected = match (connected, server) {
+        // Refused during the TLS handshake: no login has been sent.
+        (
+            Err(AppError::Rdp(ProtoRdpError::CertificateRejected { fingerprint })),
+            Some((host, port)),
+        ) => {
+            return with_vault(state.vault_slot(), move |vault| {
+                Err(Identity::RdpCertificate.question(vault, host, port, fingerprint)?)
+            })
+            .await;
+        }
+        (connected, _) => connected?,
     };
-    let handle = match handle {
+    let handle = match connected {
         Ok(handle) => handle,
         Err(program) => return Ok(DisplayOpened::External { program }),
     };
@@ -631,7 +680,7 @@ pub(crate) async fn rdp_config(
     state: &State<'_, AppState>,
 ) -> AppResult<RdpConnectConfig> {
     let plan = with_vault(state.vault_slot(), move |vault| {
-        plan_for(crate::target::resolve_with(vault, target, login)?)
+        plan_for(crate::target::resolve_with(vault, target, login)?, vault)
     })
     .await?;
     match plan {
@@ -645,7 +694,7 @@ pub(crate) async fn rdp_config(
 #[tauri::command]
 pub async fn rdp_open_mstsc(target: TargetDto, state: State<'_, AppState>) -> AppResult<String> {
     let plan = with_vault(state.vault_slot(), move |vault| {
-        plan_for(crate::target::resolve(vault, target)?.not_hidden()?)
+        plan_for(crate::target::resolve(vault, target)?.not_hidden()?, vault)
     })
     .await?;
     let Plan::Rdp(config) = plan else {

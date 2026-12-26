@@ -39,6 +39,8 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSigne
   callbacks.current = { onStatus, onSignedOut, onSize };
   const [attempt, setAttempt] = useState(0);
   const [up, setUp] = useState(false);
+  /** Windows asks about the certificate; its window can be behind others. */
+  const [asked, setAsked] = useState(false);
   const [end, setEnd] = useState<NativeEnd | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
@@ -53,6 +55,7 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSigne
   useEffect(() => {
     let current = true;
     setUp(false);
+    setAsked(false);
     setEnd(null);
     setError(null);
     callbacks.current.onStatus("connecting");
@@ -61,6 +64,8 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSigne
       if (event.type === "connected") {
         setUp(true);
         callbacks.current.onStatus("connected");
+      } else if (event.type === "certificate_question") {
+        setAsked(event.open);
       } else if (event.type === "desktop_size") {
         callbacks.current.onSize?.(event.width, event.height);
       } else if (event.type === "disconnected" || event.type === "fatal_error") {
@@ -189,8 +194,8 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSigne
   return (
     <div ref={area} className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
       {!up && !failure && !askLogin && (
-        <p role="status" className="text-sm text-slate-400">
-          {t("terminal.connecting")}
+        <p role="status" className="max-w-[34rem] p-4 text-center text-sm text-slate-400">
+          {t(asked ? "mstsc.certificate_question" : "terminal.connecting")}
         </p>
       )}
       {failure && !askLogin && (

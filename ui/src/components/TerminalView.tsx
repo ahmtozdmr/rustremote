@@ -15,11 +15,11 @@ import { cursorLine, lineReader, markAnswer } from "../terminalScreen";
 import { isDevice, LinePaste, pasteLines, pastePlan, type PasteConfirm, type PasteState } from "../safePaste";
 import { confirmStep, DeviceWatch, type ConfirmStep, type Rollback, type WatchState } from "../deviceWatch";
 import { readAddress, type Address } from "../address";
-import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 import LoginQuestions from "./LoginQuestions";
 import PasswordPrompt from "./PasswordPrompt";
 import { PasteDialog, PastePanel } from "./SafePaste";
+import ServerIdentityPrompt from "./ServerIdentityPrompt";
 import TerminalSearch from "./TerminalSearch";
 import { api, errorText, isAppError, missingLogin, type AppError, type KeyExchange, type LoginQuestion, type MissingLogin, type Target, type TerminalEvent, type Tree, type TypedLogin } from "../api";
 
@@ -178,6 +178,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
   /** Why the connection could not be opened; a banner so it can be selected and copied. */
   const [failure, setFailure] = useState<string | null>(null);
   const [hostKey, setHostKey] = useState<AppError | null>(null);
+  const [trustProblem, setTrustProblem] = useState<string | null>(null);
   const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
   /** What the server asks while the login is running. */
   const [question, setQuestion] = useState<LoginQuestion | null>(null);
@@ -562,6 +563,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
         const missing = missingLogin(err);
         if (isAppError(err) && (err.code === "host_key_unknown" || err.code === "host_key_changed")) {
           term.writeln(`\x1b[33m${t("hostkey.waiting")}\x1b[0m`);
+          setTrustProblem(null);
           setHostKey(err);
         } else if (missing) {
           setAskLogin(missing);
@@ -756,7 +758,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
       setHostKey(null);
       setRetry((n) => n + 1);
     } catch (err) {
-      setHostKey({ ...hostKey, message: errorText(err) });
+      setTrustProblem(errorText(err));
     }
   }
 
@@ -771,7 +773,6 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
     }
   }
 
-  const changed = hostKey?.code === "host_key_changed";
   return (
     <div className="relative h-full w-full">
       {/* Padding on the wrapper: the fit addon counts the padding of its own host as usable rows. */}
@@ -893,36 +894,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
           />
         </div>
       )}
-      {hostKey && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
-          <Movable
-            className={`w-[30rem] space-y-3 rounded-xl border p-6 text-sm ${
-              changed ? "border-red-600 bg-red-950" : "border-slate-700 bg-slate-900"
-            }`}
-          >
-            <h2 className={`text-base font-semibold ${changed ? "text-red-300" : ""}`}>
-              {changed ? `⚠ ${t("hostkey.changed_title")}` : t("hostkey.new_title")}
-            </h2>
-            <p className="text-slate-300">
-              {t(changed ? "hostkey.changed_text" : "hostkey.new_text", { addr: `${hostKey.host}:${hostKey.port}` })}
-            </p>
-            <code className="block break-all rounded bg-black/40 p-2 text-xs text-sky-300">{hostKey.fingerprint}</code>
-            <div className="flex justify-end gap-2 pt-1">
-              <button className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={() => setHostKey(null)}>
-                {t("common.cancel")}
-              </button>
-              <button
-                className={`rounded-md px-4 py-1.5 font-medium text-white ${
-                  changed ? "bg-red-700 hover:bg-red-600" : "bg-sky-600 hover:bg-sky-500"
-                }`}
-                onClick={() => void trust()}
-              >
-                {t(changed ? "hostkey.accept_new" : "hostkey.trust")}
-              </button>
-            </div>
-          </Movable>
-        </div>
-      )}
+      {hostKey && <ServerIdentityPrompt error={hostKey} problem={trustProblem} onTrust={() => void trust()} onCancel={() => setHostKey(null)} />}
     </div>
   );
 }

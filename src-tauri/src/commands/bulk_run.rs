@@ -2,7 +2,8 @@
 //!
 //! The UI sends the hosts and texts the person has confirmed. A host whose
 //! address or user differs from that by now is left out, and nothing is asked
-//! while it runs: what needs a person fails and says so.
+//! while it runs: what needs a person fails and says so. Only hosts with a new
+//! SSH key wait for one question at the end, see `new_keys.rs`.
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -19,6 +20,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager as _, State};
 use tokio::sync::watch;
 
+use super::new_keys::{each_asking, NewKey};
 use super::terminal::{connect_unattended, unattended};
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState};
@@ -344,23 +346,22 @@ where
     let (_running, stop) = state.start_bulk_run().ok_or(AppError::BulkRunBusy)?;
     let tree = with_vault(state.vault_slot(), |vault| full_tree(vault)).await?;
     let tree = Arc::new(tree);
-    let work = move |app: AppHandle, host: ConfirmedHost, stop: watch::Receiver<bool>| {
-        let (tree, started, finished) = (Arc::clone(&tree), started.clone(), finished.clone());
+    let run = move |app: AppHandle, host: ConfirmedHost, stop: watch::Receiver<bool>| {
+        let (tree, started) = (Arc::clone(&tree), started.clone());
         async move {
             let state = app.state::<AppState>();
-            let result = if *stop.borrow() {
-                HostResult::without_output("skipped", None)
-            } else {
-                if !started(host.id.clone()) {
-                    // Nobody sees the results any more.
-                    state.stop_bulk_run();
-                }
-                timed(run_one(&host, &tree, limits, stop, None, &state)).await
-            };
-            finished(host, result).await;
+            if *stop.borrow() {
+                return HostResult::without_output("skipped", None);
+            }
+            if !started(host.id.clone()) {
+                // Nobody sees the results any more.
+                state.stop_bulk_run();
+            }
+            timed(run_one(&host, &tree, limits, stop, None, &state)).await
         }
     };
-    each(hosts, parallel, app, &stop, work).await;
+    let done = move |_app: AppHandle, host, result| finished(host, result);
+    each_asking(hosts, parallel, app, &stop, run, NewKey::of, done).await;
     Ok(())
 }
 

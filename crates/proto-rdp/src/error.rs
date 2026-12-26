@@ -23,6 +23,14 @@ pub enum ProtoRdpError {
     #[error("rdp tls error: {0}")]
     Tls(String),
 
+    /// No trusted authority vouches for the server's certificate, and it is not
+    /// the one accepted before. Nothing but the TLS handshake was exchanged.
+    #[error("rdp server certificate is not trusted ({fingerprint})")]
+    CertificateRejected {
+        /// SHA-256 fingerprint of the certificate.
+        fingerprint: String,
+    },
+
     /// The server dropped or refused the TLS handshake itself, typically an old
     /// Windows (7 / Server 2008 R2 / 2012) without a TLS version we support.
     #[error("rdp tls handshake refused: {0}")]

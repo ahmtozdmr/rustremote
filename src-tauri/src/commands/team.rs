@@ -21,7 +21,6 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::commands::team_shared::{shared_dtos, SharedDto};
-use crate::commands::terminal::accept_host_key;
 use crate::commands::tree::parse_id;
 use crate::dto::{TreeDto, TreeNodeDto};
 use crate::error::{AppError, AppResult};
@@ -462,7 +461,7 @@ pub(crate) async fn place(
                 if vault.known_host(&name, port)?.as_ref() == Some(&key) {
                     return Ok(());
                 }
-                accept_host_key(vault, name, port, key)
+                crate::trust::accept_host_key(vault, name, port, key)
             })
             .await?;
             seen
