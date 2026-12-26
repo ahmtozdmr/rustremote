@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import { PointerPick } from "../pointerPick";
 import { paletteScore } from "../search";
 import type { HostState } from "../hostCheck";
 import { StatusDot } from "./TreeView";
@@ -35,6 +36,7 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const [pointer] = useState(() => new PointerPick());
 
   const results = useMemo(() => {
     const found = items
@@ -81,11 +83,11 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
             }
           }}
         />
-        <div ref={listRef} className="max-h-96 overflow-y-auto py-1 text-sm">
+        <div ref={listRef} onMouseEnter={(e) => pointer.enter(e)} className="max-h-96 overflow-y-auto py-1 text-sm">
           {results.map((item, i) => (
             <div
               key={item.id}
-              onMouseEnter={() => setIndex(i)}
+              onMouseMove={(e) => pointer.moved(e) && setIndex(i)}
               onClick={() => choose(item)}
               className={`flex cursor-pointer items-center gap-3 px-4 py-1.5 ${i === index ? "bg-sky-900/60" : ""}`}
             >
