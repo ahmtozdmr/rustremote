@@ -101,6 +101,16 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 
 [![Hostları protokol, adres ve durumla listeleyen komut paleti](docs/readme/search.png)](docs/readme/search.png)
 
+### Liste elle yazmadan dolar
+
+IP tarayıcı bir subnette hangi hostların yanıt verdiğini adları ve açık portlarıyla gösterir, zaten listenizde olanları işaretler. Diğerlerinden istediklerinizi seçip bir klasöre eklersiniz. Yalnızca yetkili olduğunuz ağları tarayın.
+
+[![IP tarayıcıda bir subnetin hostları, açık portları ve seçilmiş üç host](docs/readme/ipscan.png)](docs/readme/ipscan.png)
+
+Sanal makineler, yalnızca okuma yetkisi olan bir girişle Proxmox VE, Proxmox Datacenter Manager, VMware ve Nutanix'ten okunabilir. Görüntüde üç cluster'lı bir Datacenter Manager var.
+
+[![İçe aktarma penceresinde üç Proxmox cluster'ının sunucuları ve sanal makineleri](docs/readme/import.png)](docs/readme/import.png)
+
 ### Koyu veya açık
 
 Klasikten neon ışığa ve sol şeride beş görünüm var, her biri her temayla kullanılır. Klasik dışındakiler bir başlangıç sayfasıyla açılır: son hostlar, çalışma alanları ve bütün hostların durumu. Birçok tema var, isterseniz sistem teması izlenir. Terminalin renk paleti ayrıca seçilebilir. Özellikler paneli seçili hostu ayrı pencere açmadan düzenler.
@@ -195,7 +205,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 
 - mRemoteNG `confCons.xml` içe aktarma: klasörler, şifreler, paneller ve devralma ayarları. RAW hostlar portuna göre çevrilir.
 - CSV içe ve dışa aktarma, şifreli `.rustbackup` dışa aktarma ve geri yükleme. Her şey ya da alt klasörleriyle tek bir klasör, sağ tık menüsünden de, dışa aktarılabilir.
-- Proxmox VE, Proxmox Datacenter Manager, VMware (vCenter veya tek bir ESXi sunucusu) ve Nutanix'ten (Prism Central veya Prism Element) içe aktarma: sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Yalnızca okuma yetkisi olan bir giriş yeterlidir (`PVEAuditor`, Datacenter Manager'da `Auditor`, `Read-only`, `Viewer`). Sanal makinelerin adresleri QEMU misafir ajanından, VMware Tools'tan ve Prism'den gelir. Datacenter Manager bütün cluster'larını birlikte gösterir ama misafir ajanındaki adresleri vermez; bunlar her cluster'dan kendi girişiyle okunur. Listenin üstündeki **+** düğmesinden ya da vCenter, ESXi, Prism veya Proxmox hostunun kendisine sağ tıklayarak açılır; web hostu olarak kayıtlıysa da.
+- Proxmox VE, Proxmox Datacenter Manager, VMware (vCenter veya tek bir ESXi sunucusu) ve Nutanix'ten (Prism Central veya Prism Element) içe aktarma: sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Yalnızca okuma yetkisi olan bir giriş yeterlidir (`PVEAuditor`, Datacenter Manager'da `Auditor`, `Read-only`, `Viewer`). Sanal makinelerin adresleri QEMU misafir ajanından, VMware Tools'tan ve Prism'den gelir. Datacenter Manager bütün cluster'larını birlikte gösterir ama misafir ajanındaki adresleri vermez; bunlar her cluster'dan kendi girişiyle okunur. İçe aktarma, listenin üstündeki **+** düğmesinden ya da vCenter, ESXi, Prism veya Proxmox hostunun kendisine sağ tıklayarak açılır; web hostu olarak kayıtlıysa da.
 - Beş görünüm (Klasik, Sade, Neon, Kabin, Neon Kabin): Ayarlar > Tema ve görünüm. Klasik dışındakilerde son bağlandığınız hostları ve bütün hostların durumunu gösteren bir başlangıç sayfası var.
 - Her görünüm için birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
 - Türkçe (`tr`) ve İngilizce (`en`) arayüz.
@@ -221,7 +231,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
   - Windows hesabınızda çalışan başka bir program da aynı Windows Hello sorusunu gösterebilir. Onaylarsanız anahtarı alabilir. Yalnızca kendiniz istediğinizde onaylayın.
   - Ana şifre her zaman geçerlidir, 14 günde bir sorulur; değiştirmek, kurtarma kodu oluşturmak ve Windows Hello'yu açmak için gerekir. Bunlar uygulamanın kurallarıdır: PIN'inizi bilen ve kendi programını kullanan birini bağlamaz.
   - Kayıt hiçbir yedeğe girmez ve başka bilgisayarda işe yaramaz. Ana şifre değişince Windows Hello kapanır. TPM çipi olmayan bilgisayarda yalnızca kilitlendikten sonra kullanılabilir, program açılırken kullanılamaz.
-- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Kasa açıkken anahtarı, Windows izin verdiği sürece sayfa dosyasına yazılmayan bir bellek sayfasında durur; hazırda bekletme (hibernate) bunun dışındadır. Silinen şifrelerin dosyadaki yeri ezilir.
+- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Kasa açıkken anahtarı, Windows izin verdiği sürece sayfa dosyasına yazılmayan bir bellek sayfasında durur; hazırda bekletme (hibernate) ve anahtar kullanılırken oluşan kısa süreli kopyalar bunun dışındadır. Silinen şifrelerin dosyadaki yeri ezilir.
 - **Kopyalanan şifreler** Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.
 
 ### Bağlantılar nasıl korunur
@@ -233,7 +243,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 | **VNC** | Sunucunun kendi girişi. | Oturumun kendisi çoğunlukla şifreli değildir. Güvendiğiniz ağda veya VPN üzerinden kullanın. |
 | **Web** | Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır, sayfalar uygulamaya komut veremez. | Self-signed sertifika kabulü bağlantı başına sizin seçiminizdir. Otomatik giriş yalnızca bağlantının kendi adresindeki sayfaları doldurur. Gömülü sekmelerde SmartScreen kapalıdır. |
 | **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır; Ayarlar > Paylaşımlar (SMB) bölümünde zorunlu yapılabilir. |
-| **Proxmox, VMware, Nutanix'ten içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Datacenter Manager girişi cluster'lara hiç gönderilmez. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. | İlk seferde parmak izini karşılaştırın. Yalnızca okuma yetkisi olan bir giriş kullanın; Proxmox'ta şifre yerine API anahtarını seçin. |
+| **Proxmox, VMware, Nutanix'ten içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. Datacenter Manager girişi cluster'lara hiç gönderilmez. | İlk seferde parmak izini karşılaştırın. Yalnızca okuma yetkisi olan bir giriş kullanın; Proxmox'ta şifre yerine API anahtarını seçin. |
 
 `mstsc.exe` modunda giriş bilgisi, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra (en geç Windows oturumunuzu kapattığınızda) silinir. Şifre hiçbir komut satırında yer almaz.
 
@@ -360,6 +370,8 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir. Gömülü olan bağlanırsa uygulama o hostta hep onu kullanır.
 - Windows, RDP için kendi ürettiği sertifikayı yaklaşık altı ayda bir yeniler; RustRemote o zaman bu sunucuyu yeniden sorar. Tek adresin arkasında birden çok sunucu varsa (uzak masaüstü grubu), sunucu her değiştiğinde sertifikanın değiştiği uyarısı çıkar; orada bilgisayarlarınızın güvendiği bir kurumun sertifikasını kullanın.
 - Paylaşımlarda şifreleme zorunlu tutulursa Windows Server 2008 R2 gibi eski sunucular açılamaz, Tüm Paylaşımlar da kullanılamaz.
+- IP tarayıcı IPv4 ile çalışır. Ping'i engelleyen ve seçilen portlarından hiçbiri açık olmayan bir hostu göremez; adlar ancak ad sunucunuz biliyorsa çıkar.
+- Proxmox Datacenter Manager'dan içe aktarma şimdiye kadar taklit bir sunucuyla denendi, gerçeğiyle denenmedi.
 - SSH ajanındaki anahtarlar sırayla denenir. Yalnızca birkaç denemeye izin veren bir sunucu, ajanda çok anahtar varsa bağlantıyı kapatabilir; o host için anahtar dosyasını seçin.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz; yalnızca sunucudan sunucuya kopyalanan yeni dosyalar kaynağın izinlerini alır. Okuma izni olmayan dosya `sudo` ile de açılamaz.

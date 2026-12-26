@@ -4,12 +4,16 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 
 ## 0.3.4
 
+### Before you update
+- Save a backup first (Settings > Backup).
+
 ### New: IP scanner
 - Scan one subnet such as `192.168.1.x`, at most 256 addresses at a time, see which hosts answer with their name and open ports, and add the ones you pick to a folder. Open it with **+** above the list. Scan only networks you are allowed to scan.
 - The port test names the usual service of an open port.
 
 ### New: import from Proxmox Datacenter Manager
 - All clusters it manages are shown in one list, each in a folder of its own. It does not pass on addresses from the guest agent; these are read from each cluster with a read-only login of its own.
+- It was tried with a stand-in, not yet with a real Datacenter Manager. It only reads.
 
 ### Improved
 - The key of an open vault is kept in a page of memory that Windows does not write to the page file. If Windows refuses this, the vault opens as before and the app log says so. Thanks to Morteza Shojaei ([#3](https://github.com/ahmtozdmr/rustremote/pull/3)).

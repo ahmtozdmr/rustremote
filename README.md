@@ -101,6 +101,16 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 
 [![Command palette listing hosts with their protocol, address and status](docs/readme/search.png)](docs/readme/search.png)
 
+### Fill the list without typing
+
+The IP scanner shows which hosts of a subnet answer, with their names and open ports, and marks the ones you already have. You pick the others and add them to a folder. Scan only networks you are allowed to scan.
+
+[![IP scanner with the hosts of a subnet, their open ports and three of them picked](docs/readme/ipscan.png)](docs/readme/ipscan.png)
+
+Virtual machines can be read from Proxmox VE, Proxmox Datacenter Manager, VMware and Nutanix with a login that may only read. The picture shows a Datacenter Manager with three clusters.
+
+[![Import window with the servers and virtual machines of three Proxmox clusters](docs/readme/import.png)](docs/readme/import.png)
+
 ### Dark or light
 
 Five looks, from the classic one to neon light and a bar on the left, each with every theme. All but the classic one open with a start page: your last hosts, your workspaces and the state of all hosts. Many themes, or simply the one your system uses. The terminal can have a colour palette of its own. The Properties panel edits the selected host without opening a dialog.
@@ -195,7 +205,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 
 - mRemoteNG `confCons.xml` import: folders, passwords, panels and inheritance settings. RAW hosts are converted by their port.
 - CSV import and export, encrypted `.rustbackup` export and restore. Export everything or a single folder with its subfolders, also from its right-click menu.
-- Import from Proxmox VE, Proxmox Datacenter Manager, VMware (vCenter or a single ESXi host) and Nutanix (Prism Central or Prism Element): reads servers, virtual machines and containers, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A login that may only read is enough (`PVEAuditor`, `Auditor` in Datacenter Manager, `Read-only`, `Viewer`). Addresses of virtual machines come from the QEMU guest agent, VMware Tools and Prism. Datacenter Manager shows all its clusters at once but does not pass on guest agent addresses; those are read from each cluster with a login of its own. Open it with **+** above the list, or right-click the vCenter, ESXi, Prism or Proxmox host itself, also when it is saved as a web host.
+- Import from Proxmox VE, Proxmox Datacenter Manager, VMware (vCenter or a single ESXi host) and Nutanix (Prism Central or Prism Element): reads servers, virtual machines and containers, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A login that may only read is enough (`PVEAuditor`, `Auditor` in Datacenter Manager, `Read-only`, `Viewer`). Addresses of virtual machines come from the QEMU guest agent, VMware Tools and Prism. Datacenter Manager shows all its clusters at once but does not pass on guest agent addresses; those are read from each cluster with a login of its own. Open the import with **+** above the list, or right-click the vCenter, ESXi, Prism or Proxmox host itself, also when it is saved as a web host.
 - Five looks (Classic, Plain, Neon, Cabin, Neon cabin) under Settings > Theme and look. All but the classic one have a start page with your last hosts and the state of all hosts.
 - Many dark and light themes for every look, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
 - English (`en`) and Turkish (`tr`) interface.
@@ -221,7 +231,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
   - A program that runs under your Windows account can show the same Windows Hello question. If you approve it, that program can get the key. Approve only when you have just asked for it.
   - The master password always works, is asked for every 14 days, and is needed to change it, to create a recovery code and to turn Windows Hello on. These are rules of the app: they do not bind somebody who has your PIN and a program of their own.
   - The record is in no backup and is of no use on another computer. Changing the master password turns Windows Hello off. A computer without a TPM chip can use it only after locking, not when the app starts.
-- **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. While the vault is open, its key is kept in a page of memory that Windows does not write to the page file, as long as Windows allows it; hibernation is not covered. Deleted passwords are overwritten in the file.
+- **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. While the vault is open, its key is kept in a page of memory that Windows does not write to the page file, as long as Windows allows it. Hibernation and the short-lived copies made while the key is used are not covered. Deleted passwords are overwritten in the file.
 - **Copied passwords** are kept out of the Windows clipboard history and cloud clipboard and are cleared after 30 seconds.
 
 ### How connections are protected
@@ -233,7 +243,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 | **VNC** | The login of the server. | The session itself is usually not encrypted. Use it on trusted networks or through a VPN. |
 | **Web** | Certificates are verified. Each site has its own browser profile, and pages cannot call the app. | Accepting self-signed certificates is a choice per connection. Automatic login fills in only pages of the connection's own address. SmartScreen is off in embedded tabs. |
 | **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings, unless you require it in Settings > Shares (SMB). |
-| **Import from Proxmox, VMware, Nutanix** | The certificate is checked before the login is sent. The login of a Datacenter Manager is never sent to its clusters. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. | Compare the fingerprint the first time. Use a login that may only read; for Proxmox prefer an API token to a password. |
+| **Import from Proxmox, VMware, Nutanix** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. The login of a Datacenter Manager is never sent to its clusters. | Compare the fingerprint the first time. Use a login that may only read; for Proxmox prefer an API token to a password. |
 
 For the `mstsc.exe` mode the login is placed in Windows Credential Manager while the session runs and removed afterwards, at the latest when you sign out of Windows. The password does not appear on a command line.
 
@@ -360,6 +370,8 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`. Once the embedded one connects, the app keeps using it for that host.
 - Windows renews the certificate it makes for RDP itself about every six months, so RustRemote then asks about that server again. Behind one address with several servers (a remote desktop farm) every change of server gives the warning about a changed certificate; use a certificate from an authority your computers trust there.
 - When encryption is required for shares, old servers such as Windows Server 2008 R2 cannot be opened, and All shares is not available.
+- The IP scanner works with IPv4. It cannot see a host that blocks pings and has none of the chosen ports open, and names appear only if your name server knows them.
+- The import from Proxmox Datacenter Manager was tried with a stand-in so far, not with a real one.
 - With an SSH agent, its keys are tried in turn. A server that allows only a few attempts may hang up when the agent holds many; choose the key file for that host then.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
 - SFTP transfers do not carry over permissions and dates; only new files copied from server to server get the permissions of the source. A file that the login may not read cannot be opened with `sudo` either.
