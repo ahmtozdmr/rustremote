@@ -14,6 +14,7 @@ pub mod reach;
 pub mod reconnect;
 mod remote_copy;
 pub mod run;
+pub mod scan;
 mod screen;
 pub mod sftp;
 pub mod ssh;

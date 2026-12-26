@@ -53,6 +53,8 @@ interface Props {
   netTools: NetTool[];
   /** Ask a firewall about a port that timed out. */
   onFirewall: (host: string, port: number) => void;
+  /** A subnet was typed into the port test. */
+  onScan: (start: { range: string; ports: string }) => void;
 }
 
 const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
@@ -103,6 +105,7 @@ export default function ToolsPanel({
   onPackChoices,
   netTools,
   onFirewall,
+  onScan,
 }: Props) {
   const advanced = useAdvanced();
   const targetCount = broadcastTabs.filter((tab) => tab.on).length;
@@ -123,7 +126,7 @@ export default function ToolsPanel({
       </button>
       <div className="space-y-3">
         <Fold id="port" title={t("port.title")} first>
-          <PortTestForm onFirewall={onFirewall} />
+          <PortTestForm onFirewall={onFirewall} onScan={onScan} />
         </Fold>
         {advanced && (
           <Fold id="calc" title={t("calc.title")}>

@@ -4,7 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
 import type { Handover } from "./handover";
 import type { WindowTab } from "./tabWindows";
-import type { PortChoices, PortGroup } from "./importPorts";
+import type { PortChoices, PortGroup, PortTarget } from "./importPorts";
 import { t } from "./i18n";
 import { inOrder } from "./inputOrder";
 import type { SharedLogin, TeamDetails, TeamFound, TeamHost, TeamLogin, TeamNode, TeamPast, TeamPlace, TeamState, TeamStoreLogin, TeamUsage } from "./team";
@@ -1341,7 +1341,35 @@ export interface VirtualSelection {
   tags: boolean;
 }
 
+/** What an IP scan would do. */
+export interface ScanPlan {
+  first: string;
+  last: string;
+  count: number;
+  /** Addresses of the internet. */
+  public: boolean;
+  /** Longest time it takes. */
+  seconds: number;
+}
+
+/** An address that answers, with its open ports; a target when the port says for sure what it is. */
+export interface ScanHost {
+  address: string;
+  open: { port: number; target: PortTarget | null }[];
+}
+
+export type ScanNews = { kind: "progress"; percent: number } | ({ kind: "host" } & ScanHost) | { kind: "name"; address: string; name: string };
+
 export const api = {
+  scanPlan: (range: string, ports: string) => invoke<ScanPlan>("scan_plan", { range, ports }),
+  /** False when it was stopped. */
+  ipScan: (range: string, ports: string, onNews: (news: ScanNews) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => {
+      const channel = new Channel<ScanNews>();
+      channel.onmessage = onNews;
+      return invoke<boolean>("ip_scan", { range, ports, transferId, onNews: channel });
+    }),
+  scanAdd: (folder: { folder: string } | { new: string }, hosts: { address: string; name: string; target: PortTarget; port: number }[]) => invoke<{ tree: Tree; added: number; folder: string }>("scan_add", { folder, hosts }),
   virtualLogins: (source: VirtualSource, address: string) => invoke<VirtualLogins>("virtual_logins", { source, address }),
   virtualFetch: (request: { source: VirtualSource; address: string; login: VirtualLoginChoice; trust: string | null }, onProgress: (p: { done: number; total: number }) => void, signal: AbortSignal) =>
     cancellable(signal, (transferId) => {
@@ -1889,6 +1917,10 @@ const ERROR_TEXT: Record<string, string> = {
   virtual_no_folder: "error.virtual_no_folder",
   virtual_unreachable: "error.virtual_unreachable",
   invalid_ports: "error.invalid_ports",
+  scan_range: "error.scan_range",
+  scan_too_large: "error.scan_too_large",
+  scan_no_hosts: "error.scan_no_hosts",
+  scan_folder: "error.virtual_no_folder",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
   invalid_file_name: "error.invalid_file_name",

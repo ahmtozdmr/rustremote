@@ -6,6 +6,7 @@ use rustremote_core::domain_credentials::DomainEntryError;
 use rustremote_core::external_tool::ToolError;
 use rustremote_core::policy_lookup::FirewallError;
 use rustremote_core::smb::{SmbError, SmbFailure};
+use rustremote_core::subnet::SubnetError;
 use rustremote_core::DeviceLogin;
 use rustremote_proto_serial::SerialError;
 use rustremote_proto_tftp::TftpError;
@@ -193,6 +194,12 @@ pub enum AppError {
     /// The port test got a list it cannot use.
     #[error(transparent)]
     InvalidPorts(#[from] rustremote_core::ports::PortListError),
+    /// The IP scan got something other than one small subnet.
+    #[error(transparent)]
+    ScanRange(#[from] SubnetError),
+    /// There is no folder for the hosts an IP scan has found.
+    #[error("the folder does not exist or has no name")]
+    ScanFolder,
     /// A Windows share could not be opened.
     #[error(transparent)]
     Smb(#[from] SmbError),
@@ -422,6 +429,10 @@ impl AppError {
             Self::DomainEntry(DomainEntryError::NoUser) => "domain_no_user",
             Self::DomainEntry(DomainEntryError::Taken(_)) => "domain_taken",
             Self::InvalidPorts(_) => "invalid_ports",
+            Self::ScanRange(SubnetError::Invalid) => "scan_range",
+            Self::ScanRange(SubnetError::TooLarge) => "scan_too_large",
+            Self::ScanRange(SubnetError::NoHosts) => "scan_no_hosts",
+            Self::ScanFolder => "scan_folder",
             Self::Smb(SmbError::BadHost) => "smb_bad_host",
             Self::Smb(SmbError::BadShare) => "smb_bad_share",
             Self::Smb(SmbError::Off) => "smb_off",
