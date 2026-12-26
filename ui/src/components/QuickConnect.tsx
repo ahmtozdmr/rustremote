@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import type { Protocol, SerialLine, Target } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import { readQuick } from "../quickConnect";
 import { comPort, DEFAULT_LINE, protocolTag } from "../serial";
 import Movable from "./Movable";
 import { BaudSelect, SerialPorts } from "./nodeFields";
@@ -15,17 +16,6 @@ interface Props {
 const input = "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500";
 const PROTOCOLS: Protocol[] = ["ssh", "rdp", "vnc", "web", "serial"];
 
-/** Parse `proto://user@host:port` (every part but host optional). */
-export function parseQuick(raw: string): { protocol?: Protocol; user?: string; host: string; port?: number } | null {
-  const m = /^(?:(ssh|sftp|rdp|vnc|https?):\/\/)?(?:([^@/\s]+)@)?([^:/\s]+|\[[^\]]+\])(?::(\d{1,5}))?(\/.*)?$/i.exec(
-    raw.trim(),
-  );
-  if (!m) return null;
-  const scheme = m[1]?.toLowerCase();
-  const protocol = (scheme === "http" || scheme === "https" ? "web" : scheme) as Protocol | undefined;
-  return { protocol, user: m[2], host: scheme?.startsWith("http") ? raw.trim() : m[3], port: m[4] ? Number(m[4]) : undefined };
-}
-
 interface FormProps {
   /** Narrow (sidebar) layout. */
   stacked?: boolean;
@@ -33,8 +23,18 @@ interface FormProps {
   onCancel?: () => void;
 }
 
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1">
+      <span className="block text-xs text-slate-400">{label}</span>
+      {children}
+    </label>
+  );
+}
+
 export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
   const [address, setAddress] = useState("");
+  const [username, setUsername] = useState("");
   const [protocol, setProtocol] = useState<Protocol>("ssh");
   const [password, setPassword] = useState("");
   const [line, setLine] = useState<SerialLine>(DEFAULT_LINE);
@@ -52,7 +52,7 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
       onConnect({ kind: "adhoc", protocol: "serial", host: port, port: null, username: null, password: null, serial_line: line }, port);
       return;
     }
-    const parsed = parseQuick(address);
+    const parsed = readQuick(address, username);
     if (!parsed) {
       setError(t("quick.bad_address"));
       return;
@@ -75,27 +75,30 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
   return (
     <form onSubmit={submit} className={stacked ? "space-y-2" : "space-y-3"}>
       <div className={stacked ? "space-y-2" : "flex gap-2"}>
-        <select
-          className={stacked ? input : `${input} w-28`}
-          aria-label={t("quick.protocol")}
-          value={serial ? "serial" : protocol}
-          onChange={(e) => setProtocol(e.target.value as Protocol)}
-        >
-          {PROTOCOLS.map((p) => (
-            <option key={p} value={p}>
-              {protocolTag(p)}
-            </option>
-          ))}
-        </select>
-        <input
-          className={input}
-          autoFocus={!stacked}
-          aria-label={serial ? t("editor.serial_port") : t("quick.address")}
-          placeholder={serial ? "COM3" : stacked ? t("quick.address") : t("quick.address_hint")}
-          title={serial ? t("editor.serial_port") : t("quick.address_hint")}
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-        />
+        <div className={stacked ? "" : "w-28 shrink-0"}>
+          <Labelled label={t("quick.protocol")}>
+            <select className={input} value={serial ? "serial" : protocol} onChange={(e) => setProtocol(e.target.value as Protocol)}>
+              {PROTOCOLS.map((p) => (
+                <option key={p} value={p}>
+                  {protocolTag(p)}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+        </div>
+        <div className="min-w-0 flex-1">
+          <Labelled label={serial ? t("editor.serial_port") : t("quick.host")}>
+            <input
+              className={input}
+              autoFocus={!stacked}
+              data-quick-host
+              placeholder={serial ? "COM3" : t(protocol === "web" ? "quick.web_example" : "quick.host_example")}
+              title={serial ? undefined : t("quick.host_hint")}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </Labelled>
+        </div>
       </div>
       {serial ? (
         <>
@@ -106,14 +109,14 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
           </label>
         </>
       ) : (
-        <input
-          type="password"
-          className={input}
-          aria-label={t("quick.password")}
-          placeholder={t("quick.password")}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+        <>
+          <Labelled label={t("editor.username")}>
+            <input className={input} data-quick-user autoComplete="off" placeholder={protocol === "rdp" ? t("quick.user_example") : undefined} value={username} onChange={(e) => setUsername(e.target.value)} />
+          </Labelled>
+          <Labelled label={t("quick.password")}>
+            <input type="password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Labelled>
+        </>
       )}
       {error && <p className="text-red-400">{error}</p>}
       <div className="flex justify-end gap-2">
