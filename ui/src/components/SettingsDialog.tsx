@@ -714,11 +714,19 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   />
                   <span className="text-slate-500">{t("settings.minutes")}</span>
                 </Row>
-                {show("security.confirm_new_host_keys") && (
-                  <Row label={t("settings.confirm_host_keys")} hint={t("settings.confirm_host_keys.hint")}>
-                    <Check checked={draft.security.confirm_new_host_keys} onChange={(v) => patch("security", { confirm_new_host_keys: v })} />
-                  </Row>
-                )}
+                <h3 className="mt-5 mb-1 font-semibold">{t("settings.servers.title")}</h3>
+                {(["ask_new_host_keys", "check_rdp_certificates"] as const).map((key) => (
+                  <label key={key} className="flex max-w-xl items-start gap-3 py-2">
+                    <span className="pt-0.5">
+                      <Check checked={draft.security[key]} onChange={(v) => patch("security", { [key]: v })} />
+                    </span>
+                    <span>
+                      <span className="block">{t(`settings.${key}`)}</span>
+                      <span className="block text-xs text-slate-500">{t(`settings.${key}.hint`)}</span>
+                      <span className={`mt-1 block text-xs ${draft.security[key] ? "text-slate-400" : "text-amber-400"}`}>⚠ {t(`settings.${key}.risk`)}</span>
+                    </span>
+                  </label>
+                ))}
                 {passwordless ? (
                   <>
                     <h3 className="mt-5 mb-1 font-semibold">{t("settings.pw.set_title")}</h3>

@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ironrdp::connector::{
@@ -18,6 +19,7 @@ use ironrdp::session::image::DecodedImage;
 use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, GracefulDisconnectReason};
 use ironrdp_tokio::{FramedWrite as _, NetworkClient, TokioFramed};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::{Duration, MissedTickBehavior};
@@ -31,7 +33,7 @@ use crate::clipboard::{
     signal_messages, ChannelBackend, ClipOutput, ClipState, ClipboardSignal, FileTransfer,
     TransferDirection,
 };
-use crate::config::RdpConnectConfig;
+use crate::config::{CertificateCheck, RdpConnectConfig};
 use crate::error::{ProtoRdpError, Result};
 use crate::relay::RemoteFiles;
 
@@ -627,12 +629,7 @@ async fn establish(
         .map_err(|err| ProtoRdpError::Connector(err.report().to_string()))?;
 
     let (stream, leftover) = framed.into_inner();
-    let (tls_stream, cert) = ironrdp_tls::upgrade(stream, &config.host)
-        .await
-        .map_err(|err| tls_upgrade_error(&err))?;
-    let server_public_key = ironrdp_tls::extract_tls_server_public_key(&cert)
-        .ok_or_else(|| ProtoRdpError::Tls("missing server public key in certificate".into()))?
-        .to_vec();
+    let (tls_stream, server_public_key) = upgrade_tls(stream, config).await?;
 
     let upgraded = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
     let mut tls_framed = TokioFramed::new_with_leftover(tls_stream, leftover);
@@ -661,6 +658,59 @@ async fn establish(
         }
     };
     Ok((conn_result, tls_framed))
+}
+
+/// Fingerprint of a certificate as `openssl x509 -fingerprint -sha256` shows it.
+fn certificate_fingerprint(der: &[u8]) -> String {
+    let hex: Vec<String> = Sha256::digest(der)
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    format!("SHA256:{}", hex.join(":"))
+}
+
+/// TLS handshake. With the check on it goes on only with a certificate that a
+/// trusted authority has issued for this host, or with the accepted one; in both
+/// cases the server has to prove that it holds the certificate's key. Returns
+/// the server's public key too.
+async fn upgrade_tls(
+    stream: TcpStream,
+    config: &RdpConnectConfig,
+) -> Result<(ironrdp_tls::TlsStream<TcpStream>, Vec<u8>)> {
+    let upgraded = match &config.certificate {
+        CertificateCheck::Off => ironrdp_tls::upgrade(stream, &config.host).await,
+        CertificateCheck::On { accepted } => {
+            let rejected = Arc::new(Mutex::new(None));
+            let slot = Arc::clone(&rejected);
+            let accepted = accepted.clone();
+            let check = Arc::new(move |der: &[u8], _: &str, reason: &str| {
+                let fingerprint = certificate_fingerprint(der);
+                if accepted.as_deref() == Some(fingerprint.as_str()) {
+                    return true;
+                }
+                tracing::warn!(%fingerprint, reason, "rdp server certificate rejected");
+                if let Ok(mut slot) = slot.lock() {
+                    *slot = Some(fingerprint);
+                }
+                false
+            });
+            let upgraded = ironrdp_tls::upgrade_with_certificate_validation_callback(
+                stream,
+                &config.host,
+                check,
+            )
+            .await;
+            if let Some(fingerprint) = rejected.lock().ok().and_then(|mut slot| slot.take()) {
+                return Err(ProtoRdpError::CertificateRejected { fingerprint });
+            }
+            upgraded
+        }
+    };
+    let (tls_stream, cert) = upgraded.map_err(|err| tls_upgrade_error(&err))?;
+    let public_key = ironrdp_tls::extract_tls_server_public_key(&cert)
+        .ok_or_else(|| ProtoRdpError::Tls("missing server public key in certificate".into()))?
+        .to_vec();
+    Ok((tls_stream, public_key))
 }
 
 /// Tell a server that ends the TLS handshake (reset such as Windows error 10054,
@@ -848,8 +898,10 @@ fn translate_input(input: RdpInput) -> Operation {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::{build_connector_config, explain_credssp_error, extract_rgba_region};
-    use crate::config::RdpConnectConfig;
+    use crate::config::{CertificateCheck, RdpConnectConfig};
     use crate::error::ProtoRdpError;
     use rustremote_core::protocol::{RdpMode, RdpResolution};
     use std::time::Duration;
@@ -901,6 +953,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            certificate: CertificateCheck::Off,
         };
         let built = build_connector_config(&cfg, 1280, 720);
         assert_eq!(built.desktop_size.width, 1280);
@@ -965,6 +1018,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            certificate: CertificateCheck::Off,
         };
         let err = || ProtoRdpError::Connector("[CredSSP] CredSSP, caused by: x".into());
         let msg = explain_credssp_error(&cfg, err(), None).to_string();
@@ -1030,12 +1084,127 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            certificate: CertificateCheck::Off,
         };
         let err = super::EmbeddedRdpSession::connect(config, 800, 600)
             .await
             .unwrap_err();
         assert!(
             matches!(err, ProtoRdpError::TlsHandshakeRefused(_)),
+            "{err:?}"
+        );
+    }
+
+    /// Answers the RDP negotiation and a TLS handshake with `certificate`,
+    /// signed with `key`, then hangs up. Serves `times` connections.
+    // ring is the provider the client uses too.
+    #[allow(deprecated)]
+    async fn tls_server(
+        certificate: rcgen::Certificate,
+        key: &rcgen::KeyPair,
+        times: usize,
+    ) -> u16 {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        use tokio_rustls::rustls::{self, crypto::ring, pki_types::PrivatePkcs8KeyDer, sign};
+
+        #[derive(Debug)]
+        struct Always(Arc<sign::CertifiedKey>);
+        impl rustls::server::ResolvesServerCert for Always {
+            fn resolve(
+                &self,
+                _: rustls::server::ClientHello<'_>,
+            ) -> Option<Arc<sign::CertifiedKey>> {
+                Some(Arc::clone(&self.0))
+            }
+        }
+
+        let key = PrivatePkcs8KeyDer::from(key.serialize_der()).into();
+        let key = ring::sign::any_supported_type(&key).unwrap();
+        let certified = sign::CertifiedKey::new(vec![certificate.der().clone()], key);
+        let config = rustls::ServerConfig::builder_with_provider(ring::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Always(Arc::new(certified))));
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            for _ in 0..times {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = socket.read(&mut buf).await.unwrap();
+                // X.224 connection confirm selecting PROTOCOL_SSL.
+                let confirm = [
+                    0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, 0x02, 0x00,
+                    0x08, 0x00, 0x01, 0x00, 0x00, 0x00,
+                ];
+                socket.write_all(&confirm).await.unwrap();
+                let _ = acceptor.accept(socket).await;
+            }
+        });
+        port
+    }
+
+    fn accepting(accepted: Option<&str>) -> CertificateCheck {
+        CertificateCheck::On {
+            accepted: accepted.map(Into::into),
+        }
+    }
+
+    async fn connect_checking(port: u16, certificate: CertificateCheck) -> ProtoRdpError {
+        let config = RdpConnectConfig {
+            host: "127.0.0.1".into(),
+            port,
+            username: "u".into(),
+            password: Zeroizing::new("p".into()),
+            domain: None,
+            mode: RdpMode::Embedded,
+            resolution: RdpResolution::FitToWindow,
+            connect_timeout: Duration::from_secs(5),
+            client_name: "RustRemote".into(),
+            nla: false,
+            sound: false,
+            certificate,
+        };
+        super::EmbeddedRdpSession::connect(config, 800, 600)
+            .await
+            .unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn only_the_accepted_certificate_gets_past_the_tls_handshake() {
+        let made = rcgen::generate_simple_self_signed(["127.0.0.1".into()]).unwrap();
+        let expected = super::certificate_fingerprint(made.cert.der());
+        let port = tls_server(made.cert, &made.signing_key, 4).await;
+        for trusted in [None, Some("SHA256:00")] {
+            match connect_checking(port, accepting(trusted)).await {
+                ProtoRdpError::CertificateRejected { fingerprint } => {
+                    assert_eq!(fingerprint, expected);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        // The server hangs up afterwards: the connection got further.
+        for check in [accepting(Some(&expected)), CertificateCheck::Off] {
+            let err = connect_checking(port, check).await;
+            assert!(matches!(err, ProtoRdpError::Connector(_)), "{err:?}");
+        }
+    }
+
+    /// A certificate is public: showing the pinned one is not enough.
+    #[tokio::test]
+    async fn the_pinned_certificate_without_its_key_is_refused() {
+        let made = rcgen::generate_simple_self_signed(["127.0.0.1".into()]).unwrap();
+        let pinned = super::certificate_fingerprint(made.cert.der());
+        let other_key = rcgen::KeyPair::generate().unwrap();
+        let port = tls_server(made.cert, &other_key, 1).await;
+        let err = connect_checking(port, accepting(Some(&pinned))).await;
+        assert!(
+            matches!(
+                err,
+                ProtoRdpError::Tls(_) | ProtoRdpError::TlsHandshakeRefused(_)
+            ),
             "{err:?}"
         );
     }

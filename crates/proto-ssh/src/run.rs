@@ -208,6 +208,7 @@ struct Cli {
 }
 
 /// How far a command that prints until it is told to end has come.
+#[derive(Clone)]
 pub struct Follow {
     /// The lines that count, such as the first one of a packet.
     pub counts: fn(&str) -> bool,

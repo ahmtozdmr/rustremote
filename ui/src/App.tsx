@@ -4,6 +4,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { sumLines } from "./components/TreeView";
+import NewKeys, { useNewKeys } from "./components/NewKeys";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
 import SessionLogs from "./components/SessionLogs";
@@ -362,6 +363,7 @@ export default function App() {
   const [bulkOpen, setBulkOpen] = useState(false);
   /** Window for a command on several hosts. */
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
+  const [newKeys, answerNewKeys] = useNewKeys();
   const [configBackup, setConfigBackup] = useState<ConfigBackupStart | null>(null);
   const [deviceRead, setDeviceRead] = useState<{ show: "check" | "inventory"; ids: string[]; results?: boolean } | null>(null);
   const [netWhere, setNetWhere] = useState<NetWhereStart | null>(null);
@@ -2693,7 +2695,7 @@ export default function App() {
   // The RDP control stays visible under a menu: it leaves the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
+  const dialogOpen = !!(newKeys || kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
   const covered = menuOpen || dialogOpen;
 
   const activeSplit = splitOf(splits, activeTab);
@@ -3525,6 +3527,7 @@ export default function App() {
       {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
       {packetCapture && tree && <PacketCapture start={packetCapture} tree={tree} onClose={() => setPacketCapture(null)} />}
       {sessionLogs && <SessionLogs owner={sessionLogs.owner} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
+      {newKeys && <NewKeys key={newKeys.id} question={newKeys} onAnswer={(trust) => answerNewKeys(newKeys.id, trust)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}

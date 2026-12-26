@@ -14,7 +14,7 @@ pub mod mstscax;
 mod relay;
 
 pub use clipboard::{FileTransfer, TransferDirection, TransferState};
-pub use config::RdpConnectConfig;
+pub use config::{CertificateCheck, RdpConnectConfig};
 pub use embedded::{
     EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton, SessionEnd,
 };

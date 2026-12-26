@@ -27,6 +27,7 @@ use crate::session_log::{AutoLog, LogDevice, LogLink, TerminalLog};
 use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 use crate::terminal_output::TerminalOutput;
+use crate::trust::{accept_host_key, Identity};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const KEEPALIVE: Duration = Duration::from_secs(30);
@@ -89,7 +90,7 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
                 },
                 SshAuthMethod::Agent => SshCredentials::Agent { socket: None },
             };
-            let pinned = vault.known_host(&ep.host, ep.port)?;
+            let pinned = Identity::SshKey.pinned(vault, &ep.host, ep.port)?;
             let host_key_policy = HostKeyPolicy::PinnedSha256(pinned.unwrap_or_default());
             // An SFTP connection is a request for SFTP in itself.
             let sftp = if ep.protocol == Protocol::Sftp {
@@ -128,36 +129,7 @@ fn has_password(ep: &Endpoint) -> bool {
     matches!(ep.ssh_auth, SshAuthMethod::Password) && !ep.no_password()
 }
 
-/// Decide about the key of a host whose connection was refused because no key
-/// (or another one) is pinned: pin it on first use, or tell the UI to ask.
-pub(super) fn accept_host_key(
-    vault: &rustremote_storage::Vault,
-    host: String,
-    port: u16,
-    fingerprint: String,
-) -> AppResult<()> {
-    if vault
-        .known_host(&host, port)?
-        .is_some_and(|known| known != fingerprint)
-    {
-        return Err(AppError::HostKeyChanged {
-            host,
-            port,
-            fingerprint,
-        });
-    }
-    if vault.load_app_settings()?.security.confirm_new_host_keys {
-        return Err(AppError::HostKeyUnknown {
-            host,
-            port,
-            fingerprint,
-        });
-    }
-    vault.trust_host(&host, port, &fingerprint)?;
-    Ok(())
-}
-
-/// Connect, pinning the key of a new host first if the settings allow it. The
+/// Connect. A new key is an error that asks for it, or pinned first if the settings say so. The
 /// refused first attempt ends before authentication, so no credential is sent
 /// to a key that is not pinned.
 async fn connect_ssh(
@@ -213,19 +185,7 @@ pub(super) async fn connect_known(
     match SshSession::connect(config).await {
         Err(ProtoSshError::HostKeyRejected { fingerprint, .. }) => {
             with_vault(state.vault_slot(), move |vault| {
-                Err(if vault.known_host(&host, port)?.is_some() {
-                    AppError::HostKeyChanged {
-                        host,
-                        port,
-                        fingerprint,
-                    }
-                } else {
-                    AppError::HostKeyUnknown {
-                        host,
-                        port,
-                        fingerprint,
-                    }
-                })
+                Err(Identity::SshKey.question(vault, host, port, fingerprint)?)
             })
             .await
         }
@@ -667,8 +627,7 @@ pub async fn ssh_trust_host(
     state: State<'_, AppState>,
 ) -> AppResult<()> {
     with_vault(state.vault_slot(), move |vault| {
-        vault.trust_host(&host, port, &fingerprint)?;
-        Ok(())
+        Identity::SshKey.pin(vault, &host, port, &fingerprint)
     })
     .await
 }
@@ -771,7 +730,7 @@ pub async fn terminal_attach(
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_host_key, plan_for, Plan};
+    use super::{plan_for, Plan};
     use crate::error::AppError;
     use crate::target::{resolve, TargetDto};
     use rustremote_core::protocol::SshAuthMethod;
@@ -781,28 +740,6 @@ mod tests {
     use rustremote_crypto::SecretString;
     use rustremote_proto_ssh::SshCredentials;
     use rustremote_storage::Vault;
-
-    fn accept(vault: &Vault, fingerprint: &str) -> Result<(), AppError> {
-        accept_host_key(vault, "srv".into(), 22, fingerprint.into())
-    }
-
-    #[test]
-    fn new_host_keys_are_pinned_and_changed_ones_refused() {
-        let vault = Vault::open_in_memory().unwrap();
-        accept(&vault, "SHA256:one").unwrap();
-        assert_eq!(
-            vault.known_host("srv", 22).unwrap().as_deref(),
-            Some("SHA256:one")
-        );
-        assert!(matches!(
-            accept(&vault, "SHA256:two"),
-            Err(AppError::HostKeyChanged { .. })
-        ));
-        assert_eq!(
-            vault.known_host("srv", 22).unwrap().as_deref(),
-            Some("SHA256:one")
-        );
-    }
 
     #[test]
     fn a_serial_port_needs_no_login() {
@@ -906,18 +843,5 @@ mod tests {
             config.credentials,
             SshCredentials::Agent { socket: None }
         ));
-    }
-
-    #[test]
-    fn new_host_keys_can_require_confirmation() {
-        let vault = Vault::open_in_memory().unwrap();
-        let mut settings = vault.load_app_settings().unwrap();
-        settings.security.confirm_new_host_keys = true;
-        vault.save_app_settings(settings).unwrap();
-        assert!(matches!(
-            accept(&vault, "SHA256:one"),
-            Err(AppError::HostKeyUnknown { .. })
-        ));
-        assert_eq!(vault.known_host("srv", 22).unwrap(), None);
     }
 }

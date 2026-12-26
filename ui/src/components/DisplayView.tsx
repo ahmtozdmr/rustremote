@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { api, displayApi, errorText, isAppError, missingLogin, type DisplayInput, type MissingLogin, type RdpFilesGone, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
+import { api, displayApi, errorText, isAppError, missingLogin, type AppError, type DisplayInput, type MissingLogin, type RdpFilesGone, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import NativeRdp from "./NativeRdp";
 import PasswordPrompt from "./PasswordPrompt";
 import { useNativeRdp } from "../platform";
+import ServerIdentityPrompt, { asksForTrust } from "./ServerIdentityPrompt";
 import RdpTransferBar, { useRdpTransfers } from "./RdpTransfers";
 import { keysymFor, scancodeFor } from "../keymap";
 import type { TabStatus } from "./TerminalView";
@@ -56,6 +57,9 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   // Login prompt when the host has none stored; what was typed is passed
   // once to the next connect (or saved to the vault) and not kept in state.
   const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
+  /** The server's certificate is new or has changed: the person decides. */
+  const [certificate, setCertificate] = useState<AppError | null>(null);
+  const [trustProblem, setTrustProblem] = useState<string | null>(null);
   /** The tab is drawn by the Windows RDP control instead of the canvas. */
   const [native, setNative] = useState(false);
   const nativeAvailable = useNativeRdp();
@@ -167,6 +171,14 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
             callbacks.current.onStatus("error");
             return;
           }
+          // Never retried on its own.
+          if (isAppError(err) && asksForTrust(err.code)) {
+            setMessage(null);
+            setTrustProblem(null);
+            setCertificate(err);
+            callbacks.current.onStatus("error");
+            return;
+          }
           if (maybeReconnect(t("terminal.failed", { error: errorText(err) }))) return;
           const code = isAppError(err) ? err.code : "";
           const hint = code === "rdp_legacy_tls" ? t("display.legacy_tls") : code === "rdp_standard_security" ? t("display.standard_security") : null;
@@ -195,6 +207,24 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     setAskLogin(null);
     setMessage(t("terminal.connecting"));
     setAttempt((n) => n + 1);
+  }
+
+  async function trust() {
+    if (!certificate?.host || certificate.port === undefined || !certificate.fingerprint) return;
+    try {
+      await displayApi.trustCertificate(certificate.host, certificate.port, certificate.fingerprint);
+      setCertificate(null);
+      setMessage(t("terminal.connecting"));
+      setAttempt((n) => n + 1);
+    } catch (err) {
+      setTrustProblem(errorText(err));
+    }
+  }
+
+  function refuse() {
+    setCertificate(null);
+    setMessage(t("rdpcert.refused"));
+    setFailed(true);
   }
 
   // Inputs are chained so a clipboard sync always reaches the session before
@@ -300,6 +330,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
           )}
         </div>
       )}
+      {certificate && <ServerIdentityPrompt error={certificate} problem={trustProblem} onTrust={() => void trust()} onCancel={refuse} />}
       {askLogin && <PasswordPrompt target={target} missing={askLogin} onTree={onTree} onDone={loginGiven} />}
     </div>
   );

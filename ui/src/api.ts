@@ -721,8 +721,10 @@ export interface AppSettings {
   display: { auto_reconnect: boolean; reconnect_attempts: number };
   security: {
     auto_lock_minutes: number;
-    /** Off: unknown SSH host keys are saved without asking. */
-    confirm_new_host_keys: boolean;
+    /** Off: the SSH key of a new host is saved without asking. */
+    ask_new_host_keys: boolean;
+    /** Off: embedded RDP connects without looking at the server's certificate. */
+    check_rdp_certificates: boolean;
   };
   /** SSH session logging (terminal output only). */
   logging: {
@@ -761,7 +763,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true, paste_confirm: "always", unsaved_warning: true },
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
-  security: { auto_lock_minutes: 0, confirm_new_host_keys: false },
+  security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
   backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
   commands: { packs: {} },
@@ -1729,6 +1731,8 @@ export const api = {
   sshAgentKeys: () => invoke<SshAgent[]>("ssh_agent_keys"),
   trustHost: (host: string, port: number, fingerprint: string) =>
     invoke<void>("ssh_trust_host", { host, port, fingerprint }),
+  /** Answer to a question of `onNewKeys`. */
+  newKeysAnswer: (id: string, trust: boolean) => invoke<void>("new_keys_answer", { id, trust }),
   /** Move a terminal to a window of its own; resolves once the window shows it. */
   tabWindowOpen: (key: string, title: string, props: WindowTab, handover: Handover, atPointer: boolean) =>
     invoke<void>("tab_window_open", { key, title, props, handover, atPointer }),
@@ -1832,6 +1836,8 @@ const ERROR_TEXT: Record<string, string> = {
   hello_broken: "hello.reason.broken",
   hello_failed: "error.hello_failed",
   session_not_found: "error.session_not_found",
+  host_key_unknown: "error.host_key_unknown",
+  host_key_changed: "error.host_key_changed",
   host_not_found: "error.host_not_found",
   backup_unreadable: "backup.unreadable",
   domain_no_name: "error.domain_no_name",
@@ -2032,6 +2038,8 @@ export type MstscEvent =
   | { type: "connecting" | "connected" | "login_complete" }
   | { type: "disconnected"; reason: number; kind: DisconnectKind }
   | { type: "fatal_error"; code: number }
+  /** Windows asks about the server's certificate in a window of its own. */
+  | { type: "certificate_question"; open: boolean }
   | { type: "desktop_size"; width: number; height: number };
 
 /** Where a native RDP tab is drawn: CSS pixels, the page's pixel ratio, and whether it may show. */
@@ -2116,6 +2124,8 @@ export const displayApi = {
   },
   /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
   openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),
+  /** Pin the certificate the person accepted. */
+  trustCertificate: (host: string, port: number, fingerprint: string) => invoke<void>("rdp_trust_certificate", { host, port, fingerprint }),
   cancelTransfer: (sessionId: string, direction: RdpTransferDirection) => invoke<void>("display_cancel_transfer", { sessionId, direction }),
   /** Download the files copied on the server, for a paste on this computer. */
   fetchFiles: (sessionId: string) => invoke<void>("display_fetch_files", { sessionId }),

@@ -176,14 +176,31 @@ impl Default for DisplaySettings {
 }
 
 /// Vault security preferences.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SecuritySettings {
     /// Lock the vault after this many idle minutes (`0` = never).
     pub auto_lock_minutes: u32,
     /// Ask before trusting the SSH key of a host seen for the first time.
     /// When off it is pinned on first use; a changed key is always refused.
-    pub confirm_new_host_keys: bool,
+    ///
+    /// Up to 0.3.2 this was `confirm_new_host_keys`, off by default. The new name
+    /// makes an update ask too: the old "off" was hardly ever a choice.
+    pub ask_new_host_keys: bool,
+    /// Check the certificate of RDP servers in the embedded modes: one that no
+    /// trusted authority has issued has to be confirmed, and again if it changes.
+    /// When off they connect without looking at it.
+    pub check_rdp_certificates: bool,
+}
+
+impl Default for SecuritySettings {
+    fn default() -> Self {
+        Self {
+            auto_lock_minutes: 0,
+            ask_new_host_keys: true,
+            check_rdp_certificates: true,
+        }
+    }
 }
 
 /// SSH session logging (terminal output only, never keystrokes).
@@ -408,8 +425,22 @@ mod tests {
         assert!(partial.logging.strip_ansi);
         assert!(!partial.logging.timestamps);
         assert!(!partial.backup.enabled);
-        assert!(!partial.security.confirm_new_host_keys);
+        assert!(partial.security.ask_new_host_keys && partial.security.check_rdp_certificates);
         assert_eq!(partial.backup.keep, 10);
+    }
+
+    #[test]
+    fn an_update_asks_about_new_servers() {
+        // What every version up to 0.3.2 has stored.
+        let old = r#"{"security":{"auto_lock_minutes":5,"confirm_new_host_keys":false}}"#;
+        let old: AppSettings = serde_json::from_str(old).unwrap();
+        assert_eq!(old.security.auto_lock_minutes, 5);
+        assert!(old.security.ask_new_host_keys && old.security.check_rdp_certificates);
+        // Switched off in this version, it stays off.
+        let mut off = old;
+        off.security.ask_new_host_keys = false;
+        let json = serde_json::to_string(&off).unwrap();
+        assert_eq!(serde_json::from_str::<AppSettings>(&json).unwrap(), off);
     }
 
     #[test]

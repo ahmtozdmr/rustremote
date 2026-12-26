@@ -21,6 +21,7 @@ pub mod logs;
 pub mod monitor;
 pub mod native_rdp;
 pub mod net_read;
+pub mod new_keys;
 pub mod node;
 pub mod port_test;
 pub mod self_update;

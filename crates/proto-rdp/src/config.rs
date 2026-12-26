@@ -8,6 +8,20 @@ use zeroize::Zeroizing;
 
 use crate::error::{ProtoRdpError, Result};
 
+/// How the embedded modes check the certificate of a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CertificateCheck {
+    /// Not at all.
+    Off,
+    /// It has to come from an authority this computer trusts and be made for the
+    /// host, or have this SHA-256 fingerprint. The Windows control knows no
+    /// fingerprint: there Windows asks and remembers the answer.
+    On {
+        /// Fingerprint the person has accepted before.
+        accepted: Option<String>,
+    },
+}
+
 /// Configuration required to establish an embedded or external RDP session.
 #[derive(Clone)]
 pub struct RdpConnectConfig {
@@ -33,6 +47,8 @@ pub struct RdpConnectConfig {
     pub nla: bool,
     /// Play the sound of the remote computer (embedded sessions).
     pub sound: bool,
+    /// What the embedded modes do with the server's certificate.
+    pub certificate: CertificateCheck,
 }
 
 impl fmt::Debug for RdpConnectConfig {
@@ -99,7 +115,7 @@ impl RdpConnectConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::RdpConnectConfig;
+    use super::{CertificateCheck, RdpConnectConfig};
     use rustremote_core::protocol::{RdpMode, RdpResolution};
     use std::time::Duration;
     use zeroize::Zeroizing;
@@ -117,6 +133,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            certificate: CertificateCheck::Off,
         }
     }
 

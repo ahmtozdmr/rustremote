@@ -87,6 +87,27 @@ pub enum AppError {
         /// Presented SHA-256 fingerprint.
         fingerprint: String,
     },
+    /// First connection to an RDP server without a certificate from a trusted
+    /// authority: the user must confirm it.
+    #[error("unknown certificate for {host}:{port}")]
+    RdpCertificateUnknown {
+        /// Host name.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// SHA-256 fingerprint of the certificate.
+        fingerprint: String,
+    },
+    /// The RDP server presented a certificate different from the pinned one.
+    #[error("CERTIFICATE CHANGED for {host}:{port}")]
+    RdpCertificateChanged {
+        /// Host name.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// SHA-256 fingerprint of the certificate.
+        fingerprint: String,
+    },
     /// Proxmox VE, vSphere or Nutanix could not be read.
     #[error(transparent)]
     Virtual(#[from] VirtualError),
@@ -331,6 +352,8 @@ impl AppError {
             Self::HostKeyChanged { .. } => "host_key_changed",
             Self::CertificateUnknown { .. } => "certificate_unknown",
             Self::CertificateChanged { .. } => "certificate_changed",
+            Self::RdpCertificateUnknown { .. } => "rdp_certificate_unknown",
+            Self::RdpCertificateChanged { .. } => "rdp_certificate_changed",
             Self::Virtual(err) => match err {
                 VirtualError::BadAddress => "device_bad_address",
                 VirtualError::LoginRefused => "virtual_login",
@@ -492,6 +515,16 @@ impl Serialize for AppError {
                 fingerprint,
             }
             | Self::CertificateChanged {
+                host,
+                port,
+                fingerprint,
+            }
+            | Self::RdpCertificateChanged {
+                host,
+                port,
+                fingerprint,
+            }
+            | Self::RdpCertificateUnknown {
                 host,
                 port,
                 fingerprint,

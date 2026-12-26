@@ -48,8 +48,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_EX_STYLE, WM_SETFOCUS, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetClassNameW, GetParent, GetWindowLongPtrW, SetWindowLongPtrW, GWL_STYLE,
-    GW_HWNDNEXT, SWP_FRAMECHANGED,
+    EnumChildWindows, GetAncestor, GetClassNameW, GetParent, GetWindowLongPtrW, SetWindowLongPtrW,
+    GA_ROOT, GWL_STYLE, GW_HWNDNEXT, SWP_FRAMECHANGED,
 };
 
 use super::dispatch::{call, get, int_of, put, Var};
@@ -79,8 +79,9 @@ unsafe trait IMsTscNonScriptable: IUnknown {
 }
 
 /// `IMsRdpClientNonScriptable3` up to `PromptForCredentials`. The slots before
-/// it belong to the three base interfaces (10 + 2 + 2 methods) and to
-/// `ShowRedirectionWarningDialog` (put, get); they are never called.
+/// it belong to the three base interfaces (10 + 2 + 2 methods, the last two are
+/// `UIParentWindowHandle`) and to `ShowRedirectionWarningDialog` (put, get);
+/// the numbered ones are never called.
 #[interface("B3378D90-0728-45C7-8ED7-B6159FB92219")]
 unsafe trait IMsRdpClientNonScriptable3: IUnknown {
     unsafe fn slot00(&self) -> HRESULT;
@@ -95,7 +96,7 @@ unsafe trait IMsRdpClientNonScriptable3: IUnknown {
     unsafe fn slot09(&self) -> HRESULT;
     unsafe fn slot10(&self) -> HRESULT;
     unsafe fn slot11(&self) -> HRESULT;
-    unsafe fn slot12(&self) -> HRESULT;
+    unsafe fn put_UIParentWindowHandle(&self, window: HWND) -> HRESULT;
     unsafe fn slot13(&self) -> HRESULT;
     unsafe fn slot14(&self) -> HRESULT;
     unsafe fn slot15(&self) -> HRESULT;
@@ -658,9 +659,20 @@ impl MstscHost {
             put(&advanced, "RDPPort", Var::i4(i32::from(config.port))),
         )?;
         optional(&advanced, "EnableCredSspSupport", Var::bool(config.nla));
-        // 0: connect even when the server's certificate cannot be verified
-        // (self-signed certificates of internal and older servers).
-        optional(&advanced, "AuthenticationLevel", Var::u4(0));
+        if config.check_certificate {
+            // 2: when Windows cannot verify the server (self-signed certificates
+            // of internal and older servers) it shows the certificate and asks.
+            // "Don't ask me again" remembers it until it changes. Without this
+            // setting the control would connect unchecked, so it has to succeed.
+            com(
+                "AuthenticationLevel",
+                put(&advanced, "AuthenticationLevel", Var::u4(2)),
+            )?;
+            self.own_dialogs();
+        } else {
+            // 0: connect even when the certificate cannot be verified.
+            optional(&advanced, "AuthenticationLevel", Var::u4(0));
+        }
         optional(&advanced, "SmartSizing", Var::bool(true));
         optional(&advanced, "RedirectClipboard", Var::bool(true));
         optional(&advanced, "EnableAutoReconnect", Var::bool(true));
@@ -694,6 +706,22 @@ impl MstscHost {
             result
         };
         com("password", result)
+    }
+
+    /// Dialogs of the control belong to the app's window. By default they belong
+    /// to the control's, which is hidden until the session is up.
+    fn own_dialogs(&self) {
+        let owner = self
+            .control
+            .cast::<IMsRdpClientNonScriptable3>()
+            // SAFETY: the parent is a live window of this thread.
+            .and_then(|settings| unsafe {
+                let main = GetAncestor(self.hwnd, GA_ROOT);
+                settings.put_UIParentWindowHandle(main).ok()
+            });
+        if let Err(err) = owner {
+            tracing::warn!("mstscax: dialogs have no owner: {err}");
+        }
     }
 
     /// The control must fail with a reason instead of opening its own

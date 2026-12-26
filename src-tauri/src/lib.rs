@@ -41,6 +41,7 @@ mod store_package;
 mod target;
 mod team;
 mod terminal_output;
+mod trust;
 mod web_popup;
 
 use state::AppState;
@@ -152,6 +153,7 @@ pub fn run() {
             commands::bulk::bulk_preview,
             commands::bulk::bulk_edit,
             commands::bulk::bulk_undo,
+            commands::new_keys::new_keys_answer,
             commands::bulk_run::bulk_run_plan,
             commands::bulk_run::bulk_run_start,
             commands::bulk_run::bulk_run_stop,
@@ -229,6 +231,7 @@ pub fn run() {
             commands::tab_window::tab_window_focus,
             commands::tab_window::tab_window_close,
             commands::display::display_open,
+            commands::display::rdp_trust_certificate,
             commands::display::display_input,
             commands::display::display_cancel_transfer,
             commands::display::display_fetch_files,

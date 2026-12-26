@@ -107,6 +107,11 @@ ironrdp = { version = "0.19", features = ["connector", "session", "graphics", "i
 ironrdp-rdpsnd-native = { version = "0.10", default-features = false }
 ironrdp-tokio = "0.14"
 ironrdp-tls = { version = "0.3", features = ["rustls-ring"] }
+# Certificate fingerprints; the version russh already uses.
+sha2 = "0.11"
+# TLS servers of the RDP tests.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 vnc-rs = "0.6"
 # COM macros of `windows` expand to paths in this crate.
 windows-core = "0.62"
@@ -160,7 +165,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # Import from Proxmox, VMware and Nutanix: certificate check of the operating system, and the fingerprint of a self-signed one;
 # the versions reqwest and russh already use.
 rustls-platform-verifier = "0.7"
-sha2 = "0.11"
 
 # Team list: signatures (the version russh already uses).
 ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "zeroize"] }

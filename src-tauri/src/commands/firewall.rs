@@ -4,6 +4,7 @@
 //! The commands are made here and not in the UI. The UI shows them before they
 //! go; one that differs from what was shown is not sent.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,12 +17,13 @@ use rustremote_proto_ssh::{Follow, RunLimits};
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, Manager as _, State};
 use tokio::sync::watch;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::bulk_run::{run_one, ConfirmedHost, HostResult, ModeDto};
+use super::new_keys::once_asking;
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState, KeptCapture};
@@ -50,15 +52,18 @@ pub struct Firewall {
     username: String,
 }
 
-/// Send `command` to the one firewall.
+/// Send `command` to the one firewall. `sent` is when that began, in Unix
+/// microseconds: a question about its SSH key can come before.
 async fn ask(
     firewall: &Firewall,
     command: String,
     limits: RunLimits,
     follow: Option<Follow>,
     stop: watch::Receiver<bool>,
-    state: &AppState,
+    sent: &AtomicU64,
+    app: &AppHandle,
 ) -> AppResult<HostResult> {
+    let state = app.state::<AppState>();
     let tree = with_vault(state.vault_slot(), |vault| full_tree(vault)).await?;
     let host = ConfirmedHost {
         id: firewall.id.clone(),
@@ -68,7 +73,13 @@ async fn ask(
         command,
         mode: ModeDto::Shell,
     };
-    run_one(&host, &Arc::new(tree), limits, stop, follow, state).await
+    let tree = Arc::new(tree);
+    once_asking(app, &stop, || {
+        let now = chrono::Utc::now().timestamp_micros().unsigned_abs();
+        sent.store(now, Ordering::SeqCst);
+        run_one(&host, &tree, limits, stop.clone(), follow.clone(), &state)
+    })
+    .await
 }
 
 /// `command` as made here, if it is the one the person has seen.
@@ -144,12 +155,22 @@ pub async fn firewall_query_run(
     kind: FirewallKind,
     query: PolicyQuery,
     command: String,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<QueryResult> {
     let command = confirmed(kind.command(&query)?, &command)?;
     let (_running, stop) = state.start_firewall_run().ok_or(AppError::FirewallBusy)?;
     tracing::info!("asking a firewall for the rule of some traffic");
-    let result = ask(&firewall, command, QUERY_LIMITS, None, stop, &state).await?;
+    let result = ask(
+        &firewall,
+        command,
+        QUERY_LIMITS,
+        None,
+        stop,
+        &AtomicU64::new(0),
+        &app,
+    )
+    .await?;
     let answer = (result.state == "done").then(|| kind.read(&result.text));
     let rule = answer.as_ref().and_then(|answer| answer.rule.clone());
     let stored = match rule {
@@ -235,6 +256,7 @@ pub async fn capture_run(
     seconds: u64,
     command: String,
     on_packets: Channel<usize>,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<CaptureResult> {
     let command = confirmed(request.command()?, &command)?;
@@ -251,15 +273,15 @@ pub async fn capture_run(
         counts: starts_packet,
         count,
     };
-    let start = chrono::Utc::now().timestamp_micros().unsigned_abs();
+    let sent = AtomicU64::new(0);
     let started = Instant::now();
-    let result = ask(&firewall, command, limits, Some(follow), stop, &state).await?;
+    let result = ask(&firewall, command, limits, Some(follow), stop, &sent, &app).await?;
     let (ended, truncated) = (result.state, result.truncated);
     let text = Zeroizing::new(result.text);
     let interface = request.interface.trim().to_owned();
     // Thousands of packets take a moment.
     let (capture, file) = tokio::task::spawn_blocking(move || {
-        let capture = Capture::read(&text, &interface, start);
+        let capture = Capture::read(&text, &interface, sent.into_inner());
         let file = Zeroizing::new(capture.pcapng());
         (capture, file)
     })
