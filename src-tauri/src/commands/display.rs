@@ -440,7 +440,7 @@ fn launch_external(
 /// Launch mstsc and return its program name; the client then runs on its own.
 async fn start_mstsc(config: RdpConnectConfig) -> AppResult<String> {
     let (mut child, program) = launch_external(config).await?;
-    // Reap the child so the cmdkey entry is removed when mstsc exits.
+    // Reap the child so the login stored for it is removed when mstsc exits.
     tauri::async_runtime::spawn(async move {
         let _ = child.wait().await;
     });
