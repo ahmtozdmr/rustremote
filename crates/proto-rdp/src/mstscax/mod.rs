@@ -17,7 +17,7 @@ mod dispatch;
 #[cfg(windows)]
 mod host;
 #[cfg(windows)]
-pub use host::MstscHost;
+pub use host::{shape_window, MstscHost};
 
 /// A registered version of the RDP ActiveX control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

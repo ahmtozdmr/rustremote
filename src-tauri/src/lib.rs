@@ -272,6 +272,7 @@ pub fn run() {
             commands::native_rdp::native_rdp_close,
             commands::web::web_embed_open,
             commands::web::web_embed_bounds,
+            commands::web::web_embed_holes,
             commands::web::web_embed_visible,
             commands::web::web_embed_reload,
             commands::web::web_embed_close,

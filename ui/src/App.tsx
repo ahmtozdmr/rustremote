@@ -2708,7 +2708,7 @@ export default function App() {
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  // The RDP control stays visible under a menu: it leaves the menu's area free.
+  // On Windows (`nativeRdp`) both stay visible under a menu: they leave the menu's area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover);
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
   const dialogOpen = !!(kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
@@ -3342,7 +3342,8 @@ export default function App() {
                   <WebTab
                     key={tab.attempt}
                     target={tab.target}
-                    visible={activeTab === tab.key && !covered}
+                    visible={activeTab === tab.key && !(nativeRdp ? dialogOpen : covered)}
+                    menuOpen={menuOpen}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
                     onTree={loginStored}

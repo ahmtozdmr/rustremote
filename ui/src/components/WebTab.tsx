@@ -2,13 +2,16 @@ import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, missingLogin, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
+import { menuAreas } from "../nativeRdp";
 import PasswordPrompt from "./PasswordPrompt";
 import type { TabStatus } from "./TerminalView";
 
 interface Props {
   target: Target;
-  /** Tab is active and nothing (dialog, menu) covers the content area. */
+  /** Tab is active and nothing covers the content area. On Windows an open menu does not count. */
   visible: boolean;
+  /** A menu or list of the page is open; it is shown through a hole in the web tab. */
+  menuOpen: boolean;
   onStatus: (status: TabStatus) => void;
   onReconnect: () => void;
   /** Opened in the external browser instead. */
@@ -22,7 +25,7 @@ interface Props {
  * Embedded web tab: a native child webview positioned over this element.
  * Credentials and auto-login stay in Rust; this component only syncs geometry.
  */
-export default function WebTab({ target, visible, onStatus, onReconnect, onExternal, onTree }: Props) {
+export default function WebTab({ target, visible, menuOpen, onStatus, onReconnect, onExternal, onTree }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<string | null>(null);
   const visibleRef = useRef(visible);
@@ -93,6 +96,31 @@ export default function WebTab({ target, visible, onStatus, onReconnect, onExter
       .then(() => (visible ? api.webEmbedBounds(label, bounds()) : undefined))
       .catch(() => undefined);
   }, [visible]);
+
+  // Follow the open menus frame by frame, as the RDP tab does: they move after they open, submenus come and go.
+  useEffect(() => {
+    if (!visible || !menuOpen) return;
+    let frame = 0;
+    let sent = "";
+    const send = (holes: ReturnType<typeof menuAreas>) => {
+      const label = labelRef.current;
+      if (label) void api.webEmbedHoles(label, bounds(), holes, window.devicePixelRatio).catch(() => undefined);
+    };
+    const follow = () => {
+      const holes = menuAreas(document.querySelectorAll("[data-over-native]"));
+      const key = JSON.stringify([labelRef.current, bounds(), holes]);
+      if (key !== sent) {
+        sent = key;
+        send(holes);
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => {
+      cancelAnimationFrame(frame);
+      send([]);
+    };
+  }, [visible, menuOpen]);
 
   return (
     <div className="flex h-full flex-col">
