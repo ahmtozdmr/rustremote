@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::error::{Result, StorageError};
 use crate::hello::HELLO_KV;
+use crate::locked_key::LockedKey;
 use crate::migrations::migrate;
 use crate::stored;
 
@@ -121,7 +122,7 @@ fn passwordless_secret() -> SecretString {
 /// is stored as structured JSON/text in SQLite.
 pub struct Vault {
     pub(crate) conn: Connection,
-    key: Option<MasterKey>,
+    key: Option<LockedKey>,
     /// The master password was typed since the app was started.
     pub(crate) password_typed: bool,
 }
@@ -197,7 +198,7 @@ impl Vault {
             "INSERT INTO vault_meta (id, kdf_params, key_verifier, created_at) VALUES (1, ?1, ?2, ?3)",
             params![params_json, verifier, created_at],
         )?;
-        self.key = Some(key);
+        self.key = Some(LockedKey::new(key));
         self.password_typed = true;
         Ok(())
     }
@@ -217,7 +218,7 @@ impl Vault {
     pub fn unlock(&mut self, password: &SecretString) -> Result<()> {
         let key = self.check_password(password)?;
         self.hello_password_typed(&key);
-        self.key = Some(key);
+        self.key = Some(LockedKey::new(key));
         self.password_typed = true;
         Ok(())
     }
@@ -228,7 +229,7 @@ impl Vault {
         if !verify_key(&key, &verifier) {
             return Err(StorageError::WrongPassword);
         }
-        self.key = Some(key);
+        self.key = Some(LockedKey::new(key));
         Ok(())
     }
 
@@ -303,7 +304,7 @@ impl Vault {
         // knows the PIN of Windows.
         tx.execute("DELETE FROM app_kv WHERE key = ?1", params![HELLO_KV])?;
         tx.commit()?;
-        self.key = Some(new_key);
+        self.key = Some(LockedKey::new(new_key));
         self.password_typed = true;
         // Copies encrypted with the old key may be left in free pages and in the
         // write-ahead log; that key is well known when it was the passwordless
@@ -600,7 +601,7 @@ impl Vault {
 
     /// Borrow the active master key if unlocked.
     pub fn master_key(&self) -> Option<&MasterKey> {
-        self.key.as_ref()
+        self.key.as_deref()
     }
 
     /// Persist the entire connection tree and global defaults transactionally.
@@ -1212,7 +1213,7 @@ impl Vault {
     }
 
     pub(crate) fn key(&self) -> Result<&MasterKey> {
-        self.key.as_ref().ok_or(StorageError::Locked)
+        self.key.as_deref().ok_or(StorageError::Locked)
     }
 
     fn load_meta(&self) -> Result<Option<(String, Vec<u8>)>> {
