@@ -63,7 +63,7 @@ export function PortTestForm({ host: initialHost = "", ports: initialPorts = "",
       <input
         className={input}
         aria-label={t("port.ports")}
-        placeholder="22, 80, 443"
+        placeholder="22, 443, 8000-8010"
         value={ports}
         autoFocus={autoFocus}
         spellCheck={false}

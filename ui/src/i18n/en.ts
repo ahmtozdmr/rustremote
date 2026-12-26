@@ -596,7 +596,7 @@ const dict: Dict = {
   "editor.telnet": "Telnet (no longer supported)",
   "app.telnet_removed": "{title} uses Telnet, which is no longer supported. Choose another protocol in its properties.",
   "error.host_not_found": "The host name could not be found.",
-  "error.invalid_ports": "Type ports from 1 to 65535, separated by commas (at most 64).",
+  "error.invalid_ports": "Type ports from 1 to 65535, separated by commas; ranges work too: 22, 8000-8010 (at most 64).",
   "reach.online": "Online",
   "reach.port_closed": "Device is on, service port is closed",
   "reach.port_silent": "Device answers ping, service port does not answer",

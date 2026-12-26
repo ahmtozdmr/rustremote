@@ -596,7 +596,7 @@ const dict: Dict = {
   "editor.telnet": "Telnet (artık desteklenmiyor)",
   "app.telnet_removed": "{title} Telnet kullanıyor; Telnet artık desteklenmiyor. Özelliklerden başka bir protokol seçin.",
   "error.host_not_found": "Sunucu adı bulunamadı.",
-  "error.invalid_ports": "1-65535 arasındaki portları virgülle ayırarak yazın (en fazla 64).",
+  "error.invalid_ports": "1-65535 arasındaki portları virgülle ayırarak yazın, aralık da olur: 22, 8000-8010 (en fazla 64).",
   "reach.online": "Çevrimiçi",
   "reach.port_closed": "Cihaz açık, servis portu kapalı",
   "reach.port_silent": "Cihaz ping'e yanıt veriyor, servis portu yanıt vermiyor",

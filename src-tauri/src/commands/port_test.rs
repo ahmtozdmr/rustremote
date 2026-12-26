@@ -55,7 +55,7 @@ fn result_for(port: u16, status: HealthStatus) -> PortResult {
     }
 }
 
-/// Test every port in `ports` (`"22, 80, 443"`) of `host` at the same time.
+/// Test every port in `ports` (`"22, 80, 8000-8010"`) of `host` at the same time.
 #[tauri::command]
 pub async fn port_test(host: String, ports: String) -> AppResult<Vec<PortResult>> {
     let ports = parse_ports(&ports)?;
