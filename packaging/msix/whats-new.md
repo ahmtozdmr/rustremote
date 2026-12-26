@@ -11,14 +11,18 @@ as plain text, so no links or bold.
 - Fixed: RustRemote could close by itself while an embedded RDP tab (IronRDP) was open, more likely with several of them. If you use embedded RDP, please update.
 - Fixed: Embedded Windows RDP could not be opened while a web tab was open.
 - Windows Hello: the settings now say beforehand that Windows asks more than once and that every question has to be confirmed.
+- Fixed: a mouse pointer resting over the search results could choose another host, so that Enter opened the wrong one.
 - Choosing a host in the search box goes straight to it, the list on the left no longer slides past.
+- Quick connect has separate fields for the host and the user name, for example for name@company.local. It is now at the top of the tools panel.
 
 ### tr-tr
 
 - Düzeltildi: Uygulama içi RDP sekmesi (IronRDP) açıkken RustRemote kendiliğinden kapanabiliyordu, birden çok sekmede daha sık. Uygulama içi RDP kullanıyorsanız lütfen güncelleyin.
 - Düzeltildi: Bir web sekmesi açıkken Gömülü Windows RDP açılamıyordu.
 - Windows Hello: Ayarlar artık Windows'un birden çok kez soracağını ve her soruyu onaylamak gerektiğini önceden söylüyor.
+- Düzeltildi: Arama sonuçlarının üzerinde duran fare işaretçisi başka bir hostu seçebiliyordu, Enter yanlış hostu açıyordu.
 - Arama kutusunda seçilen hosta doğrudan gidiliyor, soldaki liste artık baştan sona kaymıyor.
+- Hızlı bağlan'da sunucu ve kullanıcı adı için ayrı alanlar var, örneğin ad@firma.local için. Artık Araçlar panelinin en üstünde.
 
 ## 0.3.1
 
