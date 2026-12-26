@@ -229,7 +229,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 | **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır. |
 | **Proxmox, VMware, Nutanix'ten içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. | İlk seferde parmak izini karşılaştırın. Yalnızca okuma yetkisi olan bir giriş kullanın; Proxmox'ta şifre yerine API anahtarını seçin. |
 
-`mstsc.exe` modunda giriş bilgisi Windows'un `cmdkey` aracıyla, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra silinir. Şifre bir an için bu aracın komut satırında yer alır.
+`mstsc.exe` modunda giriş bilgisi, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra (en geç Windows oturumunuzu kapattığınızda) silinir. Şifre hiçbir komut satırında yer almaz.
 
 ### Uygulamanın kendiliğinden yaptığı ağ bağlantıları
 

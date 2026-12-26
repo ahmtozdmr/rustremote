@@ -7,6 +7,7 @@
 mod audio;
 mod clipboard;
 pub mod config;
+mod credential;
 pub mod embedded;
 pub mod error;
 pub mod external;
@@ -19,7 +20,7 @@ pub use embedded::{
     EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton, SessionEnd,
 };
 pub use error::{ProtoRdpError, Result};
-pub use external::{build_mstsc_args, cmdkey_add_args, launch_mstsc, ExternalRdpSession};
+pub use external::{build_mstsc_args, launch_mstsc, ExternalRdpSession};
 pub use relay::RemoteFiles;
 
 use rustremote_core::protocol::RdpMode;
