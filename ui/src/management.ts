@@ -12,6 +12,7 @@ interface Page {
 export const PAGES: Page[] = [
   { id: "proxmox", label: "Proxmox VE", at: ":8006" },
   { id: "proxmox_backup", label: "Proxmox Backup", at: ":8007" },
+  { id: "proxmox_datacenter", label: "Proxmox Datacenter Manager", at: ":8443" },
   { id: "bmc", label: "iDRAC / iLO", at: ":443" },
   { id: "vmware", label: "ESXi / vCenter", at: "/ui" },
   { id: "prism", label: "Nutanix Prism", at: ":9440" },
@@ -29,6 +30,7 @@ export function pageText(stored: string): { label: string; at: string } | null {
 const BY_ICON: Record<string, string> = { proxmox: "proxmox", vmware: "vmware", nutanix: "prism", idrac: "bmc", ilo: "bmc", fortigate: "fortigate" };
 const BY_WORD: [RegExp, string][] = [
   [/^(pbs|proxmox-?backup)\d*$/, "proxmox_backup"],
+  [/^(pdm|proxmox-?datacenter)\d*$/, "proxmox_datacenter"],
   [/^(pve|proxmox)\d*$/, "proxmox"],
   [/^(idrac|ilo|bmc)\d*$/, "bmc"],
   [/^(esxi?|vcenter|vcsa|vmware|vsphere)\d*$/, "vmware"],
@@ -39,7 +41,10 @@ const BY_WORD: [RegExp, string][] = [
 
 /** The page a host without one probably has, from its icon, tags and name. Only offered, never saved by itself. */
 export function guessPage(node: Pick<TreeNode, "icon" | "tags" | "name">): string | null {
-  return (node.icon && BY_ICON[node.icon]) || byWord([...node.tags, node.name]);
+  const icon = node.icon ? BY_ICON[node.icon] : undefined;
+  const named = byWord([...node.tags, node.name]);
+  // Backup Server and Datacenter Manager have the Proxmox icon too.
+  return icon && !named?.startsWith(icon) ? icon : named;
 }
 
 /** Ports that only one product uses. */

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { VirtualInventory, VirtualRow } from "../src/api.ts";
 import { isKnownPage } from "../src/management.ts";
-import { changeCount, firstPicks, protocolOf, rowsOf, selectionOf, SOURCES, sourceOfPage, tabCount, toggled } from "../src/virtualImport.ts";
+import { changeCount, firstPicks, keptPicks, protocolOf, rowsOf, selectionOf, SOURCES, sourceOfPage, tabCount, toggled } from "../src/virtualImport.ts";
 
 const row = (key: string, more: Partial<VirtualRow> = {}): VirtualRow => ({
   key, kind: "vm", name: key, node: "pve1", vmid: 1, running: true, windows: false, addresses: ["10.0.0.1", "10.0.0.2"],
-  noAddress: null, tags: [], status: "new", id: null, path: null, rename: null, readdress: null, ...more,
+  noAddress: null, tags: [], status: "new", cluster: null, id: null, path: null, rename: null, readdress: null, ...more,
 });
 const inventory: VirtualInventory = {
-  id: "i", name: "ankara", templates: 0, folder: null, gone: [{ id: "x", path: "a / b" }],
+  id: "i", name: "ankara", templates: 0, folder: null, clusters: [], gone: [{ id: "x", path: "a / b" }],
   rows: [
     row("a", { tags: ["prod"] }),
     row("b", { addresses: [], noAddress: "no_agent" }),
@@ -38,6 +38,17 @@ test("every row is in one list, and the filter looks at name, address and tag", 
   for (const tab of ["new", "no_address", "changed", "exists", "deleted", "same", "gone"] as const) assert.equal(tabCount(inventory, tab), 1, tab);
   assert.equal(rowsOf(inventory, "new", "PROD 10.0.0.2").length, 1);
   assert.equal(rowsOf(inventory, "new", "test").length, 0);
+});
+
+test("reading a cluster again keeps what the user has picked", () => {
+  const picks = { ...firstPicks(inventory), add: new Set(["d", "b"]), hosts: { b: "10.0.0.9", a: "10.0.0.2" } };
+  const found = (key: string) => ({ ...inventory, rows: inventory.rows.map((x) => (x.key === key ? row(key) : x)) });
+  // Another row has got its address; "a" was taken out by hand and stays out.
+  const next = keptPicks({ ...inventory, rows: [...inventory.rows, row("z", { addresses: [] })] }, { ...inventory, rows: [...inventory.rows, row("z")] }, picks);
+  assert.deepEqual([...next.add].sort(), ["b", "d", "z"]);
+  assert.deepEqual(next.hosts, { b: "10.0.0.9", a: "10.0.0.2" });
+  // The typed address gives way to the real one.
+  assert.deepEqual(keptPicks(inventory, found("b"), picks).hosts, { a: "10.0.0.2" });
 });
 
 test("the management page of a host tells the system", () => {

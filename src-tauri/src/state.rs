@@ -11,7 +11,6 @@ use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_tftp::Stop;
 use rustremote_proto_vnc::VncSession;
 use rustremote_storage::Vault;
-use rustremote_virtualization::Inventory;
 use tokio::sync::{oneshot, watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -20,6 +19,7 @@ use crate::commands::native_rdp::NativeTabs;
 use crate::commands::smb_files::OpenHosts;
 use crate::commands::tab_window::TabWindows;
 use crate::commands::terminal::TerminalPrompt;
+use crate::commands::virtualization::Kept;
 use crate::commands::web::WebTabs;
 use crate::error::{AppError, AppResult};
 use crate::rdp_files::SharedFiles;
@@ -135,7 +135,7 @@ pub struct AppState {
     daily_run: Mutex<Option<watch::Sender<bool>>>,
     firewall_run: Mutex<Option<watch::Sender<bool>>>,
     capture: Mutex<Option<KeptCapture>>,
-    inventory: Mutex<Option<(Uuid, Inventory)>>,
+    inventory: Mutex<Option<(Uuid, Kept)>>,
     log_search: Arc<AtomicU64>,
     team: AsyncMutex<()>,
     team_problems: Mutex<HashMap<Uuid, TeamProblem>>,
@@ -362,7 +362,7 @@ impl AppState {
     }
 
     /// Keep the inventory shown in the import window.
-    pub fn set_inventory(&self, inventory: Option<(Uuid, Inventory)>) {
+    pub fn set_inventory(&self, inventory: Option<(Uuid, Kept)>) {
         *self
             .inventory
             .lock()
@@ -370,7 +370,7 @@ impl AppState {
     }
 
     /// The inventory `id`, unless another one was read since.
-    pub fn inventory(&self, id: Uuid) -> Option<Inventory> {
+    pub fn inventory(&self, id: Uuid) -> Option<Kept> {
         let kept = self
             .inventory
             .lock()

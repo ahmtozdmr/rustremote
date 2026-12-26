@@ -360,6 +360,7 @@ impl AppError {
                 VirtualError::SecondFactor => "virtual_second_factor",
                 VirtualError::Denied => "virtual_denied",
                 VirtualError::WrongServer(_) => "virtual_wrong_server",
+                VirtualError::OtherCluster => "virtual_other_cluster",
                 VirtualError::NoFolder => "virtual_no_folder",
                 VirtualError::Cancelled => "cancelled",
                 VirtualError::UntrustedCertificate { .. } | VirtualError::Unreachable(_) => {

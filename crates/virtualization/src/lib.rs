@@ -5,6 +5,7 @@
 //! the caller: see [`compare`] and [`apply`].
 
 mod common;
+mod datacenter;
 mod error;
 mod http;
 mod nutanix;
@@ -13,14 +14,16 @@ mod proxmox;
 mod vmware;
 
 pub use common::{Inventory, Item, Kind, NoAddress, Source};
+pub use datacenter::{datacenter_id, Cluster, Datacenter, Endpoint, Problem};
 pub use error::{Result, VirtualError};
 pub use http::{split_address, Login, Server};
 pub use plan::{
-    apply, compare, suggested_folder, Add, Applied, Folders, Gone, Link, Links, Plan, Row,
-    Selection, Status, Target, Update,
+    apply, apply_all, compare, compare_all, suggested_folder, Add, Applied, Folders, Gone, Link,
+    Links, Plan, Row, Selection, Status, Target, Update,
 };
 
-/// Log in and read what the login can see. `progress` gets the number of
+/// Log in and read what the login can see. A Datacenter Manager has more than
+/// one inventory and is read with [`Datacenter`]. `progress` gets the number of
 /// requests done and of all, when that takes one for every guest.
 pub async fn read(
     source: Source,
@@ -30,6 +33,7 @@ pub async fn read(
 ) -> Result<Inventory> {
     match source {
         Source::Proxmox => proxmox::read(server, login, progress).await,
+        Source::ProxmoxDatacenter => Err(VirtualError::WrongServer(0)),
         Source::Vmware => vmware::read(server, login).await,
         Source::Nutanix => nutanix::read(server, login).await,
     }

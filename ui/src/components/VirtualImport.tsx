@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { api, errorText, isAppError, type AppError, type VirtualInventory, type VirtualLogins, type VirtualLoginChoice, type VirtualRow, type VirtualSource, type Tree } from "../api";
-import { useLayer } from "../escape";
+import { useMemo, useState } from "react";
+import { api, errorText, type VirtualInventory, type VirtualRow, type VirtualSource, type Tree } from "../api";
+import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
-import { changeCount, firstPicks, hostOf, protocolOf, rowsOf, selectionOf, SOURCES, tabCount, tabOf, toggled, VIRTUAL_TABS, type Picks, type VirtualTab } from "../virtualImport";
+import { changeCount, firstPicks, hostOf, keptPicks, protocolOf, rowsOf, selectionOf, SOURCES, tabCount, tabOf, toggled, VIRTUAL_TABS, type Picks, type VirtualTab } from "../virtualImport";
 import { folderChoices } from "../selection";
 import Movable from "./Movable";
-import { input } from "./settingsForm";
+import VirtualClusters from "./VirtualClusters";
+import VirtualServer, { plain, primary } from "./VirtualServer";
 
 interface Props {
   /** System to start with. */
@@ -19,24 +20,11 @@ interface Props {
 }
 
 const MAX_ROWS = 300;
-/** Value of the login list for typing another login. */
-const TYPED = "typed";
-const primary = "rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50";
-const plain = "rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50";
 const cell = "w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5";
 
 /** Servers, machines and containers of Proxmox, VMware or Nutanix next to the tree; the user picks what is taken over. */
-export default function VirtualImport({ source: first, address: start, tree, onImported, onClose }: Props) {
+export default function VirtualImport({ source: first, address, tree, onImported, onClose }: Props) {
   const [source, setSource] = useState(first);
-  const [address, setAddress] = useState(start);
-  const [known, setKnown] = useState<VirtualLogins | null>(null);
-  const [choice, setChoice] = useState(TYPED);
-  const [username, setUsername] = useState("");
-  const [secret, setSecret] = useState("");
-  const [save, setSave] = useState(false);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [certificate, setCertificate] = useState<AppError | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [inventory, setInventory] = useState<VirtualInventory | null>(null);
   const [picks, setPicks] = useState<Picks | null>(null);
   const [tab, setTab] = useState<VirtualTab>("new");
@@ -44,79 +32,27 @@ export default function VirtualImport({ source: first, address: start, tree, onI
   const [folder, setFolder] = useState("");
   const [newFolder, setNewFolder] = useState("");
   const [tags, setTags] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ added: number; updated: number } | null>(null);
   const folders = useMemo(() => folderChoices(tree, new Set()), [tree]);
-  const reading = useRef<AbortController | null>(null);
-  useEffect(() => () => reading.current?.abort(), []);
+  // The first page closes itself: Esc there stops a running read first.
+  useEscape(ESC.dialog, () => (busy ? undefined : onClose()), !!inventory);
 
-  function close() {
-    if (busy) return;
-    if (reading.current) reading.current.abort();
-    else onClose();
-  }
-  useLayer(ESC.dialog, close);
-
-  // The newest answer wins when the address is changed quickly.
-  const asked = useRef(0);
-  async function lookUp(text: string, from: VirtualSource) {
-    const id = ++asked.current;
-    if (!text.trim()) return setKnown(null);
-    try {
-      const next = await api.virtualLogins(from, text);
-      if (id !== asked.current) return;
-      setKnown(next);
-      setChoice(next.logins.length ? "0" : TYPED);
-      setError(null);
-    } catch (err) {
-      if (id === asked.current) setError(errorText(err));
-    }
-  }
-  useEffect(() => void lookUp(start, first), [start, first]);
-
-  /** Another system: its logins are other ones. */
-  function choose(next: VirtualSource) {
-    if (next === source) return;
-    setSource(next);
-    setCertificate(null);
-    setError(null);
-    setKnown(null);
-    setChoice(TYPED);
-    void lookUp(address, next);
+  function show(next: VirtualInventory) {
+    setInventory(next);
+    setPicks(firstPicks(next));
+    setTab(VIRTUAL_TABS.find((x) => tabCount(next, x)) ?? "new");
+    setFolder(next.folder ?? "");
+    setNewFolder(next.name);
   }
 
-  function login(): VirtualLoginChoice {
-    const found = choice === TYPED ? null : known?.logins[Number(choice)];
-    if (!found) return { kind: "typed", username, secret, save: save && !!known?.protected };
-    return found.id ? { kind: "device", id: found.id } : { kind: "host" };
-  }
-
-  async function read(trust: string | null) {
-    const stop = new AbortController();
-    reading.current = stop;
-    setError(null);
-    setCertificate(null);
-    setProgress({ done: 0, total: 0 });
-    try {
-      const next = await api.virtualFetch({ source, address, login: login(), trust }, setProgress, stop.signal);
-      setInventory(next);
-      setPicks(firstPicks(next));
-      setTab(VIRTUAL_TABS.find((x) => tabCount(next, x)) ?? "new");
-      setFolder(next.folder ?? "");
-      setNewFolder(next.name);
-      setSecret("");
-    } catch (err) {
-      if (isAppError(err) && (err.code === "certificate_unknown" || err.code === "certificate_changed")) setCertificate(err);
-      else if (!stop.signal.aborted) setError(errorText(err));
-    } finally {
-      reading.current = null;
-      setProgress(null);
-    }
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!progress) void read(null);
+  /** One cluster was read again; the rest of the window stays as it is. */
+  function refresh(next: VirtualInventory) {
+    if (!inventory || !picks) return;
+    setPicks(keptPicks(inventory, next, picks));
+    setInventory(next);
+    setTab(VIRTUAL_TABS.find((x) => x === tab && tabCount(next, x)) ?? VIRTUAL_TABS.find((x) => tabCount(next, x)) ?? "new");
   }
 
   const selection = inventory && picks && selectionOf(inventory, picks);
@@ -156,15 +92,13 @@ export default function VirtualImport({ source: first, address: start, tree, onI
   }
 
   if (!inventory || !picks) {
-    const typed = choice === TYPED;
-    const changed = certificate?.code === "certificate_changed";
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-        <Movable as="form" role="dialog" aria-label={t("virtual.title")} onSubmit={submit} className="w-[34rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+        <Movable role="dialog" aria-label={t("virtual.title")} className="w-[36rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
           <h2 className="text-base font-semibold">{t("virtual.title")}</h2>
           <p className="text-xs text-slate-500">{t("virtual.info")}</p>
-          <fieldset disabled={!!progress} className="space-y-3">
-            <div role="radiogroup" aria-label={t("virtual.source")} className="flex gap-1">
+          <VirtualServer source={source} address={address} fetch={api.virtualFetch} onRead={show} onClose={onClose}>
+            <div role="radiogroup" aria-label={t("virtual.source")} className="flex flex-wrap gap-1">
               {SOURCES.map((item) => (
                 <button
                   key={item.id}
@@ -172,94 +106,22 @@ export default function VirtualImport({ source: first, address: start, tree, onI
                   role="radio"
                   aria-checked={source === item.id}
                   className={`rounded-md px-3 py-1 ${source === item.id ? "bg-sky-800 text-white" : "text-slate-400 hover:bg-slate-800"}`}
-                  onClick={() => choose(item.id)}
+                  onClick={() => setSource(item.id)}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            <label className="block space-y-1">
-              <span className="text-xs text-slate-400">{t(`virtual.address.${source}`)}</span>
-              <input
-                autoFocus={!start}
-                autoComplete="off"
-                spellCheck={false}
-                className={input}
-                placeholder="10.0.0.1"
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  setCertificate(null);
-                  // A stored login belongs to the address it was offered for.
-                  setKnown(null);
-                  setChoice(TYPED);
-                }}
-                onBlur={() => !known && void lookUp(address, source)}
-              />
-            </label>
-            {known && known.logins.length > 0 && (
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-400">{t("virtual.login")}</span>
-                <select className={input} value={choice} onChange={(e) => setChoice(e.target.value)}>
-                  {known.logins.map((item, i) => (
-                    <option key={item.id ?? "host"} value={i}>
-                      {`${item.username} (${t(item.token ? "virtual.login_token" : item.id ? "virtual.login_device" : "virtual.login_host")})`}
-                    </option>
-                  ))}
-                  <option value={TYPED}>{t("virtual.login_other")}</option>
-                </select>
-              </label>
-            )}
-            {typed && (
-              <>
-                <div className="flex gap-2">
-                  <label className="block min-w-0 flex-1 space-y-1">
-                    <span className="text-xs text-slate-400">{t(source === "proxmox" ? "virtual.username" : "virtual.user")}</span>
-                    <input autoComplete="off" spellCheck={false} className={input} placeholder={SOURCES.find((item) => item.id === source)?.user} value={username} onChange={(e) => setUsername(e.target.value)} />
-                  </label>
-                  <label className="block min-w-0 flex-1 space-y-1">
-                    <span className="text-xs text-slate-400">{t(source === "proxmox" ? "virtual.secret" : "virtual.password")}</span>
-                    <input type="password" autoComplete="off" className={input} value={secret} onChange={(e) => setSecret(e.target.value)} />
-                  </label>
-                </div>
-                {known?.protected && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
-                    {t("virtual.save")}
-                  </label>
-                )}
-                <p className="text-xs text-slate-500">{t(`virtual.hint.${source}`)}</p>
-              </>
-            )}
-          </fieldset>
-          {certificate && (
-            <div className={`space-y-2 rounded-md border p-3 text-xs ${changed ? "border-red-700 bg-red-950/40 text-red-200" : "border-amber-700 bg-amber-950/30 text-amber-200"}`}>
-              <p>{t(changed ? "virtual.cert_changed" : source === "proxmox" ? "virtual.cert_new" : "virtual.cert_new_other", { addr: `${certificate.host}:${certificate.port}` })}</p>
-              <p className="select-text break-all font-mono">{certificate.fingerprint}</p>
-              <button type="button" className={`rounded-md border px-3 py-1 ${changed ? "border-red-700 hover:bg-red-900/50" : "border-amber-700 hover:bg-amber-900/40"}`} onClick={() => void read(certificate.fingerprint ?? null)}>
-                {t("virtual.cert_trust")}
-              </button>
-            </div>
-          )}
-          {error && <p className="whitespace-pre-line text-xs text-red-400">{error}</p>}
-          {progress && <p className="text-xs text-slate-400">{t(progress.total ? "virtual.reading_n" : "virtual.reading", progress)}</p>}
-          <div className="flex justify-end gap-2">
-            <button type="button" className={plain} onClick={close}>
-              {t("common.cancel")}
-            </button>
-            <button type="submit" disabled={!!progress || !address.trim() || (typed && (!username.trim() || !secret))} className={primary}>
-              {t("virtual.read")}
-            </button>
-          </div>
+          </VirtualServer>
         </Movable>
       </div>
     );
   }
 
   const whatIs = (row: VirtualRow) => {
-    if (row.kind === "node") return source === "nutanix" ? `${t("virtual.node.nutanix")} · ${row.node}` : t(`virtual.node.${source}`);
+    if (row.kind === "node") return source === "nutanix" ? `${t("virtual.node.nutanix")} · ${row.node}` : row.cluster ? `Node · ${row.cluster}` : t(`virtual.node.${source}`);
     const kind = { vm: "VM", container: "CT", controller: "CVM" }[row.kind];
-    return [row.vmid === null ? kind : `${kind} ${row.vmid}`, row.node].filter(Boolean).join(" · ");
+    return [row.vmid === null ? kind : `${kind} ${row.vmid}`, row.node, row.cluster].filter(Boolean).join(" · ");
   };
   const rows = rowsOf(inventory, tab, query);
   const canAdd = tab !== "gone" && tab !== "same" && tab !== "changed";
@@ -271,11 +133,12 @@ export default function VirtualImport({ source: first, address: start, tree, onI
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <Movable role="dialog" aria-label={t("virtual.title")} className="flex max-h-[90vh] w-[56rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+      <Movable role="dialog" aria-label={t("virtual.title")} className="flex max-h-[90vh] w-[56rem] max-w-[95vw] flex-col gap-3 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
         <h2 className="text-base font-semibold">
           {t("virtual.title")}
           <span className="ml-2 text-xs font-normal text-slate-500">{`${SOURCES.find((item) => item.id === source)?.label} · ${inventory.name}`}</span>
         </h2>
+        {inventory.clusters.length > 0 && <VirtualClusters inventory={inventory} onRead={refresh} />}
         <div className="flex flex-wrap items-center gap-1">
           {VIRTUAL_TABS.filter((x) => tabCount(inventory, x) > 0).map((x) => (
             <button
@@ -344,7 +207,7 @@ export default function VirtualImport({ source: first, address: start, tree, onI
                     {row.name}
                     {!row.running && <span className="ml-1.5 text-slate-500">({t(row.kind === "node" ? "virtual.offline" : "virtual.stopped")})</span>}
                   </td>
-                  <td className="w-40 truncate py-1.5 pr-2 text-slate-400" title={row.tags.join(", ")}>
+                  <td className="w-40 truncate py-1.5 pr-2 text-slate-400" title={[whatIs(row), ...row.tags].join(", ")}>
                     {whatIs(row)}
                   </td>
                   {canAdd && (
