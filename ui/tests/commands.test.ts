@@ -71,6 +71,8 @@ test("the preview hides secrets and shows what is missing", () => {
     commandParams(text).map((p) => p.secret),
     [false, true, true, true],
   );
+  for (const name of ["passwort", "contraseña", "motdepasse", "senha"]) assert.ok(commandParams(`x {{${name}}}`)[0].secret, name);
+  for (const name of ["benutzer", "usuario", "utilisateur", "usuário"]) assert.equal(commandParams(`x {{${name}}}`)[0].from, "user", name);
   const shown = fillCommand(text, { parola: "gizli" }, true);
   assert.ok(!shown.includes("gizli") && !shown.endsWith("x"));
   assert.ok(shown.startsWith("login {{user}} \u2022\u2022"));

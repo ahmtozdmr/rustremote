@@ -1,12 +1,12 @@
 import type { SavedCommand } from "./api";
 import { DEVICE_KINDS } from "./commands";
 import data from "./data/commandPacks.json";
-import { getLang } from "./i18n";
+import { getLang, packText } from "./i18n";
 import { findSame, type PackCommand, type PackData, type Texts } from "./packs";
 
 const DATA: PackData = data;
 
-const inLang = (texts: Texts) => texts[getLang()] ?? texts.en;
+const inLang = (texts: Texts) => texts[getLang()] ?? packText(texts.en) ?? texts.en;
 
 /** Parameter names in the user's language: `{{lines=50}}`, `{{sat\u0131r=50}}`. */
 function translated(command: string): string {

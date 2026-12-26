@@ -10,6 +10,7 @@ pub mod devices;
 pub mod error;
 pub mod legacy_crypto;
 pub mod mremoteng;
+pub mod warning;
 
 pub use by_port::{PortChoices, PortGroup, PortTarget};
 pub use csv::{decode_text, export_csv, import_csv, CSV_COLUMNS, CSV_TEMPLATE};
@@ -17,3 +18,4 @@ pub use devices::{read_device_table, ColumnMap, DeviceRow, DeviceRows, DeviceTab
 pub use error::ImportError;
 pub use legacy_crypto::DEFAULT_PASSWORD;
 pub use mremoteng::{import_confcons, ImportResult, ImportedCredential};
+pub use warning::ImportWarning;

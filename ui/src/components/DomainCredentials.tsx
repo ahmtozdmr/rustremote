@@ -108,7 +108,7 @@ export default function DomainCredentials({ onChanged }: Props) {
               className={input}
               autoFocus
               value={draft.names}
-              placeholder="FIRMA, firma.local"
+              placeholder={t("domains.names_example")}
               onChange={(e) => setDraft({ ...draft, names: e.target.value })}
             />
             <span className="block text-xs text-slate-500">{t("domains.names_hint")}</span>

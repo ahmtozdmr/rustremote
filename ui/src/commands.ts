@@ -31,9 +31,12 @@ const FROM_HOST: Record<string, keyof CommandHost> = {
   user: "user",
   username: "user",
   kullanici: "user",
+  benutzer: "user",
+  usuario: "user",
+  utilisateur: "user",
   port: "port",
 };
-const SECRET = /(^|[_-])(parola|sifre|password|passwd|pass|pwd|secret|token|otp|pin)([_-]|\d*$)/;
+const SECRET = /(^|[_-])(parola|sifre|password|passwd|pass|pwd|passwort|kennwort|contrasena|clave|motdepasse|mdp|senha|secret|token|otp|pin)([_-]|\d*$)/;
 
 /** Two spellings of one parameter (`Host`, `host`) are the same field. */
 const keyOf = (name: string) => fold(name);

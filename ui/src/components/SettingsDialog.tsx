@@ -5,7 +5,7 @@ import { useConfigList } from "../configListStore";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { colourFor, type Kind } from "../highlight";
-import { LOCALES, t, useLang } from "../i18n";
+import { LOCALES, localeTitle, t, useLang } from "../i18n";
 import { runMode } from "../runMode";
 import { THEMES, resolveTerminalTheme, resolveTheme, themeName } from "../themes";
 import { useLook } from "../useLook";
@@ -385,7 +385,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   >
                     {Object.entries(LOCALES).map(([code, l]) => (
                       <option key={code} value={code}>
-                        {l.name}
+                        {localeTitle(l)}
                       </option>
                     ))}
                   </select>

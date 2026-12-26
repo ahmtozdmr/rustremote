@@ -33,6 +33,7 @@ mod rdp_files;
 mod secret_clipboard;
 mod self_update;
 mod session_log;
+mod setup_language;
 mod shell;
 mod single_instance;
 #[cfg(windows)]

@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 use crate::by_port::{web_url, ByPort, PortChoices, PortGroup};
 use crate::error::ImportError;
 use crate::legacy_crypto::{decrypt_string, CipherScheme, DEFAULT_PASSWORD};
+use crate::warning::ImportWarning;
 
 /// Decrypted credential extracted from an imported mRemoteNG node.
 pub struct ImportedCredential {
@@ -42,7 +43,7 @@ pub struct ImportResult {
     /// Decrypted credentials to persist in `rustremote-storage`.
     pub credentials: Vec<ImportedCredential>,
     /// Non-fatal warnings (skipped unsupported nodes, undecryptable passwords, etc.).
-    pub warnings: Vec<String>,
+    pub warnings: Vec<ImportWarning>,
     /// Hosts that got their protocol from their port, or from the person's choice.
     pub by_port: Vec<PortGroup>,
 }
@@ -224,9 +225,11 @@ fn walk_children<'x>(
                     .filter(|p| target.is_none() && !p.is_empty());
                 if let Some(proto_str) = raw_protocol {
                     if !inherit(&child, "Protocol") && map_protocol(proto_str).is_none() {
-                        result.warnings.push(format!(
-                            "skipped '{name}': unsupported protocol {proto_str}"
-                        ));
+                        result.warnings.push(
+                            ImportWarning::new("unsupported_protocol")
+                                .name(&name)
+                                .value(proto_str),
+                        );
                         continue;
                     }
                 }
@@ -234,9 +237,9 @@ fn walk_children<'x>(
                 if !inherit(&child, "Protocol")
                     && raw_protocol.and_then(map_protocol) == Some(Protocol::Telnet)
                 {
-                    result.warnings.push(format!(
-                        "'{name}': Telnet is no longer supported, choose another protocol to connect"
-                    ));
+                    result
+                        .warnings
+                        .push(ImportWarning::new("telnet").name(&name));
                 }
 
                 let (mut settings, pending_cred) =
@@ -288,10 +291,10 @@ fn walk_children<'x>(
                 }
             }
             other => {
-                let label = other.unwrap_or("<missing>");
+                let label = other.unwrap_or_default();
                 result
                     .warnings
-                    .push(format!("skipped '{name}': unknown node type {label}"));
+                    .push(ImportWarning::new("unknown_node").name(&name).value(label));
             }
         }
     }
@@ -304,7 +307,7 @@ fn map_settings(
     _is_connection: bool,
     scheme: &CipherScheme,
     password: &str,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<ImportWarning>,
 ) -> (Settings, Option<(CredentialRef, Zeroizing<String>)>) {
     let mut settings = Settings::default();
     let mut pending_cred = None;
@@ -355,7 +358,7 @@ fn map_settings(
                 }
                 Ok(_) => {}
                 Err(_) => {
-                    warnings.push(format!("could not decrypt password for '{node_name}'"));
+                    warnings.push(ImportWarning::new("password_unreadable").name(node_name));
                 }
             }
         }
@@ -546,7 +549,7 @@ mod tests {
             import_confcons(&wrap_gcm("", false, body), None, &PortChoices::new()).expect("import");
         assert_eq!(imported.tree.len(), 1);
         assert_eq!(imported.warnings.len(), 1);
-        assert!(imported.warnings[0].contains("old-switch"));
+        assert!(imported.warnings[0].name == "old-switch");
         let id = imported.tree.roots()[0];
         assert_eq!(
             imported
@@ -568,7 +571,7 @@ mod tests {
         let imported = import_confcons(&xml, None, &PortChoices::new()).expect("import");
 
         assert_eq!(imported.warnings.len(), 1);
-        assert!(imported.warnings[0].contains("ICA"));
+        assert!(imported.warnings[0].value == "ICA");
         assert_eq!(imported.tree.len(), 1);
 
         let web_id = imported.tree.roots()[0];
@@ -604,7 +607,7 @@ mod tests {
         assert_eq!(imported.tree.len(), 1);
         assert!(imported.credentials.is_empty());
         assert_eq!(imported.warnings.len(), 1);
-        assert!(imported.warnings[0].contains("srv"));
+        assert!(imported.warnings[0].name == "srv");
     }
 
     /// Name, address, port and protocol of every host.

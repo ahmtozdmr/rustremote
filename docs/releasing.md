@@ -34,6 +34,26 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 
 `npm run build` still raises the version by itself. Do not use it between steps 2 and 3.
 
+## Languages
+
+English and Turkish must be complete: `npm --prefix ui run check` fails otherwise. German, Spanish and French may lag behind: a missing text is shown in English, and the check lists what is missing or older than the English text. Before a release:
+
+1. `npm --prefix ui run check -- --release` fails while anything is left to translate.
+2. Translate it in `ui/src/i18n/<language>.ts`, and names of ready-made commands in `ui/src/data/packs.<language>.json`.
+3. `npm --prefix ui run check -- --accept` remembers the English texts as translated (`ui/scripts/i18n-source.json`). Run it only when every language is done.
+
+A text with a number writes both forms: `{n} {n|file|files}`. Turkish needs only one.
+
+All languages are part of the app. English and Turkish are always loaded, any other language only when it is chosen, from files of its own. `beta: true` in `LOCALES` shows "(beta)" behind its name; remove it once a native speaker has read the texts.
+
+`setup.exe` asks for the language at the first installation and the app starts in it (`src-tauri/src/setup_language.rs`). Store and portable copies start in the language of Windows, or in English. The language saved in the settings always wins.
+
+A new language needs:
+
+- the dictionary `ui/src/i18n/<language>.ts` and the command names `ui/src/data/packs.<language>.json`, both named in `LOCALES` (`ui/src/i18n/index.ts`),
+- the words of the session log (`LogWords` in `src-tauri/src/session_log.rs`),
+- the installer: `nsis > languages` in `tauri.conf.json`, two texts in `src-tauri/nsis/upgrade.nsh` and its Windows language id in `setup_language.rs`.
+
 ## The Ubuntu package (beta)
 
 The workflow builds the `.deb` in a container with Ubuntu 22.04 (a package built on 24.04 does not start on 22.04), installs it there and starts it once on a virtual screen (`scripts/check-deb.sh`). That shows that it starts, not that connections work: install and open it on Ubuntu 22.04 and 24.04 before you publish.

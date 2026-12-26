@@ -799,6 +799,8 @@ export interface AppInfo {
   nativeRdp: boolean;
   /** Shares of a host can be opened in File Explorer (Windows). */
   smbShares: boolean;
+  /** Language chosen in the installer; `null` for Store and portable copies. */
+  setupLanguage: string | null;
 }
 
 /** Login typed in the share login window; used once, never stored. */
@@ -854,12 +856,21 @@ export interface PortResult {
   reason: string | null;
 }
 
+/** What an import could not take over; the text is `import.warn.<code>`. */
+export interface ImportWarning {
+  code: string;
+  line: number;
+  name: string;
+  value: string;
+  n: number;
+}
+
 export interface ImportReport {
   folder: string;
   folders: number;
   connections: number;
   credentials: number;
-  warnings: string[];
+  warnings: ImportWarning[];
   /** Hosts that came with a port only, and what they became. */
   byPort: PortGroup[];
   /** What a restore did with the app settings. */
@@ -877,7 +888,7 @@ export interface ImportPreview {
   folders: number;
   connections: number;
   credentials: number;
-  warnings: string[];
+  warnings: ImportWarning[];
   byPort: PortGroup[];
 }
 
@@ -1717,7 +1728,8 @@ export const api = {
     invoke<number>("export_csv_file", { path, includePasswords, folder }),
   backupExport: (path: string, password: string, folder: string | null) => invoke<number>("backup_export", { path, password, folder }),
   /** `settings`: take over the app settings in it too. */
-  backupImport: (path: string, password: string, settings: boolean) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings }),
+  /** `label`: the word for a backup, for the name of the new folder. */
+  backupImport: (path: string, password: string, settings: boolean, label: string) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings, label }),
   autoBackupStatus: () => invoke<AutoBackupStatus>("auto_backup_status"),
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
@@ -1868,6 +1880,10 @@ const ERROR_TEXT: Record<string, string> = {
   file_changed: "error.file_changed",
   bulk_run_busy: "error.bulk_run_busy",
   host_changed: "error.host_changed",
+  ssh_login: "error.ssh_login",
+  ssh_asks: "error.ssh_asks",
+  ssh_key_file: "error.ssh_key_file",
+  timed_out: "error.timed_out",
   login_held: "error.login_held",
   firewall_busy: "error.firewall_busy",
   firewall_source: "error.firewall_source",

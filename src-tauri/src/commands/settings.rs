@@ -30,6 +30,8 @@ pub struct AppInfo {
     pub native_rdp: bool,
     /// Whether shares of a host can be opened in File Explorer.
     pub smb_shares: bool,
+    /// Language chosen in the installer, to start with before one is stored.
+    pub setup_language: Option<&'static str>,
 }
 
 /// Portable / standard mode, data folder and version.
@@ -47,6 +49,7 @@ pub fn app_info(app: tauri::AppHandle) -> AppResult<AppInfo> {
         version: app.package_info().version.to_string(),
         native_rdp: crate::commands::native_rdp::AVAILABLE,
         smb_shares: crate::commands::smb::AVAILABLE,
+        setup_language: crate::setup_language::chosen(),
     })
 }
 

@@ -175,7 +175,7 @@ export default function DeviceImport({ onClose, onImported }: Props) {
           <input
             className={input}
             value={path}
-            placeholder="C:\\cihazlar.xlsx"
+            placeholder={t("devices.file_example")}
             aria-label={t("devices.file")}
             onChange={(e) => {
               setPath(e.target.value);

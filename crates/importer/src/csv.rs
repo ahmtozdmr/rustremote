@@ -25,6 +25,7 @@ use zeroize::Zeroizing;
 use crate::by_port::{ByPort, PortChoices};
 use crate::error::ImportError;
 use crate::mremoteng::{ImportResult, ImportedCredential};
+use crate::warning::ImportWarning;
 
 /// Column order of the sample template.
 pub const CSV_COLUMNS: &[&str] = &[
@@ -97,7 +98,7 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
 
         let host = get("host");
         if host.is_empty() {
-            warnings.push(format!("Satır {line}: host boş, atlandı"));
+            warnings.push(ImportWarning::at(line, "no_host"));
             continue;
         }
         let raw = get("protocol").eq_ignore_ascii_case("raw");
@@ -110,10 +111,7 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
             _ if unnamed => Protocol::Ssh,
             Some(p) => p,
             None => {
-                warnings.push(format!(
-                    "Satır {line}: bilinmeyen protokol `{}`, atlandı",
-                    get("protocol")
-                ));
+                warnings.push(ImportWarning::at(line, "unknown_protocol").value(get("protocol")));
                 continue;
             }
         };
@@ -122,9 +120,7 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
             n => n.to_owned(),
         };
         if protocol == Protocol::Telnet {
-            warnings.push(format!(
-                "Satır {line}: Telnet artık desteklenmiyor, `{name}` için başka bir protokol seçin"
-            ));
+            warnings.push(ImportWarning::at(line, "telnet").name(&name));
         }
         let serial = protocol == Protocol::Serial;
         let mut baud = None;
@@ -133,18 +129,14 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
             raw if serial => {
                 baud = raw.parse().ok().filter(|b| (1..=MAX_BAUD).contains(b));
                 if baud.is_none() {
-                    warnings.push(format!(
-                        "Satır {line}: geçersiz hız `{raw}`, varsayılan kullanıldı"
-                    ));
+                    warnings.push(ImportWarning::at(line, "bad_speed").value(raw));
                 }
                 None
             }
             raw => match raw.parse::<u16>() {
                 Ok(p) if p > 0 => Some(p),
                 _ => {
-                    warnings.push(format!(
-                        "Satır {line}: geçersiz port `{raw}`, varsayılan kullanıldı"
-                    ));
+                    warnings.push(ImportWarning::at(line, "bad_port").value(raw));
                     None
                 }
             },
@@ -183,9 +175,7 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
             Some(icon) => icon,
             None => {
                 if !raw_icon.is_empty() {
-                    warnings.push(format!(
-                        "Satır {line}: bilinmeyen ikon `{raw_icon}`, protokol ikonu kullanıldı"
-                    ));
+                    warnings.push(ImportWarning::at(line, "unknown_icon").value(raw_icon));
                 }
                 default_icon_for(protocol).to_owned()
             }
@@ -375,15 +365,22 @@ fn parse_protocol(raw: &str) -> Option<Protocol> {
     })
 }
 
-fn parse_flag(raw: &str, column: &str, line: usize, warnings: &mut Vec<String>) -> Option<bool> {
+fn parse_flag(
+    raw: &str,
+    column: &str,
+    line: usize,
+    warnings: &mut Vec<ImportWarning>,
+) -> Option<bool> {
     match raw.to_lowercase().as_str() {
         "" => None,
         "1" | "true" | "yes" | "y" | "evet" | "e" | "x" => Some(true),
         "0" | "false" | "no" | "n" | "hayır" | "hayir" | "h" => Some(false),
         other => {
-            warnings.push(format!(
-                "Satır {line}: `{column}` değeri `{other}` anlaşılamadı, devralınıyor"
-            ));
+            warnings.push(
+                ImportWarning::at(line, "bad_flag")
+                    .name(column)
+                    .value(other),
+            );
             None
         }
     }
@@ -513,7 +510,10 @@ mod tests {
         .unwrap();
         assert_eq!(result.tree.nodes().count(), 1);
         assert_eq!(result.warnings.len(), 1);
-        assert!(result.warnings[0].contains("Telnet") && result.warnings[0].contains("old"));
+        assert_eq!(
+            result.warnings[0],
+            ImportWarning::at(2, "telnet").name("old")
+        );
     }
 
     #[test]
@@ -563,11 +563,17 @@ mod tests {
         assert_eq!(srv.parent, fw.parent, "trimmed path reuses folder");
         assert_eq!(srv.icon.as_deref(), Some("ssh"));
 
-        let w = result.warnings.join("\n");
-        assert!(w.contains("Satır 4: geçersiz port"), "{w}");
-        assert!(w.contains("Satır 5: bilinmeyen protokol"), "{w}");
-        assert!(w.contains("Satır 6: host boş"), "{w}");
-        assert!(w.contains("Satır 7: bilinmeyen ikon"), "{w}");
+        let w: Vec<_> = result.warnings.iter().map(|w| (w.line, w.code)).collect();
+        assert_eq!(
+            w,
+            [
+                (4, "bad_port"),
+                (5, "unknown_protocol"),
+                (6, "no_host"),
+                (7, "unknown_icon")
+            ]
+        );
+        let w = format!("{:?}", result.warnings);
         assert!(!w.contains("p;a"), "password must not leak");
     }
 

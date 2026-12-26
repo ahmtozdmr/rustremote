@@ -144,7 +144,7 @@ export default function TabWindow() {
   }, [key, windowTheme]);
   const lang = tab?.lang;
   useEffect(() => {
-    if (lang) setLang(lang);
+    if (lang) void setLang(lang);
   }, [lang]);
   const target = useSame(tab?.target);
   const prefs = useSame(tab?.prefs);

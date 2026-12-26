@@ -289,7 +289,7 @@ enum Field {
     Password,
 }
 
-/// Lower case without Turkish letters, so `ŞİFRE` and `Sifre` are equal.
+/// Lower case without accents, so `ŞİFRE` and `Sifre` are equal.
 fn plain(text: &str) -> String {
     text.to_lowercase()
         .chars()
@@ -300,7 +300,12 @@ fn plain(text: &str) -> String {
             'ç' => 'c',
             'ğ' => 'g',
             'ü' => 'u',
-            'ö' => 'o',
+            'ö' | 'ó' | 'õ' | 'ô' => 'o',
+            'á' | 'â' | 'ã' | 'ä' | 'à' => 'a',
+            'é' | 'è' | 'ê' => 'e',
+            'í' => 'i',
+            'ú' => 'u',
+            'ñ' => 'n',
             c => c,
         })
         .collect()
@@ -315,7 +320,21 @@ fn field_of(title: &str, sure: bool) -> Option<Field> {
         .collect();
     let any = |list: &[&str]| words.iter().any(|w| list.contains(w));
     if any(&[
-        "password", "passwd", "pass", "pwd", "parola", "parolasi", "sifre", "sifresi",
+        "password",
+        "passwd",
+        "pass",
+        "pwd",
+        "parola",
+        "parolasi",
+        "sifre",
+        "sifresi",
+        "passwort",
+        "kennwort",
+        "contrasena",
+        "clave",
+        "passe",
+        "mdp",
+        "senha",
     ]) {
         return Some(Field::Password);
     }
@@ -327,22 +346,60 @@ fn field_of(title: &str, sure: bool) -> Option<Field> {
         "login",
         "account",
         "hesap",
+        "benutzer",
+        "benutzername",
+        "usuario",
+        "utilisateur",
     ]) {
         return Some(Field::Username);
     }
-    if any(&["protokol", "protocol"]) {
+    if any(&[
+        "protokol",
+        "protocol",
+        "protokoll",
+        "protocolo",
+        "protocole",
+    ]) {
         return Some(Field::Protocol);
     }
-    if any(&["ip", "ipv4", "ipv6", "adres", "adresi", "address"]) {
+    if any(&[
+        "ip",
+        "ipv4",
+        "ipv6",
+        "adres",
+        "adresi",
+        "address",
+        "adresse",
+        "direccion",
+        "endereco",
+    ]) {
         return Some(Field::Ip);
     }
-    if any(&["tip", "tipi", "tur", "turu", "type", "model", "marka", "no"]) {
+    if any(&[
+        "tip", "tipi", "tur", "turu", "type", "model", "marka", "no", "typ", "tipo", "modell",
+        "modelo", "modele",
+    ]) {
         return None;
     }
     let names = [
-        "host", "hostname", "hostadi", "cihaz", "sunucu", "server", "device", "makine",
+        "host",
+        "hostname",
+        "hostadi",
+        "cihaz",
+        "sunucu",
+        "server",
+        "device",
+        "makine",
+        "gerat",
+        "geratename",
+        "servidor",
+        "serveur",
+        "dispositivo",
+        "equipo",
+        "appareil",
+        "equipement",
     ];
-    if any(&names) || (!sure && any(&["name", "ad", "adi", "isim"])) {
+    if any(&names) || (!sure && any(&["name", "ad", "adi", "isim", "nombre", "nom", "nome"])) {
         return Some(Field::Host);
     }
     None
@@ -696,6 +753,25 @@ mod tests {
         );
         let map = guess(&["Name", "Host IP", "Login", "PWD"]);
         assert_eq!((map.host, map.ip), (Some(0), Some(1)));
+        // German, Spanish, French, Portuguese.
+        for titles in [
+            ["Gerätename", "IP-Adresse", "Benutzername", "Kennwort"],
+            ["Equipo", "Dirección IP", "Usuario", "Contraseña"],
+            [
+                "Nom du serveur",
+                "Adresse IP",
+                "Nom d'utilisateur",
+                "Mot de passe",
+            ],
+            ["Nome do servidor", "Endereço IP", "Usuário", "Senha"],
+        ] {
+            let map = guess(&titles);
+            assert_eq!(
+                (map.host, map.ip, map.username, map.password),
+                (Some(0), Some(1), Some(2), Some(3)),
+                "{titles:?}"
+            );
+        }
         assert!(!guess(&["Name", "IP"]).is_header());
         assert_eq!(
             [letter(0), letter(25), letter(26), letter(701), letter(702)],

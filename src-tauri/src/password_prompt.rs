@@ -14,7 +14,7 @@ const MASK: &[u8] = b"********";
 /// A longer line is no prompt.
 const MAX_PROMPT: usize = 200;
 /// Words of a password prompt in the languages servers are found in.
-const WORDS: [&str; 10] = [
+const WORDS: [&str; 12] = [
     "password",
     "passwd",
     "passphrase",
@@ -25,6 +25,8 @@ const WORDS: [&str; 10] = [
     "passwort",
     "kennwort",
     "mot de passe",
+    "contraseña",
+    "senha",
 ];
 
 /// Whether `line` asks for a password.
@@ -147,6 +149,10 @@ mod tests {
             "Password:",
             "\x1b[1mPASSWORD\x1b[0m: ",
             "Şifre: ",
+            "[sudo] Passwort für oper: ",
+            "[sudo] contraseña para oper: ",
+            "[sudo] Mot de passe de oper : ",
+            "[sudo] senha para oper: ",
             "Enter passphrase for key '/root/.ssh/id': ",
         ] {
             assert!(after(&["$ sudo id\r\n", prompt]).waits(), "{prompt}");
