@@ -61,9 +61,15 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
     item.reveal?.();
   }
 
+  // A click into a web or RDP tab beside the palette reaches this page only as a lost focus.
+  useEffect(() => {
+    window.addEventListener("blur", onClose);
+    return () => window.removeEventListener("blur", onClose);
+  }, [onClose]);
+
   return (
     <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 pt-20" onClick={onClose}>
-      <div className="w-[36rem] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div data-over-native className="w-[36rem] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <input
           autoFocus
           className="w-full border-b border-slate-800 bg-transparent px-4 py-3 outline-none"

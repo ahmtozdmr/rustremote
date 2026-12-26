@@ -50,8 +50,14 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
     const onDown = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
+    // A click into a web or RDP tab reaches this page only as a lost focus.
+    const onBlur = () => setOpen(false);
     window.addEventListener("mousedown", onDown, true);
-    return () => window.removeEventListener("mousedown", onDown, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [showing]);
 
   useEscape(ESC.menu, () => setOpen(false), showing);

@@ -2741,11 +2741,12 @@ export default function App() {
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
   // so it is hidden while any dialog, menu or list of the page may reach over the tab area.
-  // On Windows (`nativeRdp`) both stay visible under a menu: they leave the menu's area free.
-  const menuOpen = !!(menu || tabMenu || smartMenu || popover);
+  // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
+  const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || kindNode || edited || overlay || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || searchOpen || dragging);
-  const covered = menuOpen || dialogOpen;
+  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || portTest || shareName || shareLogin || reveal || dragging);
+  // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
+  const covered = menuOpen || dialogOpen || searchOpen;
 
   const activeSplit = splitOf(splits, activeTab);
   // Two terminals in view: the keyboard follows the active tab, never the one beside it.
@@ -3376,7 +3377,7 @@ export default function App() {
                   <WebTab
                     key={tab.attempt}
                     target={tab.target}
-                    visible={activeTab === tab.key && !(nativeRdp ? dialogOpen : covered)}
+                    visible={activeTab === tab.key && !dialogOpen && (nativeRdp || !menuOpen)}
                     menuOpen={menuOpen}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
