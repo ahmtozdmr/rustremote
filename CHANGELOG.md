@@ -14,6 +14,7 @@ A small version with fixes. Everyone who uses embedded RDP (IronRDP) should inst
 - Embedded Windows RDP could not be opened while a web tab was open. 0.3.0 and 0.3.1 have this fault too.
 - Windows Hello: the settings now say beforehand that Windows asks more than once and that every question has to be confirmed. If you cancel one, the app log says which.
 - Choosing a host in the search box goes straight to it in the list on the left. The whole list no longer slides past, and it does not move at all if the host is already in view.
+- In `Ctrl+K` and in the search box a mouse pointer that was only resting over the list could choose another host, so that `Enter` opened the wrong one. A row is now chosen only when the mouse really moves.
 - Linux (beta): after a refused RDP connection the app no longer offers `mstsc.exe`, which does not exist there.
 
 ## 0.3.1
