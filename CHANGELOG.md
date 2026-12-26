@@ -2,6 +2,28 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.3
+
+### Before you update
+- RustRemote now asks before it trusts a new SSH server or an RDP certificate this computer cannot verify, also in existing installations. Servers whose SSH key is already known are not asked about again. Settings > Security turns either question off.
+
+### New: copy between two servers (SMB)
+- Copy files between the Windows shares of two connected servers in a window with two panes. Nothing is saved on this computer, and the status bar shows the progress.
+- Settings > Shares (SMB): switch Windows shares off, or require encryption for the shares RustRemote opens.
+- The shares of a host can be used only after you connect to the host.
+
+### New: server identity
+- Embedded RDP checks the server's certificate before the password is sent.
+- Jobs on many hosts ask about all new SSH servers in one list instead of accepting them silently.
+
+### Improved
+- Importing virtual machines (vCenter, ESXi, Nutanix, Proxmox VE) is easier to find: under **+** above the list, in the main menu also in basic mode, and in the right-click menu of a web host or its tab.
+- The port test accepts ranges such as `8000-8010`, as the README and the help already said.
+
+### Fixes
+- RDP with `mstsc.exe`: the password no longer appears for a moment on the command line of a Windows tool, where other programs on the PC could read it.
+- An open web tab stays visible under menus instead of turning black (Windows).
+
 ## 0.3.2
 
 A small version with fixes. Everyone who uses embedded RDP (IronRDP) should install it.
