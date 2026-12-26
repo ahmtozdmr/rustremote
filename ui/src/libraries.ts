@@ -59,6 +59,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "flate2", version: "1.1.11", license: DUAL },
       { name: "zeroize", version: "1.9.2", license: DUAL },
       { name: "keyring", version: "3.6.3", license: DUAL },
+      { name: "memsafe", version: "1.1.0", license: "MIT" },
       { name: "calamine", version: "0.40.0", license: "MIT" },
       { name: "roxmltree", version: "0.20.0", license: DUAL },
       { name: "base64", version: "0.22.1", license: DUAL },
