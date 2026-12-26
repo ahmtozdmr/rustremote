@@ -31,6 +31,8 @@ pub enum NoAddress {
     /// The login may not ask the guest agent (`VM.GuestAgent.Audit`, before
     /// Proxmox VE 9 `VM.Monitor`).
     Denied,
+    /// Datacenter Manager does not know it; the cluster itself has to be asked.
+    Cluster,
     /// It answered, without a usable address.
     Unknown,
 }
@@ -87,6 +89,9 @@ pub struct Inventory {
 pub enum Source {
     /// Proxmox VE.
     Proxmox,
+    /// Proxmox Datacenter Manager with all its clusters, see
+    /// [`Datacenter`](crate::Datacenter).
+    ProxmoxDatacenter,
     /// vCenter or a single ESXi host.
     Vmware,
     /// Nutanix Prism Central or Prism Element.
@@ -98,6 +103,7 @@ impl Source {
     pub fn default_port(self) -> u16 {
         match self {
             Self::Proxmox => 8006,
+            Self::ProxmoxDatacenter => 8443,
             Self::Vmware => 443,
             Self::Nutanix => 9440,
         }

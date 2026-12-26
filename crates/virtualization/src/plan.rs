@@ -13,6 +13,7 @@ use rustremote_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::common::{Inventory, Item, Kind};
+use crate::datacenter::{Cluster, Problem};
 use crate::error::{Result, VirtualError};
 
 /// Where a connection of the tree came from.
@@ -48,6 +49,8 @@ pub struct Links {
     pub hosts: BTreeMap<NodeId, Link>,
     /// By cluster.
     pub folders: BTreeMap<String, Folders>,
+    /// Clusters of a Datacenter Manager that are known under their own id too.
+    pub aliases: BTreeMap<String, String>,
 }
 
 /// How a row stands to the tree.
@@ -81,6 +84,8 @@ pub struct Row {
     /// The node or guest.
     #[serde(flatten)]
     pub item: Item,
+    /// Its cluster, when there is more than one.
+    pub cluster: Option<String>,
     /// See [`Status`].
     pub status: Status,
     /// Connection in the tree.
@@ -234,6 +239,7 @@ pub fn compare(tree: &ConnectionTree, links: &Links, inventory: &Inventory) -> P
     let rows = inventory.items.iter().map(|item| {
         let mut row = Row {
             item: item.clone(),
+            cluster: None,
             status: Status::New,
             id: None,
             path: None,
@@ -432,6 +438,164 @@ pub fn apply(
     links
         .folders
         .insert(inventory.cluster_id.clone(), Folders { target, guests });
+    Ok(done)
+}
+
+impl Links {
+    /// Id to use for a cluster of a Datacenter Manager. One that was imported
+    /// from the cluster itself is recognised, and the other way round.
+    fn settle(&mut self, cluster: &Cluster) -> String {
+        let (own, listed) = (&cluster.inventory.cluster_id, &cluster.listed_id);
+        let id = if own != listed {
+            own.clone()
+        } else if let Some(known) = self.aliases.get(listed) {
+            return known.clone();
+        } else if let Some(found) = self.recognise(&cluster.inventory) {
+            found
+        } else {
+            return listed.clone();
+        };
+        for link in self.hosts.values_mut().filter(|l| l.cluster == *listed) {
+            link.cluster.clone_from(&id);
+        }
+        if let Some(folders) = self.folders.remove(listed) {
+            self.folders.entry(id.clone()).or_insert(folders);
+        }
+        self.aliases.insert(listed.clone(), id.clone());
+        id
+    }
+
+    /// The cluster most of whose hosts are in `inventory` with number and name.
+    fn recognise(&self, inventory: &Inventory) -> Option<String> {
+        let mut found: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for link in self.hosts.values() {
+            // The keys of other systems never match.
+            let same = |item: &&Item| item.key == link.key && item.name == link.name;
+            let hit = inventory.items.iter().any(|item| same(&item));
+            let count = found.entry(&link.cluster).or_default();
+            *count = (count.0 + usize::from(hit), count.1 + 1);
+        }
+        let taken = |id: &str| self.aliases.values().any(|own| own == id) || id.starts_with("pdm:");
+        found
+            .into_iter()
+            .filter(|(id, (hits, all))| *hits >= 2 && hits * 2 > *all && !taken(id))
+            .max_by_key(|(_, (hits, _))| *hits)
+            .map(|(id, _)| id.to_owned())
+    }
+}
+
+/// Key of an item among those of several clusters.
+fn joined(cluster: &Cluster, key: &str) -> String {
+    format!("{}/{key}", cluster.name)
+}
+
+fn settled(links: &mut Links, cluster: &Cluster) -> Inventory {
+    Inventory {
+        cluster_id: links.settle(cluster),
+        ..cluster.inventory.clone()
+    }
+}
+
+/// [`compare`] for all clusters of a Datacenter Manager. The keys of the rows
+/// begin with the name of the cluster.
+pub fn compare_all(tree: &ConnectionTree, links: &Links, clusters: &[Cluster]) -> Plan {
+    let mut links = links.clone();
+    let mut all = Plan {
+        rows: Vec::new(),
+        gone: Vec::new(),
+    };
+    for cluster in clusters {
+        let inventory = settled(&mut links, cluster);
+        let plan = compare(tree, &links, &inventory);
+        all.rows.extend(plan.rows.into_iter().map(|mut row| {
+            row.item.key = joined(cluster, &row.item.key);
+            row.cluster = Some(cluster.name.clone());
+            row
+        }));
+        // Nothing can be said about a cluster that could not be read.
+        if cluster.problem != Some(Problem::NotListed) {
+            all.gone.extend(plan.gone);
+        }
+    }
+    all
+}
+
+/// [`apply`] for the rows of [`compare_all`]. Every cluster gets a folder of its
+/// own in the chosen one; one that was imported before keeps its folder.
+/// `datacenter` is the id under which the chosen folder is remembered.
+pub fn apply_all(
+    tree: &mut ConnectionTree,
+    links: &mut Links,
+    datacenter: &str,
+    clusters: &[Cluster],
+    selection: &Selection,
+) -> Result<Applied> {
+    let failed = |err: rustremote_core::CoreError| VirtualError::Tree(err.to_string());
+    let mut done = Applied::default();
+    let mut top = None;
+    for cluster in clusters {
+        let inventory = settled(links, cluster);
+        let prefix = joined(cluster, "");
+        let own = |keys: &[String]| -> Vec<String> {
+            let own = keys.iter().filter_map(|key| key.strip_prefix(&prefix));
+            own.map(str::to_owned).collect()
+        };
+        let add: Vec<Add> = selection
+            .add
+            .iter()
+            .filter_map(|add| {
+                Some(Add {
+                    key: add.key.strip_prefix(&prefix)?.to_owned(),
+                    ..add.clone()
+                })
+            })
+            .collect();
+        let target = if add.is_empty() {
+            // Not looked at.
+            Target::New(String::new())
+        } else if let Some(folder) = suggested_folder(tree, links, &inventory.cluster_id) {
+            Target::Folder(folder)
+        } else {
+            let above = match (top, &selection.target) {
+                (Some(id), _) => id,
+                (None, Target::Folder(id)) if tree.get(*id).is_some_and(|n| n.is_folder()) => *id,
+                (None, Target::New(name)) if !name.trim().is_empty() => {
+                    tree.add_folder(None, name.trim()).map_err(failed)?
+                }
+                _ => return Err(VirtualError::NoFolder),
+            };
+            top = Some(above);
+            let inside = tree.children(Some(above)).map_err(failed)?;
+            let known = inside.iter().copied().find(|id| {
+                let node = tree.get(*id);
+                node.is_some_and(|node| node.is_folder() && node.name == cluster.name)
+            });
+            Target::Folder(match known {
+                Some(id) => id,
+                None => tree
+                    .add_folder(Some(above), cluster.name.as_str())
+                    .map_err(failed)?,
+            })
+        };
+        let part = Selection {
+            target,
+            guests: selection.guests.clone(),
+            add,
+            rename: own(&selection.rename),
+            readdress: own(&selection.readdress),
+            tags: selection.tags,
+        };
+        let one = apply(tree, links, &inventory, &part)?;
+        done.added += one.added;
+        done.updated += one.updated;
+    }
+    if let Some(target) = top {
+        let folders = Folders {
+            target,
+            guests: None,
+        };
+        links.folders.insert(datacenter.to_owned(), folders);
+    }
     Ok(done)
 }
 
@@ -662,5 +826,128 @@ mod tests {
             Err(VirtualError::NoFolder)
         );
         assert!(tree.is_empty() && links == Links::default());
+    }
+
+    fn cluster(name: &str, id: Option<&str>, items: Vec<Item>) -> Cluster {
+        let listed_id = format!("pdm:10.0.0.250:8443/{name}");
+        Cluster {
+            name: name.into(),
+            inventory: Inventory {
+                cluster_id: id.map_or(listed_id.clone(), str::to_owned),
+                ..inventory(items)
+            },
+            listed_id,
+            endpoints: Vec::new(),
+            problem: id.is_none().then_some(Problem::NoLogin),
+        }
+    }
+
+    fn all_of(clusters: &[(&str, &str, &str)]) -> Selection {
+        Selection {
+            target: Target::New("Datacenter".into()),
+            guests: "VMs".into(),
+            add: clusters
+                .iter()
+                .map(|(cluster, key, host)| Add {
+                    key: format!("{cluster}/{key}"),
+                    host: (*host).into(),
+                    protocol: None,
+                })
+                .collect(),
+            rename: Vec::new(),
+            readdress: Vec::new(),
+            tags: false,
+        }
+    }
+
+    #[test]
+    fn clusters_keep_apart_what_has_the_same_number() {
+        let (mut tree, mut links) = (ConnectionTree::new(), Links::default());
+        let clusters = [
+            cluster("a", None, vec![item("qemu/101", "web", &["10.0.1.1"])]),
+            cluster("b", None, vec![item("qemu/101", "db", &["10.0.2.1"])]),
+        ];
+        let picked = all_of(&[("a", "qemu/101", "10.0.1.1"), ("b", "qemu/101", "10.0.2.1")]);
+        let done = apply_all(&mut tree, &mut links, "pdm:x", &clusters, &picked).unwrap();
+        assert_eq!(done.added, 2);
+        let plan = compare_all(&tree, &links, &clusters);
+        let brief: Vec<_> = plan
+            .rows
+            .iter()
+            .map(|r| (r.item.key.as_str(), r.status, r.path.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            brief,
+            [
+                ("a/qemu/101", Status::Same, "Datacenter / a / VMs / web"),
+                ("b/qemu/101", Status::Same, "Datacenter / b / VMs / db")
+            ]
+        );
+        assert!(suggested_folder(&tree, &links, "pdm:x").is_some());
+        // A cluster that cannot be read now has lost nothing.
+        let mut lost = cluster("a", None, Vec::new());
+        assert_eq!(compare_all(&tree, &links, &[lost.clone()]).gone.len(), 1);
+        lost.problem = Some(Problem::NotListed);
+        assert!(compare_all(&tree, &links, &[lost]).gone.is_empty());
+    }
+
+    #[test]
+    fn a_cluster_is_the_same_one_with_and_without_the_datacenter_manager() {
+        let items = || {
+            vec![
+                item("node/pve1", "pve1", &["10.0.1.9"]),
+                item("qemu/101", "web", &["10.0.1.1"]),
+                item("qemu/102", "db", &["10.0.1.2"]),
+            ]
+        };
+        let bare = || {
+            let mut items = items();
+            items.iter_mut().for_each(|item| item.addresses.clear());
+            items
+        };
+        // First from the cluster itself.
+        let (mut tree, mut links) = (ConnectionTree::new(), Links::default());
+        let own = inventory(items());
+        let mut first = all_of(&[]);
+        first.add = ["node/pve1", "qemu/101", "qemu/102"]
+            .iter()
+            .zip(["10.0.1.9", "10.0.1.1", "10.0.1.2"])
+            .map(|(key, host)| Add {
+                key: (*key).into(),
+                host: host.into(),
+                protocol: None,
+            })
+            .collect();
+        apply(&mut tree, &mut links, &own, &first).unwrap();
+        let mut more = bare();
+        more.push(item("qemu/103", "new", &["10.0.1.3"]));
+        let listed = [cluster("a", None, more)];
+        let plan = compare_all(&tree, &links, &listed);
+        let states: Vec<_> = plan.rows.iter().map(|r| r.status).collect();
+        assert_eq!(
+            states,
+            [Status::Same, Status::Same, Status::Same, Status::New]
+        );
+        // The new one goes to the others.
+        let picked = all_of(&[("a", "qemu/103", "10.0.1.3")]);
+        apply_all(&mut tree, &mut links, "pdm:x", &listed, &picked).unwrap();
+        let id = compare_all(&tree, &links, &listed).rows[3].path.clone();
+        assert_eq!(id.as_deref(), Some("Datacenter / VMs / new"));
+
+        // First from the Datacenter Manager, then with a login for the cluster.
+        let (mut tree, mut links) = (ConnectionTree::new(), Links::default());
+        let picked = all_of(&[("a", "qemu/101", "10.0.1.50")]);
+        let listed = [cluster("a", None, bare())];
+        apply_all(&mut tree, &mut links, "pdm:x", &listed, &picked).unwrap();
+        let read = [cluster("a", Some("AA:BB"), items())];
+        let row = &compare_all(&tree, &links, &read).rows[1];
+        // Its address was typed by hand and is left alone.
+        assert_eq!((row.status, row.readdress.is_none()), (Status::Same, true));
+        apply_all(&mut tree, &mut links, "pdm:x", &read, &all_of(&[])).unwrap();
+        assert!(links.hosts.values().all(|link| link.cluster == "AA:BB"));
+        assert_eq!(
+            compare(&tree, &links, &inventory(items())).rows[1].status,
+            Status::Same
+        );
     }
 }

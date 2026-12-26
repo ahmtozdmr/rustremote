@@ -30,6 +30,9 @@ pub enum VirtualError {
     /// Something answered, but not the API that was expected.
     #[error("the server does not answer like the chosen system (HTTP {0})")]
     WrongServer(u16),
+    /// It is another cluster than the one that was meant.
+    #[error("this is another cluster")]
+    OtherCluster,
     /// The folder for the new connections does not exist or has no name.
     #[error("the folder for the new hosts is missing")]
     NoFolder,

@@ -82,7 +82,7 @@ fn flag(value: &Value) -> bool {
 }
 
 /// Names end up in paths of further requests.
-fn plain(name: &str) -> bool {
+pub(crate) fn plain(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
@@ -92,7 +92,7 @@ fn plain(name: &str) -> bool {
 
 /// Fixed addresses in a configuration: `net0` of a container, `ipconfig0` of a
 /// machine set up by cloud-init.
-fn configured(config: &Value, prefix: &str) -> Vec<(String, String)> {
+pub(crate) fn configured(config: &Value, prefix: &str) -> Vec<(String, String)> {
     let Some(map) = config.as_object() else {
         return Vec::new();
     };
@@ -147,14 +147,14 @@ fn agent_on(config: &Value) -> bool {
             .any(|part| matches!(part.trim(), "1" | "enabled=1"))
 }
 
-fn is_windows(os: &str) -> bool {
+pub(crate) fn is_windows(os: &str) -> bool {
     ["win", "w2k", "wxp", "wvista"]
         .iter()
         .any(|prefix| os.starts_with(prefix))
 }
 
 /// Addresses of a node's own network, the interface with the default route first.
-fn from_node(data: &Value) -> Vec<(String, String)> {
+pub(crate) fn from_node(data: &Value) -> Vec<(String, String)> {
     let mut list: Vec<&Value> = data.as_array().into_iter().flatten().collect();
     list.sort_by_key(|entry| entry["gateway"].as_str().is_none());
     let pairs = list.into_iter().flat_map(|entry| {
@@ -222,7 +222,7 @@ async fn complete(client: &Client, item: &mut Item, node: Option<IpAddr>) {
 }
 
 /// Nodes and guests of the resource list, and the number of templates.
-fn parse_resources(data: &Value) -> (Vec<Item>, usize) {
+pub(crate) fn parse_resources(data: &Value) -> (Vec<Item>, usize) {
     let mut templates = 0;
     let mut items = Vec::new();
     for entry in data.as_array().into_iter().flatten() {

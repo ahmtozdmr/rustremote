@@ -282,6 +282,7 @@ pub fn run() {
             commands::web::web_embed_close,
             commands::virtualization::virtual_logins,
             commands::virtualization::virtual_fetch,
+            commands::virtualization::virtual_cluster,
             commands::virtualization::virtual_apply,
             commands::import::import_mremoteng,
             commands::import::import_mremoteng_preview,

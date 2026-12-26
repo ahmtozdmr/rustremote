@@ -2,9 +2,13 @@ import type { VirtualInventory, VirtualRow, VirtualSelection, VirtualSource } fr
 
 export const SOURCES: { id: VirtualSource; label: string; page: string; user: string }[] = [
   { id: "proxmox", label: "Proxmox VE", page: "proxmox", user: "monitor@pve!rustremote" },
+  { id: "proxmox_datacenter", label: "Datacenter Manager", page: "proxmox_datacenter", user: "monitor@pdm!rustremote" },
   { id: "vmware", label: "VMware", page: "vmware", user: "administrator@vsphere.local" },
   { id: "nutanix", label: "Nutanix", page: "prism", user: "admin" },
 ];
+
+/** Systems of Proxmox: they know API tokens. */
+export const isProxmox = (source: VirtualSource) => source.startsWith("proxmox");
 
 /** System behind the management page of a host. */
 export const sourceOfPage = (page: string | null | undefined): VirtualSource | null => SOURCES.find((source) => source.page === page)?.id ?? null;
@@ -33,7 +37,7 @@ export function rowsOf(inventory: VirtualInventory, tab: VirtualTab, query = "")
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return inventory.rows.filter((row) => {
     if (tabOf(row) !== tab) return false;
-    const text = [row.name, row.node, row.vmid ?? "", ...row.addresses, ...row.tags].join(" ").toLocaleLowerCase();
+    const text = [row.name, row.cluster ?? "", row.node, row.vmid ?? "", ...row.addresses, ...row.tags].join(" ").toLocaleLowerCase();
     return words.every((word) => text.includes(word));
   });
 }
@@ -46,6 +50,26 @@ export function tabCount(inventory: VirtualInventory, tab: VirtualTab): number {
 export function firstPicks(inventory: VirtualInventory): Picks {
   const keys = (test: (row: VirtualRow) => unknown) => new Set(inventory.rows.filter(test).map((row) => row.key));
   return { add: keys((row) => tabOf(row) === "new"), rename: keys((row) => row.rename), readdress: keys((row) => row.readdress), hosts: {}, protocols: {} };
+}
+
+/** The picks after a cluster was read again: what the user has decided stays, a row that is in another list now starts afresh. */
+export function keptPicks(before: VirtualInventory, after: VirtualInventory, picks: Picks): Picks {
+  const old = new Map(before.rows.map((row) => [row.key, row]));
+  const fresh = firstPicks(after);
+  const same = (row: VirtualRow) => {
+    const was = old.get(row.key);
+    return !!was && tabOf(was) === tabOf(row);
+  };
+  const keep = (now: ReadonlySet<string>, then: ReadonlySet<string>) => new Set(after.rows.filter((row) => (same(row) ? then : now).has(row.key)).map((row) => row.key));
+  // An address typed by hand gives way to a real one.
+  const typed = after.rows.filter((row) => picks.hosts[row.key] !== undefined && (row.addresses.length === 0 || row.addresses.includes(picks.hosts[row.key])));
+  return {
+    add: keep(fresh.add, picks.add),
+    rename: keep(fresh.rename, picks.rename),
+    readdress: keep(fresh.readdress, picks.readdress),
+    hosts: Object.fromEntries(typed.map((row) => [row.key, picks.hosts[row.key]])),
+    protocols: picks.protocols,
+  };
 }
 
 export function hostOf(row: VirtualRow, picks: Picks): string {

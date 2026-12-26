@@ -1287,7 +1287,7 @@ async function cancellable<T>(signal: AbortSignal, run: (transferId: string) => 
 }
 
 /** System the import window reads. */
-export type VirtualSource = "proxmox" | "vmware" | "nutanix";
+export type VirtualSource = "proxmox" | "proxmox_datacenter" | "vmware" | "nutanix";
 
 /** A stored login for the address of such a system; without an id it is the one of the SSH host. */
 export interface VirtualLogins {
@@ -1313,14 +1313,38 @@ export interface VirtualRow {
   running: boolean;
   windows: boolean;
   addresses: string[];
-  noAddress: "stopped" | "no_agent" | "denied" | "unknown" | null;
+  noAddress: "stopped" | "no_agent" | "denied" | "cluster" | "unknown" | null;
   tags: string[];
   status: "new" | "deleted" | "exists" | "same" | "changed";
+  /** Its cluster in a Datacenter Manager. */
+  cluster: string | null;
   id: string | null;
   path: string | null;
   rename: VirtualUpdate | null;
   readdress: VirtualUpdate | null;
 }
+
+/** A cluster of a Datacenter Manager. */
+export interface VirtualCluster {
+  name: string;
+  /** Why it was not read itself. */
+  problem: "not_listed" | "no_login" | "refused" | "second_factor" | "denied" | "certificate" | "other_cluster" | "unreachable" | null;
+  /** Running guests whose address only the cluster itself knows. */
+  unknown: number;
+  /** One of its nodes. */
+  address: string;
+}
+
+/** Which server to read, and how. */
+export interface VirtualRequest {
+  source: VirtualSource;
+  address: string;
+  login: VirtualLoginChoice;
+  trust: string | null;
+}
+
+/** Machines asked so far. */
+export type VirtualProgress = { done: number; total: number };
 
 export interface VirtualInventory {
   id: string;
@@ -1329,6 +1353,8 @@ export interface VirtualInventory {
   gone: { id: string; path: string }[];
   templates: number;
   folder: string | null;
+  /** Only from a Datacenter Manager. */
+  clusters: VirtualCluster[];
 }
 
 export interface VirtualSelection {
@@ -1371,11 +1397,18 @@ export const api = {
     }),
   scanAdd: (folder: { folder: string } | { new: string }, hosts: { address: string; name: string; target: PortTarget; port: number }[]) => invoke<{ tree: Tree; added: number; folder: string }>("scan_add", { folder, hosts }),
   virtualLogins: (source: VirtualSource, address: string) => invoke<VirtualLogins>("virtual_logins", { source, address }),
-  virtualFetch: (request: { source: VirtualSource; address: string; login: VirtualLoginChoice; trust: string | null }, onProgress: (p: { done: number; total: number }) => void, signal: AbortSignal) =>
+  virtualFetch: (request: VirtualRequest, onProgress: (p: VirtualProgress) => void, signal: AbortSignal) =>
     cancellable(signal, (transferId) => {
-      const channel = new Channel<{ done: number; total: number }>();
+      const channel = new Channel<VirtualProgress>();
       channel.onmessage = onProgress;
       return invoke<VirtualInventory>("virtual_fetch", { request, transferId, onProgress: channel });
+    }),
+  /** Read the cluster `name` of the Datacenter Manager inventory `id` itself. */
+  virtualCluster: (id: string, name: string, request: VirtualRequest, onProgress: (p: VirtualProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => {
+      const channel = new Channel<VirtualProgress>();
+      channel.onmessage = onProgress;
+      return invoke<VirtualInventory>("virtual_cluster", { id, name, request, transferId, onProgress: channel });
     }),
   virtualApply: (id: string, selection: VirtualSelection) => invoke<{ tree: Tree; added: number; updated: number }>("virtual_apply", { id, selection }),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
@@ -1914,6 +1947,7 @@ const ERROR_TEXT: Record<string, string> = {
   virtual_second_factor: "error.virtual_second_factor",
   virtual_denied: "error.virtual_denied",
   virtual_wrong_server: "error.virtual_wrong_server",
+  virtual_other_cluster: "error.virtual_other_cluster",
   virtual_no_folder: "error.virtual_no_folder",
   virtual_unreachable: "error.virtual_unreachable",
   invalid_ports: "error.invalid_ports",

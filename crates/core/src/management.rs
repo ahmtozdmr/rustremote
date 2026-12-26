@@ -28,6 +28,7 @@ pub struct Page {
 pub const PAGES: &[Page] = &[
     page("proxmox", 8006, "/"),
     page("proxmox_backup", 8007, "/"),
+    page("proxmox_datacenter", 8443, "/"),
     page("bmc", 443, "/"),
     page("vmware", 443, "/ui/"),
     page("prism", 9440, "/console/"),

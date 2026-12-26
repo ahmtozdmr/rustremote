@@ -20,6 +20,9 @@ test("a page is guessed from whole words only", () => {
   assert.equal(guess("srv", "idrac"), "bmc");
   assert.equal(guess("srv", null, ["Proxmox"]), "proxmox");
   assert.equal(guess("esx03"), "vmware");
+  assert.equal(guess("pdm-01", "proxmox"), "proxmox_datacenter");
+  assert.equal(guess("web-01", "proxmox"), "proxmox");
+  assert.equal(guess("pve-01", "vmware"), "vmware");
   for (const name of ["improve", "pilot", "web-01", "essex"]) assert.equal(guess(name), null, name);
 });
 
@@ -29,5 +32,6 @@ test("the product behind a web host is also guessed from its address", () => {
   assert.equal(guess("https://vcenter01.example.com/ui"), "vmware");
   assert.equal(guess("192.0.2.9:9440"), "prism");
   assert.equal(guess("https://192.0.2.9:8006"), "proxmox");
+  assert.equal(guess("https://pdm.example.com:8443"), "proxmox_datacenter");
   for (const host of ["https://wiki.vmware.example.com", "https://192.0.2.9", "http://", ""]) assert.equal(guess(host), null, host);
 });

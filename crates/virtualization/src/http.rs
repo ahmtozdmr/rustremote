@@ -58,6 +58,7 @@ pub struct Server {
 }
 
 /// How to log in. Has no `Debug` on purpose.
+#[derive(Clone)]
 pub struct Login {
     /// User as the system expects it. Proxmox VE also takes the id of an API
     /// token, `user@realm!token`.

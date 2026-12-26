@@ -1,5 +1,5 @@
-//! Import of servers, virtual machines and containers from Proxmox VE, VMware
-//! vSphere and Nutanix.
+//! Import of servers, virtual machines and containers from Proxmox VE, Proxmox
+//! Datacenter Manager, VMware vSphere and Nutanix.
 //!
 //! The inventory stays here between the comparison and the import, so the UI
 //! only says which rows it wants.
@@ -10,8 +10,9 @@ use rustremote_crypto::SecretString;
 use rustremote_proto_ssh::ProtoSshError;
 use rustremote_storage::Vault;
 use rustremote_virtualization::{
-    apply, compare, read, split_address, suggested_folder, Gone, Links, Login, Row, Selection,
-    Server, Source, VirtualError,
+    apply, apply_all, compare, compare_all, datacenter_id, read, split_address, suggested_folder,
+    Cluster, Datacenter, Gone, Inventory, Links, Login, Problem, Row, Selection, Server, Source,
+    VirtualError,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -122,8 +123,10 @@ fn known_logins(vault: &Vault, source: Source, host: &str) -> AppResult<Vec<Know
         .into_iter()
         .filter(|entry| entry.is_for(&address) && !entry.username.is_empty())
         .filter(|entry| matches!(entry.protocol, None | Some(LoginProtocol::Web)))
-        // Only Proxmox VE knows its tokens.
-        .filter(|entry| source == Source::Proxmox || !entry.is_api_token())
+        // Only Proxmox knows these tokens.
+        .filter(|entry| {
+            matches!(source, Source::Proxmox | Source::ProxmoxDatacenter) || !entry.is_api_token()
+        })
         .map(|entry| KnownLogin {
             id: Some(entry.id),
             token: entry.is_api_token(),
@@ -191,6 +194,36 @@ pub struct Fetched {
     templates: usize,
     /// Folder of the last import from this cluster.
     folder: Option<NodeId>,
+    /// The clusters of a Datacenter Manager.
+    clusters: Vec<ClusterDto>,
+}
+
+/// A cluster of a Datacenter Manager.
+#[derive(Debug, Serialize)]
+pub struct ClusterDto {
+    name: String,
+    /// Why it was not read itself.
+    problem: Option<Problem>,
+    /// Running guests whose address only the cluster itself can tell.
+    unknown: usize,
+    /// Address to start with for a login.
+    address: String,
+}
+
+impl From<&Cluster> for ClusterDto {
+    fn from(cluster: &Cluster) -> Self {
+        let first = cluster.endpoints.first();
+        Self {
+            name: cluster.name.clone(),
+            problem: cluster.problem,
+            unknown: cluster.unknown(),
+            address: first.map_or_else(String::new, |at| match at.port {
+                8006 => at.host.clone(),
+                port if at.host.contains(':') => format!("[{}]:{port}", at.host),
+                port => format!("{}:{port}", at.host),
+            }),
+        }
+    }
 }
 
 /// Keep a typed login that has worked. One with the same user is replaced.
@@ -233,77 +266,274 @@ fn take_login(vault: &Vault, source: Source, host: &str, choice: LoginChoice) ->
     }
 }
 
-/// Read the inventory of a cluster and compare it with the tree.
+/// What was read, kept between the comparison and the import.
+#[derive(Clone)]
+pub enum Kept {
+    /// One system.
+    One(Inventory),
+    /// The clusters of a Datacenter Manager.
+    All {
+        /// Id of the Datacenter Manager in [`Links`].
+        datacenter: String,
+        /// Its address.
+        name: String,
+        /// Its clusters.
+        clusters: Vec<Cluster>,
+    },
+}
+
+/// `kept` next to the tree.
+fn compared(vault: &Vault, id: Uuid, kept: &Kept) -> AppResult<Fetched> {
+    let (tree, links) = (vault.load_tree()?, load_links(vault)?);
+    Ok(match kept {
+        Kept::One(inventory) => {
+            let plan = compare(&tree, &links, inventory);
+            Fetched {
+                id,
+                folder: suggested_folder(&tree, &links, &inventory.cluster_id),
+                name: inventory.name.clone(),
+                rows: plan.rows,
+                gone: plan.gone,
+                templates: inventory.templates,
+                clusters: Vec::new(),
+            }
+        }
+        Kept::All {
+            datacenter,
+            name,
+            clusters,
+        } => {
+            let plan = compare_all(&tree, &links, clusters);
+            Fetched {
+                id,
+                folder: suggested_folder(&tree, &links, datacenter),
+                name: name.clone(),
+                rows: plan.rows,
+                gone: plan.gone,
+                templates: clusters.iter().map(|c| c.inventory.templates).sum(),
+                clusters: clusters.iter().map(ClusterDto::from).collect(),
+            }
+        }
+    })
+}
+
+/// The server of a request, with the certificate it is expected to have.
+struct Reached {
+    server: Server,
+    login: Login,
+    /// The certificate was accepted before.
+    pinned: bool,
+}
+
+impl Reached {
+    /// `offered` is used for a certificate nobody has accepted here yet.
+    async fn new(
+        state: &AppState,
+        request: &mut FetchRequest,
+        offered: impl FnOnce(&str, u16) -> Option<String>,
+    ) -> AppResult<Self> {
+        let source = request.source;
+        let (host, port) = split_address(&request.address, source.default_port())?;
+        let offered = offered(&host, port);
+        let choice = std::mem::replace(&mut request.login, LoginChoice::Host);
+        let trust = request.trust.clone();
+        with_vault(state.vault_slot(), move |vault| {
+            let known = vault.known_host(&certificate_host(&host), port)?;
+            Ok(Self {
+                login: take_login(vault, source, &host, choice)?,
+                pinned: known.is_some(),
+                server: Server {
+                    host,
+                    port,
+                    trusted: trust.or(known).or(offered),
+                },
+            })
+        })
+        .await
+    }
+
+    /// An unknown certificate becomes a question to the user.
+    fn error(&self, err: VirtualError) -> AppError {
+        let VirtualError::UntrustedCertificate { fingerprint } = err else {
+            return err.into();
+        };
+        let (host, port) = (self.server.host.clone(), self.server.port);
+        match self.pinned {
+            false => AppError::CertificateUnknown {
+                host,
+                port,
+                fingerprint,
+            },
+            true => AppError::CertificateChanged {
+                host,
+                port,
+                fingerprint,
+            },
+        }
+    }
+
+    /// Keep what the user has accepted or typed, now that it has worked.
+    fn remember(&self, vault: &mut Vault, trust: Option<&str>, save: bool) -> AppResult<()> {
+        let host = &self.server.host;
+        if let Some(fingerprint) = trust {
+            vault.trust_host(&certificate_host(host), self.server.port, fingerprint)?;
+        }
+        if save {
+            save_login(vault, host, &self.login.username, &self.login.secret)?;
+        }
+        Ok(())
+    }
+}
+
+/// Stored ways into a cluster of a Datacenter Manager: for each address the
+/// login that would be offered first. The login of the Datacenter Manager itself,
+/// at `own`, is never used for a cluster.
+fn ways(vault: &Vault, own: &str, cluster: &Cluster) -> AppResult<Vec<(Server, Login)>> {
+    let mut ways = Vec::new();
+    for at in &cluster.endpoints {
+        if Address::parse(&at.host) == Address::parse(own) {
+            continue;
+        }
+        let known = known_logins(vault, Source::Proxmox, &at.host)?;
+        let Some(first) = known.into_iter().next() else {
+            continue;
+        };
+        let choice = first
+            .id
+            .map_or(LoginChoice::Host, |id| LoginChoice::Device { id });
+        // An entry without a password is no way in.
+        let Ok(login) = take_login(vault, Source::Proxmox, &at.host, choice) else {
+            continue;
+        };
+        let pinned = vault.known_host(&certificate_host(&at.host), at.port)?;
+        let server = Server {
+            host: at.host.clone(),
+            port: at.port,
+            trusted: pinned.or_else(|| at.fingerprint.clone()),
+        };
+        ways.push((server, login));
+    }
+    Ok(ways)
+}
+
+async fn read_all(
+    state: &AppState,
+    reached: &Reached,
+    progress: &mut (dyn FnMut(usize, usize) + Send),
+) -> AppResult<Kept> {
+    let server = &reached.server;
+    let datacenter = Datacenter::open(server, &reached.login)
+        .await
+        .map_err(|err| reached.error(err))?;
+    let (clusters, own) = (datacenter.clusters.clone(), server.host.clone());
+    let ways = with_vault(state.vault_slot(), move |vault| {
+        clusters
+            .iter()
+            .map(|cluster| ways(vault, &own, cluster))
+            .collect()
+    })
+    .await?;
+    Ok(Kept::All {
+        datacenter: datacenter_id(&server.host, server.port),
+        name: server.host.clone(),
+        clusters: datacenter.read(ways, progress).await?,
+    })
+}
+
+/// Read the inventory of a cluster, or of all clusters of a Datacenter Manager,
+/// and compare it with the tree.
 #[tauri::command]
 pub async fn virtual_fetch(
-    request: FetchRequest,
+    mut request: FetchRequest,
     transfer_id: String,
     on_progress: Channel<FetchProgress>,
     state: State<'_, AppState>,
 ) -> AppResult<Fetched> {
-    let (host, port) = split_address(&request.address, request.source.default_port())?;
-    let source = request.source;
     let running = state.start_transfer(transfer_id);
     let save = matches!(request.login, LoginChoice::Typed { save: true, .. });
-    let (pinned, login) = {
-        let (host, choice) = (host.clone(), request.login);
-        with_vault(state.vault_slot(), move |vault| {
-            let pinned = vault.known_host(&certificate_host(&host), port)?;
-            Ok((pinned, take_login(vault, source, &host, choice)?))
-        })
-        .await?
-    };
-    let server = Server {
-        host: host.clone(),
-        port,
-        trusted: request.trust.clone().or_else(|| pinned.clone()),
-    };
+    let reached = Reached::new(&state, &mut request, |_, _| None).await?;
     let mut progress = |done, total| {
         // The window may be gone; the caller finds out by itself.
         let _ = on_progress.send(FetchProgress { done, total });
     };
-    let work = read(source, &server, &login, &mut progress);
-    let inventory = tokio::select! {
+    let work = async {
+        match request.source {
+            Source::ProxmoxDatacenter => read_all(&state, &reached, &mut progress).await,
+            source => read(source, &reached.server, &reached.login, &mut progress)
+                .await
+                .map(Kept::One)
+                .map_err(|err| reached.error(err)),
+        }
+    };
+    let kept = tokio::select! {
         biased;
         () = running.cancel.cancelled() => return Err(ProtoSshError::Cancelled.into()),
-        done = work => done,
+        done = work => done?,
     };
-    let inventory = inventory.map_err(|err| match (err, &pinned) {
-        (VirtualError::UntrustedCertificate { fingerprint }, None) => {
-            AppError::CertificateUnknown {
-                host: host.clone(),
-                port,
-                fingerprint,
-            }
-        }
-        (VirtualError::UntrustedCertificate { fingerprint }, Some(_)) => {
-            AppError::CertificateChanged {
-                host: host.clone(),
-                port,
-                fingerprint,
-            }
-        }
-        (err, _) => err.into(),
-    })?;
     let id = Uuid::new_v4();
-    let kept = inventory.clone();
+    let shown = kept.clone();
     let fetched = with_vault(state.vault_slot(), move |vault| {
-        if let Some(fingerprint) = request.trust {
-            vault.trust_host(&certificate_host(&host), port, &fingerprint)?;
-        }
-        if save {
-            save_login(vault, &host, &login.username, &login.secret)?;
-        }
-        let (tree, links) = (vault.load_tree()?, load_links(vault)?);
-        let plan = compare(&tree, &links, &inventory);
-        Ok(Fetched {
-            id,
-            folder: suggested_folder(&tree, &links, &inventory.cluster_id),
-            name: inventory.name,
-            rows: plan.rows,
-            gone: plan.gone,
-            templates: inventory.templates,
-        })
+        reached.remember(vault, request.trust.as_deref(), save)?;
+        compared(vault, id, &shown)
+    })
+    .await?;
+    state.set_inventory(Some((id, kept)));
+    Ok(fetched)
+}
+
+/// Read the cluster `name` of the Datacenter Manager inventory `id` itself, with
+/// a login of its own, and compare everything again.
+#[tauri::command]
+pub async fn virtual_cluster(
+    id: Uuid,
+    name: String,
+    mut request: FetchRequest,
+    transfer_id: String,
+    on_progress: Channel<FetchProgress>,
+    state: State<'_, AppState>,
+) -> AppResult<Fetched> {
+    let missing = || AppError::Invalid("the inventory is no longer there".into());
+    let Some(Kept::All {
+        datacenter,
+        name: address,
+        mut clusters,
+    }) = state.inventory(id)
+    else {
+        return Err(missing());
+    };
+    let cluster = clusters
+        .iter_mut()
+        .find(|cluster| cluster.name == name)
+        .ok_or_else(missing)?;
+    request.source = Source::Proxmox;
+    let running = state.start_transfer(transfer_id);
+    let save = matches!(request.login, LoginChoice::Typed { save: true, .. });
+    let reached = Reached::new(&state, &mut request, |host, port| {
+        let mut known = cluster.endpoints.iter();
+        known
+            .find(|at| at.host == host && at.port == port)
+            .and_then(|at| at.fingerprint.clone())
+    })
+    .await?;
+    let mut progress = |done, total| {
+        let _ = on_progress.send(FetchProgress { done, total });
+    };
+    let way = [(reached.server.clone(), reached.login.clone())];
+    let done = tokio::select! {
+        biased;
+        () = running.cancel.cancelled() => return Err(ProtoSshError::Cancelled.into()),
+        done = cluster.read(&way, &mut progress) => done,
+    };
+    done.map_err(|err| reached.error(err))?;
+    let kept = Kept::All {
+        datacenter,
+        name: address,
+        clusters,
+    };
+    let shown = kept.clone();
+    let fetched = with_vault(state.vault_slot(), move |vault| {
+        reached.remember(vault, request.trust.as_deref(), save)?;
+        compared(vault, id, &shown)
     })
     .await?;
     state.set_inventory(Some((id, kept)));
@@ -325,12 +555,19 @@ pub async fn virtual_apply(
     selection: Selection,
     state: State<'_, AppState>,
 ) -> AppResult<Imported> {
-    let inventory = state
+    let kept = state
         .inventory(id)
         .ok_or_else(|| AppError::Invalid("the inventory is no longer there".into()))?;
     with_vault(state.vault_slot(), move |vault| {
         let (mut tree, mut links) = (vault.load_tree()?, load_links(vault)?);
-        let done = apply(&mut tree, &mut links, &inventory, &selection)?;
+        let done = match &kept {
+            Kept::One(inventory) => apply(&mut tree, &mut links, inventory, &selection)?,
+            Kept::All {
+                datacenter,
+                clusters,
+                ..
+            } => apply_all(&mut tree, &mut links, datacenter, clusters, &selection)?,
+        };
         let text = serde_json::to_string(&links).map_err(|_| AppError::Join)?;
         vault.save_tree(&tree)?;
         vault.set_value(LINKS_KEY, &text)?;
@@ -426,5 +663,52 @@ mod tests {
         assert!(take_login(&vault, Source::Proxmox, "10.0.0.2", LoginChoice::Host).is_err());
         assert!(take_login(&vault, Source::Vmware, HOST, LoginChoice::Host).is_ok());
         assert!(take_login(&vault, Source::Nutanix, HOST, LoginChoice::Host).is_err());
+    }
+
+    #[test]
+    fn a_cluster_is_read_with_its_own_logins_only() {
+        let mut vault = vault();
+        // Of the Datacenter Manager.
+        save_login(&mut vault, "10.0.0.250", "monitor@pdm!rr", "pdm").unwrap();
+        save_login(&mut vault, "10.0.0.2", "root@pam", "pw").unwrap();
+        save_login(&mut vault, "10.0.0.2", "monitor@pve!rr", "token").unwrap();
+        vault
+            .trust_host(&certificate_host("10.0.0.2"), 8006, "PINNED")
+            .unwrap();
+        let at = |host: &str| rustremote_virtualization::Endpoint {
+            host: host.into(),
+            port: 8006,
+            fingerprint: Some("LISTED".into()),
+        };
+        let mut cluster = Cluster {
+            name: "a".into(),
+            listed_id: "pdm:10.0.0.250:8443/a".into(),
+            inventory: Inventory {
+                cluster_id: "pdm:10.0.0.250:8443/a".into(),
+                name: "a".into(),
+                items: Vec::new(),
+                templates: 0,
+            },
+            endpoints: vec![at(HOST), at("10.0.0.2")],
+            problem: Some(Problem::NoLogin),
+        };
+        let found = ways(&vault, "10.0.0.250", &cluster).unwrap();
+        assert_eq!(found.len(), 1);
+        let (server, login) = &found[0];
+        assert_eq!(
+            (server.host.as_str(), server.trusted.as_deref()),
+            ("10.0.0.2", Some("PINNED"))
+        );
+        assert_eq!(
+            (login.username.as_str(), login.secret.as_str()),
+            ("monitor@pve!rr", "token")
+        );
+        cluster.endpoints.truncate(1);
+        assert!(ways(&vault, "10.0.0.250", &cluster).unwrap().is_empty());
+        save_login(&mut vault, HOST, "root@pam", "pw").unwrap();
+        let found = ways(&vault, "10.0.0.250", &cluster).unwrap();
+        assert_eq!(found[0].0.trusted.as_deref(), Some("LISTED"));
+        // It runs on the node itself: whose login is whose cannot be told.
+        assert!(ways(&vault, HOST, &cluster).unwrap().is_empty());
     }
 }
