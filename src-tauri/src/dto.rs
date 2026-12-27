@@ -5,6 +5,8 @@ use rustremote_core::management::page_url;
 use rustremote_core::{ConnectionTree, NodeKind, Protocol, SerialLine};
 use serde::Serialize;
 
+use crate::commands::node::own_ref;
+
 /// A tree node flattened for the UI (children are referenced by id).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +31,8 @@ pub struct TreeNodeDto {
     pub username: Option<String>,
     /// Whether a credential reference is attached (inherited or own).
     pub has_credential: bool,
+    /// A password is stored for this node itself and goes away with it.
+    pub own_password: bool,
     /// Whether the SFTP badge should be shown.
     pub sftp_badge: bool,
     /// Folder is expanded in the tree view (always `false` for connections).
@@ -112,6 +116,7 @@ impl TreeDto {
                     protocol: resolved.protocol,
                     username: resolved.username.clone(),
                     has_credential: resolved.credential.is_some(),
+                    own_password: own_ref(node.settings()).is_some(),
                     sftp_badge: !is_folder && tree.shows_sftp_badge(node.id).unwrap_or(false),
                     expanded: matches!(&node.kind, NodeKind::Folder(folder) if folder.expanded),
                     icon: node.icon.clone(),
@@ -269,6 +274,34 @@ mod tests {
         assert_eq!(shown(inherits), (Some("red"), false));
         assert_eq!(shown(blue), (Some("blue"), true));
         assert_eq!(shown(plain), (None, true));
+    }
+
+    #[test]
+    fn only_a_password_of_the_host_itself_is_its_own() {
+        use rustremote_core::settings::CredentialRef;
+
+        let mut tree = ConnectionTree::new();
+        let folder = tree.add_folder(None, "Production").unwrap();
+        let mut add = |name: &str| {
+            tree.add_connection(Some(folder), name, Connection::default())
+                .unwrap()
+        };
+        let (own, inherits) = (add("a"), add("b"));
+        for id in [folder, own] {
+            let cref = CredentialRef(format!(
+                "{}{id}",
+                crate::commands::node::OWN_CREDENTIAL_PREFIX
+            ));
+            tree.get_mut(id).unwrap().settings_mut().credential = Inheritable::Value(Some(cref));
+        }
+
+        let dto = TreeDto::from_tree(&tree);
+        let shown = |id: rustremote_core::NodeId| {
+            let node = dto.nodes.iter().find(|n| n.id == id.to_string()).unwrap();
+            (node.has_credential, node.own_password)
+        };
+        assert_eq!(shown(own), (true, true));
+        assert_eq!(shown(inherits), (true, false));
     }
 
     #[test]
