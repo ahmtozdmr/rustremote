@@ -490,7 +490,7 @@ impl Download {
             );
             return None;
         }
-        if let Err(err) = fs::create_dir_all(base) {
+        if let Err(err) = create_private(base) {
             warn!(error = %err, "cliprdr: cannot create download folder");
             return None;
         }
@@ -1484,6 +1484,18 @@ impl CliprdrBackend for ChannelBackend {
     fn on_lock(&mut self, _data_id: LockDataId) {}
 
     fn on_unlock(&mut self, _data_id: LockDataId) {}
+}
+
+/// Create a folder and its parents; on Linux only their owner may look inside.
+fn create_private(dir: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
 }
 
 #[cfg(test)]

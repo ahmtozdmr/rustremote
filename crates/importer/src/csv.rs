@@ -88,11 +88,13 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
             continue;
         }
         let get = |col: &str| -> &str {
-            columns
-                .get(col)
-                .and_then(|&i| record.get(i))
-                .map(|s| s.trim())
-                .unwrap_or("")
+            let cell = columns.get(col).and_then(|&i| record.get(i));
+            let cell = cell.map(|s| s.trim()).unwrap_or("");
+            if col == "password" {
+                cell
+            } else {
+                without_guard(cell).trim()
+            }
         };
 
         let host = get("host");
@@ -302,17 +304,40 @@ pub fn export_csv(
                     conn.description.as_deref().unwrap_or(""),
                     &tags,
                 ];
-                for (i, field) in fields.iter().enumerate() {
-                    if i > 0 {
+                for (column, field) in CSV_COLUMNS.iter().zip(fields) {
+                    if *column != "name" {
                         out.push(',');
                     }
-                    push_field(&mut out, field);
+                    // A password stays as it is for other programs that read the
+                    // file; it is the person's own text.
+                    if *column != "password" && needs_guard(field) {
+                        push_field(&mut out, &format!("'{field}"));
+                    } else {
+                        push_field(&mut out, field);
+                    }
                 }
                 out.push_str("\r\n");
             }
         }
     }
     Ok(out)
+}
+
+/// Whether Excel would take the text for a formula. Names of machines come from
+/// other systems. Text that looks guarded already is guarded again, so that the
+/// import gives back exactly what was exported.
+fn needs_guard(value: &str) -> bool {
+    value
+        .trim_start_matches('\'')
+        .starts_with(['=', '+', '-', '@', '\t', '\r'])
+}
+
+/// Undo the guard of an exported cell.
+fn without_guard(value: &str) -> &str {
+    match value.strip_prefix('\'') {
+        Some(rest) if needs_guard(rest) => rest,
+        _ => value,
+    }
 }
 
 fn push_field(out: &mut String, value: &str) {
@@ -489,6 +514,37 @@ mod tests {
             .iter()
             .map(|id| tree.get(*id).unwrap().name.clone())
             .collect()
+    }
+
+    #[test]
+    fn a_name_never_becomes_a_formula_and_comes_back_as_it_was() {
+        let names = [
+            "=cmd|'/c calc'!A1",
+            "+90 312",
+            "-old",
+            "@home",
+            "'=x",
+            "'quoted'",
+        ];
+        let mut tree = ConnectionTree::new();
+        for name in names {
+            let conn = Connection {
+                host: "192.0.2.1".into(),
+                ..Connection::default()
+            };
+            tree.add_connection(None, name, conn).unwrap();
+        }
+        let text = export_csv(&tree, false, &|_| None).unwrap();
+        for line in text.lines().skip(1) {
+            let first = line.trim_start_matches('"').chars().next().unwrap();
+            assert_eq!(first, '\'', "{line}");
+        }
+        let back = import_csv(&text, &PortChoices::default()).unwrap().tree;
+        let mut found: Vec<_> = back.nodes().map(|n| n.name.as_str()).collect();
+        let mut wanted = names.to_vec();
+        found.sort_unstable();
+        wanted.sort_unstable();
+        assert_eq!(found, wanted);
     }
 
     #[test]

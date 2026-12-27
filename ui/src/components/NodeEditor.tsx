@@ -601,6 +601,11 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                     {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.rdp_sound_toggle")} />}
                   </Field>
                 )}
+                {used("rdp_no_clipboard") && (
+                  <Field label={t("editor.rdp_clipboard")} value={s.rdp_no_clipboard ?? "inherit"} inherited={inh.rdp_no_clipboard ?? false} fallback={false} onChange={set("rdp_no_clipboard")}>
+                    {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.rdp_clipboard_toggle")} />}
+                  </Field>
+                )}
               </>
             )}
 
@@ -622,7 +627,12 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                 {own("web_ignore_cert_errors") && certificate}
                 {own("web_auto_login") && (
                   <Field label={t("editor.auto_login")} value={s.web_auto_login} inherited={inh.web_auto_login} fallback={false} onChange={set("web_auto_login")}>
-                    {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.auto_login_toggle")} />}
+                    {(v, setV) => (
+                      <>
+                        <Toggle value={v} onChange={setV} text={t("editor.auto_login_toggle")} />
+                        {v && /^\s*http:/i.test(host) && <p className="mt-1 text-xs text-amber-400">{t("editor.auto_login_http")}</p>}
+                      </>
+                    )}
                   </Field>
                 )}
               </>

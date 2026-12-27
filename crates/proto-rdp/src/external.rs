@@ -127,6 +127,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            clipboard: true,
             certificate: crate::config::CertificateCheck::Off,
         }
     }

@@ -98,28 +98,38 @@ fn tool_host(vault: &Vault, target: TargetDto) -> AppResult<ToolHost> {
     })
 }
 
+/// The tools of a backup that are not here yet, as they would be stored.
+pub fn missing(vault: &Vault, saved: &[ExternalTool]) -> AppResult<Vec<ExternalTool>> {
+    let known = vault.external_tools()?;
+    let mut new: Vec<ExternalTool> = Vec::new();
+    for tool in saved {
+        // Not written by this version, or not by RustRemote at all.
+        let Ok(mut tool) = tool.clone().checked() else {
+            continue;
+        };
+        let mut all = known.iter().chain(&new);
+        let same = |one: &ExternalTool| {
+            (&one.name, &one.program, &one.args) == (&tool.name, &tool.program, &tool.args)
+        };
+        if known.len() + new.len() >= MAX_TOOLS || all.clone().any(same) {
+            continue;
+        }
+        if all.any(|one| one.id == tool.id) {
+            tool.id = Uuid::new_v4();
+        }
+        new.push(tool);
+    }
+    Ok(new)
+}
+
 /// Add the tools of a backup. What exists here is kept.
 pub fn restore(vault: &Vault, saved: &[ExternalTool]) -> AppResult<()> {
-    if saved.is_empty() {
+    let new = missing(vault, saved)?;
+    if new.is_empty() {
         return Ok(());
     }
     let mut list = vault.external_tools()?;
-    for tool in saved {
-        let same = |known: &ExternalTool| {
-            (&known.name, &known.program, &known.args) == (&tool.name, &tool.program, &tool.args)
-        };
-        // Not written by this version, or not by RustRemote at all.
-        let Ok(mut new) = tool.clone().checked() else {
-            continue;
-        };
-        if list.len() >= MAX_TOOLS || list.iter().any(same) {
-            continue;
-        }
-        if list.iter().any(|known| known.id == new.id) {
-            new.id = Uuid::new_v4();
-        }
-        list.push(new);
-    }
+    list.extend(new);
     Ok(vault.set_external_tools(list)?)
 }
 

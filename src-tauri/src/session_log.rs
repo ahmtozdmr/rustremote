@@ -161,7 +161,7 @@ impl Part {
             let folder = dir.join(&folder);
             fs::create_dir_all(&folder)?;
             let path = folder.join(&name);
-            let file = fs::OpenOptions::new()
+            let file = crate::private_files::options()
                 .create_new(true)
                 .append(true)
                 .open(&path);

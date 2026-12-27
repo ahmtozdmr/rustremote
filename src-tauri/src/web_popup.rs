@@ -32,7 +32,18 @@ fn popup_prefix(tab_label: &str) -> String {
 
 /// Pages may open web pages and documents they created, no other programs.
 fn is_allowed(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https" | "blob") || url.as_str() == "about:blank"
+    !is_own(url)
+        && (matches!(url.scheme(), "http" | "https" | "blob") || url.as_str() == "about:blank")
+}
+
+/// Whether `url` is the app's own page or one of its channels. A web page must
+/// not bring them up: the person would click in the app without knowing.
+pub fn is_own(url: &Url) -> bool {
+    matches!(url.scheme(), "tauri" | "ipc" | "asset")
+        || matches!(
+            url.host_str().map(|host| host.trim_end_matches('.')),
+            Some("tauri.localhost" | "ipc.localhost" | "asset.localhost")
+        )
 }
 
 /// Requested size, or a default; never too small to be found.
@@ -112,7 +123,7 @@ fn open(
         })
         .on_navigation(move |url| {
             if url.scheme() != CLOSE_SCHEME {
-                return true;
+                return !is_own(url);
             }
             let (app, label) = &closing;
             if let Some(window) = app.get_webview_window(label) {
@@ -169,6 +180,9 @@ mod tests {
             "javascript:alert(1)",
             "data:text/html,x",
             "tauri://localhost/",
+            "http://tauri.localhost/",
+            "https://TAURI.localhost./index.html",
+            "http://ipc.localhost/vault_lock",
         ] {
             assert!(!is_allowed(&Url::parse(url).unwrap()), "{url}");
         }

@@ -353,8 +353,14 @@ impl EmbeddedRdpSession {
                 }
                 // Some (older or differently configured) servers fail CredSSP but
                 // still accept TLS security: retry once without NLA and keep the
-                // CredSSP error if that is refused too.
-                Err(err) if config.nla && is_credssp_error(&err) => {
+                // CredSSP error if that is refused too. Without NLA the server gets
+                // the password itself, so never when nobody looked at who it is:
+                // a false server could fail CredSSP on purpose.
+                Err(err)
+                    if config.nla
+                        && config.certificate != CertificateCheck::Off
+                        && is_credssp_error(&err) =>
+                {
                     tracing::warn!("rdp: CredSSP failed ({err}), retrying with TLS security only");
                     match Box::pin(establish(&config, width, height, false, clip_tx.clone())).await {
                         Ok(done) => done,
@@ -612,8 +618,10 @@ async fn establish(
 
     let mut connector_cfg = build_connector_config(config, width, height);
     connector_cfg.enable_credssp = nla;
-    let mut connector = ClientConnector::new(connector_cfg, client_addr)
-        .with_static_channel(CliprdrClient::new(Box::new(ChannelBackend::new(clip_tx))));
+    let mut connector = ClientConnector::new(connector_cfg, client_addr);
+    if config.clipboard {
+        connector.attach_static_channel(CliprdrClient::new(Box::new(ChannelBackend::new(clip_tx))));
+    }
     if let Some((sound, devices)) = config
         .sound
         .then(|| audio::channels(&config.client_name))
@@ -849,11 +857,13 @@ fn long_path(path: PathBuf) -> PathBuf {
 fn clipboard_download_dir() -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_nanos())
         .unwrap_or_default();
-    long_path(std::env::temp_dir())
-        .join("rustremote-clipboard")
-        .join(format!("{}-{stamp}", std::process::id()))
+    // Not in a folder shared by all sessions: on Linux another user could own it.
+    long_path(std::env::temp_dir()).join(format!(
+        "rustremote-clipboard-{}-{stamp}",
+        std::process::id()
+    ))
 }
 
 fn translate_input(input: RdpInput) -> Operation {
@@ -953,6 +963,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            clipboard: true,
             certificate: CertificateCheck::Off,
         };
         let built = build_connector_config(&cfg, 1280, 720);
@@ -1018,6 +1029,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            clipboard: true,
             certificate: CertificateCheck::Off,
         };
         let err = || ProtoRdpError::Connector("[CredSSP] CredSSP, caused by: x".into());
@@ -1084,6 +1096,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            clipboard: true,
             certificate: CertificateCheck::Off,
         };
         let err = super::EmbeddedRdpSession::connect(config, 800, 600)
@@ -1165,6 +1178,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: false,
             sound: false,
+            clipboard: true,
             certificate,
         };
         super::EmbeddedRdpSession::connect(config, 800, 600)

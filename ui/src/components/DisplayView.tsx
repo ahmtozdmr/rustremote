@@ -66,6 +66,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   /** `native` was picked on the error screen, and no connection has come up yet. */
   const nativeChosen = useRef(false);
   const oneTimeLogin = useRef<TypedLogin | null>(null);
+  const onScreen = useRef(visible);
   const maxRetries = useRef(reconnectAttempts);
   maxRetries.current = reconnectAttempts;
 
@@ -160,6 +161,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
             return;
           }
           sessionRef.current = opened.sessionId;
+          send({ type: "shown", shown: onScreen.current });
           cv.focus();
         })
         .catch((err) => {
@@ -198,7 +200,10 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     };
   }, [target, attempt, native, rdpMode, onTransfer, resetCopies]);
 
+  // The server hears of what is copied here only while its tab is on the screen.
   useEffect(() => {
+    onScreen.current = visible;
+    send({ type: "shown", shown: visible });
     if (visible) canvas.current?.focus();
   }, [visible]);
 
@@ -265,7 +270,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     const native = e.nativeEvent;
     const [scancode, extended] = scancodeFor(native.code);
     // Ctrl+V / Ctrl+Insert-style paste: make sure the remote has our latest text.
-    if (pressed && (e.ctrlKey || e.metaKey) && native.code === "KeyV") send({ type: "clipboardSync" });
+    if (pressed && (e.ctrlKey || e.metaKey) && native.code === "KeyV") send({ type: "clipboardSync", paste: true });
     send({ type: "key", scancode, extended, keysym: keysymFor(native), pressed });
   }
 
@@ -291,7 +296,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         onMouseUp={(e) => onButton(e, false)}
         onContextMenu={(e) => e.preventDefault()}
         onWheel={(e) => send({ type: "wheel", ...point(e), delta: e.deltaY < 0 ? 1 : -1 })}
-        onFocus={() => send({ type: "clipboardSync" })}
+        onFocus={() => send({ type: "clipboardSync", paste: false })}
         onKeyDown={(e) => onKey(e, true)}
         onKeyUp={(e) => onKey(e, false)}
       />

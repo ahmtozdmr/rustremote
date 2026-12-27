@@ -321,7 +321,7 @@ export default function TeamDialog({ state, own, start, manage, refreshing, onRe
       <span data-invite-code className="select-text">
         {made}
       </span>
-      <CopyButton text={made} />
+      <CopyButton text={made} secret />
     </p>
   );
 

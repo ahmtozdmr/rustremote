@@ -251,26 +251,12 @@ impl Vault {
     }
 
     /// Re-encrypt every credential from `old_key` to a key derived from
-    /// `new` and store the new verifier; keeps a recovery key valid.
+    /// `new` and store the new verifier. The recovery key and Windows
+    /// Hello end with the old key.
     fn rekey(&mut self, old_key: &MasterKey, new: &SecretString, params: KdfParams) -> Result<()> {
         let new_key = derive_master_key(new, &params)?;
         let new_verifier = create_key_verifier(&new_key)?;
         let new_params_json = serde_json::to_string(&params)?;
-        let recovery = match self.load_recovery()? {
-            Some(record) => {
-                let rkey = MasterKey::from_slice(&decrypt(
-                    old_key,
-                    &record.wrapped_recovery,
-                    RECOVERY_AAD,
-                )?)?;
-                Some(RecoveryRecord {
-                    params: record.params,
-                    wrapped_master: encrypt(&rkey, new_key.as_bytes(), RECOVERY_AAD)?,
-                    wrapped_recovery: encrypt(&new_key, rkey.as_bytes(), RECOVERY_AAD)?,
-                })
-            }
-            None => None,
-        };
 
         let tx = self.conn.transaction()?;
         let rows: Vec<(String, Vec<u8>)> = {
@@ -293,16 +279,12 @@ impl Vault {
             "UPDATE vault_meta SET kdf_params = ?1, key_verifier = ?2 WHERE id = 1",
             params![new_params_json, new_verifier],
         )?;
-        if let Some(record) = recovery {
-            tx.execute(
-                "INSERT INTO app_kv (key, value) VALUES (?1, ?2) \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![RECOVERY_KV, serde_json::to_string(&record)?],
-            )?;
-        }
         // Turned on again by hand: a new password may be there because somebody
         // knows the PIN of Windows.
         tx.execute("DELETE FROM app_kv WHERE key = ?1", params![HELLO_KV])?;
+        // An old copy of this file and the old password give the recovery key
+        // away, so it must not open what is stored from now on.
+        tx.execute("DELETE FROM app_kv WHERE key = ?1", params![RECOVERY_KV])?;
         tx.commit()?;
         self.key = Some(LockedKey::new(new_key));
         self.password_typed = true;
@@ -320,15 +302,28 @@ impl Vault {
         Ok(self.get_value(RECOVERY_KV)?.is_some())
     }
 
+    /// The recovery key comes from a version up to 0.3.4, where it outlived a
+    /// change of the master password: an old copy of the vault may give it away.
+    pub fn recovery_key_is_old(&self) -> Result<bool> {
+        Ok(self
+            .load_recovery()?
+            .is_some_and(|record| !record.one_password))
+    }
+
     /// Generate (or replace) the one-time recovery key. Requires an unlocked
     /// vault. The returned code (24 characters, grouped by 4) is shown once;
-    /// only an Argon2id-derived key wrapping the master key is stored.
+    /// only an Argon2id-derived key wrapping the master key is stored. Refused
+    /// without a master password: there is nothing to forget, and anyone with the
+    /// file could read the key.
     pub fn create_recovery_key(&mut self) -> Result<SecretString> {
         self.create_recovery_key_with_params(KdfParams::generate())
     }
 
     /// [`Vault::create_recovery_key`] with explicit Argon2id parameters (fast tests).
     pub fn create_recovery_key_with_params(&mut self, params: KdfParams) -> Result<SecretString> {
+        if self.is_passwordless()? {
+            return Err(StorageError::MasterPasswordRequired);
+        }
         let master = self.key()?;
         let code = generate_recovery_code();
         let rkey = derive_master_key(&normalize_recovery_code(code.expose()), &params)?;
@@ -336,6 +331,7 @@ impl Vault {
             params,
             wrapped_master: encrypt(&rkey, master.as_bytes(), RECOVERY_AAD)?,
             wrapped_recovery: encrypt(master, rkey.as_bytes(), RECOVERY_AAD)?,
+            one_password: true,
         };
         self.set_value(RECOVERY_KV, &serde_json::to_string(&record)?)?;
         Ok(code)
@@ -1242,8 +1238,12 @@ struct RecoveryRecord {
     params: KdfParams,
     /// Master key encrypted with the recovery key.
     wrapped_master: Vec<u8>,
-    /// Recovery key encrypted with the master key (to re-wrap on password change).
+    /// Recovery key encrypted with the master key. Only versions up to 0.3.4 read
+    /// it, and they cannot use a record without it.
     wrapped_recovery: Vec<u8>,
+    /// Ends with the master password it was made for; missing up to 0.3.4.
+    #[serde(default)]
+    one_password: bool,
 }
 
 /// 24 random Crockford base32 characters (120 bits), grouped `XXXX-XXXX-…`.
@@ -2151,7 +2151,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_key_resets_password_and_survives_password_change() {
+    fn recovery_key_resets_the_password_once() {
         let mut vault = unlocked_test_vault();
         let cref = CredentialRef("conn:a".into());
         vault
@@ -2163,15 +2163,7 @@ mod tests {
             .expect("create");
         assert_eq!(code.expose().len(), 29);
         assert!(vault.has_recovery_key().expect("has"));
-
-        // A later password change keeps the recovery key usable.
-        vault
-            .change_password_with_params(
-                &SecretString::new("master-pw"),
-                &SecretString::new("second-pw"),
-                test_kdf_params(),
-            )
-            .expect("change");
+        assert!(!vault.recovery_key_is_old().expect("old"));
         vault.lock();
 
         let wrong = SecretString::new("0000-0000-0000-0000-0000-0000");
@@ -2191,11 +2183,72 @@ mod tests {
                 .expose(),
             "s3cret"
         );
+        assert!(!vault.has_recovery_key().expect("used up"));
         vault.lock();
         vault
             .unlock(&SecretString::new("third-pw"))
             .expect("unlock new");
-        assert!(vault.unlock(&SecretString::new("second-pw")).is_err());
+        assert!(vault.unlock(&SecretString::new("master-pw")).is_err());
+    }
+
+    #[test]
+    fn a_new_master_password_ends_the_recovery_key() {
+        let mut vault = unlocked_test_vault();
+        let code = vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        vault
+            .change_password_with_params(
+                &SecretString::new("master-pw"),
+                &SecretString::new("second-pw"),
+                test_kdf_params(),
+            )
+            .expect("change");
+        assert!(!vault.has_recovery_key().expect("has"));
+        vault.lock();
+        assert!(matches!(
+            vault.recover_with_key_params(&code, &SecretString::new("x"), test_kdf_params()),
+            Err(StorageError::WrongPassword)
+        ));
+    }
+
+    #[test]
+    fn no_recovery_key_without_a_master_password() {
+        let mut vault = unlocked_test_vault();
+        vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        vault
+            .remove_password_with_params(&SecretString::new("master-pw"), test_kdf_params())
+            .expect("remove");
+        assert!(!vault.has_recovery_key().expect("has"));
+        assert!(matches!(
+            vault.create_recovery_key_with_params(test_kdf_params()),
+            Err(StorageError::MasterPasswordRequired)
+        ));
+    }
+
+    #[test]
+    fn a_recovery_key_of_an_older_version_is_named_and_still_works() {
+        let mut vault = unlocked_test_vault();
+        let code = vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        let mut record: serde_json::Value = serde_json::from_str(
+            &vault
+                .get_value(super::RECOVERY_KV)
+                .expect("get")
+                .expect("some"),
+        )
+        .expect("json");
+        record.as_object_mut().expect("map").remove("one_password");
+        vault
+            .set_value(super::RECOVERY_KV, &record.to_string())
+            .expect("set");
+        assert!(vault.recovery_key_is_old().expect("old"));
+        vault
+            .recover_with_key_params(&code, &SecretString::new("new-pw"), test_kdf_params())
+            .expect("recover");
     }
 
     #[test]

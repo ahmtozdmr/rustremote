@@ -13,10 +13,13 @@
 //! | `6` file copy | JSON [`TransferEvent`] |
 //!
 //! RDP clipboard text never crosses the IPC bridge: remote text is written to
-//! the OS clipboard here, and local text is read here on `clipboardSync`.
+//! the OS clipboard here, and local text is read here. The server hears of it only while its
+//! tab is on the screen, and of a password only when the person pastes.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustremote_core::protocol::RdpMode;
@@ -174,6 +177,7 @@ fn plan_for(ep: Endpoint, vault: &Vault) -> AppResult<Plan> {
             resolution: ep.rdp_resolution,
             nla: !ep.rdp_no_nla,
             sound: !ep.rdp_no_sound,
+            clipboard: !ep.rdp_no_clipboard,
             connect_timeout: CONNECT_TIMEOUT,
             client_name: "RustRemote".into(),
         })),
@@ -211,6 +215,7 @@ async fn spawn_embedded_rdp(
     height: u16,
     on_frame: Channel<Response>,
     shared: SharedFiles,
+    shown: Option<Arc<AtomicBool>>,
 ) -> AppResult<EmbeddedRdpSession> {
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
@@ -251,6 +256,8 @@ async fn spawn_embedded_rdp(
                 // offered to the remote without waiting for a focus/paste event.
                 let mut poll = tokio::time::interval(CLIPBOARD_POLL);
                 let mut last_seen: Option<LocalClip> = None;
+                // The server has not heard of `last_seen`: the tab was hidden.
+                let mut waiting = false;
                 // Change number of the clipboard that was read last.
                 let mut read_at: Option<u32> = None;
                 let mut transfers = TransferReporter {
@@ -271,7 +278,16 @@ async fn spawn_embedded_rdp(
                             }
                             continue;
                         }
-                        _ = poll.tick() => {
+                        _ = poll.tick(), if shown.is_some() => {
+                            let on_screen = is_shown(shown.as_deref());
+                            if waiting && on_screen {
+                                waiting = false;
+                                if let Some(input) = last_seen.as_ref().and_then(LocalClip::unasked) {
+                                    if session.send_input(input).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
                             // Before reading: a change in between is read next time.
                             let now = change_number();
                             if now.is_some() && now == read_at {
@@ -291,10 +307,13 @@ async fn spawn_embedded_rdp(
                                             let _ = on_frame.send(transfers.gone());
                                         }
                                     }
-                                    let input = current.to_input();
+                                    let input = current.unasked();
                                     last_seen = Some(current);
-                                    if session.send_input(input).await.is_err() {
-                                        break;
+                                    waiting = !on_screen;
+                                    if let (true, Some(input)) = (on_screen, input) {
+                                        if session.send_input(input).await.is_err() {
+                                            break;
+                                        }
                                     }
                                 }
                             }
@@ -329,8 +348,11 @@ async fn spawn_embedded_rdp(
                             if std::mem::take(&mut pasteable) {
                                 let _ = on_frame.send(transfers.gone());
                             }
-                            last_seen =
-                                Some(LocalClip::Text(zeroize::Zeroizing::new(text.clone())));
+                            last_seen = Some(LocalClip::Text {
+                                text: zeroize::Zeroizing::new(text.clone()),
+                                secret: false,
+                            });
+                            waiting = false;
                             write_local_clipboard(&mut clipboard, text);
                             continue;
                         }
@@ -338,6 +360,7 @@ async fn spawn_embedded_rdp(
                             pasteable = offer_files(&mut clipboard, &paths).await;
                             if pasteable {
                                 last_seen = Some(LocalClip::Files(paths));
+                                waiting = false;
                             }
                             continue;
                         }
@@ -410,14 +433,23 @@ async fn offer_files(slot: &mut Option<arboard::Clipboard>, paths: &[std::path::
 /// What the local clipboard holds, as far as RDP redirection is concerned.
 #[derive(PartialEq, Eq)]
 enum LocalClip {
-    Text(zeroize::Zeroizing<String>),
+    Text {
+        text: zeroize::Zeroizing<String>,
+        /// A password, by the mark its program gave it.
+        secret: bool,
+    },
     Files(Vec<std::path::PathBuf>),
 }
 
 impl LocalClip {
+    /// What the server hears of without a paste: everything but passwords.
+    fn unasked(&self) -> Option<RdpInput> {
+        (!matches!(self, Self::Text { secret: true, .. })).then(|| self.to_input())
+    }
+
     fn to_input(&self) -> RdpInput {
         match self {
-            Self::Text(text) => RdpInput::ClipboardText {
+            Self::Text { text, .. } => RdpInput::ClipboardText {
                 text: text.as_str().to_owned(),
             },
             Self::Files(paths) => RdpInput::ClipboardFiles {
@@ -431,11 +463,15 @@ impl LocalClip {
 fn read_clip(clipboard: &mut arboard::Clipboard) -> Option<LocalClip> {
     exclusive(|| match clipboard.get().file_list() {
         Ok(paths) if !paths.is_empty() => Some(LocalClip::Files(paths)),
-        _ => clipboard
-            .get_text()
-            .ok()
-            .map(|t| LocalClip::Text(zeroize::Zeroizing::new(t))),
+        _ => clipboard.get_text().ok().map(|text| LocalClip::Text {
+            secret: crate::secret_clipboard::holds_secret(&text),
+            text: zeroize::Zeroizing::new(text),
+        }),
     })
+}
+
+fn is_shown(shown: Option<&AtomicBool>) -> bool {
+    shown.is_some_and(|shown| shown.load(Ordering::Relaxed))
 }
 
 /// Read the local clipboard (files or text), if any.
@@ -479,9 +515,19 @@ async fn connect(
                 return Ok(Err(start_mstsc(config).await?));
             }
             RdpMode::Embedded | RdpMode::EmbeddedNative => {
-                let session =
-                    spawn_embedded_rdp(session_id, config, width, height, on_frame, shared).await?;
-                DisplayHandle::Rdp(session)
+                // Hidden until the page says otherwise: it may open in the background.
+                let shown = config.clipboard.then(|| Arc::new(AtomicBool::new(false)));
+                let session = spawn_embedded_rdp(
+                    session_id,
+                    config,
+                    width,
+                    height,
+                    on_frame,
+                    shared,
+                    shown.clone(),
+                )
+                .await?;
+                DisplayHandle::Rdp { session, shown }
             }
         },
         Plan::Vnc(config) => {
@@ -610,18 +656,20 @@ pub async fn display_open(
         Ok(handle) => handle,
         Err(program) => return Ok(DisplayOpened::External { program }),
     };
-    state.sessions().lock().await.insert(
-        session_id,
-        SessionEntry {
-            prompt: None,
-            terminal: None,
-            log: None,
-            output: None,
-            display: Some(handle),
-            ssh: None,
-            sftp: None,
-        },
-    );
+    state
+        .add_session(
+            session_id,
+            SessionEntry {
+                prompt: None,
+                terminal: None,
+                log: None,
+                output: None,
+                display: Some(handle),
+                ssh: None,
+                sftp: None,
+            },
+        )
+        .await?;
     Ok(DisplayOpened::Embedded {
         session_id: session_id.to_string(),
     })
@@ -642,7 +690,7 @@ pub async fn display_cancel_transfer(
         .get(&sid)
         .and_then(|e| e.display.clone())
         .ok_or(AppError::SessionNotFound)?;
-    if let DisplayHandle::Rdp(rdp) = handle {
+    if let DisplayHandle::Rdp { session: rdp, .. } = handle {
         rdp.send_input(RdpInput::CancelFileTransfer { direction })
             .await?;
     }
@@ -660,7 +708,7 @@ pub async fn display_fetch_files(session_id: String, state: State<'_, AppState>)
         .get(&sid)
         .and_then(|e| e.display.clone())
         .ok_or(AppError::SessionNotFound)?;
-    if let DisplayHandle::Rdp(rdp) = handle {
+    if let DisplayHandle::Rdp { session: rdp, .. } = handle {
         rdp.send_input(RdpInput::FetchFiles).await?;
     }
     Ok(())
@@ -761,8 +809,16 @@ pub enum DisplayInputDto {
         /// `true` on key down.
         pressed: bool,
     },
-    /// Offer the local clipboard text to the remote (canvas focus / before Ctrl+V).
-    ClipboardSync,
+    /// Offer the local clipboard to the remote (canvas focus / before Ctrl+V).
+    ClipboardSync {
+        /// The person pastes: passwords are offered too.
+        paste: bool,
+    },
+    /// The tab came to the front or went behind another one.
+    Shown {
+        /// It is on the screen now.
+        shown: bool,
+    },
 }
 
 /// VNC button mask from the DOM bitmask (DOM: 1 L, 2 R, 4 M; RFB: 1 L, 2 M, 4 R).
@@ -787,7 +843,10 @@ pub async fn display_input(
         .ok_or(AppError::SessionNotFound)?;
 
     match handle {
-        DisplayHandle::Rdp(rdp) => {
+        DisplayHandle::Rdp {
+            session: rdp,
+            shown,
+        } => {
             let inputs: Vec<RdpInput> = match event {
                 DisplayInputDto::Move { x, y, .. } => vec![RdpInput::MouseMove { x, y }],
                 DisplayInputDto::Button {
@@ -822,10 +881,24 @@ pub async fn display_input(
                     pressed,
                 }],
                 DisplayInputDto::Key { .. } => Vec::new(),
-                DisplayInputDto::ClipboardSync => match read_local_clipboard().await {
-                    Some(clip) => vec![clip.to_input()],
-                    None => Vec::new(),
-                },
+                DisplayInputDto::ClipboardSync { .. } if shown.is_none() => Vec::new(),
+                DisplayInputDto::ClipboardSync { paste } => read_local_clipboard()
+                    .await
+                    .and_then(|clip| {
+                        if paste {
+                            Some(clip.to_input())
+                        } else {
+                            clip.unasked()
+                        }
+                    })
+                    .into_iter()
+                    .collect(),
+                DisplayInputDto::Shown { shown: now } => {
+                    if let Some(shown) = shown {
+                        shown.store(now, Ordering::Relaxed);
+                    }
+                    Vec::new()
+                }
             };
             for input in inputs {
                 rdp.send_input(input).await?;
@@ -857,7 +930,9 @@ pub async fn display_input(
                 DisplayInputDto::Key {
                     keysym, pressed, ..
                 } if keysym != 0 => vec![VncInput::Key { keysym, pressed }],
-                DisplayInputDto::Key { .. } | DisplayInputDto::ClipboardSync => Vec::new(),
+                DisplayInputDto::Key { .. }
+                | DisplayInputDto::ClipboardSync { .. }
+                | DisplayInputDto::Shown { .. } => Vec::new(),
             };
             for input in inputs {
                 vnc.send_input(input).await?;

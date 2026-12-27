@@ -33,6 +33,7 @@ pub enum BulkField {
     RdpResolution,
     RdpNoNla,
     RdpNoSound,
+    RdpNoClipboard,
     VncViewOnly,
     WebEngine,
     WebIgnoreCertErrors,
@@ -55,7 +56,8 @@ impl BulkField {
             | Self::RdpMode
             | Self::RdpResolution
             | Self::RdpNoNla
-            | Self::RdpNoSound => protocol == Rdp,
+            | Self::RdpNoSound
+            | Self::RdpNoClipboard => protocol == Rdp,
             Self::SshAuth | Self::AutoOpenSftp | Self::Management | Self::DeviceKind => {
                 matches!(protocol, Ssh | Sftp)
             }
@@ -87,6 +89,7 @@ impl BulkField {
             Self::RdpResolution => set(&from.rdp_resolution, &mut to.rdp_resolution),
             Self::RdpNoNla => set(&from.rdp_no_nla, &mut to.rdp_no_nla),
             Self::RdpNoSound => set(&from.rdp_no_sound, &mut to.rdp_no_sound),
+            Self::RdpNoClipboard => set(&from.rdp_no_clipboard, &mut to.rdp_no_clipboard),
             Self::VncViewOnly => set(&from.vnc_view_only, &mut to.vnc_view_only),
             Self::WebEngine => set(&from.web_engine, &mut to.web_engine),
             Self::WebIgnoreCertErrors => {

@@ -325,18 +325,20 @@ pub async fn terminal_open(
                 log_from_start(&app, &logging, &file, log.is_none(), &on_event);
             }
             let output = Arc::new(TerminalOutput::new(on_event));
-            state.sessions().lock().await.insert(
-                session_id,
-                SessionEntry {
-                    terminal: Some(TabTerminal::Ssh(terminal)),
-                    prompt: Some(Arc::clone(&prompt)),
-                    log: Some(Arc::clone(&file)),
-                    output: Some(Arc::clone(&output)),
-                    display: None,
-                    ssh: Some(Arc::clone(&session)),
-                    sftp: None,
-                },
-            );
+            state
+                .add_session(
+                    session_id,
+                    SessionEntry {
+                        terminal: Some(TabTerminal::Ssh(terminal)),
+                        prompt: Some(Arc::clone(&prompt)),
+                        log: Some(Arc::clone(&file)),
+                        output: Some(Arc::clone(&output)),
+                        display: None,
+                        ssh: Some(Arc::clone(&session)),
+                        sftp: None,
+                    },
+                )
+                .await?;
             let mut unnamed = Some(Arc::clone(&session));
             // The probe runs beside the shell and can only end in "no SFTP".
             let sftp_output = Arc::clone(&output);
@@ -415,18 +417,20 @@ pub async fn terminal_open(
                 log_from_start(&app, &logging, &file, log.is_none(), &on_event);
             }
             let output = Arc::new(TerminalOutput::new(on_event));
-            state.sessions().lock().await.insert(
-                session_id,
-                SessionEntry {
-                    terminal: Some(TabTerminal::Serial(terminal)),
-                    prompt: None,
-                    log: Some(Arc::clone(&file)),
-                    output: Some(Arc::clone(&output)),
-                    display: None,
-                    ssh: None,
-                    sftp: None,
-                },
-            );
+            state
+                .add_session(
+                    session_id,
+                    SessionEntry {
+                        terminal: Some(TabTerminal::Serial(terminal)),
+                        prompt: None,
+                        log: Some(Arc::clone(&file)),
+                        output: Some(Arc::clone(&output)),
+                        display: None,
+                        ssh: None,
+                        sftp: None,
+                    },
+                )
+                .await?;
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = events.recv().await {

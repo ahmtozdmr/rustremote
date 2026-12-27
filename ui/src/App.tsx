@@ -2958,6 +2958,8 @@ export default function App() {
         onUnlocked={(st) => {
           setStatus(st);
           if (st.hello === "broken") setNotice(t("hello.turn_on_again"));
+          // Opened with the recovery key, which is used up now.
+          if (status.recovery && !st.recovery && st.initialized) setNotice(t("unlock.recovery_used"));
         }}
       />
     );

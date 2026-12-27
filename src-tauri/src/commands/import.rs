@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
-    ConnectionTree, DeviceLogin, DomainCredential, Inheritable, NodeId, NodeKind, Settings,
+    ConnectionTree, DeviceLogin, DomainCredential, ExternalTool, Inheritable, NodeId, NodeKind,
+    Settings,
 };
 use rustremote_crypto::SecretString;
 use rustremote_importer::{
@@ -19,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::backup_file;
 use crate::commands::node::OWN_CREDENTIAL_PREFIX;
-use crate::commands::settings::{restore_settings, settings_folders, SettingsRestored};
+use crate::commands::settings::{less_safe, restore_settings, settings_folders, SettingsRestored};
 use crate::commands::tree::parse_id;
 use crate::dto::TreeDto;
 use crate::error::{AppError, AppResult};
@@ -355,7 +356,8 @@ pub async fn export_csv_file(
                 .map(|s| Zeroizing::new(s.expose().to_owned()))
         };
         let text = export_csv(&tree, include_passwords, &lookup)?;
-        std::fs::write(&path, text.as_bytes()).map_err(|err| AppError::Io(err.to_string()))?;
+        crate::private_files::write(&path, text.as_bytes())
+            .map_err(|err| AppError::Io(err.to_string()))?;
         Ok(tree.nodes().filter(|n| !n.is_folder()).count())
     })
     .await
@@ -388,7 +390,7 @@ pub async fn backup_export(
             None => vault.backup_payload()?,
         };
         let bytes = seal_backup(&payload, &secret)?;
-        std::fs::write(&path, bytes).map_err(|err| AppError::Io(err.to_string()))?;
+        crate::private_files::write(&path, bytes).map_err(|err| AppError::Io(err.to_string()))?;
         Ok((path, secret, payload.counts()))
     })
     .await?;
@@ -402,12 +404,16 @@ pub async fn backup_export(
 /// Restore a `.rustbackup` into a new root folder (nothing existing is
 /// overwritten). The backup's tree defaults become those of an empty vault, else
 /// that folder's settings, with the default login where it changes no host's.
-/// `settings`: take over its app settings too.
+/// `settings`: take over its app settings too, with `lower_security` also what
+/// is less safe than here. `tools`: add its external tools. Both only after the
+/// person has seen them, see [`backup_look`].
 #[tauri::command]
 pub async fn backup_import(
     path: String,
     password: String,
     settings: bool,
+    lower_security: bool,
+    tools: bool,
     state: State<'_, AppState>,
 ) -> AppResult<ImportOutcome> {
     let secret = SecretString::new(password);
@@ -431,11 +437,47 @@ pub async fn backup_import(
     with_vault(state.vault_slot(), move |vault| {
         let mut report = restore_backup(vault, &payload, folder_name)?;
         if settings {
-            report.settings = restore_settings(vault, payload.app_settings.as_ref(), &missing)?;
+            let saved = payload.app_settings.as_ref();
+            report.settings = restore_settings(vault, saved, &missing, lower_security)?;
+        }
+        if tools {
+            super::tool::restore(vault, &payload.external_tools)?;
         }
         Ok(ImportOutcome {
             tree: TreeDto::from_tree(&vault.load_tree()?),
             report,
+        })
+    })
+    .await
+}
+
+/// What a restore would do beyond adding hosts; the person decides about it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupNotes {
+    /// Programs that would be added to the menu of the hosts.
+    pub tools: Vec<ExternalTool>,
+    /// Security settings that would be less safe than now.
+    pub less_safe: Vec<&'static str>,
+}
+
+/// Open a `.rustbackup` and say what its restore would do beyond adding hosts.
+#[tauri::command]
+pub async fn backup_look(
+    path: String,
+    password: String,
+    settings: bool,
+    state: State<'_, AppState>,
+) -> AppResult<BackupNotes> {
+    let secret = SecretString::new(password);
+    let read = move || backup_file::read(std::path::Path::new(&path), &secret);
+    let payload = tokio::task::spawn_blocking(read).await??;
+    with_vault(state.vault_slot(), move |vault| {
+        let here = vault.load_app_settings()?.security;
+        let saved = payload.app_settings.filter(|_| settings);
+        Ok(BackupNotes {
+            tools: super::tool::missing(vault, &payload.external_tools)?,
+            less_safe: saved.map_or(Vec::new(), |saved| less_safe(&here, &saved.security)),
         })
     })
     .await
@@ -511,7 +553,6 @@ pub(crate) fn restore_backup(
     restore_device_logins(vault, payload, &mut report)?;
     super::command::restore(vault, &payload.commands)?;
     super::smart_folder::restore(vault, &payload.smart_folders)?;
-    super::tool::restore(vault, &payload.external_tools)?;
     super::config_audit::restore(vault, &payload.audit_rules)?;
     super::config_template::restore(vault, &payload.config_templates)?;
     let mut restored = payload.tree.clone();
@@ -947,6 +988,19 @@ mod tests {
         for name in ["first", "second"] {
             restore_backup(&mut to, &payload, name.into()).unwrap();
         }
+        // Programs only come along when the person has agreed to them.
+        assert!(to.external_tools().unwrap().is_empty());
+        let tools = &payload.external_tools;
+        assert_eq!(
+            crate::commands::tool::missing(&to, tools).unwrap(),
+            std::slice::from_ref(&tool)
+        );
+        for _ in 0..2 {
+            crate::commands::tool::restore(&to, tools).unwrap();
+        }
+        assert!(crate::commands::tool::missing(&to, tools)
+            .unwrap()
+            .is_empty());
         assert_eq!(to.smart_folders().unwrap(), [folder], "once");
         assert_eq!(to.external_tools().unwrap(), [tool], "once");
         assert_eq!(to.config_templates().unwrap(), [template], "once");

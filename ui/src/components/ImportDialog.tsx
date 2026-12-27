@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type ImportPreview, type ImportReport, type Tree } from "../api";
+import { api, errorText, type BackupNotes, type ImportPreview, type ImportReport, type Tree } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { exportName } from "../fileName";
@@ -60,10 +60,17 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   // Protocols for hosts that come with a port only.
   const [choices, setChoices] = useState<PortChoices>({});
+  /** Restore: what the file would do beyond adding hosts, shown before anything is written. */
+  const [notes, setNotes] = useState<BackupNotes | null>(null);
+  const [addTools, setAddTools] = useState(false);
+  const [lowerSecurity, setLowerSecurity] = useState(false);
   const [report, setReport] = useState<ImportReport | null>(null);
 
   function dropPreview() {
     setPreview(null);
+    setNotes(null);
+    setAddTools(false);
+    setLowerSecurity(false);
     setChoices({});
   }
 
@@ -170,11 +177,15 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
         const found = await api.importMremotengPreview(path, password || null);
         if (found.byPort.length > 0) return setPreview(found);
       }
+      if (source === "restore" && !notes) {
+        const found = await api.backupLook(path, password, withSettings);
+        if (found.tools.length > 0 || found.lessSafe.length > 0) return setNotes(found);
+      }
       const out =
         source === "csv"
           ? await api.importCsvFile(path, choices)
           : source === "restore"
-            ? await api.backupImport(path, password, withSettings)
+            ? await api.backupImport(path, password, withSettings, lowerSecurity, addTools)
             : await api.importMremoteng(path, password || null, folder, choices);
       onImported(out.tree, out.report);
       setPassword("");
@@ -299,10 +310,10 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
               <>
                 <label className="flex flex-col gap-1">
                   <span className="text-slate-400">{t("import.backup_password")}</span>
-                  <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+                  <input className={input} type="password" value={password} onChange={(e) => { setPassword(e.target.value); dropPreview(); }} autoComplete="off" />
                 </label>
                 <label className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1" checked={withSettings} onChange={(e) => setWithSettings(e.target.checked)} />
+                  <input type="checkbox" className="mt-1" checked={withSettings} onChange={(e) => { setWithSettings(e.target.checked); dropPreview(); }} />
                   <span>
                     {t("import.restore_settings")}
                     <span className="block text-xs text-slate-500">{t("import.restore_settings_hint")}</span>
@@ -311,6 +322,41 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
                 <p className="text-xs text-slate-500">
                   {t("import.restore_help")}
                 </p>
+                {notes && (
+                  <div role="alert" data-restore-notes className="flex min-h-0 flex-col gap-2 overflow-y-auto rounded-md border border-amber-700 bg-amber-950/30 p-3">
+                    {notes.tools.length > 0 && (
+                      <>
+                        <p className="text-amber-300">{t("import.tools_found")}</p>
+                        <ul className="space-y-1 text-xs">
+                          {notes.tools.map((tool) => (
+                            <li key={tool.id}>
+                              {tool.name}
+                              <code className="block select-text break-all text-slate-400">{`${tool.program} ${tool.args}`}</code>
+                            </li>
+                          ))}
+                        </ul>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={addTools} onChange={(e) => setAddTools(e.target.checked)} />
+                          {t("import.tools_add")}
+                        </label>
+                      </>
+                    )}
+                    {notes.lessSafe.length > 0 && (
+                      <>
+                        <p className="text-amber-300">{t("import.less_safe")}</p>
+                        <ul className="list-disc pl-5 text-xs">
+                          {notes.lessSafe.map((key) => (
+                            <li key={key}>{t(key === "auto_lock_minutes" ? "settings.auto_lock" : `settings.${key}`)}</li>
+                          ))}
+                        </ul>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={lowerSecurity} onChange={(e) => setLowerSecurity(e.target.checked)} />
+                          {t("import.less_safe_take")}
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
               </>
             )}
 

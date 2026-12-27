@@ -2,6 +2,22 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.5
+
+### Before you update
+- Save a backup first (Settings > Backup).
+- **If you have a recovery key, renew it** (Settings > Security) if you have changed the master password since you created it, or set one later. The app shows a note there.
+
+### Security
+- A recovery key now ends with the master password it was made for, and after it has been used once. Without a master password none can be created.
+- The clipboard shared with an RDP server can be turned off, for all hosts or for one. With IronRDP a server hears of what you copy only while its tab is in front, and of copied passwords only when you press Ctrl+V.
+- Recovery keys and invitation codes are copied like passwords: they stay out of the clipboard history and are cleared after 30 seconds.
+- Restoring a backup shows the external programs in it and security settings it would loosen, and takes them over only if you agree.
+- If the certificate check for RDP is off, IronRDP no longer tries again without NLA. If an old server needs that, turn NLA off for this host.
+- Automatic web logins check the address once more before they fill in the form, web tabs cannot open the app's own page, and a connection that comes up while the vault is being locked is closed.
+- Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
+- Linux: only you can read the app's data folder, logs, backups and exports.
+
 ## 0.3.4
 
 ### Before you update

@@ -1,5 +1,6 @@
 //! Application preferences and master-password change.
 
+use rustremote_core::app_settings::SecuritySettings;
 use rustremote_core::workspace::LayoutTab;
 use rustremote_core::{AppSettings, Layout, NodeId};
 use rustremote_crypto::SecretString;
@@ -94,17 +95,48 @@ pub(crate) fn settings_folders(settings: &AppSettings) -> impl Iterator<Item = &
     .flatten()
 }
 
+/// What the settings of a backup would make less safe than it is here: keys of
+/// [`SecuritySettings`].
+pub(crate) fn less_safe(here: &SecuritySettings, saved: &SecuritySettings) -> Vec<&'static str> {
+    // 0 minutes = never.
+    let minutes = |settings: &SecuritySettings| settings.auto_lock_minutes.wrapping_sub(1);
+    let checks = [
+        (
+            "ask_new_host_keys",
+            here.ask_new_host_keys && !saved.ask_new_host_keys,
+        ),
+        (
+            "check_rdp_certificates",
+            here.check_rdp_certificates && !saved.check_rdp_certificates,
+        ),
+        ("auto_lock_minutes", minutes(saved) > minutes(here)),
+    ];
+    let lost = checks.into_iter().filter(|(_, less)| *less);
+    lost.map(|(key, _)| key).collect()
+}
+
 /// Take over the app settings of a backup. A folder that is not on this
-/// computer (one of `missing`) is not taken over.
+/// computer (one of `missing`) is not taken over, and what is safer here stays
+/// unless `lower_security`.
 pub(crate) fn restore_settings(
     vault: &Vault,
     saved: Option<&AppSettings>,
     missing: &[String],
+    lower_security: bool,
 ) -> AppResult<SettingsRestored> {
     let Some(mut next) = saved.cloned() else {
         return Ok(SettingsRestored::NotInBackup);
     };
     let here = vault.load_app_settings()?;
+    if !lower_security {
+        for key in less_safe(&here.security, &next.security) {
+            match key {
+                "ask_new_host_keys" => next.security.ask_new_host_keys = true,
+                "check_rdp_certificates" => next.security.check_rdp_certificates = true,
+                _ => next.security.auto_lock_minutes = here.security.auto_lock_minutes,
+            }
+        }
+    }
     let keep = |dir: &mut Option<String>, own: Option<String>| {
         if dir.as_ref().is_some_and(|dir| missing.contains(dir)) {
             *dir = own;
@@ -260,7 +292,7 @@ mod tests {
         here.logging.dir = Some("/here/logs".into());
         vault.save_app_settings(here.clone()).unwrap();
         assert_eq!(
-            restore_settings(&vault, None, &[]).unwrap(),
+            restore_settings(&vault, None, &[], false).unwrap(),
             SettingsRestored::NotInBackup
         );
         assert_eq!(vault.load_app_settings().unwrap(), here);
@@ -272,7 +304,7 @@ mod tests {
         saved.sftp.default_local_dir = Some("/both".into());
         let folders: Vec<_> = settings_folders(&saved).cloned().collect();
         assert_eq!(folders, ["D:\\logs", "/both"]);
-        let done = restore_settings(&vault, Some(&saved), &["D:\\logs".into()]).unwrap();
+        let done = restore_settings(&vault, Some(&saved), &["D:\\logs".into()], false).unwrap();
         assert_eq!(done, SettingsRestored::Restored);
         let now = vault.load_app_settings().unwrap();
         assert_eq!(
@@ -288,6 +320,28 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_makes_nothing_less_safe_unasked() {
+        let vault = Vault::open_in_memory().unwrap();
+        let mut here = AppSettings::default();
+        here.security.auto_lock_minutes = 10;
+        vault.save_app_settings(here.clone()).unwrap();
+        let mut saved = AppSettings::default();
+        saved.security.check_rdp_certificates = false;
+        saved.security.auto_lock_minutes = 0;
+        assert_eq!(
+            less_safe(&here.security, &saved.security),
+            ["check_rdp_certificates", "auto_lock_minutes"]
+        );
+        // Sooner is safer, and what is off here cannot get worse.
+        assert!(less_safe(&saved.security, &here.security).is_empty());
+
+        restore_settings(&vault, Some(&saved), &[], false).unwrap();
+        assert_eq!(vault.load_app_settings().unwrap().security, here.security);
+        restore_settings(&vault, Some(&saved), &[], true).unwrap();
+        assert_eq!(vault.load_app_settings().unwrap().security, saved.security);
+    }
+
+    #[test]
     fn automatic_backups_are_not_switched_on_without_a_password_nor_off() {
         let mut vault = Vault::open_in_memory().unwrap();
         vault.initialize(&SecretString::new("master")).unwrap();
@@ -295,7 +349,7 @@ mod tests {
         saved.backup.enabled = true;
         saved.backup.keep = 30;
         let enabled = |vault: &Vault| vault.load_app_settings().unwrap().backup.enabled;
-        let done = restore_settings(&vault, Some(&saved), &[]).unwrap();
+        let done = restore_settings(&vault, Some(&saved), &[], false).unwrap();
         assert_eq!(
             (done, enabled(&vault)),
             (SettingsRestored::BackupsOff, false)
@@ -303,11 +357,11 @@ mod tests {
         assert_eq!(vault.load_app_settings().unwrap().backup.keep, 30);
 
         crate::auto_backup::set_password(&vault, &SecretString::new("backup-pw")).unwrap();
-        let done = restore_settings(&vault, Some(&saved), &[]).unwrap();
+        let done = restore_settings(&vault, Some(&saved), &[], false).unwrap();
         assert_eq!((done, enabled(&vault)), (SettingsRestored::Restored, true));
         // A backup taken before they were switched on.
         saved.backup.enabled = false;
-        restore_settings(&vault, Some(&saved), &[]).unwrap();
+        restore_settings(&vault, Some(&saved), &[], false).unwrap();
         assert!(enabled(&vault));
     }
 }

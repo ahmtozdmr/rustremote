@@ -136,6 +136,8 @@ export interface VaultStatus {
   initialized: boolean;
   unlocked: boolean;
   recovery: boolean;
+  /** Made by a version whose keys outlive a change of the master password. */
+  recoveryOld: boolean;
   passwordless: boolean;
   hello: HelloState;
   helloLevel: HelloLevel | null;
@@ -240,6 +242,14 @@ export interface ExternalTool {
 
 /** Settings that can be changed on several hosts; a password is not one of them. */
 export type BulkField = Exclude<keyof Settings, "credential" | "reconnect" | "health_check" | "sftp_layout">;
+
+/** What a restore would do beyond adding hosts; the person decides about it. */
+export interface BackupNotes {
+  /** Programs that would be added to the menu of the hosts. */
+  tools: ExternalTool[];
+  /** Security settings that would be less safe than now. */
+  lessSafe: ("ask_new_host_keys" | "check_rdp_certificates" | "auto_lock_minutes")[];
+}
 
 /** What to change on every selected host; `null` leaves it as it is. */
 export interface BulkChange {
@@ -1071,6 +1081,7 @@ export interface Settings {
   rdp_resolution: Inh<RdpResolution>;
   rdp_no_nla?: Inh<boolean>;
   rdp_no_sound?: Inh<boolean>;
+  rdp_no_clipboard?: Inh<boolean>;
   vnc_view_only: Inh<boolean>;
   web_engine: Inh<WebEngine>;
   web_ignore_cert_errors: Inh<boolean>;
@@ -1098,6 +1109,7 @@ export interface ResolvedSettings {
   rdp_resolution: RdpResolution;
   rdp_no_nla?: boolean;
   rdp_no_sound?: boolean;
+  rdp_no_clipboard?: boolean;
   vnc_view_only: boolean;
   web_engine: WebEngine;
   web_ignore_cert_errors: boolean;
@@ -1421,7 +1433,8 @@ export const api = {
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),
   vaultRemovePassword: (password: string) => invoke<VaultStatus>("vault_remove_password", { password }),
   vaultSetPassword: (password: string) => invoke<VaultStatus>("vault_set_password", { password }),
-  /** `password` is ignored by a vault without one. */
+  /** Copy a code the page shows like a password: not in the clipboard history, gone after 30 s. */
+  secretCopy: (text: string) => invoke<void>("secret_copy", { text }),
   vaultRecoveryCreate: (password: string) => invoke<string>("vault_recovery_create", { password }),
   helloSupport: () => invoke<HelloSupport>("hello_support"),
   helloEnable: (password: string, level: HelloLevel) => invoke<VaultStatus>("hello_enable", { password, level }),
@@ -1777,8 +1790,11 @@ export const api = {
   exportCsvFile: (path: string, includePasswords: boolean, folder: string | null) =>
     invoke<number>("export_csv_file", { path, includePasswords, folder }),
   backupExport: (path: string, password: string, folder: string | null) => invoke<number>("backup_export", { path, password, folder }),
-  /** `settings`: take over the app settings in it too. */
-  backupImport: (path: string, password: string, settings: boolean) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings }),
+  /** What a restore would do beyond adding hosts. */
+  backupLook: (path: string, password: string, settings: boolean) => invoke<BackupNotes>("backup_look", { path, password, settings }),
+  /** `settings`: take over the app settings in it too; `lowerSecurity` and `tools` only after the person has seen `backupLook`. */
+  backupImport: (path: string, password: string, settings: boolean, lowerSecurity: boolean, tools: boolean) =>
+    invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings, lowerSecurity, tools }),
   autoBackupStatus: () => invoke<AutoBackupStatus>("auto_backup_status"),
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
@@ -2175,7 +2191,8 @@ export type DisplayInput =
   | { type: "wheel"; x: number; y: number; delta: number }
   | { type: "key"; scancode: number; extended: boolean; keysym: number; pressed: boolean }
   /** RDP: offer the local clipboard text (read on the Rust side) to the remote. */
-  | { type: "clipboardSync" };
+  | { type: "clipboardSync"; paste: boolean }
+  | { type: "shown"; shown: boolean };
 
 export type RdpTransferDirection = "remoteToLocal" | "localToRemote";
 

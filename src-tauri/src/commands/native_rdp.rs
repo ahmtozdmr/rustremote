@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::commands::web::Bounds;
 use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::state::{with_vault, AppState};
 use crate::target::{TargetDto, TypedLogin};
 
 /// Open native RDP tabs. Its lock is held while one is created or closed.
@@ -144,6 +144,11 @@ async fn open_locked(
     }
     let id = Uuid::new_v4();
     let opened = imp::open(app, id, config, placement, on_event).await?;
+    // Locked meanwhile: nobody would see it any more. `close_all` waits for `tabs`.
+    if !with_vault(state.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
+        imp::close(app, vec![id]).await;
+        return Err(AppError::VaultClosed);
+    }
     tabs.open.insert(id, owner);
     Ok(opened)
 }

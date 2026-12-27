@@ -19,6 +19,8 @@ pub struct VaultStatus {
     pub unlocked: bool,
     /// A recovery key exists.
     pub recovery: bool,
+    /// It was made by a version whose keys outlive a change of the password.
+    pub recovery_old: bool,
     /// The vault opens without a master password.
     pub passwordless: bool,
     /// Whether Windows Hello can open the vault now.
@@ -35,6 +37,7 @@ pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
         initialized: vault.is_initialized()?,
         unlocked: vault.is_unlocked(),
         recovery: vault.has_recovery_key()?,
+        recovery_old: vault.recovery_key_is_old()?,
         passwordless: vault.is_passwordless()?,
     })
 }
@@ -165,11 +168,15 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
     state.set_bulk_undo(None);
     state.set_inventory(None);
     crate::commands::native_rdp::close_all(&app, &state).await;
-    crate::state::with_vault(state.vault_slot(), |vault| {
+    let locked = crate::state::with_vault(state.vault_slot(), |vault| {
         vault.lock();
         status_of(vault)
     })
-    .await
+    .await;
+    // What came up between the two: from here on nothing new is let in.
+    state.close_all().await;
+    crate::commands::native_rdp::close_all(&app, &state).await;
+    locked
 }
 
 /// Generate or replace the recovery key (vault must be unlocked). The code
@@ -182,9 +189,10 @@ pub async fn vault_recovery_create(
 ) -> AppResult<String> {
     let password = SecretString::new(password);
     crate::state::with_vault(state.vault_slot(), move |vault| {
-        if !vault.is_passwordless()? {
-            vault.check_password(&password)?;
+        if vault.is_passwordless()? {
+            return Err(rustremote_storage::StorageError::MasterPasswordRequired.into());
         }
+        vault.check_password(&password)?;
         Ok(vault.create_recovery_key()?.expose().to_owned())
     })
     .await
@@ -239,6 +247,7 @@ pub async fn vault_reset(
         .app_data_dir()
         .map_err(|err| AppError::Io(err.to_string()))?;
     state.close_all().await;
+    crate::commands::native_rdp::close_all(&app, &state).await;
     let done = crate::state::with_vault(state.vault_slot(), move |vault| {
         let mut backup = dir.join("rustremote.db.bak");
         if backup.exists() {
