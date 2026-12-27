@@ -46,7 +46,7 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
-        "languages": ["English", "Turkish"],
+        "languages": ["English", "Turkish", "German", "Spanish", "French"],
         "displayLanguageSelector": true,
         "template": "nsis/installer.nsi"
       }

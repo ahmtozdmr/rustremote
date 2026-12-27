@@ -9,8 +9,8 @@ use rustremote_core::{
 };
 use rustremote_crypto::SecretString;
 use rustremote_importer::{
-    decode_text, export_csv, import_confcons, import_csv, ImportResult, PortChoices, PortGroup,
-    CSV_TEMPLATE,
+    decode_text, export_csv, import_confcons, import_csv, ImportResult, ImportWarning, PortChoices,
+    PortGroup, CSV_TEMPLATE,
 };
 use rustremote_storage::backup::{seal_backup, BackupPayload};
 use serde::Serialize;
@@ -43,7 +43,7 @@ pub struct ImportReport {
     /// Passwords saved to the vault.
     pub credentials: usize,
     /// Non-fatal warnings from the parser.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<ImportWarning>,
     /// Hosts that came with a port only, and what they became.
     pub by_port: Vec<PortGroup>,
     /// What became of the app settings.
@@ -251,7 +251,7 @@ pub struct ImportPreview {
     /// Rows carrying a password.
     pub credentials: usize,
     /// Non-fatal warnings from the parser.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<ImportWarning>,
     /// Hosts that come with a port only, and what they would become.
     pub by_port: Vec<PortGroup>,
 }
@@ -407,6 +407,7 @@ pub async fn backup_export(
 /// `settings`: take over its app settings too, with `lower_security` also what
 /// is less safe than here. `tools`: add its external tools. Both only after the
 /// person has seen them, see [`backup_look`].
+/// `label`: the word for a backup in the language of the UI, for the folder.
 #[tauri::command]
 pub async fn backup_import(
     path: String,
@@ -414,15 +415,16 @@ pub async fn backup_import(
     settings: bool,
     lower_security: bool,
     tools: bool,
+    label: String,
     state: State<'_, AppState>,
 ) -> AppResult<ImportOutcome> {
     let secret = SecretString::new(password);
     let folder_name = format!(
-        "Yedek - {}",
+        "{label} - {}",
         std::path::Path::new(&path)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "geri yükleme".into())
+            .unwrap_or_default()
     );
     let read = move || -> AppResult<(BackupPayload, Vec<String>)> {
         let payload = backup_file::read(std::path::Path::new(&path), &secret)?;
@@ -553,9 +555,9 @@ pub(crate) fn restore_backup(
     restore_device_logins(vault, payload, &mut report)?;
     let left_out = super::command::restore(vault, &payload.commands)?;
     if left_out > 0 {
-        report.warnings.push(format!(
-            "{left_out} komut geri yüklenmedi: boş ya da çok uzun"
-        ));
+        report
+            .warnings
+            .push(ImportWarning::new("commands_left_out").count(left_out));
     }
     super::smart_folder::restore(vault, &payload.smart_folders)?;
     super::config_audit::restore(vault, &payload.audit_rules)?;
@@ -610,10 +612,9 @@ pub(crate) fn restore_backup(
     )?;
     vault.save_tree(&tree)?;
     if vault.is_passwordless()? && !payload.device_configs.is_empty() {
-        report.warnings.push(format!(
-            "{} cihaz yapılandırması geri yüklenmedi: önce Ayarlar > Güvenlik altında ana şifre belirleyin",
-            payload.device_configs.len()
-        ));
+        report
+            .warnings
+            .push(ImportWarning::new("configs_need_password").count(payload.device_configs.len()));
     } else {
         vault.restore_device_configs(&payload.device_configs, |id| {
             report.connection_ids.get(&id).copied()
@@ -633,10 +634,9 @@ fn restore_device_logins(
         return Ok(());
     }
     if vault.is_passwordless()? {
-        report.warnings.push(format!(
-            "{} cihaz şifresi geri yüklenmedi: önce Ayarlar > Güvenlik altında ana şifre belirleyin",
-            payload.device_logins.len()
-        ));
+        report
+            .warnings
+            .push(ImportWarning::new("logins_need_password").count(payload.device_logins.len()));
         return Ok(());
     }
     let known: Vec<_> = vault.device_logins()?.iter().map(|e| e.key()).collect();

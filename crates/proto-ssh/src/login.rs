@@ -78,7 +78,15 @@ fn asks_password(prompt: &Prompt) -> bool {
     }
     let text = prompt.prompt.to_lowercase();
     const PASSWORD: &[&str] = &[
-        "password", "passwort", "kennwort", "parola", "şifre", "sifre",
+        "password",
+        "passwort",
+        "kennwort",
+        "parola",
+        "şifre",
+        "sifre",
+        "contraseña",
+        "mot de passe",
+        "senha",
     ];
     if !PASSWORD.iter().any(|word| text.contains(word)) {
         return false;
@@ -109,6 +117,32 @@ fn asks_password(prompt: &Prompt) -> bool {
         "retype",
         "confirm",
         "tekrar",
+        "neues",
+        "aktuelles",
+        "altes",
+        "einmalpasswort",
+        "einmalkennwort",
+        "wiederholen",
+        "bestätigen",
+        "nueva",
+        "actual",
+        "antigua",
+        "repita",
+        "confirme",
+        "código",
+        "uso",
+        "único",
+        "nouveau",
+        "actuel",
+        "ancien",
+        "retapez",
+        "confirmez",
+        "usage",
+        "unique",
+        "nova",
+        "atual",
+        "antiga",
+        "redigite",
     ];
     !text
         .split(|c: char| !c.is_alphanumeric())
@@ -225,6 +259,10 @@ mod tests {
             "oper's password:",
             "Parola:",
             "Şifre: ",
+            "Passwort: ",
+            "Contraseña: ",
+            "Mot de passe : ",
+            "Senha: ",
         ] {
             assert!(hidden(text), "{text}");
         }
@@ -238,6 +276,12 @@ mod tests {
             "Password + token:",
             "PIN:",
             "Yeni parola:",
+            "Neues Passwort: ",
+            "Einmalpasswort: ",
+            "Nueva contraseña: ",
+            "Nouveau mot de passe : ",
+            "Mot de passe à usage unique : ",
+            "Nova senha: ",
             "Continue?",
             "",
         ] {

@@ -21,8 +21,14 @@ Var MsiExitCode
 !macro UpgradeLangStrings
   LangString removingMsi ${LANG_ENGLISH} "Removing the previous version (MSI)..."
   LangString removingMsi ${LANG_TURKISH} "Önceki sürüm (MSI) kaldırılıyor..."
+  LangString removingMsi ${LANG_GERMAN} "Die vorherige Version (MSI) wird entfernt..."
+  LangString removingMsi ${LANG_SPANISH} "Quitando la versión anterior (MSI)..."
+  LangString removingMsi ${LANG_FRENCH} "Suppression de la version précédente (MSI)..."
   LangString msiNotRemoved ${LANG_ENGLISH} "The previous version (MSI) could not be removed, so nothing was installed. Its removal needs the permission of an administrator. Error code:"
   LangString msiNotRemoved ${LANG_TURKISH} "Önceki sürüm (MSI) kaldırılamadı, bu yüzden yeni sürüm kurulmadı. Kaldırmak için yönetici izni gerekir. Hata kodu:"
+  LangString msiNotRemoved ${LANG_GERMAN} "Die vorherige Version (MSI) konnte nicht entfernt werden, deshalb wurde nichts installiert. Zum Entfernen ist die Zustimmung eines Administrators nötig. Fehlercode:"
+  LangString msiNotRemoved ${LANG_SPANISH} "No se pudo quitar la versión anterior (MSI), por eso no se instaló nada. Para quitarla hace falta el permiso de un administrador. Código de error:"
+  LangString msiNotRemoved ${LANG_FRENCH} "La version précédente (MSI) n'a pas pu être supprimée, rien n'a donc été installé. Sa suppression demande l'autorisation d'un administrateur. Code d'erreur :"
 !macroend
 
 ; The upgrade code finds the MSI of every language, also under an older name.

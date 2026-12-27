@@ -6,7 +6,7 @@ import { asksAtStart, helloReason } from "../hello";
 import { splashGone } from "../splash";
 import Logo from "./Logo";
 import VaultChanges from "./VaultChanges";
-import { detectLang, LOCALES, setLang, t, useLang } from "../i18n";
+import { detectLang, LOCALES, localeTitle, setLang, t, useLang } from "../i18n";
 
 interface Props {
   status: VaultStatus;
@@ -182,12 +182,12 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
               value={lang}
               onChange={(e) => {
                 setLangChoice(e.target.value);
-                setLang(e.target.value);
+                void setLang(e.target.value);
               }}
             >
               {Object.entries(LOCALES).map(([code, l]) => (
                 <option key={code} value={code}>
-                  {l.name}
+                  {localeTitle(l)}
                 </option>
               ))}
             </select>

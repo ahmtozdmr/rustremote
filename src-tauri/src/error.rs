@@ -343,6 +343,16 @@ impl AppError {
             }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentHungUp(_)) => "agent_hung_up",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Disconnected) => "disconnected",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::AuthFailed(why)) => {
+                if why.contains("private key") {
+                    "ssh_key_file"
+                } else if why.starts_with("the server asks") {
+                    "ssh_asks"
+                } else {
+                    "ssh_login"
+                }
+            }
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Timeout) => "timed_out",
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
             Self::Serial(err) => match err {
                 SerialError::BadName => "serial_bad_name",

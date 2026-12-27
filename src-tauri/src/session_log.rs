@@ -49,8 +49,122 @@ pub struct LogDevice {
     pub host: String,
     /// How the terminal is connected.
     pub link: LogLink,
-    /// Describe it in Turkish, not in English.
-    pub turkish: bool,
+    /// Words of the language to describe it in.
+    pub words: &'static LogWords,
+}
+
+/// The words of the first lines of a log.
+#[derive(Debug)]
+pub struct LogWords {
+    title: &'static str,
+    device: &'static str,
+    address: &'static str,
+    port: &'static str,
+    user: &'static str,
+    started: &'static str,
+    automatically: &'static str,
+    by_hand: &'static str,
+    part: &'static str,
+    previous: &'static str,
+    next: &'static str,
+}
+
+const ENGLISH: LogWords = LogWords {
+    title: "RustRemote session log",
+    device: "Device",
+    address: "Address",
+    port: "port",
+    user: "User",
+    started: "Started",
+    automatically: "automatically",
+    by_hand: "by hand",
+    part: "Part",
+    previous: "Previous file",
+    next: "Continued in",
+};
+
+const TURKISH: LogWords = LogWords {
+    title: "RustRemote oturum kaydı",
+    device: "Cihaz",
+    address: "Adres",
+    port: "port",
+    user: "Kullanıcı",
+    started: "Başlangıç",
+    automatically: "otomatik",
+    by_hand: "elle",
+    part: "Bölüm",
+    previous: "Önceki dosya",
+    next: "Devamı",
+};
+
+const GERMAN: LogWords = LogWords {
+    title: "RustRemote-Sitzungsprotokoll",
+    device: "Gerät",
+    address: "Adresse",
+    port: "Port",
+    user: "Benutzer",
+    started: "Beginn",
+    automatically: "automatisch",
+    by_hand: "von Hand",
+    part: "Teil",
+    previous: "Vorherige Datei",
+    next: "Fortsetzung in",
+};
+
+const SPANISH: LogWords = LogWords {
+    title: "Registro de sesión de RustRemote",
+    device: "Equipo",
+    address: "Dirección",
+    port: "puerto",
+    user: "Usuario",
+    started: "Inicio",
+    automatically: "automático",
+    by_hand: "manual",
+    part: "Parte",
+    previous: "Archivo anterior",
+    next: "Continúa en",
+};
+
+const FRENCH: LogWords = LogWords {
+    title: "Journal de session RustRemote",
+    device: "Équipement",
+    address: "Adresse",
+    port: "port",
+    user: "Utilisateur",
+    started: "Début",
+    automatically: "automatique",
+    by_hand: "manuel",
+    part: "Partie",
+    previous: "Fichier précédent",
+    next: "Suite dans",
+};
+
+const PORTUGUESE: LogWords = LogWords {
+    title: "Registro de sessão do RustRemote",
+    device: "Dispositivo",
+    address: "Endereço",
+    port: "porta",
+    user: "Usuário",
+    started: "Início",
+    automatically: "automático",
+    by_hand: "manual",
+    part: "Parte",
+    previous: "Arquivo anterior",
+    next: "Continua em",
+};
+
+impl LogWords {
+    /// For a language of the UI; English for one without words here.
+    pub fn of(language: Option<&str>) -> &'static Self {
+        match language {
+            Some("tr") => &TURKISH,
+            Some("de") => &GERMAN,
+            Some("es") => &SPANISH,
+            Some("fr") => &FRENCH,
+            Some("pt") => &PORTUGUESE,
+            _ => &ENGLISH,
+        }
+    }
 }
 
 /// How a terminal is connected.
@@ -319,11 +433,7 @@ impl SessionLog {
         )?;
         let mut full = std::mem::replace(&mut self.part, next);
         let end = if full.line_start { "" } else { "\n" };
-        let text = if self.device.turkish {
-            "Devamı"
-        } else {
-            "Continued in"
-        };
+        let text = self.device.words.next;
         writeln!(full.out, "{end}# {text}: {}", self.part.name)?;
         full.out.flush()
     }
@@ -345,40 +455,38 @@ fn header(
     auto: bool,
     part: Option<&Continued<'_>>,
 ) -> String {
-    let words = |english, turkish| if device.turkish { turkish } else { english };
+    let words = device.words;
     let time = |time: DateTime<Local>| time.format("%Y-%m-%d %H:%M:%S %:z").to_string();
-    let mut lines = vec![words("RustRemote session log", "RustRemote oturum kaydı").to_owned()];
+    let mut lines = vec![words.title.to_owned()];
     let mut add = |name: &str, value: &str| lines.push(format!("{name}: {value}"));
     if let Some(name) = &device.name {
-        add(words("Device", "Cihaz"), name);
+        add(words.device, name);
     }
     let host = &device.host;
     match &device.link {
         LogLink::Ssh { ip, port, username } => {
+            let of_port = words.port;
             let address = match ip {
-                Some(ip) if host.parse() != Ok(*ip) => format!("{host} ({ip}), port {port}"),
-                _ => format!("{host}, port {port}"),
+                Some(ip) if host.parse() != Ok(*ip) => format!("{host} ({ip}), {of_port} {port}"),
+                _ => format!("{host}, {of_port} {port}"),
             };
-            add(words("Address", "Adres"), &address);
-            add(words("User", "Kullanıcı"), username);
+            add(words.address, &address);
+            add(words.user, username);
         }
         LogLink::Serial(line) => add("Port", &format!("{host}, {line}")),
     }
     let by = if auto {
-        words("automatically", "otomatik")
+        words.automatically
     } else {
-        words("by hand", "elle")
+        words.by_hand
     };
-    add(
-        words("Started", "Başlangıç"),
-        &format!("{}, {by}", time(started)),
-    );
+    add(words.started, &format!("{}, {by}", time(started)));
     if let Some(part) = part {
         add(
-            words("Part", "Bölüm"),
+            words.part,
             &format!("{}, {}", part.number, time(part.since)),
         );
-        add(words("Previous file", "Önceki dosya"), part.previous);
+        add(words.previous, part.previous);
     }
     let mut text = String::new();
     for line in lines {
@@ -576,7 +684,7 @@ mod tests {
                 port: 22,
                 username: "oper".into(),
             },
-            turkish: false,
+            words: LogWords::of(None),
         }
     }
 
@@ -638,7 +746,7 @@ mod tests {
         );
         let turkish = LogDevice {
             host: "10.0.0.1".into(),
-            turkish: true,
+            words: LogWords::of(Some("tr")),
             ..device()
         };
         let part = Continued {
@@ -665,7 +773,7 @@ mod tests {
                 flow: SerialFlow::Hardware,
                 ..SerialLine::default()
             }),
-            turkish: false,
+            words: LogWords::of(None),
         };
         assert_eq!(
             header(&serial, at(0), true, None),

@@ -18,8 +18,21 @@ const MAX_TEXT: usize = 2_000;
 pub const MAX_TOOLS: usize = 200;
 
 /// Words that ask for a secret, for an answer that says why there is none.
-const SECRETS: [&str; 7] = [
-    "password", "passwd", "pass", "pwd", "parola", "sifre", "secret",
+const SECRETS: [&str; 14] = [
+    "password",
+    "passwd",
+    "pass",
+    "pwd",
+    "parola",
+    "sifre",
+    "secret",
+    "passwort",
+    "kennwort",
+    "contrasena",
+    "clave",
+    "motdepasse",
+    "mot_de_passe",
+    "senha",
 ];
 
 /// A program the user can start for a host.
@@ -113,13 +126,15 @@ impl Variable {
             .map(|c| match c {
                 'ı' => 'i',
                 'ş' => 's',
+                'ñ' => 'n',
                 other => other,
             })
             .collect();
         match folded.as_str() {
             "host" | "ip" => Ok(Self::Host),
             "port" => Ok(Self::Port),
-            "user" | "username" | "kullanici" => Ok(Self::User),
+            "user" | "username" | "kullanici" | "benutzer" | "usuario" | "usuário"
+            | "utilisateur" => Ok(Self::User),
             "domain" => Ok(Self::Domain),
             "name" | "ad" => Ok(Self::Name),
             other if SECRETS.contains(&other) => Err(ToolError::Password(shown(name))),
@@ -511,7 +526,15 @@ mod tests {
 
     #[test]
     fn there_is_no_password_variable() {
-        for name in ["password", "Parola", "şifre", "ŞİFRE", "pwd"] {
+        for name in [
+            "password",
+            "Parola",
+            "şifre",
+            "ŞİFRE",
+            "pwd",
+            "contraseña",
+            "Senha",
+        ] {
             let text = format!("-pw {{{{{name}}}}}");
             let refused = tool("putty", &text).checked();
             // `İ` is two characters in lower case; refused either way.

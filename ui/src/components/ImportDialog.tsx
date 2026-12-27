@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type BackupNotes, type ImportPreview, type ImportReport, type Tree } from "../api";
+import { api, errorText, type BackupNotes, type ImportPreview, type ImportReport, type ImportWarning, type Tree } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { exportName } from "../fileName";
@@ -23,14 +23,14 @@ type Source = "mremoteng" | "csv" | "restore" | "export";
 const input = "w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 outline-none focus:border-sky-500";
 const secondary = "rounded-md border border-slate-700 px-3 py-1 hover:bg-slate-800 disabled:opacity-50";
 
-function Warnings({ items }: { items: string[] }) {
+function Warnings({ items }: { items: ImportWarning[] }) {
   if (items.length === 0) return null;
   return (
     <>
       <p className="text-amber-400">{t("import.warnings", { n: items.length })}</p>
       <ul className="max-h-60 list-disc overflow-y-auto pl-5 text-xs text-slate-400">
         {items.map((w, i) => (
-          <li key={i}>{w}</li>
+          <li key={i}>{t(`import.warn.${w.code}`, { line: w.line, name: w.name, value: w.value, n: w.n })}</li>
         ))}
       </ul>
     </>
@@ -185,7 +185,7 @@ export default function ImportDialog({ tree, folder: chosen = null, onClose, onI
         source === "csv"
           ? await api.importCsvFile(path, choices)
           : source === "restore"
-            ? await api.backupImport(path, password, withSettings, lowerSecurity, addTools)
+            ? await api.backupImport(path, password, withSettings, lowerSecurity, addTools, t("import.backup_word"))
             : await api.importMremoteng(path, password || null, folder, choices);
       onImported(out.tree, out.report);
       setPassword("");

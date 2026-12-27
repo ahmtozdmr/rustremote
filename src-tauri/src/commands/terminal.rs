@@ -23,7 +23,7 @@ use crate::auto_logs::{self, AutoIndex};
 use crate::dto::{LoginPromptDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
 use crate::password_prompt::PromptWatch;
-use crate::session_log::{AutoLog, LogDevice, LogLink, TerminalLog};
+use crate::session_log::{AutoLog, LogDevice, LogLink, LogWords, TerminalLog};
 use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 use crate::terminal_output::TerminalOutput;
@@ -274,14 +274,14 @@ pub async fn terminal_open(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
-    let (plan, stored, logging, turkish) = with_vault(state.vault_slot(), move |vault| {
+    let (plan, stored, logging, words) = with_vault(state.vault_slot(), move |vault| {
         let typed = login.as_ref().is_some_and(|login| login.password.is_some());
         let endpoint = crate::target::resolve_with(vault, target.clone(), login)?;
         let stored = (!typed && has_password(&endpoint)).then_some(target);
         let plan = plan_for(endpoint, vault)?;
         let settings = vault.load_app_settings()?;
-        let turkish = settings.general.language.as_deref() == Some("tr");
-        Ok((plan, stored, settings.logging, turkish))
+        let words = LogWords::of(settings.general.language.as_deref());
+        Ok((plan, stored, settings.logging, words))
     })
     .await?;
     let (cols, rows) = (cols.max(1), rows.max(1));
@@ -319,7 +319,7 @@ pub async fn terminal_open(
                     port,
                     username,
                 },
-                turkish,
+                words,
             }));
             if log.unwrap_or(logging.ssh_auto_log) {
                 log_from_start(&app, &logging, &file, log.is_none(), &on_event);
@@ -411,7 +411,7 @@ pub async fn terminal_open(
                 name,
                 host: port,
                 link: LogLink::Serial(line),
-                turkish,
+                words,
             }));
             if log.unwrap_or(logging.ssh_auto_log) {
                 log_from_start(&app, &logging, &file, log.is_none(), &on_event);

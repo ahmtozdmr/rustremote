@@ -118,7 +118,7 @@ import { dropBefore, hostCount, rightIn, teamOffered, teamSummary, withExpanded,
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { COLOR_NAMES, lineTone, markText, markTint, STATUS_DOT, tone } from "./colors";
 import { NodeIcon } from "./icons";
-import { detectLang, getLang, setLang, t, useLang } from "./i18n";
+import { detectLang, getLang, setLang, suggestLang, t, useLang } from "./i18n";
 
 interface Tab {
   key: string;
@@ -467,6 +467,7 @@ export default function App() {
   const changedRef = useRef(false);
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const updateRef = useRef(update);
   /** Update inside the app; goes on while its dialog is closed. */
@@ -514,10 +515,10 @@ export default function App() {
   // UI language: the saved choice, else a suggestion from the OS language.
   const language = settings.general.language ?? null;
   useEffect(() => {
-    setLang(language ?? detectLang());
+    void setLang(language ?? detectLang());
   }, [language]);
   const saveLanguage = useCallback(async (lang: string) => {
-    setLang(lang);
+    void setLang(lang);
     const prev = settingsRef.current;
     try {
       setSettings(await api.updateSettings({ ...prev, general: { ...prev.general, language: lang } }));
@@ -633,11 +634,19 @@ export default function App() {
 
   useEffect(() => {
     api
-      .vaultStatus()
+      .appInfo()
+      .then((info) => {
+        setVersion(info.version);
+        suggestLang(info.setupLanguage);
+      })
+      .catch(() => undefined)
+      .then(() => api.vaultStatus())
       .then((st) => {
         setStatus(st);
         void api.selfUpdateCleanup().catch(() => undefined);
-        return api.getSettings().then((loaded) => {
+        return api.getSettings().then(async (loaded) => {
+          // Read before the start-up sign goes, or English would flash by.
+          await setLang(loaded.general.language ?? detectLang());
           // Same render as the settings, or the default language would be saved over the chosen one.
           setSettingsLoaded(true);
           setSettings(loaded);
@@ -646,7 +655,7 @@ export default function App() {
           if (!st.initialized && (look === null || advanced === null)) {
             const first = { ...loaded, general: { ...loaded.general, look: look ?? resolveLook(null, false).id, advanced: resolveAdvanced(advanced, false) } };
             setSettings(first);
-            return api.updateSettings(first).then(() => undefined);
+            await api.updateSettings(first);
           }
         });
       })
@@ -1033,10 +1042,6 @@ export default function App() {
   useEffect(() => {
     if (tabs.length === 0) setPopover((p) => (p?.kind === "tabs" ? null : p));
   }, [tabs.length]);
-  const [version, setVersion] = useState("");
-  useEffect(() => {
-    api.appInfo().then((i) => setVersion(i.version)).catch(() => undefined);
-  }, []);
   // Back / forward between visited tabs.
   const [history, setHistory] = useState(EMPTY_HISTORY);
   useEffect(() => setHistory((h) => syncHistory(h, new Set(tabs.map((tb) => tb.key)), activeTab)), [tabs, activeTab]);

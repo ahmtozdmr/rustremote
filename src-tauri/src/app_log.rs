@@ -234,12 +234,17 @@ fn tail_of(path: &Path, lines: usize) -> io::Result<String> {
 }
 
 /// Words whose value must never reach the log (`password=...`, `"token": "..."`).
-const SECRET_WORDS: [&str; 10] = [
+const SECRET_WORDS: [&str; 15] = [
     "password",
     "passwd",
     "passphrase",
     "pwd",
     "parola",
+    "passwort",
+    "kennwort",
+    "contraseña",
+    "mot de passe",
+    "senha",
     "secret",
     "token",
     "authorization",
@@ -390,6 +395,8 @@ mod tests {
                 r#"{"password":***,"x":1}"#,
             ),
             ("Parola: gizli, host", "Parola: ***, host"),
+            ("Contraseña: x1, host", "Contraseña: ***, host"),
+            ("Mot de passe : x1", "Mot de passe : ***"),
             ("Authorization: Bearer abc.def", "Authorization: Bearer ***"),
             ("https://u:p@host/x ok", "https://***@host/x ok"),
             ("wrong password for host", "wrong password for host"),
