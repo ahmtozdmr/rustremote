@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { VirtualInventory, VirtualRow } from "../src/api.ts";
 import { isKnownPage } from "../src/management.ts";
-import { changeCount, firstPicks, keptPicks, protocolOf, rowsOf, selectionOf, SOURCES, sourceOfPage, tabCount, toggled } from "../src/virtualImport.ts";
+import { changeCount, CHOICES, firstPicks, keptPicks, sourceAt, startAddress, protocolOf, rowsOf, selectionOf, SOURCES, sourceOfPage, tabCount, toggled } from "../src/virtualImport.ts";
 
 const row = (key: string, more: Partial<VirtualRow> = {}): VirtualRow => ({
   key, kind: "vm", name: key, node: "pve1", vmid: 1, running: true, windows: false, addresses: ["10.0.0.1", "10.0.0.2"],
@@ -23,15 +23,15 @@ const inventory: VirtualInventory = {
 test("only new ones with an address and changes are picked first", () => {
   const picks = firstPicks(inventory);
   const selection = selectionOf(inventory, picks);
-  assert.deepEqual(selection, { add: [{ key: "a", host: "10.0.0.1", protocol: null }], rename: ["c"], readdress: ["c"] });
+  assert.deepEqual(selection, { add: [{ key: "a", host: "10.0.0.1", protocol: null, name: null }], rename: ["c"], readdress: ["c"] });
   assert.equal(changeCount(selection), 2);
 });
 
 test("a row without an address is added once one is typed", () => {
   const picks = { ...firstPicks(inventory), add: toggled(new Set(["a"]), ["b"], true) };
   assert.equal(selectionOf(inventory, picks).add.length, 1);
-  const typed = selectionOf(inventory, { ...picks, hosts: { b: " 10.0.0.9 ", a: "10.0.0.2" }, protocols: { a: "rdp" } });
-  assert.deepEqual(typed.add, [{ key: "a", host: "10.0.0.2", protocol: "rdp" }, { key: "b", host: "10.0.0.9", protocol: null }]);
+  const typed = selectionOf(inventory, { ...picks, hosts: { b: " 10.0.0.9 ", a: "10.0.0.2" }, protocols: { a: "rdp" }, names: { a: " shop ", b: " " } });
+  assert.deepEqual(typed.add, [{ key: "a", host: "10.0.0.2", protocol: "rdp", name: "shop" }, { key: "b", host: "10.0.0.9", protocol: null, name: null }]);
 });
 
 test("every row is in one list, and the filter looks at name, address and tag", () => {
@@ -56,6 +56,18 @@ test("the management page of a host tells the system", () => {
   assert.equal(sourceOfPage("vmware"), "vmware");
   assert.equal(sourceOfPage("fortigate"), null);
   for (const source of SOURCES) assert.ok(isKnownPage(source.page));
+});
+
+test("the port tells a Datacenter Manager from Proxmox VE", () => {
+  assert.deepEqual(CHOICES.map((x) => x.id), ["proxmox", "vmware", "nutanix"]);
+  for (const text of ["192.0.2.1:8443", " https://pdm.example.com:8443/#view ", "[2001:db8::1]:8443"]) assert.equal(sourceAt("proxmox", text), "proxmox_datacenter", text);
+  for (const text of ["", "192.0.2.1", "192.0.2.1:8006", "2001:db8::8443", "192.0.2.1:84430", "https://pve.example.com/x:8443"]) assert.equal(sourceAt("proxmox_datacenter", text), "proxmox", text);
+  assert.equal(sourceAt("vmware", "192.0.2.1:8443"), "vmware");
+  assert.equal(startAddress("proxmox_datacenter", "192.0.2.1"), "192.0.2.1:8443");
+  assert.equal(startAddress("proxmox_datacenter", "https://pdm.example.com/"), "pdm.example.com:8443");
+  assert.equal(startAddress("proxmox_datacenter", "https://pdm.example.com:8443"), "https://pdm.example.com:8443");
+  assert.equal(startAddress("proxmox_datacenter", "2001:db8::1"), "[2001:db8::1]:8443");
+  assert.equal(startAddress("proxmox", "192.0.2.1"), "192.0.2.1");
 });
 
 test("Windows machines get RDP unless changed", () => {

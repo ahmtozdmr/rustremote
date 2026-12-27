@@ -3,7 +3,7 @@ import { api, errorText, type VirtualInventory, type VirtualRow, type VirtualSou
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
-import { changeCount, firstPicks, hostOf, keptPicks, protocolOf, rowsOf, selectionOf, SOURCES, tabCount, tabOf, toggled, VIRTUAL_TABS, type Picks, type VirtualTab } from "../virtualImport";
+import { changeCount, CHOICES, firstPicks, hostOf, keptPicks, newNameOf, protocolOf, rowsOf, selectionOf, sourceAt, SOURCES, tabCount, tabOf, toggled, VIRTUAL_TABS, type Picks, type VirtualTab } from "../virtualImport";
 import { folderChoices } from "../selection";
 import Movable from "./Movable";
 import VirtualClusters from "./VirtualClusters";
@@ -92,20 +92,25 @@ export default function VirtualImport({ source: first, address, tree, onImported
   }
 
   if (!inventory || !picks) {
+    // Without an address it is the button.
+    const chosen = sourceAt(source, "");
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
         <Movable role="dialog" aria-label={t("virtual.title")} className="w-[36rem] max-w-[95vw] space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
           <h2 className="text-base font-semibold">{t("virtual.title")}</h2>
           <p className="text-xs text-slate-500">{t("virtual.info")}</p>
-          <VirtualServer source={source} address={address} fetch={api.virtualFetch} onRead={show} onClose={onClose}>
+          <VirtualServer source={source} address={address} fetch={api.virtualFetch} onRead={(next, from) => {
+              setSource(from);
+              show(next);
+            }} onClose={onClose}>
             <div role="radiogroup" aria-label={t("virtual.source")} className="flex flex-wrap gap-1">
-              {SOURCES.map((item) => (
+              {CHOICES.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   role="radio"
-                  aria-checked={source === item.id}
-                  className={`rounded-md px-3 py-1 ${source === item.id ? "bg-sky-800 text-white" : "text-slate-400 hover:bg-slate-800"}`}
+                  aria-checked={chosen === item.id}
+                  className={`rounded-md px-3 py-1 ${chosen === item.id ? "bg-sky-800 text-white" : "text-slate-400 hover:bg-slate-800"}`}
                   onClick={() => setSource(item.id)}
                 >
                   {item.label}
@@ -203,9 +208,18 @@ export default function VirtualImport({ source: first, address, tree, onImported
                       />
                     )}
                   </td>
-                  <td className="truncate py-1.5 pr-2" title={row.name}>
-                    {row.name}
-                    {!row.running && <span className="ml-1.5 text-slate-500">({t(row.kind === "node" ? "virtual.offline" : "virtual.stopped")})</span>}
+                  <td className={`truncate pr-2 ${canAdd ? "py-1" : "py-1.5"}`} title={row.name}>
+                    {canAdd ? (
+                      <input className={cell} aria-label={t("virtual.name_of", { name: row.name })} spellCheck={false} placeholder={row.name} value={picks.names[row.key] ?? row.name} onChange={(e) => setPicks({ ...picks, names: { ...picks.names, [row.key]: e.target.value } })} />
+                    ) : (
+                      row.name
+                    )}
+                    {(!row.running || newNameOf(row, picks)) && (
+                      <span className={`text-slate-500 ${canAdd ? "block truncate pl-1.5" : "ml-1.5"}`}>
+                        {!row.running && `(${t(row.kind === "node" ? "virtual.offline" : "virtual.stopped")}) `}
+                        {newNameOf(row, picks) && t("virtual.was_named", { name: row.name })}
+                      </span>
+                    )}
                   </td>
                   <td className="w-40 truncate py-1.5 pr-2 text-slate-400" title={[whatIs(row), ...row.tags].join(", ")}>
                     {whatIs(row)}

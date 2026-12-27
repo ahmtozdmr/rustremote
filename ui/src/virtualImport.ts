@@ -1,11 +1,36 @@
 import type { VirtualInventory, VirtualRow, VirtualSelection, VirtualSource } from "./api";
 
+/** Port of a Datacenter Manager; a node of Proxmox VE has 8006. */
+const DATACENTER_PORT = "8443";
+
 export const SOURCES: { id: VirtualSource; label: string; page: string; user: string }[] = [
-  { id: "proxmox", label: "Proxmox VE", page: "proxmox", user: "monitor@pve!rustremote" },
-  { id: "proxmox_datacenter", label: "Datacenter Manager", page: "proxmox_datacenter", user: "monitor@pdm!rustremote" },
+  { id: "proxmox", label: "Proxmox", page: "proxmox", user: "monitor@pve!rustremote" },
+  { id: "proxmox_datacenter", label: "Proxmox Datacenter Manager", page: "proxmox_datacenter", user: "monitor@pdm!rustremote" },
   { id: "vmware", label: "VMware", page: "vmware", user: "administrator@vsphere.local" },
   { id: "nutanix", label: "Nutanix", page: "prism", user: "admin" },
 ];
+
+/** What the user chooses from. A Datacenter Manager is a Proxmox too, its port tells which one it is. */
+export const CHOICES = SOURCES.filter((source) => source.id !== "proxmox_datacenter");
+
+const portOf = (address: string) => /^(?:\w+:\/\/)?(?:\[[^\]]*\]|[^:/?#]*):(\d+)(?:[/?#]|$)/.exec(address.trim())?.[1] ?? null;
+
+/** The system behind an address: `chosen`, unless the port says that it is a Datacenter Manager. */
+export function sourceAt(chosen: VirtualSource, address: string): VirtualSource {
+  if (!isProxmox(chosen)) return chosen;
+  return portOf(address) === DATACENTER_PORT ? "proxmox_datacenter" : "proxmox";
+}
+
+/** Address to start with for a host: that of a Datacenter Manager gets its port. */
+export function startAddress(source: VirtualSource, host: string): string {
+  if (source !== "proxmox_datacenter" || sourceAt(source, host) === source) return host;
+  const bare = host.trim().replace(/^\w+:\/\//, "").replace(/[/?#].*$/, "");
+  const name = bare.split(":").length > 2 && !bare.startsWith("[") ? `[${bare}]` : portOf(bare) ? bare.replace(/:\d+$/, "") : bare;
+  return `${name}:${DATACENTER_PORT}`;
+}
+
+/** Whether the address has no port, so that the usual one is tried. */
+export const withoutPort = (address: string) => portOf(address) === null;
 
 /** Systems of Proxmox: they know API tokens. */
 export const isProxmox = (source: VirtualSource) => source.startsWith("proxmox");
@@ -27,6 +52,8 @@ export interface Picks {
   hosts: Readonly<Record<string, string>>;
   /** SSH or RDP, where the user has changed it. */
   protocols: Readonly<Record<string, "ssh" | "rdp">>;
+  /** Names typed for the list here. */
+  names: Readonly<Record<string, string>>;
 }
 
 export function tabOf(row: VirtualRow): Exclude<VirtualTab, "gone"> {
@@ -49,7 +76,7 @@ export function tabCount(inventory: VirtualInventory, tab: VirtualTab): number {
 /** New ones with an address and every change are picked; nothing else is. */
 export function firstPicks(inventory: VirtualInventory): Picks {
   const keys = (test: (row: VirtualRow) => unknown) => new Set(inventory.rows.filter(test).map((row) => row.key));
-  return { add: keys((row) => tabOf(row) === "new"), rename: keys((row) => row.rename), readdress: keys((row) => row.readdress), hosts: {}, protocols: {} };
+  return { add: keys((row) => tabOf(row) === "new"), rename: keys((row) => row.rename), readdress: keys((row) => row.readdress), hosts: {}, protocols: {}, names: {} };
 }
 
 /** The picks after a cluster was read again: what the user has decided stays, a row that is in another list now starts afresh. */
@@ -69,11 +96,18 @@ export function keptPicks(before: VirtualInventory, after: VirtualInventory, pic
     readdress: keep(fresh.readdress, picks.readdress),
     hosts: Object.fromEntries(typed.map((row) => [row.key, picks.hosts[row.key]])),
     protocols: picks.protocols,
+    names: picks.names,
   };
 }
 
 export function hostOf(row: VirtualRow, picks: Picks): string {
   return (picks.hosts[row.key] ?? row.addresses[0] ?? "").trim();
+}
+
+/** The name typed for a row, `null` when it keeps its own. */
+export function newNameOf(row: VirtualRow, picks: Picks): string | null {
+  const name = picks.names[row.key]?.trim();
+  return name && name !== row.name ? name : null;
 }
 
 /** SSH, or RDP for Windows, unless the user has chosen the other one. */
@@ -94,7 +128,7 @@ export function toggled(set: ReadonlySet<string>, keys: string[], on: boolean): 
 /** What is sent: a row without an address cannot be added. */
 export function selectionOf(inventory: VirtualInventory, picks: Picks): Pick<VirtualSelection, "add" | "rename" | "readdress"> {
   const add = inventory.rows.filter((row) => picks.add.has(row.key) && hostOf(row, picks));
-  return { add: add.map((row) => ({ key: row.key, host: hostOf(row, picks), protocol: picks.protocols[row.key] ?? null })), rename: [...picks.rename], readdress: [...picks.readdress] };
+  return { add: add.map((row) => ({ key: row.key, host: hostOf(row, picks), protocol: picks.protocols[row.key] ?? null, name: newNameOf(row, picks) })), rename: [...picks.rename], readdress: [...picks.readdress] };
 }
 
 /** Rows this selection changes or adds. */

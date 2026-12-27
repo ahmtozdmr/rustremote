@@ -126,6 +126,9 @@ pub struct Add {
     /// SSH or RDP, when not the one that fits its system.
     #[serde(default)]
     pub protocol: Option<Protocol>,
+    /// Name in the tree, when not the one the system has.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// Where new connections go.
@@ -336,7 +339,9 @@ pub fn apply(
                 (Some(Protocol::Rdp), _) | (None, true) => Protocol::Rdp,
                 _ => Protocol::Ssh,
             };
-            add.push((&row.item, host.to_string(), protocol));
+            let own = wanted.name.as_deref().map(str::trim);
+            let name = own.filter(|own| !own.is_empty()).unwrap_or(&row.item.name);
+            add.push((&row.item, name, host.to_string(), protocol));
         }
     }
     let link = |item: &Item, host: Option<String>| Link {
@@ -403,7 +408,7 @@ pub fn apply(
                 && (known.and_then(|known| known.guests) == Some(*id) || node.name == guests_name)
         })
     });
-    for (item, host, protocol) in add {
+    for (item, name, host, protocol) in add {
         let parent = match (item.kind, guests) {
             (Kind::Node | Kind::Controller, _) => target,
             (_, Some(folder)) => folder,
@@ -414,13 +419,10 @@ pub fn apply(
                 folder
             }
         };
+        // With the name of the system: one chosen by the user is kept later on.
         let made = link(item, listed(item, &host));
         let id = tree
-            .add_connection(
-                Some(parent),
-                item.name.as_str(),
-                new_connection(item, host, protocol),
-            )
+            .add_connection(Some(parent), name, new_connection(item, host, protocol))
             .map_err(failed)?;
         if let Some(node) = tree.get_mut(id) {
             node.icon = Some(item.icon.to_owned());
@@ -640,6 +642,7 @@ mod tests {
             key: (*key).into(),
             host: (*host).into(),
             protocol: None,
+            name: None,
         });
         Selection {
             target: Target::New("ankara".into()),
@@ -852,6 +855,7 @@ mod tests {
                     key: format!("{cluster}/{key}"),
                     host: (*host).into(),
                     protocol: None,
+                    name: None,
                 })
                 .collect(),
             rename: Vec::new(),
@@ -916,6 +920,7 @@ mod tests {
                 key: (*key).into(),
                 host: host.into(),
                 protocol: None,
+                name: None,
             })
             .collect();
         apply(&mut tree, &mut links, &own, &first).unwrap();
@@ -949,5 +954,40 @@ mod tests {
             compare(&tree, &links, &inventory(items())).rows[1].status,
             Status::Same
         );
+    }
+
+    #[test]
+    fn a_name_given_while_importing_stays() {
+        let (mut tree, mut links) = (ConnectionTree::new(), Links::default());
+        let read = |name: &str| {
+            inventory(vec![
+                item("qemu/101", name, &["192.0.2.1"]),
+                item("qemu/102", "db", &["192.0.2.2"]),
+            ])
+        };
+        let mut picked = all_of(&[]);
+        let add = |key: &str, host: &str, name: &str| Add {
+            key: key.into(),
+            host: host.into(),
+            protocol: None,
+            name: Some(name.into()),
+        };
+        picked.add = vec![
+            add("qemu/101", "192.0.2.1", " Shop "),
+            add("qemu/102", "192.0.2.2", "  "),
+        ];
+        apply(&mut tree, &mut links, &read("web"), &picked).unwrap();
+        let mut names: Vec<_> = tree
+            .nodes()
+            .filter(|node| !node.is_folder())
+            .map(|node| node.name.clone())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Shop", "db"]);
+        // Known by its number, also after a new name on the other side.
+        for name in ["web", "web-2"] {
+            let row = &compare(&tree, &links, &read(name)).rows[0];
+            assert_eq!((row.status, row.rename.is_none()), (Status::Same, true));
+        }
     }
 }

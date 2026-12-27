@@ -12,10 +12,11 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - The port test names the usual service of an open port.
 
 ### New: import from Proxmox Datacenter Manager
-- All clusters it manages are shown in one list, each in a folder of its own. It does not pass on addresses from the guest agent; these are read from each cluster with a read-only login of its own.
+- Choose Proxmox and give the address with port 8443: that is how a Datacenter Manager is recognised. All clusters it manages are shown in one list, each in a folder of its own. It does not pass on addresses from the guest agent; these are read from each cluster with a read-only login of its own.
 - It was tried with a stand-in, not yet with a real Datacenter Manager. It only reads.
 
 ### Improved
+- Machines can be given another name while they are imported, from every system. A later import keeps that name.
 - The key of an open vault is kept in a page of memory that Windows does not write to the page file. If Windows refuses this, the vault opens as before and the app log says so. Thanks to Morteza Shojaei ([#3](https://github.com/ahmtozdmr/rustremote/pull/3)).
 - The version number moved from the title bar to the start page, under the logo.
 
