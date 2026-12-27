@@ -26,7 +26,7 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 
 [English](README.md) | Türkçe
 
-<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://ahmtozdmr.github.io/rustremote/tr/">Web sitesi</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://rustremote.app/tr/">Web sitesi</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
 </div>
 
