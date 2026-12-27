@@ -492,7 +492,7 @@ impl AppError {
     }
 }
 
-/// Serialized as `{ code, message, host?, port?, fingerprint?, choices?, noUsername? }`.
+/// Serialized as `{ code, message, rdpProblem?, host?, port?, fingerprint?, choices?, noUsername? }`.
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         // Every error the UI gets passes here once, so the app log has it too.
@@ -500,9 +500,13 @@ impl Serialize for AppError {
         if self.code() != "cancelled" {
             tracing::warn!("command failed [{}]: {self}", self.code());
         }
-        let mut st = serializer.serialize_struct("AppError", 10)?;
+        let mut st = serializer.serialize_struct("AppError", 11)?;
         st.serialize_field("code", self.code())?;
         st.serialize_field("message", &self.to_string())?;
+        match self {
+            Self::Rdp(err) => st.serialize_field("rdpProblem", &err.problem())?,
+            _ => st.skip_field("rdpProblem")?,
+        }
         match self {
             Self::DeviceChoice {
                 choices,

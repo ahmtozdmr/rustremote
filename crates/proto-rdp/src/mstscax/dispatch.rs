@@ -79,6 +79,15 @@ impl Var {
         }
     }
 
+    /// The text in this value, if it holds one.
+    pub fn string(&self) -> Option<String> {
+        // SAFETY: the union member is read only for the type it is tagged with.
+        unsafe {
+            let inner = &*self.0.Anonymous.Anonymous;
+            (inner.vt == VT_BSTR).then(|| inner.Anonymous.bstrVal.to_string())
+        }
+    }
+
     /// The integer in this value, if it holds one.
     pub fn int(&self) -> Option<i32> {
         int_of(&self.0)
@@ -161,10 +170,15 @@ pub(super) fn put(object: &IDispatch, name: &str, value: Var) -> Result<()> {
 }
 
 /// Call a method.
-pub(super) fn call<const N: usize>(
+pub(super) fn call<const N: usize>(object: &IDispatch, name: &str, args: [Var; N]) -> Result<()> {
+    ask(object, name, args).map(drop)
+}
+
+/// Call a method that returns something.
+pub(super) fn ask<const N: usize>(
     object: &IDispatch,
     name: &str,
     mut args: [Var; N],
-) -> Result<()> {
-    invoke(object, name, DISPATCH_METHOD, &mut args).map(drop)
+) -> Result<Var> {
+    invoke(object, name, DISPATCH_METHOD, &mut args)
 }

@@ -52,7 +52,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GWL_STYLE, GW_HWNDNEXT, SWP_FRAMECHANGED,
 };
 
-use super::dispatch::{call, get, int_of, put, Var};
+use super::dispatch::{ask, call, get, int_of, put, Var};
 use super::{event_from_dispatch, event_id, MstscConfig, MstscEvent, PixelRect, CONTROL_CLASSES};
 use crate::error::{ProtoRdpError, Result};
 
@@ -333,6 +333,19 @@ struct EventSink {
     handler: Box<dyn Fn(MstscEvent)>,
 }
 
+impl EventSink {
+    /// Windows' own words for the end of a session, in the language of Windows.
+    fn describe_end(&self, reason: i32, extended: i32) -> Option<String> {
+        let args = [Var::u4(reason as u32), Var::u4(extended as u32)];
+        let text = ask(&self.control, "GetErrorDescription", args)
+            .inspect_err(|err| tracing::debug!("mstscax: no description of the end: {err}"))
+            .ok()?
+            .string()?;
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+}
+
 impl IDispatch_Impl for EventSink_Impl {
     fn GetTypeInfoCount(&self) -> WinResult<u32> {
         Ok(0)
@@ -397,7 +410,10 @@ impl IDispatch_Impl for EventSink_Impl {
         if extended != 0 {
             tracing::info!("mstscax: extended disconnect reason {extended}");
         }
-        if let Some(event) = event_from_dispatch(id, &numbers, extended) {
+        let text = (id == event_id::DISCONNECTED)
+            .then(|| self.describe_end(numbers.first().copied().unwrap_or_default(), extended))
+            .flatten();
+        if let Some(event) = event_from_dispatch(id, &numbers, extended, text) {
             // A panic must not cross into the control.
             if catch_unwind(AssertUnwindSafe(|| (self.handler)(event))).is_err() {
                 tracing::error!("mstscax: the event handler panicked");

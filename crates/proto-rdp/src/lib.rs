@@ -12,6 +12,7 @@ pub mod embedded;
 pub mod error;
 pub mod external;
 pub mod mstscax;
+mod problem;
 mod relay;
 
 pub use clipboard::{FileTransfer, TransferDirection, TransferState};
@@ -21,6 +22,7 @@ pub use embedded::{
 };
 pub use error::{ProtoRdpError, Result};
 pub use external::{build_mstsc_args, launch_mstsc, ExternalRdpSession};
+pub use problem::DisconnectKind;
 pub use relay::RemoteFiles;
 
 use rustremote_core::protocol::RdpMode;

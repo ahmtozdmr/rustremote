@@ -1,16 +1,14 @@
 import type { DisconnectKind } from "./api";
+import { EXPECTED } from "./rdpProblem.ts";
 
 /** Why a session of the Windows RDP control is over. */
-export type NativeEnd = { type: "disconnected"; reason: number; kind: DisconnectKind } | { type: "fatal"; code: number };
-
-/** Ends the user or the server chose; everything else is shown as a failure. */
-const EXPECTED: DisconnectKind[] = ["closed", "signed_out", "by_server"];
+export type NativeEnd = { type: "disconnected"; reason: number; kind: DisconnectKind; text: string | null } | { type: "fatal"; code: number };
 
 export function isFailure(end: NativeEnd): boolean {
   return end.type === "fatal" || !EXPECTED.includes(end.kind);
 }
 
-/** Dictionary key of the text for `end`. */
+/** Dictionary key of the text for an `end` without an explanation of its own. */
 export function endTextKey(end: NativeEnd): string {
   return end.type === "fatal" ? "mstsc.fatal" : `mstsc.reason.${end.kind}`;
 }

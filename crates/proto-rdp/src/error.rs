@@ -4,6 +4,8 @@
 
 use thiserror::Error;
 
+use crate::problem::DisconnectKind;
+
 /// Errors produced by embedded (Mode A) and external (Mode B) RDP engines.
 #[derive(Debug, Error)]
 pub enum ProtoRdpError {
@@ -12,8 +14,21 @@ pub enum ProtoRdpError {
     Io(#[from] std::io::Error),
 
     /// RDP connection sequence or authentication error.
-    #[error("rdp connector error: {0}")]
-    Connector(String),
+    #[error("rdp connector error: {detail}")]
+    Connector {
+        /// Technical description, without secrets.
+        detail: String,
+        /// What it means for the user, when that is known.
+        problem: Option<DisconnectKind>,
+    },
+
+    /// The host name could not be resolved.
+    #[error("host name not resolved: {0}")]
+    HostNotFound(String),
+
+    /// The TCP connection was refused or could not be made.
+    #[error("connection failed: {0}")]
+    Connect(std::io::Error),
 
     /// Active RDP session error.
     #[error("rdp session error: {0}")]
@@ -70,6 +85,20 @@ pub enum ProtoRdpError {
     /// Network connection exceeded the configured timeout.
     #[error("operation timed out")]
     Timeout,
+}
+
+impl ProtoRdpError {
+    /// The explanation the UI should show; `None` when only the message helps.
+    pub fn problem(&self) -> Option<DisconnectKind> {
+        match self {
+            Self::Connector { problem, .. } => *problem,
+            Self::HostNotFound(_) => Some(DisconnectKind::HostNotFound),
+            Self::Connect(err) => Some(DisconnectKind::from_connect(err)),
+            Self::Timeout => Some(DisconnectKind::Timeout),
+            Self::Tls(_) => Some(DisconnectKind::Security),
+            _ => None,
+        }
+    }
 }
 
 /// Convenience result alias for `rustremote-proto-rdp`.

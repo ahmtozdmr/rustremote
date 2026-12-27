@@ -2,6 +2,13 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.5
+
+### Improved
+- A failed RDP connection now says in a few words what happened and what to try, in both embedded modes: a wrong login, a password that has to be changed, a locked account, no right to use Remote Desktop, an unreachable domain controller (NLA), licences, certificates and the network. **Copy** takes the explanation and the technical text together. Settings > Help explains the messages Windows itself shows with mstsc.exe.
+- `.\user` signs in with an account of the server itself also when the host or its folder has a domain.
+- When a session has dropped and the server then refuses the login, RustRemote stops reconnecting, so the account does not get locked.
+
 ## 0.3.4
 
 ### Before you update

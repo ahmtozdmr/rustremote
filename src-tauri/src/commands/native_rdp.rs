@@ -340,8 +340,11 @@ mod imp {
         match event {
             MstscEvent::Connected => tracing::info!("native rdp {id}: connected"),
             MstscEvent::LoginComplete => tracing::info!("native rdp {id}: logged on"),
-            MstscEvent::Disconnected { reason, kind } => {
-                tracing::info!("native rdp {id}: disconnected, reason {reason} ({kind:?})");
+            MstscEvent::Disconnected { reason, kind, text } => {
+                tracing::info!(
+                    "native rdp {id}: disconnected, reason {reason} ({kind:?}): {}",
+                    text.as_deref().unwrap_or("no text")
+                );
             }
             MstscEvent::FatalError { code } => {
                 tracing::error!("native rdp {id}: fatal error {code}");
