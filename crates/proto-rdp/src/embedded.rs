@@ -19,6 +19,7 @@ use ironrdp::session::image::DecodedImage;
 use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, GracefulDisconnectReason};
 use ironrdp_tokio::{NetworkClient, TokioFramed};
 use serde::{Deserialize, Serialize};
+use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 use socket2::SockRef;
 use tokio::net::TcpStream;
@@ -36,6 +37,7 @@ use crate::clipboard::{
 };
 use crate::config::{CertificateCheck, RdpConnectConfig};
 use crate::error::{ProtoRdpError, Result};
+use crate::exceptions::Thumbprint;
 use crate::outbound::Outbound;
 use crate::problem::DisconnectKind;
 use crate::relay::RemoteFiles;
@@ -682,7 +684,11 @@ async fn establish(
         .map_err(|err| connector_error(&err, false))?;
 
     let (stream, leftover) = framed.into_inner();
-    let (tls_stream, server_public_key) = upgrade_tls(stream, config).await?;
+    let Upgraded {
+        stream: tls_stream,
+        public_key: server_public_key,
+        ..
+    } = upgrade_tls(stream, config).await?;
 
     let upgraded = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
     let mut tls_framed = TokioFramed::new_with_leftover(tls_stream, leftover);
@@ -713,6 +719,33 @@ async fn establish(
     Ok((conn_result, tls_framed))
 }
 
+/// Look at the certificate of a server before Windows' own client connects to it.
+/// No login is sent. The thumbprint of the certificate the person has accepted
+/// before, or `None` for one of an authority this computer trusts;
+/// [`ProtoRdpError::CertificateRejected`] when nobody has accepted it.
+pub async fn look_at_certificate(
+    config: &RdpConnectConfig,
+    timeout: Duration,
+) -> Result<Option<Thumbprint>> {
+    let look = async {
+        let stream = open_socket(config).await?;
+        let mut connector = ClientConnector::new(
+            build_connector_config(config, 800, 600),
+            stream.local_addr()?,
+        );
+        let mut framed = TokioFramed::new(stream);
+        ironrdp_tokio::connect_begin(&mut framed, &mut connector)
+            .await
+            .map_err(|err| connector_error(&err, false))?;
+        Ok(upgrade_tls(framed.into_inner_no_leftover(), config)
+            .await?
+            .accepted)
+    };
+    tokio::time::timeout(timeout, Box::pin(look))
+        .await
+        .map_err(|_| ProtoRdpError::Timeout)?
+}
+
 /// Fingerprint of a certificate as `openssl x509 -fingerprint -sha256` shows it.
 fn certificate_fingerprint(der: &[u8]) -> String {
     let hex: Vec<String> = Sha256::digest(der)
@@ -722,23 +755,31 @@ fn certificate_fingerprint(der: &[u8]) -> String {
     format!("SHA256:{}", hex.join(":"))
 }
 
+struct Upgraded {
+    stream: ironrdp_tls::TlsStream<TcpStream>,
+    public_key: Vec<u8>,
+    /// The certificate was taken because the person had accepted it.
+    accepted: Option<Thumbprint>,
+}
+
 /// TLS handshake. With the check on it goes on only with a certificate that a
 /// trusted authority has issued for this host, or with the accepted one; in both
-/// cases the server has to prove that it holds the certificate's key. Returns
-/// the server's public key too.
-async fn upgrade_tls(
-    stream: TcpStream,
-    config: &RdpConnectConfig,
-) -> Result<(ironrdp_tls::TlsStream<TcpStream>, Vec<u8>)> {
+/// cases the server has to prove that it holds the certificate's key.
+async fn upgrade_tls(stream: TcpStream, config: &RdpConnectConfig) -> Result<Upgraded> {
+    let taken = Arc::new(Mutex::new(None));
     let upgraded = match &config.certificate {
         CertificateCheck::Off => ironrdp_tls::upgrade(stream, &config.host).await,
         CertificateCheck::On { accepted } => {
             let rejected = Arc::new(Mutex::new(None));
             let slot = Arc::clone(&rejected);
             let accepted = accepted.clone();
+            let taken = Arc::clone(&taken);
             let check = Arc::new(move |der: &[u8], _: &str, reason: &str| {
                 let fingerprint = certificate_fingerprint(der);
                 if accepted.as_deref() == Some(fingerprint.as_str()) {
+                    if let Ok(mut taken) = taken.lock() {
+                        *taken = Some(Sha1::digest(der).into());
+                    }
                     return true;
                 }
                 tracing::warn!(%fingerprint, reason, "rdp server certificate rejected");
@@ -763,7 +804,12 @@ async fn upgrade_tls(
     let public_key = ironrdp_tls::extract_tls_server_public_key(&cert)
         .ok_or_else(|| ProtoRdpError::Tls("missing server public key in certificate".into()))?
         .to_vec();
-    Ok((tls_stream, public_key))
+    let accepted = taken.lock().ok().and_then(|mut taken| taken.take());
+    Ok(Upgraded {
+        stream: tls_stream,
+        public_key,
+        accepted,
+    })
 }
 
 /// Tell a server that ends the TLS handshake (reset such as Windows error 10054,
@@ -1266,7 +1312,19 @@ mod tests {
         nla: bool,
         certificate: CertificateCheck,
     ) -> ProtoRdpError {
-        let config = RdpConnectConfig {
+        let config = config_for(host, port, nla, certificate);
+        super::EmbeddedRdpSession::connect(config, 800, 600)
+            .await
+            .unwrap_err()
+    }
+
+    fn config_for(
+        host: &str,
+        port: u16,
+        nla: bool,
+        certificate: CertificateCheck,
+    ) -> RdpConnectConfig {
+        RdpConnectConfig {
             host: host.into(),
             port,
             username: "u".into(),
@@ -1280,10 +1338,7 @@ mod tests {
             sound: false,
             clipboard: true,
             certificate,
-        };
-        super::EmbeddedRdpSession::connect(config, 800, 600)
-            .await
-            .unwrap_err()
+        }
     }
 
     #[tokio::test]
@@ -1304,6 +1359,25 @@ mod tests {
             let err = connect_checking(port, check).await;
             assert!(matches!(err, ProtoRdpError::Connector { .. }), "{err:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn windows_is_told_only_of_an_accepted_certificate() {
+        use sha1::Digest as _;
+        let made = rcgen::generate_simple_self_signed(["127.0.0.1".into()]).unwrap();
+        let expected = super::certificate_fingerprint(made.cert.der());
+        let thumbprint: [u8; 20] = sha1::Sha1::digest(made.cert.der()).into();
+        let port = tls_server(made.cert, &made.signing_key, 2).await;
+        let look = |trusted: Option<&str>| {
+            let mut config = config_for("127.0.0.1", port, true, accepting(trusted));
+            config.mode = RdpMode::ExternalMstsc;
+            async move { super::look_at_certificate(&config, Duration::from_secs(5)).await }
+        };
+        match look(None).await.unwrap_err() {
+            ProtoRdpError::CertificateRejected { fingerprint } => assert_eq!(fingerprint, expected),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(look(Some(&expected)).await.unwrap(), Some(thumbprint));
     }
 
     /// A certificate is public: showing the pinned one is not enough.

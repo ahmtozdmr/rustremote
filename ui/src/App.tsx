@@ -34,6 +34,7 @@ import TerminalStatus, { maySend, RollbackDialog } from "./components/TerminalSt
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
 import WorkspaceDialog from "./components/WorkspaceDialog";
+import { asksForTrust } from "./components/ServerIdentityPrompt";
 import SettingsDialog, { type Section } from "./components/SettingsDialog";
 import ThemeMenu from "./components/ThemeMenu";
 import { endSplash, setSplashShown, setSplashSound } from "./splash";
@@ -1616,6 +1617,8 @@ export default function App() {
         const program = await displayApi.openMstsc({ kind: "node", id: node.id });
         setNotice(t("app.opened_external", { title: node.name, program }));
       } catch (err) {
+        // A tab asks about the certificate and starts mstsc.exe after the answer.
+        if (isAppError(err) && asksForTrust(err.code)) return void (await openTarget({ kind: "node", id: node.id }, node.name, "rdp", false, mode));
         setError(errorText(err));
       }
       return;
@@ -1634,6 +1637,11 @@ export default function App() {
     const live = own.status === "connecting" || own.status === "connected";
     if (live && own.rdpMode === mode) return;
     if (hasTransfers([own.key], "reconnect") && !(await mayStop([own.key], "reconnect"))) return;
+    restartIn(own, mode);
+  }
+
+  /** Connect an RDP tab again in another mode. */
+  function restartIn(own: Tab, mode: RdpMode) {
     const withMode = (list: Tab[]) => list.map((tb): Tab => (tb.key === own.key ? { ...tb, rdpMode: mode } : tb));
     tabsRef.current = withMode(tabsRef.current);
     setTabs(withMode);
@@ -2057,6 +2065,7 @@ export default function App() {
       setOpenedOutside((now) => [...now, tab]);
       setNotice(t("app.opened_external", { title: tab.title, program }));
     } catch (err) {
+      if (isAppError(err) && asksForTrust(err.code)) return restartIn(tab, "external_mstsc");
       setError(errorText(err));
     }
   }

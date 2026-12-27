@@ -37,7 +37,14 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ### New: password generator
 - Makes a password for a new user, for example. It is in the **Tools** panel, beside the open session, and in Ctrl+K: choose the length and the kinds of characters, look-alikes such as 0 and O are left out. It is saved nowhere, and a copied password is cleared from the clipboard after 30 seconds.
 
+### New: general settings for web pages
+- Settings > General: accept invalid certificates of web pages, and log in to web pages automatically, for every web host without a choice of its own. Both are off at first. The default login and domain logins are not sent by the general setting; for those, turn it on for the host or its folder.
+
 ### Improved
+- While a large file is copied with IronRDP, mouse, keyboard and picture go first. Until now the remote desktop could stand still for seconds on a slow connection.
+- A certificate you accept for an RDP server on port 3389 counts for all three RDP modes: Windows' own client no longer asks about it again. It is entered for your Windows user, as if you had ticked "Don't ask me again" there. When the server shows another certificate, you are asked again.
+- The settings stay open after **Save**, for the next change.
+- Settings > About has a link to the website, https://rustremote.app.
 - A failed RDP connection now says in a few words what happened and what to try, in both embedded modes: a wrong login, a password that has to be changed, a locked account, no right to use Remote Desktop, an unreachable domain controller (NLA), licences, certificates and the network. **Copy** takes the explanation and the technical text together. Settings > Help explains the messages Windows itself shows with mstsc.exe.
 - `.\user` signs in with an account of the server itself also when the host or its folder has a domain.
 - When a session has dropped and the server then refuses the login, RustRemote stops reconnecting, so the account does not get locked.

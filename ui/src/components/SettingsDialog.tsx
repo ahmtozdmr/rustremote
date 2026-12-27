@@ -170,6 +170,10 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   const defPw = useRef("");
   const [resolution, setResolution] = useState<RdpResolution>("fit_to_window");
   const [shareClipboard, setShareClipboard] = useState(true);
+  const [webCert, setWebCert] = useState(false);
+  const [webLogin, setWebLogin] = useState(false);
+  /** What the last save stored; the note about it goes with the next change. */
+  const [savedForm, setSavedForm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Hosts that store the old default login; asked about before anything is saved. */
@@ -245,11 +249,34 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
         setDefPwStored(inhValue(d.credential, null) !== null);
         setResolution(inhValue(d.rdp_resolution, "fit_to_window"));
         setShareClipboard(!inhValue(d.rdp_no_clipboard ?? "inherit", false));
+        setWebCert(inhValue(d.web_ignore_cert_errors, false));
+        setWebLogin(inhValue(d.web_auto_login, false));
       })
       .catch((err) => setError(errorText(err)));
   }, []);
 
   useLayer(ESC.dialog, onClose);
+
+  const form = JSON.stringify([draft, rdpMode, resolution, shareClipboard, webCert, webLogin, defUser.trim(), defDomain.trim(), defPwTyped]);
+  /** Something here is not stored yet. */
+  const changed =
+    JSON.stringify(draft) !== JSON.stringify(settings) ||
+    defPwTyped ||
+    (!!defaults &&
+      ((inhValue(defaults.username, null) ?? "") !== defUser.trim() ||
+        (inhValue(defaults.domain, null) ?? "") !== defDomain.trim() ||
+        treeDefaultsChanged(defaults)));
+
+  /** The defaults for hosts that are set here, besides the login. */
+  function treeDefaultsChanged(d: Settings): boolean {
+    return (
+      inhValue(d.rdp_mode, "embedded") !== rdpMode ||
+      JSON.stringify(inhValue(d.rdp_resolution, "fit_to_window")) !== JSON.stringify(resolution) ||
+      inhValue(d.rdp_no_clipboard ?? "inherit", false) === shareClipboard ||
+      inhValue(d.web_ignore_cert_errors, false) !== webCert ||
+      inhValue(d.web_auto_login, false) !== webLogin
+    );
+  }
 
   function patch<K extends keyof AppSettings>(key: K, value: Partial<AppSettings[K]>) {
     setDraft((d) => ({ ...d, [key]: { ...d[key], ...value } }));
@@ -282,26 +309,30 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
         onTree(saved.tree);
         if (saved.updated > 0) onNotice(t("deflogin.done", { n: saved.updated }));
       }
-      if (defaults) {
-        const oldMode = inhValue(defaults.rdp_mode, "embedded");
-        const oldRes = inhValue(defaults.rdp_resolution, "fit_to_window");
-        const oldShare = !inhValue(defaults.rdp_no_clipboard ?? "inherit", false);
-        if (oldMode !== rdpMode || oldShare !== shareClipboard || JSON.stringify(oldRes) !== JSON.stringify(resolution)) {
-          onTree(
-            await api.defaultsSet({
-              ...defaults,
-              rdp_mode: { value: rdpMode },
-              rdp_resolution: { value: resolution },
-              rdp_no_clipboard: { value: !shareClipboard },
-              username: { value: defUser.trim() || null },
-              domain: { value: defDomain.trim() || null },
-            }),
-          );
-        }
+      if (defaults && treeDefaultsChanged(defaults)) {
+        onTree(
+          await api.defaultsSet({
+            ...defaults,
+            rdp_mode: { value: rdpMode },
+            rdp_resolution: { value: resolution },
+            rdp_no_clipboard: { value: !shareClipboard },
+            web_ignore_cert_errors: { value: webCert },
+            web_auto_login: { value: webLogin },
+            username: { value: defUser.trim() || null },
+            domain: { value: defDomain.trim() || null },
+          }),
+        );
       }
+      // The window stays open for the next setting, on what is stored now.
       defPw.current = "";
       onSaved(stored);
-      onClose();
+      setCarriers(null);
+      const next = await api.defaultsGet();
+      setDefaults(next);
+      setDraft(stored);
+      setDefPwStored(inhValue(next.credential, null) !== null);
+      setDefPwTyped(false);
+      setSavedForm(JSON.stringify([stored, rdpMode, resolution, shareClipboard, webCert, webLogin, defUser.trim(), defDomain.trim(), false]));
     } catch (err) {
       setCarriers(null);
       setError(errorText(err));
@@ -460,6 +491,13 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     </select>
                   </Row>
                 )}
+                <Row label={t("settings.web_cert")} hint={t("settings.web_cert.hint")}>
+                  <Check checked={webCert} disabled={!defaults} onChange={setWebCert} />
+                </Row>
+                <Row label={t("settings.web_login")} hint={t("settings.web_login.hint")}>
+                  <Check checked={webLogin} disabled={!defaults} onChange={setWebLogin} />
+                </Row>
+                {webCert && webLogin && <p className="text-xs text-amber-400">{t("settings.web_both.risk")}</p>}
                 <Row label={t("settings.team_lists")} hint={t(teamInUse ? "settings.team_lists.in_use" : "settings.team_lists.hint")}>
                   <Check checked={teamInUse || draft.general.team_lists} disabled={teamInUse} onChange={(v) => patch("general", { team_lists: v })} />
                 </Row>
@@ -893,9 +931,13 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
         </div>
         <div className="flex items-center gap-2 border-t border-slate-800 p-3">
           {error && <span className="mr-auto text-red-400">{error}</span>}
-          {!error && <span className="mr-auto" />}
+          {!error && (
+            <span className="mr-auto text-emerald-400" role="status">
+              {savedForm === form && t("settings.saved")}
+            </span>
+          )}
           <button className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={onClose}>
-            {t("common.cancel")}
+            {t(changed ? "common.cancel" : "common.close")}
           </button>
           <button className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50" disabled={saving} onClick={() => void save()}>
             {saving ? t("common.saving") : t("common.save")}

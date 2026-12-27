@@ -17,6 +17,7 @@
 //! tab is on the screen, and of a password only when the person pastes.
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -25,9 +26,9 @@ use std::time::{Duration, Instant};
 use rustremote_core::protocol::RdpMode;
 use rustremote_core::Protocol;
 use rustremote_proto_rdp::{
-    launch_mstsc, CertificateCheck, EmbeddedRdpSession, ExternalRdpSession, FileTransfer,
-    ProtoRdpError, RdpConnectConfig, RdpEvent, RdpInput, RdpMouseButton, SessionEnd,
-    TransferDirection, TransferState,
+    exceptions, launch_mstsc, look_at_certificate, CertificateCheck, EmbeddedRdpSession,
+    ExternalRdpSession, FileTransfer, ProtoRdpError, RdpConnectConfig, RdpEvent, RdpInput,
+    RdpMouseButton, SessionEnd, TransferDirection, TransferState,
 };
 use rustremote_proto_vnc::{VncClientEvent, VncConnectConfig, VncInput, VncSession};
 use rustremote_storage::Vault;
@@ -145,6 +146,9 @@ pub enum DisplayOpened {
         program: String,
     },
 }
+
+/// How long a server may take to show its certificate before Windows' own client starts.
+const LOOK_TIMEOUT: Duration = Duration::from_secs(4);
 
 enum Plan {
     Rdp(RdpConnectConfig),
@@ -579,6 +583,53 @@ pub async fn rdp_trust_certificate(
     .await
 }
 
+/// One answer about a server's certificate for all three RDP modes: what was
+/// accepted in the app is entered where Windows' own client looks. When nobody has
+/// accepted the certificate yet, the app asks as for its own client, but only
+/// where Windows would surely ask too. It can also know a server by its account
+/// in the domain, so a server with a name is left to Windows, unless its
+/// certificate is another one than before.
+async fn agree_with_windows(
+    config: &RdpConnectConfig,
+    state: &State<'_, AppState>,
+) -> AppResult<()> {
+    let CertificateCheck::On { accepted } = &config.certificate else {
+        return Ok(());
+    };
+    if !exceptions::can_remember(&config.host, config.port) {
+        return Ok(());
+    }
+    let asks = accepted.is_some() || config.host.trim().parse::<IpAddr>().is_ok();
+    // On a spawned task for the same reason as in `display_open`.
+    let looked = {
+        let config = config.clone();
+        tauri::async_runtime::spawn(async move { look_at_certificate(&config, LOOK_TIMEOUT).await })
+            .await
+            .map_err(|_| AppError::Join)?
+    };
+    match looked {
+        Ok(Some(thumbprint)) => {
+            if let Err(err) = exceptions::remember(&config.host, &thumbprint) {
+                tracing::warn!(%err, "rdp: Windows will ask about the certificate again");
+            }
+            Ok(())
+        }
+        Err(ProtoRdpError::CertificateRejected { fingerprint }) if asks => {
+            let (host, port) = (config.host.clone(), config.port);
+            with_vault(state.vault_slot(), move |vault| {
+                Err(Identity::RdpCertificate.question(vault, host, port, fingerprint)?)
+            })
+            .await
+        }
+        Ok(None) => Ok(()),
+        // Windows says better what is wrong with the connection, and asks itself.
+        Err(err) => {
+            tracing::debug!(%err, "rdp: certificate not looked at");
+            Ok(())
+        }
+    }
+}
+
 /// Open an RDP or VNC connection node.
 ///
 /// Unless the settings say otherwise, the certificate of an embedded RDP session
@@ -612,6 +663,7 @@ pub async fn display_open(
         }
         if matches!(cfg.mode, RdpMode::EmbeddedNative) {
             if crate::commands::native_rdp::AVAILABLE {
+                agree_with_windows(cfg, &state).await?;
                 return Ok(DisplayOpened::Native);
             }
             // No Windows RDP control here: the built-in client takes over.
@@ -620,6 +672,8 @@ pub async fn display_open(
         // Embedded RDP cannot log on without a login; mstsc asks itself.
         if matches!(cfg.mode, RdpMode::Embedded) {
             require_login(cfg)?;
+        } else {
+            agree_with_windows(cfg, &state).await?;
         }
     }
     let session_id = Uuid::new_v4();
@@ -748,6 +802,7 @@ pub async fn rdp_open_mstsc(target: TargetDto, state: State<'_, AppState>) -> Ap
     let Plan::Rdp(config) = plan else {
         return Err(AppError::Invalid("not an RDP connection".into()));
     };
+    agree_with_windows(&config, &state).await?;
     start_mstsc(config).await
 }
 

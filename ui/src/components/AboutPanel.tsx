@@ -9,9 +9,10 @@ import UpdateCheck from "./UpdateCheck";
 // The app opens nothing outside these pages, see `is_project_url` in `crates/core/src/update.rs`.
 const DEVELOPER = "https://github.com/ahmtozdmr";
 const REPOSITORY = `${DEVELOPER}/rustremote`;
+const WEBSITE = "https://rustremote.app/";
 
-/** GitHub page, shown without "https://" and opened in the default browser. */
-function GitHubLink({ url, label }: { url: string; label?: string }) {
+/** Page of the project, shown without "https://" and opened in the default browser. */
+function ProjectLink({ url, label }: { url: string; label?: string }) {
   const [error, setError] = useState<string | null>(null);
   async function open() {
     setError(null);
@@ -24,7 +25,7 @@ function GitHubLink({ url, label }: { url: string; label?: string }) {
   return (
     <>
       <button type="button" title={url} className="break-all text-left text-sky-400 hover:underline" onClick={() => void open()}>
-        {label ?? url.replace("https://", "")}
+        {label ?? url.replace("https://", "").replace(/\/$/, "")}
       </button>
       {error && <span className="ml-2 text-red-400">{error}</span>}
     </>
@@ -72,21 +73,25 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           <dt className="text-slate-500">{t("about.publisher")}</dt>
           <dd className="select-text">Ozdemir Labs</dd>
+          <dt className="text-slate-500">{t("about.website")}</dt>
+          <dd>
+            <ProjectLink url={WEBSITE} />
+          </dd>
           <dt className="text-slate-500">GitHub</dt>
           <dd>
-            <GitHubLink url={DEVELOPER} />
+            <ProjectLink url={DEVELOPER} />
           </dd>
           <dt className="text-slate-500">{t("about.feedback")}</dt>
           <dd>
-            <GitHubLink url={`${REPOSITORY}/issues`} />
+            <ProjectLink url={`${REPOSITORY}/issues`} />
           </dd>
         </dl>
       </Section>
       <Section title={t("about.source")}>
-        <GitHubLink url={REPOSITORY} />
+        <ProjectLink url={REPOSITORY} />
       </Section>
       <Section title={t("about.changelog")}>
-        <GitHubLink url={`${REPOSITORY}/releases`} label={t("about.changelog_link")} />
+        <ProjectLink url={`${REPOSITORY}/releases`} label={t("about.changelog_link")} />
       </Section>
       <Section title={t("about.license")}>MIT OR Apache-2.0 · Copyright (c) 2026 RustRemote Contributors</Section>
 

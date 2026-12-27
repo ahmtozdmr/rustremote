@@ -6,6 +6,9 @@ pub const REPOSITORY_URL: &str = "https://github.com/ahmtozdmr/rustremote/";
 /// Page of the developer, shown in Settings > About.
 pub const DEVELOPER_URL: &str = "https://github.com/ahmtozdmr";
 
+/// Website of the app.
+pub const WEBSITE_URL: &str = "https://rustremote.app/";
+
 /// Seconds between two automatic checks.
 pub const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
 
@@ -64,10 +67,13 @@ pub fn is_repository_url(url: &str) -> bool {
     })
 }
 
-/// Whether the app may open `url`: the pages of the repository, its front page
-/// and the page of the developer.
+/// Whether the app may open `url`: the website, the pages of the repository, its
+/// front page and the page of the developer.
 pub fn is_project_url(url: &str) -> bool {
-    url == DEVELOPER_URL || Some(url) == REPOSITORY_URL.strip_suffix('/') || is_repository_url(url)
+    url == WEBSITE_URL
+        || url == DEVELOPER_URL
+        || Some(url) == REPOSITORY_URL.strip_suffix('/')
+        || is_repository_url(url)
 }
 
 /// Whether an automatic check may run. A `last` in the future (the clock was
@@ -239,6 +245,7 @@ mod tests {
     #[test]
     fn the_app_opens_only_pages_of_the_project() {
         for url in [
+            "https://rustremote.app/",
             "https://github.com/ahmtozdmr",
             "https://github.com/ahmtozdmr/rustremote",
             "https://github.com/ahmtozdmr/rustremote/releases",
@@ -246,6 +253,8 @@ mod tests {
             assert!(is_project_url(url), "{url}");
         }
         for url in [
+            "http://rustremote.app/",
+            "https://rustremote.app.example/",
             "https://github.com/ahmtozdmr/",
             "https://github.com/ahmtozdmr2",
             "https://github.com/ahmtozdmr/other",

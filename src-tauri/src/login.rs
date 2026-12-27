@@ -100,6 +100,18 @@ impl Login {
         }
     }
 
+    /// A page gets the login of all hosts or of a domain only when somebody chose
+    /// that for it. The general setting for web pages must not hand it to each of
+    /// them, for some may belong to others.
+    pub fn keep_general_password(&mut self) {
+        if matches!(
+            self.source,
+            Some(PasswordSource::Defaults | PasswordSource::Domain(_))
+        ) {
+            self.resolved.web_auto_login = false;
+        }
+    }
+
     /// Log in with `entry` of the device list: its user and its password.
     pub fn take_device(&mut self, vault: &impl LoginStore, entry: &DeviceLogin) -> AppResult<()> {
         let Some(password) = vault.device_password(entry.id)? else {

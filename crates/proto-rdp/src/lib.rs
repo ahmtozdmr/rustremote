@@ -10,6 +10,7 @@ pub mod config;
 mod credential;
 pub mod embedded;
 pub mod error;
+pub mod exceptions;
 pub mod external;
 pub mod mstscax;
 mod outbound;
@@ -22,7 +23,8 @@ pub use clipboard::{FileTransfer, TransferDirection, TransferState};
 pub use config::{CertificateCheck, RdpConnectConfig};
 pub use credential::{forget_logins, remove_left_logins};
 pub use embedded::{
-    EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton, SessionEnd,
+    look_at_certificate, EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton,
+    SessionEnd,
 };
 pub use error::{ProtoRdpError, Result};
 pub use external::{build_mstsc_args, launch_mstsc, ExternalRdpSession};

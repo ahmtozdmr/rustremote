@@ -3,7 +3,9 @@
 
 use rustremote_core::management::page_url;
 use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
-use rustremote_core::{DeviceLogin, NodeKind, Protocol, ResolvedSettings, SerialLine};
+use rustremote_core::{
+    DeviceLogin, Node, NodeId, NodeKind, Protocol, ResolvedSettings, SerialLine,
+};
 use rustremote_storage::Vault;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -243,6 +245,17 @@ pub fn resolve_node(vault: &Vault, tree: &FullTree, id: String) -> AppResult<End
     Ok(endpoint)
 }
 
+/// Whether the automatic login of a web page was turned on for this host or a
+/// folder above it, and not only in the settings for all of them.
+fn chosen_for(tree: &FullTree, id: NodeId, node: &Node) -> AppResult<bool> {
+    let set = |node: &Node| !node.settings().web_auto_login.is_inherit();
+    Ok(set(node)
+        || tree
+            .ancestors(id)?
+            .into_iter()
+            .any(|above| tree.get(above).is_some_and(set)))
+}
+
 fn resolve_in(
     vault: &Vault,
     tree: &FullTree,
@@ -283,7 +296,10 @@ fn resolve_in(
                 endpoint.web_auto_login = true;
                 return Ok(endpoint);
             }
-            let login = choose(tree.login(vault, id)?)?;
+            let mut login = choose(tree.login(vault, id)?)?;
+            if login.resolved.web_auto_login && !chosen_for(tree, id, node)? {
+                login.keep_general_password();
+            }
             let port = conn.effective_port(login.resolved.protocol);
             let mut endpoint = from_login(login, conn.host.clone(), port);
             endpoint.name = Some(node.name.clone());
@@ -315,7 +331,8 @@ fn resolve_in(
                 resolved.ssh_auth = SshAuthMethod::Password;
             }
             let login = adhoc_login(vault, tree, resolved, &host, username, password)?;
-            let login = choose(login)?;
+            let mut login = choose(login)?;
+            login.keep_general_password();
             Ok(from_login(login, host, port))
         }
     }
@@ -356,6 +373,58 @@ mod tests {
         ep.complete(typed());
         assert_eq!(ep.username.as_deref(), Some("bob"));
     }
+    #[test]
+    fn the_general_web_login_sends_no_general_password() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let secret = |name: &str| {
+            let cref = CredentialRef(name.into());
+            vault.put_credential(&cref, &SecretString::new(name)).unwrap();
+            Inheritable::Value(Some(cref))
+        };
+        let web = Inheritable::Value(Protocol::Web);
+        let mut tree = ConnectionTree::new();
+        *tree.defaults_mut() = Settings {
+            username: Inheritable::Value(Some("admin".into())),
+            credential: secret("general"),
+            web_auto_login: Inheritable::Value(true),
+            web_ignore_cert_errors: Inheritable::Value(true),
+            ..Settings::default()
+        };
+        let mut add = |settings: Settings| {
+            let host = Connection {
+                host: "https://192.0.2.7".into(),
+                port: None,
+                description: None,
+                settings: Settings {
+                    protocol: web.clone(),
+                    ..settings
+                },
+            };
+            tree.add_connection(None, "web", host).unwrap()
+        };
+        let general = add(Settings::default());
+        let own = add(Settings {
+            credential: secret("own"),
+            ..Settings::default()
+        });
+        let chosen = add(Settings {
+            web_auto_login: Inheritable::Value(true),
+            ..Settings::default()
+        });
+        let refused = add(Settings {
+            credential: secret("own"),
+            web_auto_login: Inheritable::Value(false),
+            ..Settings::default()
+        });
+        vault.save_tree(&tree).unwrap();
+        for (id, logs_in) in [(general, false), (own, true), (chosen, true), (refused, false)] {
+            let ep = resolve(&vault, TargetDto::node(id.to_string())).unwrap();
+            assert_eq!(ep.web_auto_login, logs_in);
+            assert!(ep.web_ignore_cert_errors && ep.password.is_some());
+        }
+    }
+
     use rustremote_core::settings::{CredentialRef, Settings};
     use rustremote_core::{Connection, ConnectionTree, Inheritable};
     use rustremote_crypto::SecretString;
