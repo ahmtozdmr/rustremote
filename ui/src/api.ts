@@ -164,6 +164,8 @@ export interface TreeNode {
   protocol: Protocol;
   username: string | null;
   hasCredential: boolean;
+  /** A password is stored for this node itself. */
+  ownPassword?: boolean;
   sftpBadge: boolean;
   expanded: boolean;
   icon: string | null;

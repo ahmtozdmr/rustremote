@@ -169,6 +169,7 @@ fn complete(
     stored: &std::collections::BTreeSet<String>,
 ) {
     node.has_credential = stored.contains(&node.id);
+    node.own_password = node.has_credential;
     let host = parse_id(&node.id).ok().and_then(|id| full.team_host(id));
     if let Some(host) = host {
         node.shared_login = matches!(host.login, TeamLogin::Shared { .. });

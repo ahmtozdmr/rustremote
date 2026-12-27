@@ -88,6 +88,7 @@ import ManagementDialog from "./components/ManagementDialog";
 import VirtualImport from "./components/VirtualImport";
 import IpScan, { type ScanStart } from "./components/IpScan";
 import { subnetOf } from "./ipScan";
+import DuplicateHosts from "./components/DuplicateHosts";
 import { sourceOfPage, startAddress } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
@@ -398,6 +399,7 @@ export default function App() {
   const [pageOf, setPageOf] = useState<TreeNode | null>(null);
   /** The import from Proxmox, VMware or Nutanix is open, with this address to start with. */
   const [ipScan, setIpScan] = useState<ScanStart | null>(null);
+  const [duplicates, setDuplicates] = useState(false);
   const [importAt, setImportAt] = useState<{ source: VirtualSource; address: string } | null>(null);
   const [tools, setTools] = useState<ExternalTool[]>([]);
   /** Window with the list of external tools. */
@@ -2738,6 +2740,7 @@ export default function App() {
     closeFileServer(false);
     setPageOf(null);
     setImportAt(null);
+    setDuplicates(false);
     void api.probeStop();
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
@@ -2747,7 +2750,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -2875,6 +2878,7 @@ export default function App() {
       ["packet-capture", t("cap.title"), () => setPacketCapture({ id: chosenFirewall })],
       ["logs", t("logs.title"), () => setSessionLogs({ owner: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
+      ["duplicates", t("dup.title"), () => setDuplicates(true)],
       ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
       ["import", t("palette.import"), () => openImport(null)],
       ["virtual", t("virtual.title"), openVirtualImport],
@@ -2920,6 +2924,7 @@ export default function App() {
           ...(hasNetwork ? [{ ...submenu(t("net.menu"), networkItems([])), advanced: true }] : []),
           submenu(t("menu.tools"), [
             { label: t("logs.menu"), run: () => setSessionLogs({ owner: null }) },
+            { label: t("dup.menu"), run: () => setDuplicates(true) },
             { label: t("tools.menu"), advanced: tools.length === 0, run: () => setToolsOpen(true) },
           ]),
           { label: t("team.menu"), run: () => setTeamOpen({ start: null }) },
@@ -3730,6 +3735,17 @@ export default function App() {
         />
       )}
       {ipScan && <IpScan start={ipScan} ownTree={ownTree} tree={tree} folder={targetFolder ?? null} onAdded={setTree} onClose={() => setIpScan(null)} />}
+      {duplicates && (
+        <DuplicateHosts
+          tree={tree}
+          onReveal={revealInTree}
+          onDeleted={(next, id) => {
+            setTree(next);
+            if (selected === id || picked.has(id)) setSelected(null);
+          }}
+          onClose={() => setDuplicates(false)}
+        />
+      )}
       {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
       {calc !== null && <IpCalcDialog start={calc} onClose={() => setCalc(null)} />}
