@@ -172,7 +172,7 @@ pub async fn smb_files_copy(
     on_progress: Channel<TransferProgress>,
     state: State<'_, AppState>,
 ) -> AppResult<u64> {
-    settings(&state).await?;
+    let settings = settings(&state).await?;
     let target = target_path(&target_dir, &name)?;
     {
         let open = state.smb_hosts();
@@ -189,6 +189,16 @@ pub async fn smb_files_copy(
     let cancel = transfer.cancel.clone();
     let mut report = reporter(on_progress);
     blocking(move || {
+        if settings.require_encryption {
+            // As in the list: Windows may have connected again in the meantime.
+            for path in [&source, &target] {
+                let share = share_of(path).unwrap_or(path);
+                if !encrypted(share) {
+                    let target = share.to_owned();
+                    return Err(SmbError::NotEncrypted { target }.into());
+                }
+            }
+        }
         let copied =
             crate::file_copy::copy_file(Path::new(&source), Path::new(&target), |done, total| {
                 report(TransferProgress {

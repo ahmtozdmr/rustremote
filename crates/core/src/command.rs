@@ -102,7 +102,29 @@ fn block(text: &str, max: usize) -> Result<String, CommandError> {
     Ok(text.to_owned())
 }
 
+/// `text` without the control characters [`block`] refuses.
+fn visible(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace(|c: char| c.is_control() && c != '\n' && c != '\t', "")
+}
+
 impl SavedCommand {
+    /// The command of a backup as it is stored. Hidden characters go instead of
+    /// the command: older versions let them in.
+    pub fn from_backup(self) -> Result<Self, CommandError> {
+        let line = |text: &str| visible(text).replace(['\n', '\t'], " ");
+        Self {
+            id: self.id,
+            name: line(&self.name),
+            command: visible(&self.command),
+            description: self.description.as_deref().map(visible),
+            group: line(&self.group),
+            risky: self.risky,
+        }
+        .checked()
+    }
+
     /// The command as it is stored, or why it cannot be.
     pub fn checked(self) -> Result<Self, CommandError> {
         let name = line(&self.name, MAX_NAME)?;
@@ -227,6 +249,17 @@ mod tests {
             refused(command("a\nb", "ls")),
             CommandError::ControlCharacters
         );
+    }
+
+    #[test]
+    fn a_backup_brings_no_hidden_characters() {
+        let old = command("a\x1b[2K", "ls \x1b[8mrm\r\n\tdf").from_backup();
+        let old = old.expect("cleaned");
+        assert_eq!(
+            (old.name.as_str(), old.command.as_str()),
+            ("a[2K", "ls [8mrm\n\tdf")
+        );
+        assert!(command("a", &"x".repeat(20_001)).from_backup().is_err());
     }
 
     #[test]

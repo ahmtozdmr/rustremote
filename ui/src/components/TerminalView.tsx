@@ -22,6 +22,7 @@ import { PasteDialog, PastePanel } from "./SafePaste";
 import ServerIdentityPrompt from "./ServerIdentityPrompt";
 import TerminalSearch from "./TerminalSearch";
 import { api, errorText, isAppError, missingLogin, type AppError, type KeyExchange, type LoginQuestion, type MissingLogin, type Target, type TerminalEvent, type Tree, type TypedLogin } from "../api";
+import { isReport } from "../terminalReport";
 
 export type TabStatus = "connecting" | "connected" | "closed" | "error";
 
@@ -53,8 +54,6 @@ function fitTo(view: HTMLElement | null, fit: FitAddon | null) {
 }
 /** Rest after which a selection is looked at. */
 const SELECT_MS = 150;
-/** What xterm answers by itself when a device asks for the cursor or the terminal type; no key. */
-const REPORT = /^\x1b\[[?>]?[\d;]*[cRn]$/;
 
 /**
  * What became of a command. Everything but `sent` means that nothing was sent:
@@ -658,7 +657,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
     };
 
     const dataSub = term.onData((data) => {
-      if (pasteRef.current && !REPORT.test(data)) {
+      if (pasteRef.current && !isReport(data)) {
         const phase = pasteRef.current.state?.phase;
         if (phase === "waiting") {
           // A key in the middle of the lines would end up inside one of them. Only the interrupt goes through.
@@ -667,7 +666,8 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
         } else if (phase === "done") endPaste();
       }
       if (sessionId && !ended) void api.terminalWrite(sessionId, data).catch(() => undefined);
-      callbacks.current.onInput?.(data);
+      // An answer to this server is no typing: the mirrored tabs did not ask.
+      if (!isReport(data)) callbacks.current.onInput?.(data);
     });
     const resizeSub = term.onResize(({ cols, rows }) => {
       if (sessionId && !ended) void api.terminalResize(sessionId, cols, rows).catch(() => undefined);

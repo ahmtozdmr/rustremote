@@ -551,7 +551,12 @@ pub(crate) fn restore_backup(
         }
     }
     restore_device_logins(vault, payload, &mut report)?;
-    super::command::restore(vault, &payload.commands)?;
+    let left_out = super::command::restore(vault, &payload.commands)?;
+    if left_out > 0 {
+        report.warnings.push(format!(
+            "{left_out} komut geri yüklenmedi: boş ya da çok uzun"
+        ));
+    }
     super::smart_folder::restore(vault, &payload.smart_folders)?;
     super::config_audit::restore(vault, &payload.audit_rules)?;
     super::config_template::restore(vault, &payload.config_templates)?;

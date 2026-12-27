@@ -7,14 +7,13 @@ use crate::error::{AppError, AppResult};
 /// Open `target` with the file manager or the default browser. The caller must
 /// have checked it: any program or address would be opened.
 pub fn open(target: impl AsRef<OsStr>) -> AppResult<()> {
-    let program = if cfg!(windows) {
-        "explorer.exe"
-    } else {
-        "xdg-open"
-    };
+    #[cfg(windows)]
+    let program = &rustremote_proto_rdp::explorer();
+    #[cfg(not(windows))]
+    let program = std::path::Path::new("xdg-open");
     std::process::Command::new(program)
         .arg(target)
         .spawn()
-        .map_err(|err| AppError::Io(format!("{program}: {err}")))?;
+        .map_err(|err| AppError::Io(format!("{}: {err}", program.display())))?;
     Ok(())
 }

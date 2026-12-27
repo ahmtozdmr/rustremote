@@ -104,6 +104,29 @@ pub async fn copy_password(password: Zeroizing<String>) -> AppResult<()> {
     rx.await.map_err(|_| AppError::Join)?
 }
 
+/// Take a password this app copied off the clipboard at once: the vault is
+/// locked or the app ends, and then nobody would do it later.
+pub fn clear_now() {
+    let password = ON_CLIPBOARD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let Some(password) = password else {
+        return;
+    };
+    exclusive(|| {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else {
+            return;
+        };
+        let ours = clipboard
+            .get_text()
+            .is_ok_and(|current| Zeroizing::new(current).as_str() == password.as_str());
+        if ours {
+            let _ = clipboard.clear();
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

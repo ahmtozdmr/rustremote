@@ -176,6 +176,12 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
     // What came up between the two: from here on nothing new is let in.
     state.close_all().await;
     crate::commands::native_rdp::close_all(&app, &state).await;
+    // `mstsc.exe` stays open, but Windows need not keep its login.
+    let _ = tokio::task::spawn_blocking(|| {
+        crate::secret_clipboard::clear_now();
+        rustremote_proto_rdp::forget_logins();
+    })
+    .await;
     locked
 }
 

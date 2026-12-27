@@ -365,6 +365,10 @@ fn protocol_name(protocol: Protocol) -> &'static str {
     }
 }
 
+/// Folders inside each other that a file may ask for.
+const MAX_DEPTH: usize = 64;
+
+/// The folder `path` names; what lies deeper than [`MAX_DEPTH`] is left out.
 fn ensure_folder(
     tree: &mut ConnectionTree,
     cache: &mut HashMap<String, NodeId>,
@@ -372,7 +376,8 @@ fn ensure_folder(
 ) -> Result<Option<NodeId>, ImportError> {
     let mut parent = None;
     let mut key = String::new();
-    for segment in path.split('/').map(str::trim).filter(|s| !s.is_empty()) {
+    let segments = path.split('/').map(str::trim).filter(|s| !s.is_empty());
+    for segment in segments.take(MAX_DEPTH) {
         key.push('/');
         key.push_str(segment);
         parent = Some(match cache.get(&key) {
@@ -570,6 +575,16 @@ mod tests {
         assert_eq!(result.tree.nodes().count(), 1);
         assert_eq!(result.warnings.len(), 1);
         assert!(result.warnings[0].contains("Telnet") && result.warnings[0].contains("old"));
+    }
+
+    #[test]
+    fn folders_end_at_the_depth_limit() {
+        let deep = vec!["f"; 5000].join("/");
+        let csv = format!("name;host;folder\nsrv;10.0.0.1;{deep}\n");
+        let result = import_csv(&csv, &PortChoices::new()).unwrap();
+        let folders = result.tree.nodes().filter(|n| n.is_folder()).count();
+        assert_eq!(folders, MAX_DEPTH);
+        assert!(result.tree.nodes().any(|n| n.name == "srv"));
     }
 
     #[test]

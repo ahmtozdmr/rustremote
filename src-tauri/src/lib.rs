@@ -102,6 +102,8 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             auto_backup::spawn(app.handle().clone());
+            // A crash leaves them behind.
+            std::thread::spawn(rustremote_proto_rdp::remove_left_logins);
             single_instance::listen(app.handle().clone());
             Ok(())
         })
@@ -113,6 +115,8 @@ pub fn run() {
                 web_popup::close_all(window.app_handle());
                 commands::tab_window::close_all(window.app_handle());
                 commands::native_rdp::close_all_now();
+                secret_clipboard::clear_now();
+                rustremote_proto_rdp::forget_logins();
             } else {
                 commands::tab_window::destroyed(window.app_handle(), window.label());
             }

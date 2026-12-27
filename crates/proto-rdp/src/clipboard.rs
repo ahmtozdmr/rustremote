@@ -1129,6 +1129,14 @@ impl ClipState {
         if !failed {
             match active.job.size {
                 None => match data.get(..8).and_then(|b| <[u8; 8]>::try_from(b).ok()) {
+                    // The list had no size, so it was not part of the limit yet.
+                    Some(bytes)
+                        if u64::from_le_bytes(bytes)
+                            > MAX_DOWNLOAD_BYTES.saturating_sub(download.known_bytes) =>
+                    {
+                        warn!("cliprdr: remote file too large, not downloaded");
+                        failed = true;
+                    }
                     Some(bytes) => {
                         let size = u64::from_le_bytes(bytes);
                         active.job.size = Some(size);
@@ -1139,7 +1147,12 @@ impl ClipState {
                     None => failed = true,
                 },
                 Some(size) => {
-                    if data.is_empty() || active.file.write_all(data).is_err() {
+                    // More than was asked for would get past the limit.
+                    let room = size.saturating_sub(active.position);
+                    if data.is_empty()
+                        || data.len() as u64 > room
+                        || active.file.write_all(data).is_err()
+                    {
                         failed = true;
                     } else {
                         let len = data.len() as u64;
@@ -1670,6 +1683,10 @@ mod tests {
         cancel_at: Option<u64>,
         /// Contents the server serves for its own file copy, by index.
         server_files: Vec<Vec<u8>>,
+        /// Size the server claims for every file it is asked about.
+        claimed_size: Option<u64>,
+        /// Bytes the server sends on top of what was asked for.
+        surplus: usize,
     }
 
     impl Sim {
@@ -1686,6 +1703,8 @@ mod tests {
                 transfers: Vec::new(),
                 cancel_at: None,
                 server_files: Vec::new(),
+                claimed_size: None,
+                surplus: 0,
             };
             let start = sim.server.start().unwrap();
             sim.settle(Vec::new(), start);
@@ -1726,14 +1745,16 @@ mod tests {
                 for r in requests {
                     let file = &self.server_files[usize::try_from(r.index).unwrap()];
                     let response = if r.flags.contains(FileContentsFlags::SIZE) {
-                        FileContentsResponse::new_size_response(r.stream_id, file.len() as u64)
+                        FileContentsResponse::new_size_response(
+                            r.stream_id,
+                            self.claimed_size.unwrap_or(file.len() as u64),
+                        )
                     } else {
                         let start = usize::try_from(r.position).unwrap();
                         let end = (start + r.requested_size as usize).min(file.len());
-                        FileContentsResponse::new_data_response(
-                            r.stream_id,
-                            file[start..end].to_vec(),
-                        )
+                        let mut data = file[start..end].to_vec();
+                        data.resize(data.len() + self.surplus, 0);
+                        FileContentsResponse::new_data_response(r.stream_id, data)
                     };
                     to_client.extend(Vec::<SvcMessage>::from(
                         self.server.submit_file_contents(response).unwrap(),
@@ -1833,6 +1854,25 @@ mod tests {
             .state
             .set_local_files(vec![base.join("klasor"), base.join("not.txt")]));
         let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_server_cannot_send_more_than_the_limit() {
+        let mut sim = Sim::new("files-too-much");
+        sim.server_files = vec![b"abc".to_vec()];
+        // No size in the list, and a huge one when asked.
+        sim.claimed_size = Some(MAX_DOWNLOAD_BYTES + 1);
+        remote_copy(&mut sim, vec![FileDescriptor::new("a.txt")]);
+        assert_eq!(sim.transfers.last().unwrap().state, TransferState::Failed);
+        // More data than the file has.
+        sim.claimed_size = None;
+        sim.surplus = 1;
+        remote_copy(
+            &mut sim,
+            vec![FileDescriptor::new("b.txt").with_file_size(3)],
+        );
+        assert_eq!(sim.transfers.last().unwrap().state, TransferState::Failed);
+        assert_eq!(sim.received, []);
     }
 
     #[test]

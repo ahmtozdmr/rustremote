@@ -19,6 +19,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - VNC: no copy of the password stays in memory after the login.
 - Clusters of a Proxmox Datacenter Manager: a certificate Windows does not trust is accepted only by you, once per cluster, before a login is sent.
 - Team lists: before your domain password goes to a server itself for the first time (SSH, SFTP, web, RDP without NLA), you are shown the address and asked. It is never sent over VNC or http.
+- Locking the vault or closing the app also clears a password copied from the app and the login stored in Windows for `mstsc.exe`. A login you had stored there yourself comes back.
+- External tools: an address with characters that no address has, or a user name or domain with characters a command line could run, is refused.
+- Saving a file with sudo, copying between SMB shares and files from an RDP server are checked once more at the moment of writing. Session logs show what the terminal showed.
 - Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
 - Linux: only you can read the app's data folder, logs, backups and exports.
 

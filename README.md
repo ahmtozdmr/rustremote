@@ -245,7 +245,7 @@ RustRemote holds the keys to your servers, so this section says what it protects
 | **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings, unless you require it in Settings > Shares (SMB). |
 | **Import from Proxmox, VMware, Nutanix** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. The login of a Datacenter Manager is never sent to its clusters. | Compare the fingerprint the first time. Use a login that may only read; for Proxmox prefer an API token to a password. |
 
-For the `mstsc.exe` mode the login is placed in Windows Credential Manager while the session runs and removed afterwards, at the latest when you sign out of Windows. The password does not appear on a command line.
+For the `mstsc.exe` mode the login is placed in Windows Credential Manager while the session runs and removed afterwards, also when you lock the vault or close the app, at the latest when you sign out of Windows. A login you had stored there yourself comes back. The password does not appear on a command line.
 
 ### What the app does on the network by itself
 

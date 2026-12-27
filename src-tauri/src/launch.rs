@@ -26,7 +26,7 @@ fn in_console(command: &ToolCommand) -> AppResult<()> {
     use std::os::windows::process::CommandExt as _;
     use windows::Win32::System::Threading::CREATE_NEW_CONSOLE;
 
-    let mut cmd = std::process::Command::new("cmd.exe");
+    let mut cmd = std::process::Command::new(rustremote_proto_rdp::system_program("cmd.exe"));
     cmd.raw_arg(command.console_args())
         .creation_flags(CREATE_NEW_CONSOLE.0)
         // Or a `ping.exe` lying in the current folder would come first.
