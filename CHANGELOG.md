@@ -27,6 +27,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
 - Linux: only you can read the app's data folder, logs, backups and exports.
 
+### Improved
+- An open VNC tab no longer keeps one processor core busy.
+
 ## 0.3.4
 
 ### Before you update
