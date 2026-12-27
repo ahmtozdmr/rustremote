@@ -5,6 +5,7 @@ import { api, errorText, type VaultStatus } from "../api";
 import { asksAtStart, helloReason } from "../hello";
 import { splashGone } from "../splash";
 import Logo from "./Logo";
+import VaultChanges from "./VaultChanges";
 import { detectLang, LOCALES, setLang, t, useLang } from "../i18n";
 
 interface Props {
@@ -153,6 +154,17 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
 
   const title =
     mode === "forgot" ? t("unlock.forgot") : mode === "recover" ? t("unlock.recover_title") : mode === "reset" ? t("unlock.reset_title") : null;
+
+  if (status.changes)
+    return (
+      <VaultChanges
+        changes={status.changes}
+        busy={busy}
+        error={error}
+        onAccept={() => void run(async () => onUnlocked(await api.vaultAcceptChanges()))}
+        onLock={() => void run(async () => onStatus(await api.vaultLock()))}
+      />
+    );
 
   return (
     <div className="flex h-full items-center justify-center">

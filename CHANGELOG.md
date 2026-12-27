@@ -7,9 +7,11 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ### Before you update
 - Save a backup first (Settings > Backup).
 - **If you have a recovery key, renew it** (Settings > Security) if you have changed the master password since you created it, or set one later. The app shows a note there.
+- If you go back to 0.3.4 and change hosts there, 0.3.5 lists these changes once when you unlock the vault and asks whether to accept them.
 - The default password now goes only with the default user name. A host or quick connection with another user name and no password of its own asks for one. A default password without a user name still counts for everyone.
 
 ### Security
+- The vault notices when somebody changes its hosts, trusted server keys or security settings in the file without knowing the master password. It then stays locked, shows what is different and opens only if you accept it.
 - A recovery key now ends with the master password it was made for, and after it has been used once. Without a master password none can be created.
 - The clipboard shared with an RDP server can be turned off, for all hosts or for one. With IronRDP a server hears of what you copy only while its tab is in front, and of copied passwords only when you press Ctrl+V.
 - Recovery keys and invitation codes are copied like passwords: they stay out of the clipboard history and are cleared after 30 seconds.

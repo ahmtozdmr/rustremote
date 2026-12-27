@@ -13,7 +13,9 @@ pub mod kdf;
 pub mod keyring;
 pub mod secret;
 
-pub use cipher::{create_key_verifier, decrypt, encrypt, verify_key};
+pub use cipher::{
+    create_key_verifier, create_sealed_verifier, decrypt, encrypt, is_sealed_verifier, verify_key,
+};
 pub use error::CryptoError;
 pub use kdf::{derive_master_key, KdfParams};
 pub use keyring::{KeyringStore, MemoryKeyring};

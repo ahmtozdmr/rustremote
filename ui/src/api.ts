@@ -141,6 +141,22 @@ export interface VaultStatus {
   passwordless: boolean;
   hello: HelloState;
   helloLevel: HelloLevel | null;
+  /** The password was right, but the vault stays locked until somebody accepts these. */
+  changes: VaultChanges | null;
+}
+
+/** What was changed in the vault file without the password; `list` holds the first ones. */
+export interface VaultChanges {
+  total: number;
+  list: VaultChange[];
+}
+
+export interface VaultChange {
+  kind: "host" | "folder" | "defaults" | "known_host" | "login" | "setting" | "seal";
+  how: "added" | "changed" | "removed";
+  name: string;
+  was: string | null;
+  now: string | null;
 }
 
 /** Windows Hello opens the vault: `lock` = only after the password was typed since the start, `start` = also at the start. */
@@ -1428,6 +1444,7 @@ export const api = {
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
   /** Somebody works in the app, also in an embedded Windows RDP session or web page. */
   appInUse: () => invoke<boolean>("app_in_use"),
+  vaultAcceptChanges: () => invoke<VaultStatus>("vault_accept_changes"),
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
   vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),

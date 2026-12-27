@@ -5220,6 +5220,7 @@ dependencies = [
  "argon2 0.5.3",
  "keyring",
  "serde",
+ "sha2",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -5330,6 +5331,7 @@ dependencies = [
  "rustremote-crypto",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

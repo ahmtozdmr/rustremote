@@ -2,6 +2,7 @@
 
 use rustremote_crypto::SecretString;
 use rustremote_storage::hello::{HelloLevel, HelloState};
+use rustremote_storage::seal::Change;
 use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -10,7 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::{lock_vault, AppState};
 
 /// Vault status reported to the UI.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultStatus {
     /// A master password has been set.
@@ -27,6 +28,28 @@ pub struct VaultStatus {
     pub hello: HelloState,
     /// When Windows Hello may open it; `None` when it is off.
     pub hello_level: Option<HelloLevel>,
+    /// The password was right, but the vault waits for [`vault_accept_changes`].
+    pub changes: Option<VaultChanges>,
+}
+
+/// What was changed in the file without the password.
+#[derive(Debug, Clone, Serialize)]
+pub struct VaultChanges {
+    /// How many there are.
+    total: usize,
+    /// The first [`MAX_CHANGES`] of them.
+    list: Vec<Change>,
+}
+
+/// More than anybody reads.
+const MAX_CHANGES: usize = 200;
+
+fn changes_of(vault: &Vault) -> Option<VaultChanges> {
+    let all = vault.changes();
+    (!all.is_empty()).then(|| VaultChanges {
+        total: all.len(),
+        list: all.iter().take(MAX_CHANGES).cloned().collect(),
+    })
 }
 
 pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
@@ -39,6 +62,7 @@ pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
         recovery: vault.has_recovery_key()?,
         recovery_old: vault.recovery_key_is_old()?,
         passwordless: vault.is_passwordless()?,
+        changes: changes_of(vault),
     })
 }
 
@@ -97,6 +121,17 @@ pub async fn vault_unlock(password: String, state: State<'_, AppState>) -> AppRe
     let secret = SecretString::new(password);
     crate::state::with_vault(state.vault_slot(), move |vault| {
         vault.unlock(&secret)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Open the vault although its file was changed outside the app: the person has
+/// seen the changes.
+#[tauri::command]
+pub async fn vault_accept_changes(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    crate::state::with_vault(state.vault_slot(), |vault| {
+        vault.accept_changes()?;
         status_of(vault)
     })
     .await

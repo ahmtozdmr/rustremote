@@ -456,6 +456,8 @@ export default function App() {
   tabsRef.current = tabs;
   /** Tabs are only remembered after the restore step of this unlock has run. */
   const restoredRef = useRef(false);
+  /** The vault was opened although its file was changed: connect to nothing by itself. */
+  const changedRef = useRef(false);
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -735,7 +737,9 @@ export default function App() {
         const loaded = withTeam(own, teams?.tree ?? null);
         if (teams?.lists.length) void refreshTeam();
         api.recentList().then(setRecent).catch(() => undefined);
-        if (settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
+        const changed = changedRef.current;
+        changedRef.current = false;
+        if (!changed && settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
           await openLayout(await api.lastSessionGet(), new Map(loaded.nodes.map((n) => [n.id, n])), 0);
         }
       })
@@ -2961,6 +2965,7 @@ export default function App() {
         onLanguage={saveLanguage}
         onStatus={setStatus}
         onUnlocked={(st) => {
+          changedRef.current = !!status.changes;
           setStatus(st);
           if (st.hello === "broken") setNotice(t("hello.turn_on_again"));
           // Opened with the recovery key, which is used up now.
