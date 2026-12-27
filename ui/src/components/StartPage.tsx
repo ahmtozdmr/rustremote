@@ -14,6 +14,8 @@ const MAX_TROUBLED = 8;
 const LEVELS = ["online", "service", "down"] as const;
 
 interface Props {
+  /** Of the app; empty until it has answered. */
+  version: string;
   tree: Tree;
   /** Newest first. */
   recent: RecentEntry[];
@@ -35,24 +37,27 @@ interface Props {
   onVirtual: () => void;
 }
 
-/** The sign of the start-up screen, drawn once more and not animated. */
-function Sign() {
+/** The sign of the start-up screen, drawn once more and not animated, with the version in the empty strip below it. */
+function Sign({ version }: { version: string }) {
   return (
-    <svg className="start-sign h-[92px] w-[92px] shrink-0" viewBox="24 24 464 464" aria-hidden="true">
-      <g className="tube-accent">
-        <polyline points="112,176 204,256 112,336" />
-        <path d="M300 136A160 160 0 0 1 432 236" />
-      </g>
-      <g className="tube-ice">
-        <path d="M244 340H330" />
-        <path d="M300 210A86 86 0 0 1 386 296" />
-      </g>
-    </svg>
+    <div className="relative h-[92px] w-[92px] shrink-0">
+      <svg className="start-sign h-full w-full" viewBox="24 24 464 464" aria-hidden="true">
+        <g className="tube-accent">
+          <polyline points="112,176 204,256 112,336" />
+          <path d="M300 136A160 160 0 0 1 432 236" />
+        </g>
+        <g className="tube-ice">
+          <path d="M244 340H330" />
+          <path d="M300 210A86 86 0 0 1 386 296" />
+        </g>
+      </svg>
+      {version && <span className="absolute inset-x-0 bottom-0 text-center text-xs leading-4 tabular-nums text-slate-400" data-start-version>v{version}</span>}
+    </div>
   );
 }
 
 /** Shown while no tab is in front: search, the last hosts, and how all hosts are doing. */
-export default function StartPage({ tree, recent, workspaces, hostStatus, checking, onCheck, onOpen, onWorkspace, onReveal, onSearch, onQuick, onNew, onImport, onVirtual }: Props) {
+export default function StartPage({ version, tree, recent, workspaces, hostStatus, checking, onCheck, onOpen, onWorkspace, onReveal, onSearch, onQuick, onNew, onImport, onVirtual }: Props) {
   useLang();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -84,7 +89,7 @@ export default function StartPage({ tree, recent, workspaces, hostStatus, checki
   if (hosts.length === 0) {
     return (
       <div className="start-page flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-8 text-center">
-        <Sign />
+        <Sign version={version} />
         <div>
           <h1 className="text-lg font-semibold text-slate-100">{t("start.empty_title")}</h1>
           <p className="mt-1 max-w-md text-sm text-slate-400">{t("start.empty_text")}</p>
@@ -103,7 +108,7 @@ export default function StartPage({ tree, recent, workspaces, hostStatus, checki
     <div className="start-page @container h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-[860px] flex-col justify-center gap-9 px-8 py-8">
         <div className="flex items-center gap-7">
-          <span className="hidden @lg:block"><Sign /></span>
+          <span className="hidden @lg:block"><Sign version={version} /></span>
           <div className="min-w-0 flex-1">
             <button
               type="button"

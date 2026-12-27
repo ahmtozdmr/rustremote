@@ -17,6 +17,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 
 ### Improved
 - The key of an open vault is kept in a page of memory that Windows does not write to the page file. If Windows refuses this, the vault opens as before and the app log says so. Thanks to Morteza Shojaei ([#3](https://github.com/ahmtozdmr/rustremote/pull/3)).
+- The version number moved from the title bar to the start page, under the logo.
 
 ## 0.3.3
 
