@@ -600,6 +600,7 @@ const dict: Dict = {
   "status.tabs": "Onglets : {n}",
   "status.unlocked": "Coffre déverrouillé",
   "status.passwordless": "Pas de mot de passe maître",
+  "status.passwordless_hint": "Toute personne ayant une copie du fichier du coffre peut lire les mots de passe qu'il contient. Cliquez pour définir un mot de passe maître.",
   "menu.export": "Exporter…",
   "menu.open_all": "Tout ouvrir",
   "tabmenu.reconnect": "Reconnecter",

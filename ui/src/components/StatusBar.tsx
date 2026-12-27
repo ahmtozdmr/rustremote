@@ -52,6 +52,8 @@ interface Props {
   /** Number of target tabs while broadcast is on. */
   broadcast: number | null;
   passwordless: boolean;
+  /** Show where a master password is set. */
+  onSetPassword: () => void;
   /** Newer version to announce. */
   /** Label of the notice about a newer version; null = none. */
   update: { label: string; title: string } | null;
@@ -227,7 +229,7 @@ function Trace({ past }: { past: (number | null)[] }) {
 }
 
 /** Thin bar at the bottom of the window: active connection, latency, tabs and vault. */
-export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, passwordless, update, onUpdate, onSftp, onBreak, onBulkRun, onConfig, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
+export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, passwordless, onSetPassword, update, onUpdate, onSftp, onBreak, onBulkRun, onConfig, onReadRun, onNetRun, onNetTool, onCapture, logs, team, onTeam, split, workspaces }: Props) {
   useLang();
   const { fresh } = useLook();
   const run = useBulkRun();
@@ -330,7 +332,13 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
           </button>
         )}
         <span>{t("status.tabs", { n: tabCount })}</span>
-        <span>{t(passwordless ? "status.passwordless" : "status.unlocked")}</span>
+        {passwordless ? (
+          <button type="button" data-passwordless className="rounded bg-amber-900/50 px-1.5 leading-4 text-amber-200 hover:brightness-125" title={t("status.passwordless_hint")} onClick={onSetPassword}>
+            {t("status.passwordless")}
+          </button>
+        ) : (
+          <span>{t("status.unlocked")}</span>
+        )}
         {update && (
           <button type="button" className="rounded bg-sky-900/60 px-1.5 leading-4 tabular-nums text-sky-200 hover:bg-sky-800" title={update.title} onClick={onUpdate}>
             ↑ {update.label}

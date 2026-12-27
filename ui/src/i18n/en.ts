@@ -600,6 +600,7 @@ const dict: Dict = {
   "status.tabs": "Tabs: {n}",
   "status.unlocked": "Vault unlocked",
   "status.passwordless": "No master password",
+  "status.passwordless_hint": "Anyone with a copy of the vault file can read the passwords in it. Click to set a master password.",
   "menu.export": "Export…",
   "menu.open_all": "Open all",
   "tabmenu.reconnect": "Reconnect",

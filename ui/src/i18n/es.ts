@@ -600,6 +600,7 @@ const dict: Dict = {
   "status.tabs": "Pestañas: {n}",
   "status.unlocked": "Bóveda desbloqueada",
   "status.passwordless": "Sin contraseña maestra",
+  "status.passwordless_hint": "Cualquiera que tenga una copia del archivo de la bóveda puede leer sus contraseñas. Haga clic para establecer una contraseña maestra.",
   "menu.export": "Exportar…",
   "menu.open_all": "Abrir todo",
   "tabmenu.reconnect": "Reconectar",

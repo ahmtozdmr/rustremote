@@ -334,6 +334,8 @@ Bu bölüm GitHub'dan indirilen paketler içindir. Henüz imzalı değiller, bu 
 
 Dosyayı yayımlananla karşılaştırmak için PowerShell'de `Get-FileHash <dosya>` çalıştırın ve sonucu, GitHub'ın sürüm sayfasında dosyanın yanında gösterdiği SHA-256 değeriyle karşılaştırın.
 
+0.3.5'ten itibaren GitHub, paketlerin bu depodaki koddan derlendiğini gösteren imzalı bir kayıt da tutar. Bir dosyayı [GitHub CLI](https://cli.github.com/) ile denetleyebilirsiniz: `gh attestation verify <dosya> --repo ahmtozdmr/rustremote`.
+
 ### Veriler nerede durur
 
 - **Kurulu sürüm:** `%APPDATA%\org.rustremote.app\rustremote.db`

@@ -600,6 +600,7 @@ const dict: Dict = {
   "status.tabs": "Sekme: {n}",
   "status.unlocked": "Kilit açık",
   "status.passwordless": "Şifresiz",
+  "status.passwordless_hint": "Kasa dosyasını ele geçiren herkes içindeki şifreleri okuyabilir. Ana şifre koymak için tıklayın.",
   "menu.export": "Dışa aktar…",
   "menu.open_all": "Tümünü aç",
   "tabmenu.reconnect": "Yeniden bağlan",

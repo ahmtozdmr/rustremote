@@ -600,6 +600,7 @@ const dict: Dict = {
   "status.tabs": "Tabs: {n}",
   "status.unlocked": "Tresor entsperrt",
   "status.passwordless": "Kein Masterpasswort",
+  "status.passwordless_hint": "Wer eine Kopie der Tresordatei hat, kann die Passwörter darin lesen. Klicken, um ein Masterpasswort festzulegen.",
   "menu.export": "Exportieren…",
   "menu.open_all": "Alle öffnen",
   "tabmenu.reconnect": "Neu verbinden",

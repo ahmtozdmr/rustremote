@@ -597,6 +597,7 @@
   "status.tabs": "84d2d5fe",
   "status.unlocked": "47d615a3",
   "status.passwordless": "36e5d76a",
+  "status.passwordless_hint": "79e731dd",
   "menu.export": "4a4c59c5",
   "menu.open_all": "14fc6806",
   "tabmenu.reconnect": "bf8a9eab",

@@ -3556,6 +3556,10 @@ export default function App() {
         tabCount={tabs.length}
         broadcast={broadcast.on ? broadcastTargets.length : null}
         passwordless={status.passwordless}
+        onSetPassword={() => {
+          setSettingsStart("security");
+          setOverlay("settings");
+        }}
         update={updateNotice(update, storePhase)}
         onUpdate={() => setUpdateOpen(true)}
         onSftp={() => active && void toggleSftp(active)}

@@ -11,6 +11,8 @@ This version is mainly about protecting your passwords and your list of hosts:
 - **Copied passwords are guarded.** With IronRDP a server hears of what you copy only while its tab is in front, and of copied passwords only when you press Ctrl+V. The clipboard shared with RDP servers can be turned off, for all hosts or for one. Recovery keys and invitation codes are copied like passwords: they stay out of the clipboard history and are cleared after 30 seconds.
 - **Locking leaves less behind.** Locking the vault or closing the app also clears a password copied from the app and the login stored in Windows for `mstsc.exe`. A login you had stored there yourself comes back.
 - **A recovery key works once** and ends with the master password it was made for. Without a master password none can be created.
+- **No master password is now hard to miss.** The status bar shows it in amber; a click leads to where you set one.
+- **You can check where a package comes from:** `gh attestation verify <file> --repo ahmtozdmr/rustremote` shows that GitHub built it from this repository.
 - **Restoring a backup asks first:** external programs in it and security settings it would loosen are shown and taken over only if you agree.
 
 ### Before you update

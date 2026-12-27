@@ -334,6 +334,8 @@ This is about the packages from GitHub. They are not signed yet, so Windows does
 
 To compare a file with the release, run `Get-FileHash <file>` in PowerShell and compare the result with the SHA-256 value GitHub shows next to it on the release page.
 
+From 0.3.5 on, GitHub also keeps a signed record that the packages were built from the code in this repository. With the [GitHub CLI](https://cli.github.com/) you can check a file: `gh attestation verify <file> --repo ahmtozdmr/rustremote`.
+
 ### Where data is stored
 
 - **Installed version:** `%APPDATA%\org.rustremote.app\rustremote.db`

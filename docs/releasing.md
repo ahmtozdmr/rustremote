@@ -96,6 +96,10 @@ Keep the file name `RustRemote_X.Y.Z_amd64.deb`: the update notice on Linux link
 
 Publish the release on GitHub with the tag `X.Y.Z`, `setup.exe`, the portable zip and the `.deb` file. The workflow starts on the new tag, sees that the release exists and ends without building anything.
 
+## Record of origin
+
+The workflow lets GitHub sign a record that the packages were built from this repository, by this workflow, from this commit ([artifact attestations](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). Check a package with `gh attestation verify <file> --repo ahmtozdmr/rustremote`. It costs nothing and needs no setup. It is not code signing: Windows does not know it, and the app does not check it. If the step fails, the release goes on and the summary of the run says so. Packages built by hand have no record.
+
 ## Code signing
 
 The packages are not signed yet. The workflow signs them with [SignPath](https://signpath.org/) as soon as it is set up; until then it skips that step. What is left to do is in [code-signing.md](code-signing.md).
