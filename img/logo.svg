@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RustRemote" xmlns:c2pa="http://c2pa.org/manifest">
+  <defs>
+    <linearGradient id="ut-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12304d"/>
+      <stop offset="1" stop-color="#060f1c"/>
+    </linearGradient>
+    <linearGradient id="ut-accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#ut-bg)" stroke="#24507a" stroke-width="8"/>
+  <polyline points="112,176 204,256 112,336" fill="none" stroke="url(#ut-accent)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="244" y1="340" x2="330" y2="340" stroke="#e2e8f0" stroke-width="40" stroke-linecap="round"/>
+  <path d="M300 210 A86 86 0 0 1 386 296" fill="none" stroke="#e2e8f0" stroke-width="32" stroke-linecap="round"/>
+  <path d="M300 136 A160 160 0 0 1 432 236" fill="none" stroke="url(#ut-accent)" stroke-width="32" stroke-linecap="round"/>
+</svg>

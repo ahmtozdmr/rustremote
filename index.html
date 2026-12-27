@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RustRemote: all your remote connections in one window</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Free, open source remote connection manager for Windows. RDP, SSH, SFTP, VNC, serial and web pages in tabs, with your passwords in an encrypted vault.">
+<meta name="theme-color" content="#050b16">
+<meta property="og:title" content="RustRemote: all your remote connections in one window"><meta property="og:description" content="Free, open source remote connection manager for Windows. RDP, SSH, SFTP, VNC, serial and web pages in tabs, with your passwords in an encrypted vault."><meta property="og:type" content="website">
+<link rel="canonical" href="https://ahmtozdmr.github.io/rustremote/">
+<link rel="alternate" hreflang="en" href="https://ahmtozdmr.github.io/rustremote/"><link rel="alternate" hreflang="tr" href="https://ahmtozdmr.github.io/rustremote/tr/">
+<meta property="og:image" content="https://ahmtozdmr.github.io/rustremote/img/share-en.png"><meta property="og:url" content="https://ahmtozdmr.github.io/rustremote/"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="img/logo.svg">
+<link rel="preload" href="fonts/m-plus-rounded-1c-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="brand" href="#main" aria-label="RustRemote, start of the page"><img src="img/logo.svg" width="34" height="34" alt="">RustRemote</a>
+  <nav><a href="#features">Features</a><a href="#security">Security</a><a href="#download">Download</a></nav>
+  <a class="lang" href="tr/index.html" lang="tr" hreflang="tr" title="Bu sayfanın Türkçesi">Türkçe</a>
+</header>
+
+<main id="main">
+<section class="hero" data-lit="true">
+  <div class="wall" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <div class="say">
+      <h1>All your remote connections in one window</h1>
+      <p class="lead">RDP, SSH, SFTP, VNC, serial and web pages in tabs. Your passwords stay in an encrypted vault on your own computer.</p>
+      <p class="get"><a class="badge" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG"><img src="img/store-en.svg" width="225" height="55" alt="Download from the Microsoft Store"></a>
+      <a class="link" href="https://github.com/ahmtozdmr/rustremote">Source code on GitHub</a></p>
+      <p class="small">Free and open source. Windows 10 and 11, with a beta for Ubuntu.</p>
+    </div>
+    <div class="mount">
+      <div class="sign" aria-hidden="true">
+        <svg class="glass" viewBox="0 0 512 640">
+          <defs>
+            <linearGradient id="splash-accent" gradientUnits="userSpaceOnUse" x1="112" y1="136" x2="432" y2="336">
+              <stop offset="0" stop-color="#5eead4" />
+              <stop offset="1" stop-color="#38bdf8" />
+            </linearGradient>
+            <filter id="splash-halo" filterUnits="userSpaceOnUse" x="-120" y="-120" width="752" height="880">
+              <feGaussianBlur stdDeviation="26" />
+            </filter>
+            <filter id="splash-glow" filterUnits="userSpaceOnUse" x="-120" y="-120" width="752" height="880">
+              <feGaussianBlur stdDeviation="7" />
+            </filter>
+            <!-- Same geometry as assets/logo.svg, bent from thinner tubes. -->
+            <rect id="tube-tile" x="24" y="24" width="464" height="464" rx="112" />
+            <polyline id="tube-prompt" points="112,176 204,256 112,336" />
+            <path id="tube-cursor" d="M244 340H330" />
+            <path id="tube-near" d="M300 210A86 86 0 0 1 386 296" />
+            <path id="tube-far" d="M300 136A160 160 0 0 1 432 236" />
+            <g id="tube-name" transform="translate(32.4 556) scale(0.8)">
+            <path transform="translate(0)" d="M0 80V0H26a22 22 0 0 1 0 44H0M24 44L48 80" />
+            <path transform="translate(63)" d="M0 26V61a19 19 0 0 0 38 0V26" />
+            <path transform="translate(116)" d="M33 35C30 29 25 26 17 26C7 26 1 31 1 39C1 48 8 51 17 53C27 55 34 58 34 67C34 76 26 80 17 80C9 80 3 77 0 71" />
+            <path transform="translate(165)" d="M9 6V66a14 14 0 0 0 14 14h3M0 26h25" />
+            <path transform="translate(206)" d="M0 80V0H26a22 22 0 0 1 0 44H0M24 44L48 80" />
+            <path transform="translate(269)" d="M0 54H46A23 27 0 1 0 39 73" />
+            <path transform="translate(330)" d="M0 80V26M0 45a16.5 19 0 0 1 33 0V80M33 45a16.5 19 0 0 1 33 0V80" />
+            <path transform="translate(411)" d="M23 26a23 27 0 1 0 0 54a23 27 0 1 0 0 -54" />
+            <path transform="translate(472)" d="M9 6V66a14 14 0 0 0 14 14h3M0 26h25" />
+            <path transform="translate(513)" d="M0 54H46A23 27 0 1 0 39 73" />
+            </g>
+          </defs>
+          <use href="#tube-tile" />
+          <use href="#tube-prompt" />
+          <use href="#tube-cursor" />
+          <use href="#tube-near" />
+          <use href="#tube-far" />
+          <use href="#tube-name" />
+        </svg>
+        <svg class="tube tube-tile" viewBox="0 0 512 640"><use href="#tube-tile" class="halo" /><use href="#tube-tile" class="glow" /><use href="#tube-tile" class="gas" /><use href="#tube-tile" class="core" /></svg>
+        <svg class="tube tube-prompt" viewBox="0 0 512 640"><use href="#tube-prompt" class="halo" /><use href="#tube-prompt" class="glow" /><use href="#tube-prompt" class="gas" /><use href="#tube-prompt" class="core" /></svg>
+        <svg class="tube tube-cursor" viewBox="0 0 512 640"><use href="#tube-cursor" class="halo" /><use href="#tube-cursor" class="glow" /><use href="#tube-cursor" class="gas" /><use href="#tube-cursor" class="core" /></svg>
+        <svg class="tube tube-near" viewBox="0 0 512 640"><use href="#tube-near" class="halo" /><use href="#tube-near" class="glow" /><use href="#tube-near" class="gas" /><use href="#tube-near" class="core" /></svg>
+        <svg class="tube tube-far" viewBox="0 0 512 640"><use href="#tube-far" class="halo" /><use href="#tube-far" class="glow" /><use href="#tube-far" class="gas" /><use href="#tube-far" class="core" /></svg>
+        <svg class="tube tube-name" viewBox="0 0 512 640"><use href="#tube-name" class="halo" /><use href="#tube-name" class="glow" /><use href="#tube-name" class="gas" /><use href="#tube-name" class="core" /></svg>
+      </div>
+      <button class="cord" type="button" aria-label="Switch the sign off" data-on="Switch the sign on" data-off="Switch the sign off" data-sound="fluorescent.mp3"><i></i></button>
+    </div>
+  </div>
+</section>
+
+<section class="window">
+  <div class="wrap">
+    <h2>One tab for each server</h2>
+    <div class="app" data-tabs>
+      <div class="strip" role="tablist" aria-label="What a tab can be"><button role="tab" id="w-t-rdp" aria-controls="w-p-rdp" aria-selected="true" tabindex="0">RDP</button><button role="tab" id="w-t-ssh" aria-controls="w-p-ssh" aria-selected="false" tabindex="-1">SSH</button><button role="tab" id="w-t-sftp" aria-controls="w-p-sftp" aria-selected="false" tabindex="-1">SFTP</button><button role="tab" id="w-t-vnc" aria-controls="w-p-vnc" aria-selected="false" tabindex="-1">VNC</button><button role="tab" id="w-t-smbcopy" aria-controls="w-p-smbcopy" aria-selected="false" tabindex="-1">Shares</button></div>
+      <div class="pane" role="tabpanel" id="w-p-rdp" aria-labelledby="w-t-rdp"><p>A Windows server in a tab. Copy files on one server and paste them on another.</p><img src="img/rdp-en.webp" srcset="img/rdp-en-960.webp 960w, img/rdp-en.webp 1920w" sizes="(max-width: 760px) 100vw, 1160px" width="1920" height="1200" alt="RustRemote with the desktop of a Windows file server in a tab" style="--x:62%" loading="lazy"></div>
+      <div class="pane" role="tabpanel" id="w-p-ssh" aria-labelledby="w-t-ssh" hidden><p>A terminal that colours states, errors and addresses, even on old switches that send plain text.</p><img src="img/ssh-en.webp" srcset="img/ssh-en-960.webp 960w, img/ssh-en.webp 1920w" sizes="(max-width: 760px) 100vw, 1160px" width="1920" height="1200" alt="SSH terminal of a web server beside the list of hosts" style="--x:45%" loading="lazy"></div>
+      <div class="pane" role="tabpanel" id="w-p-sftp" aria-labelledby="w-t-sftp" hidden><p>Files beside the terminal, without a second login. Drag them in, edit them, or send them to another server.</p><img src="img/sftp-en.webp" srcset="img/sftp-en-960.webp 960w, img/sftp-en.webp 1920w" sizes="(max-width: 760px) 100vw, 1160px" width="1920" height="1200" alt="SFTP panel open beside the SSH terminal" style="--x:100%" loading="lazy"></div>
+      <div class="pane" role="tabpanel" id="w-p-vnc" aria-labelledby="w-t-vnc" hidden><p>Linux desktops and other screens in the same window.</p><img src="img/vnc-en.webp" srcset="img/vnc-en-960.webp 960w, img/vnc-en.webp 1920w" sizes="(max-width: 760px) 100vw, 1160px" width="1920" height="1200" alt="A Linux desktop over VNC in a tab" style="--x:70%" loading="lazy"></div>
+      <div class="pane" role="tabpanel" id="w-p-smbcopy" aria-labelledby="w-t-smbcopy" hidden><p>Two Windows servers side by side. Files go from one to the other without being saved on your computer.</p><img src="img/smbcopy-en.webp" srcset="img/smbcopy-en-960.webp 960w, img/smbcopy-en.webp 1727w" sizes="(max-width: 760px) 100vw, 1160px" width="1727" height="1056" alt="Copy window with the shares of two file servers" style="--x:0%" loading="lazy"></div>
+    </div>
+    <p class="small">Pictures of the real app with sample servers. The Windows desktop in the RDP tab is drawn.</p>
+  </div>
+</section>
+
+<section class="net" id="features">
+  <div class="wrap">
+    <h2>For people with a hundred switches and one keyboard</h2>
+    <article class="row diff"><div><h3>What changed since yesterday?</h3><p>RustRemote backs up the configuration of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, once a day if you like, and shows the changed lines.</p></div><img src="img/diff-en.webp" srcset="img/diff-en-960.webp 960w, img/diff-en.webp 1535w" sizes="(max-width: 760px) 100vw, 760px" width="1535" height="1035" alt="Backup of a switch with the changed lines in red and green" loading="lazy"></article>
+    <article class="row commands"><div><h3>Stop looking up commands</h3><p>Ready-made commands for 34 device types, beside the terminal. Send one to several hosts at once: you approve the list first.</p></div><img src="img/commands-en.webp" srcset="img/commands-en-960.webp 960w, img/commands-en.webp 1920w" sizes="(max-width: 760px) 100vw, 760px" width="1920" height="1200" alt="Command vault beside the terminal of a Cisco switch" loading="lazy"></article>
+    <article class="row scan"><div><h3>Fill the list without typing</h3><p>Scan a subnet, or bring your hosts from mRemoteNG, CSV, Proxmox, VMware and Nutanix. You choose what is added.</p></div><img src="img/scan-en.webp" srcset="img/scan-en-960.webp 960w, img/scan-en.webp 1344w" sizes="(max-width: 760px) 100vw, 760px" width="1344" height="931" alt="IP scanner with the hosts that answered in a subnet" loading="lazy"></article>
+    <p class="small">Tried with simulated devices so far; configuration backup also on a real Huawei switch. <a href="https://github.com/ahmtozdmr/rustremote/issues">Tell us how yours behaves.</a></p>
+    <h2 class="more-h">Also in the app</h2>
+    <dl class="more"><div><dt>Find anything</dt><dd><kbd>Ctrl</kbd> <kbd>K</kbd> opens a host, folder or command by name.</dd></div><div><dt>Two terminals at once</dt><dd>Side by side in a tab, or one in its own window on the second monitor.</dd></div><div><dt>Workspaces</dt><dd>Save the tabs of a job and open them together tomorrow.</dd></div><div><dt>Live ping</dt><dd>See who went away and when they came back.</dd></div><div><dt>Team list</dt><dd>Share hosts and device passwords, encrypted, through a folder you already sync.</dd></div><div><dt>Console cable</dt><dd>A serial port is a tab too, with the same colours and commands.</dd></div><div><dt>Session logs</dt><dd>Write a terminal to a file and search in all of them later.</dd></div><div><dt>Port test</dt><dd>Open, closed or timed out, for one port or a range.</dd></div></dl>
+  </div>
+</section>
+
+<section class="looks">
+  <div class="wrap" data-tabs>
+    <div class="looks-say"><h2>Five looks, dark or light</h2><p>Neon like the sign above, or quiet like the tool you are used to. Every look works with every theme.</p>
+    <div class="strip" role="tablist" aria-label="Look"><button role="tab" id="l-t-neon" aria-controls="l-p-neon" aria-selected="true" tabindex="0">Neon</button><button role="tab" id="l-t-neon-cabin" aria-controls="l-p-neon-cabin" aria-selected="false" tabindex="-1">Neon cabin</button><button role="tab" id="l-t-cabin" aria-controls="l-p-cabin" aria-selected="false" tabindex="-1">Cabin</button><button role="tab" id="l-t-plain" aria-controls="l-p-plain" aria-selected="false" tabindex="-1">Plain</button><button role="tab" id="l-t-classic" aria-controls="l-p-classic" aria-selected="false" tabindex="-1">Classic</button><button role="tab" id="l-t-light" aria-controls="l-p-light" aria-selected="false" tabindex="-1">Cabin, light theme</button></div></div>
+    <div class="looks-pic"><div role="tabpanel" id="l-p-neon" aria-labelledby="l-t-neon"><img src="img/look-neon-en.webp" srcset="img/look-neon-en-960.webp 960w, img/look-neon-en.webp 1920w" sizes="(max-width: 760px) 100vw, 860px" width="1920" height="1200" alt="RustRemote in this look: Neon" loading="lazy"></div><div role="tabpanel" id="l-p-neon-cabin" aria-labelledby="l-t-neon-cabin" hidden><img src="img/look-neon-cabin-en.webp" srcset="img/look-neon-cabin-en-960.webp 960w, img/look-neon-cabin-en.webp 1920w" sizes="(max-width: 760px) 100vw, 860px" width="1920" height="1200" alt="RustRemote in this look: Neon cabin" loading="lazy"></div><div role="tabpanel" id="l-p-cabin" aria-labelledby="l-t-cabin" hidden><img src="img/look-cabin-en.webp" srcset="img/look-cabin-en-960.webp 960w, img/look-cabin-en.webp 1920w" sizes="(max-width: 760px) 100vw, 860px" width="1920" height="1200" alt="RustRemote in this look: Cabin" loading="lazy"></div><div role="tabpanel" id="l-p-plain" aria-labelledby="l-t-plain" hidden><img src="img/look-plain-en.webp" srcset="img/look-plain-en-960.webp 960w, img/look-plain-en.webp 1920w" sizes="(max-width: 760px) 100vw, 860px" width="1920" height="1200" alt="RustRemote in this look: Plain" loading="lazy"></div><div role="tabpanel" id="l-p-classic" aria-labelledby="l-t-classic" hidden><img src="img/look-classic-en.webp" srcset="img/look-classic-en-960.webp 960w, img/look-classic-en.webp 1920w" sizes="(max-width: 760px) 100vw, 860px" width="1920" height="1200" alt="RustRemote in this look: Classic" loading="lazy"></div><div role="tabpanel" id="l-p-light" aria-labelledby="l-t-light" hidden><img src="img/look-light-en.webp" srcset="img/look-light-en-960.webp 960w, img/look-light-en.webp 1920w" sizes="(max-width: 760px) 100vw, 860px" width="1920" height="1200" alt="RustRemote in this look: Cabin, light theme" loading="lazy"></div></div>
+  </div>
+</section>
+
+<section class="sec" id="security">
+  <div class="wrap">
+    <h2>Your passwords stay with you, not in a cloud of ours</h2>
+    <div class="sec-in">
+      <dl><div><dt>Encrypted on your disk</dt><dd>Every password is locked with AES-256-GCM. The key comes from your master password through Argon2id.</dd></div><div><dt>No account, no telemetry</dt><dd>By default the app only asks for new versions on its own, and you can turn that off too.</dd></div><div><dt>Servers show their key first</dt><dd>A new SSH key or an unknown RDP certificate is shown to you before the password is sent.</dd></div><div><dt>Open it with Windows Hello</dt><dd>Optional. Fingerprint, face or PIN instead of the master password.</dd></div></dl>
+      <aside><h3>What you should know</h3><ul><li>There has been no independent security audit yet. The code is open for anyone to check.</li><li>Nobody can recover a forgotten master password, us included. Keep the recovery code.</li><li>Host names, addresses and user names are not encrypted in the file. Use disk encryption if they are secret too.</li></ul><a href="https://github.com/ahmtozdmr/rustremote#security">Read the whole security section</a></aside>
+    </div>
+  </div>
+</section>
+
+<section class="dl" id="download">
+  <div class="wrap">
+    <h2>Get RustRemote</h2>
+    <div class="ways">
+      <div class="best"><h3>Microsoft Store</h3><p>Recommended. Microsoft checks and signs every version, and Windows installs it without a warning.</p><a class="badge" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG"><img src="img/store-en.svg" width="262" height="64" alt="Download from the Microsoft Store"></a></div>
+      <div><h3>Windows, from GitHub</h3><p>Installer or portable version. These files are not signed yet, so Windows may show a warning.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Open the releases page</a></div>
+      <div><h3>Ubuntu beta</h3><p>A .deb for 22.04 and 24.04. It still needs testing on real desktops, and some Windows features are missing.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote#linux-beta">What works on Linux</a></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap"><p>Written in Rust. MIT or Apache-2.0 license, as you prefer. Not affiliated with the Rust Foundation.</p><nav><a href="https://github.com/ahmtozdmr/rustremote">Source code</a><a href="https://github.com/ahmtozdmr/rustremote/issues">Report a problem</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/CHANGELOG.md">What is new</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.md">Privacy</a><a href="https://rustyard.store/apps/rustremote/">Rustyard</a></nav></footer>
+<script src="js/site.js"></script>
+</body>
+</html>
