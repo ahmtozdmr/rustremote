@@ -49,6 +49,10 @@ pub enum CipherScheme {
     },
 }
 
+/// mRemoteNG allows far fewer. Every field derives its key again, so a file with
+/// more would keep the app busy for hours.
+const MAX_KDF_ITERATIONS: u32 = 1_000_000;
+
 /// Decrypt a base64-encoded mRemoteNG field value using `scheme` and `password`.
 pub fn decrypt_string(
     scheme: &CipherScheme,
@@ -77,7 +81,7 @@ fn decrypt_gcm(
     password: &str,
     kdf_iterations: u32,
 ) -> Result<Zeroizing<Vec<u8>>, ImportError> {
-    if decoded.len() < GCM_MIN_LEN || kdf_iterations == 0 {
+    if decoded.len() < GCM_MIN_LEN || !(1..=MAX_KDF_ITERATIONS).contains(&kdf_iterations) {
         return Err(ImportError::Decrypt);
     }
 
@@ -193,6 +197,22 @@ mod tests {
     use super::{decrypt_string, encrypt_string, CipherScheme, DEFAULT_PASSWORD};
     use crate::error::ImportError;
     use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+
+    #[test]
+    fn a_file_cannot_ask_for_endless_iterations() {
+        let encoded = encrypt_string(
+            &CipherScheme::Gcm { kdf_iterations: 1 },
+            DEFAULT_PASSWORD,
+            "x",
+        );
+        let endless = CipherScheme::Gcm {
+            kdf_iterations: u32::MAX,
+        };
+        assert!(matches!(
+            decrypt_string(&endless, DEFAULT_PASSWORD, &encoded),
+            Err(ImportError::Decrypt)
+        ));
+    }
 
     #[test]
     fn gcm_round_trip_wrong_password_and_tamper() {

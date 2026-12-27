@@ -231,6 +231,18 @@ fn means_something(c: char) -> bool {
     c.is_control() || matches!(c, '"' | '%' | '!' | '&' | '|' | '<' | '>' | '^')
 }
 
+/// Characters PowerShell or `sh` would run something with, if the tool is one
+/// of them and the value stands in its command.
+fn runs_something(c: char) -> bool {
+    matches!(c, ';' | '`' | '(' | ')')
+}
+
+/// Whether `text` can be an address: a name, IPv4 or IPv6.
+fn is_address(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '[' | ']'))
+}
+
 impl ToolHost {
     fn value(&self, kind: Variable) -> String {
         match kind {
@@ -241,7 +253,7 @@ impl ToolHost {
             // A label: leaving a character out changes nothing.
             Variable::Name => self
                 .name
-                .replace(means_something, " ")
+                .replace(|c| means_something(c) || runs_something(c) || c == '$', " ")
                 .trim_matches([' ', '-', '/'])
                 .to_owned(),
         }
@@ -318,7 +330,10 @@ impl ExternalTool {
                     arg.push_str(fallback);
                     continue;
                 }
-                if value.contains(means_something) || value.starts_with(['-', '/']) {
+                let refused = value.contains(means_something)
+                    || value.contains(runs_something) && kind != Variable::Name
+                    || kind == Variable::Host && !is_address(&value);
+                if refused || value.starts_with(['-', '/']) {
                     return Err(ToolError::UnsafeValue(shown(name)));
                 }
                 arg.push_str(&value);
@@ -454,6 +469,11 @@ mod tests {
             "-oProxyCommand=calc",
             "/s",
             "a\nb",
+            "a;calc",
+            "$(calc)",
+            "a`calc`",
+            "a b",
+            "$x",
         ] {
             let mut bad_host = host();
             bad_host.host = bad.into();
@@ -463,6 +483,22 @@ mod tests {
                 "{bad}"
             );
         }
+        for good in [
+            "srv-1.example.org",
+            "10.0.0.1",
+            "fe80::1",
+            "[::1]",
+            "şube_1",
+        ] {
+            let mut fine = host();
+            fine.host = good.into();
+            assert_eq!(args("{{host}}", &fine).unwrap(), [good]);
+        }
+        let mut bad_user = host();
+        bad_user.user = "a;calc".into();
+        assert!(args("{{user}}", &bad_user).is_err());
+        bad_user.user = "svc$".into();
+        assert_eq!(args("{{user}}", &bad_user).unwrap(), ["svc$"]);
         // Spaces do not make a second argument, a label loses what is unsafe.
         let mut odd = host();
         odd.user = "a b".into();

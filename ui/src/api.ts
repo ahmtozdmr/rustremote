@@ -136,9 +136,27 @@ export interface VaultStatus {
   initialized: boolean;
   unlocked: boolean;
   recovery: boolean;
+  /** Made by a version whose keys outlive a change of the master password. */
+  recoveryOld: boolean;
   passwordless: boolean;
   hello: HelloState;
   helloLevel: HelloLevel | null;
+  /** The password was right, but the vault stays locked until somebody accepts these. */
+  changes: VaultChanges | null;
+}
+
+/** What was changed in the vault file without the password; `list` holds the first ones. */
+export interface VaultChanges {
+  total: number;
+  list: VaultChange[];
+}
+
+export interface VaultChange {
+  kind: "host" | "folder" | "defaults" | "known_host" | "login" | "setting" | "seal";
+  how: "added" | "changed" | "removed";
+  name: string;
+  was: string | null;
+  now: string | null;
 }
 
 /** Windows Hello opens the vault: `lock` = only after the password was typed since the start, `start` = also at the start. */
@@ -240,6 +258,14 @@ export interface ExternalTool {
 
 /** Settings that can be changed on several hosts; a password is not one of them. */
 export type BulkField = Exclude<keyof Settings, "credential" | "reconnect" | "health_check" | "sftp_layout">;
+
+/** What a restore would do beyond adding hosts; the person decides about it. */
+export interface BackupNotes {
+  /** Programs that would be added to the menu of the hosts. */
+  tools: ExternalTool[];
+  /** Security settings that would be less safe than now. */
+  lessSafe: ("ask_new_host_keys" | "check_rdp_certificates" | "auto_lock_minutes")[];
+}
 
 /** What to change on every selected host; `null` leaves it as it is. */
 export interface BulkChange {
@@ -831,7 +857,7 @@ export interface UpdateInfo {
 export type StoreOutcome = "done" | "cancelled" | "no_update" | "low_battery" | "wifi_needed" | "failed";
 
 /** How a download or an installation of a copy from GitHub ended. */
-export type SelfOutcome = "done" | "changed" | "unverifiable" | "damaged" | "unknown_package" | "does_not_start" | "unreachable" | "no_space" | "failed";
+export type SelfOutcome = "done" | "changed" | "unverifiable" | "unsigned" | "damaged" | "unknown_package" | "does_not_start" | "unreachable" | "no_space" | "failed";
 
 export type UpdateCheckResult =
   | { status: "up_to_date" }
@@ -1071,6 +1097,7 @@ export interface Settings {
   rdp_resolution: Inh<RdpResolution>;
   rdp_no_nla?: Inh<boolean>;
   rdp_no_sound?: Inh<boolean>;
+  rdp_no_clipboard?: Inh<boolean>;
   vnc_view_only: Inh<boolean>;
   web_engine: Inh<WebEngine>;
   web_ignore_cert_errors: Inh<boolean>;
@@ -1098,6 +1125,7 @@ export interface ResolvedSettings {
   rdp_resolution: RdpResolution;
   rdp_no_nla?: boolean;
   rdp_no_sound?: boolean;
+  rdp_no_clipboard?: boolean;
   vnc_view_only: boolean;
   web_engine: WebEngine;
   web_ignore_cert_errors: boolean;
@@ -1245,7 +1273,7 @@ export interface AppError {
   /** With `device_choice`. */
   choices?: DeviceLogin[];
   noUsername?: boolean;
-  /** With `team_address`. */
+  /** With `team_address`; `team_first_use` has only the new one. */
   oldAddress?: string;
   newAddress?: string;
   /** With `team_domain`. */
@@ -1416,12 +1444,14 @@ export const api = {
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
   /** Somebody works in the app, also in an embedded Windows RDP session or web page. */
   appInUse: () => invoke<boolean>("app_in_use"),
+  vaultAcceptChanges: () => invoke<VaultStatus>("vault_accept_changes"),
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
   vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),
   vaultRemovePassword: (password: string) => invoke<VaultStatus>("vault_remove_password", { password }),
   vaultSetPassword: (password: string) => invoke<VaultStatus>("vault_set_password", { password }),
-  /** `password` is ignored by a vault without one. */
+  /** Copy a code the page shows like a password: not in the clipboard history, gone after 30 s. */
+  secretCopy: (text: string) => invoke<void>("secret_copy", { text }),
   vaultRecoveryCreate: (password: string) => invoke<string>("vault_recovery_create", { password }),
   helloSupport: () => invoke<HelloSupport>("hello_support"),
   helloEnable: (password: string, level: HelloLevel) => invoke<VaultStatus>("hello_enable", { password, level }),
@@ -1777,8 +1807,11 @@ export const api = {
   exportCsvFile: (path: string, includePasswords: boolean, folder: string | null) =>
     invoke<number>("export_csv_file", { path, includePasswords, folder }),
   backupExport: (path: string, password: string, folder: string | null) => invoke<number>("backup_export", { path, password, folder }),
-  /** `settings`: take over the app settings in it too. */
-  backupImport: (path: string, password: string, settings: boolean) => invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings }),
+  /** What a restore would do beyond adding hosts. */
+  backupLook: (path: string, password: string, settings: boolean) => invoke<BackupNotes>("backup_look", { path, password, settings }),
+  /** `settings`: take over the app settings in it too; `lowerSecurity` and `tools` only after the person has seen `backupLook`. */
+  backupImport: (path: string, password: string, settings: boolean, lowerSecurity: boolean, tools: boolean) =>
+    invoke<{ tree: Tree; report: ImportReport }>("backup_import", { path, password, settings, lowerSecurity, tools }),
   autoBackupStatus: () => invoke<AutoBackupStatus>("auto_backup_status"),
   /** Stored encrypted in the vault. */
   autoBackupSetPassword: (password: string) => invoke<void>("auto_backup_set_password", { password }),
@@ -2044,6 +2077,7 @@ const ERROR_TEXT: Record<string, string> = {
   team_user_name: "error.team_user_name",
   team_hidden: "error.team_hidden",
   team_no_shared: "error.team_no_shared",
+  team_plain: "error.team_plain",
   team_still_used: "error.team_still_used",
   team_domain_user: "error.team_domain_user",
   team_spare_gone: "error.team_spare_gone",
@@ -2077,6 +2111,7 @@ export function missingLogin(err: unknown): MissingLogin | null {
 export function errorText(err: unknown): string {
   if (isAppError(err)) {
     if (err.code === "team_domain") return t("error.team_domain", { domain: err.domain ?? "" });
+    if (err.code === "team_first_use") return t("error.team_first_use", { addr: err.newAddress ?? "" });
     if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
     if (err.code === "team_no_access") return t("error.team_no_access", { name: err.name ?? "" });
     if (err.code === "team_offline") return t("error.team_offline", { days: err.days ?? 0 });
@@ -2175,7 +2210,8 @@ export type DisplayInput =
   | { type: "wheel"; x: number; y: number; delta: number }
   | { type: "key"; scancode: number; extended: boolean; keysym: number; pressed: boolean }
   /** RDP: offer the local clipboard text (read on the Rust side) to the remote. */
-  | { type: "clipboardSync" };
+  | { type: "clipboardSync"; paste: boolean }
+  | { type: "shown"; shown: boolean };
 
 export type RdpTransferDirection = "remoteToLocal" | "localToRemote";
 

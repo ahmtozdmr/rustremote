@@ -107,7 +107,7 @@ pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf>
     let target = dir.join(name);
     let temp = dir.join(format!("{name}.{}.tmp", uuid::Uuid::new_v4()));
     let written = (|| {
-        let mut file = fs::OpenOptions::new()
+        let mut file = crate::private_files::options()
             .write(true)
             .create_new(true)
             .open(&temp)?;

@@ -88,12 +88,22 @@ fn store_login(_config: &RdpConnectConfig) -> Option<StoredLogin> {
     None
 }
 
+#[cfg(windows)]
+fn mstsc() -> std::path::PathBuf {
+    crate::system::system_program("mstsc.exe")
+}
+
+#[cfg(not(windows))]
+fn mstsc() -> &'static str {
+    "mstsc.exe"
+}
+
 /// Launch Windows native `mstsc.exe`.
 pub async fn launch_mstsc(config: &RdpConnectConfig) -> Result<ExternalRdpSession> {
     config.validate()?;
     // Removed again when the session is dropped, also if mstsc does not start.
     let login = store_login(config);
-    let child = Command::new("mstsc.exe")
+    let child = Command::new(mstsc())
         .args(build_mstsc_args(config))
         .spawn()
         .map_err(|err| ProtoRdpError::ProcessSpawn {
@@ -127,6 +137,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            clipboard: true,
             certificate: crate::config::CertificateCheck::Off,
         }
     }

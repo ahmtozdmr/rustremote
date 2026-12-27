@@ -18,7 +18,8 @@ use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
 use rustremote_crypto::cipher::{decrypt_secret, encrypt_secret};
 use rustremote_crypto::{
-    create_key_verifier, derive_master_key, verify_key, KdfParams, MasterKey, SecretString,
+    create_key_verifier, create_sealed_verifier, derive_master_key, is_sealed_verifier, verify_key,
+    KdfParams, MasterKey, SecretString,
 };
 use rustremote_crypto::{decrypt, encrypt};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,7 @@ use crate::error::{Result, StorageError};
 use crate::hello::HELLO_KV;
 use crate::locked_key::LockedKey;
 use crate::migrations::migrate;
+use crate::seal::{self, Change, Part};
 use crate::stored;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -42,7 +44,7 @@ pub const MAX_RECENT: usize = 10;
 const PASSWORDLESS_FLAG: &str = "vault.passwordless";
 
 /// `app_kv` key of the domain login list (names and users, never passwords).
-const DOMAIN_CREDENTIALS_KV: &str = "domain_credentials";
+pub(crate) const DOMAIN_CREDENTIALS_KV: &str = "domain_credentials";
 
 /// `app_kv` key of the tags by node id. They are not a column of `nodes`: this
 /// needs no new schema version, and a version that knows no tags leaves them
@@ -115,14 +117,30 @@ fn passwordless_secret() -> SecretString {
     SecretString::new("rustremote-passwordless-mode")
 }
 
+fn is_passwordless_secret(password: &SecretString) -> bool {
+    password.expose() == passwordless_secret().expose()
+}
+
+fn new_verifier(key: &MasterKey, sealed: bool) -> Result<Vec<u8>> {
+    Ok(if sealed {
+        create_sealed_verifier(key)?
+    } else {
+        create_key_verifier(key)?
+    })
+}
+
 /// Persistent SQLite repository with an optional unlocked [`MasterKey`].
 ///
 /// Credential secret blobs, the whole device password list and the device
 /// configurations are encrypted at rest; node metadata (names, hosts, settings)
-/// is stored as structured JSON/text in SQLite.
+/// is stored as structured JSON/text in SQLite. A seal ([`crate::seal`]) shows
+/// whether somebody without the master password changed that text.
 pub struct Vault {
     pub(crate) conn: Connection,
     key: Option<LockedKey>,
+    /// The key was right, but the seal does not fit: the vault stays locked until
+    /// somebody has seen what changed.
+    waiting: Option<(LockedKey, Vec<Change>)>,
     /// The master password was typed since the app was started.
     pub(crate) password_typed: bool,
 }
@@ -140,6 +158,7 @@ impl Vault {
         Self {
             conn,
             key: None,
+            waiting: None,
             password_typed: false,
         }
     }
@@ -190,7 +209,8 @@ impl Vault {
         }
 
         let key = derive_master_key(password, &params)?;
-        let verifier = create_key_verifier(&key)?;
+        let sealed = !is_passwordless_secret(password);
+        let verifier = new_verifier(&key, sealed)?;
         let params_json = serde_json::to_string(&params)?;
         let created_at = unix_timestamp_secs();
 
@@ -198,6 +218,9 @@ impl Vault {
             "INSERT INTO vault_meta (id, kdf_params, key_verifier, created_at) VALUES (1, ?1, ?2, ?3)",
             params![params_json, verifier, created_at],
         )?;
+        if sealed {
+            seal::write_all(&self.conn, &key)?;
+        }
         self.key = Some(LockedKey::new(key));
         self.password_typed = true;
         Ok(())
@@ -214,13 +237,19 @@ impl Vault {
         Ok(key)
     }
 
-    /// Unlock the vault by deriving the master key from `password`.
+    /// Unlock the vault by deriving the master key from `password`. It stays
+    /// locked, without an error, while there are [`Vault::changes`].
     pub fn unlock(&mut self, password: &SecretString) -> Result<()> {
         let key = self.check_password(password)?;
         self.hello_password_typed(&key);
-        self.key = Some(LockedKey::new(key));
         self.password_typed = true;
-        Ok(())
+        if is_passwordless_secret(password) {
+            // Everybody has this key, so a seal would prove nothing.
+            seal::remove(&self.conn)?;
+            self.admit(key, Vec::new());
+            return Ok(());
+        }
+        self.check_seal(key)
     }
 
     /// Unlock the vault directly using a cached [`MasterKey`] (e.g. from OS Keyring).
@@ -229,8 +258,98 @@ impl Vault {
         if !verify_key(&key, &verifier) {
             return Err(StorageError::WrongPassword);
         }
-        self.key = Some(LockedKey::new(key));
+        self.check_seal(key)
+    }
+
+    /// Open with `key`, or wait for somebody to look at the changes.
+    fn check_seal(&mut self, key: MasterKey) -> Result<()> {
+        let changes = self.seal_changes(&key)?;
+        let (_, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+        if changes.is_empty() && !is_sealed_verifier(&key, &verifier) {
+            // The first time with this version, or back from an older one.
+            if let Err(err) = self.seal_all(&key) {
+                tracing::warn!("vault: not sealed: {err}");
+            }
+        }
+        self.admit(key, changes);
         Ok(())
+    }
+
+    fn admit(&mut self, key: MasterKey, changes: Vec<Change>) {
+        let key = LockedKey::new(key);
+        if changes.is_empty() {
+            self.waiting = None;
+            self.key = Some(key);
+        } else {
+            tracing::warn!(changes = changes.len(), "vault: the seal does not fit");
+            self.key = None;
+            self.waiting = Some((key, changes));
+        }
+    }
+
+    fn seal_changes(&self, key: &MasterKey) -> Result<Vec<Change>> {
+        let (_, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
+        seal::changes(&self.conn, key, is_sealed_verifier(key, &verifier))
+    }
+
+    /// Seal everything as it is now, and say so in the verifier.
+    fn seal_all(&self, key: &MasterKey) -> Result<()> {
+        self.atomically(|| {
+            seal::write_all(&self.conn, key)?;
+            self.conn.execute(
+                "UPDATE vault_meta SET key_verifier = ?1 WHERE id = 1",
+                params![create_sealed_verifier(key)?],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// What somebody without the key changed in the plain parts of the file since
+    /// this app wrote them. The key was right, but the vault is still locked;
+    /// [`Vault::accept_changes`] opens it, [`Vault::lock`] forgets the key.
+    pub fn changes(&self) -> &[Change] {
+        self.waiting.as_ref().map_or(&[], |(_, changes)| changes)
+    }
+
+    /// Seal everything as it is now and open the vault.
+    pub fn accept_changes(&mut self) -> Result<()> {
+        let (key, changes) = self.waiting.take().ok_or(StorageError::Locked)?;
+        let sealed = self.seal_all(&key);
+        if let Err(err) = sealed {
+            self.waiting = Some((key, changes));
+            return Err(err);
+        }
+        self.key = Some(key);
+        Ok(())
+    }
+
+    /// Seal `part` again after a change, in the transaction of that change. In a
+    /// sealed vault this needs the key.
+    fn reseal(&self, part: Part) -> Result<()> {
+        if !seal::exists(&self.conn)? {
+            return Ok(());
+        }
+        seal::write(&self.conn, self.key()?, part)
+    }
+
+    /// [`Self::reseal`] for the entries whose name starts with `touched`.
+    fn reseal_only(&self, part: Part, touched: &str) -> Result<()> {
+        if !seal::exists(&self.conn)? {
+            return Ok(());
+        }
+        seal::update(&self.conn, self.key()?, part, touched)
+    }
+
+    /// Do all of it or nothing, also inside a transaction that is open already.
+    fn atomically<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.conn.is_autocommit() {
+            return work();
+        }
+        // Undone when dropped before the commit.
+        let tx = self.conn.unchecked_transaction()?;
+        let done = work()?;
+        tx.commit()?;
+        Ok(done)
     }
 
     /// Change the master password: verify `old`, derive a new key with a fresh
@@ -251,26 +370,18 @@ impl Vault {
     }
 
     /// Re-encrypt every credential from `old_key` to a key derived from
-    /// `new` and store the new verifier; keeps a recovery key valid.
+    /// `new` and store the new verifier. The recovery key and Windows
+    /// Hello end with the old key.
     fn rekey(&mut self, old_key: &MasterKey, new: &SecretString, params: KdfParams) -> Result<()> {
-        let new_key = derive_master_key(new, &params)?;
-        let new_verifier = create_key_verifier(&new_key)?;
-        let new_params_json = serde_json::to_string(&params)?;
-        let recovery = match self.load_recovery()? {
-            Some(record) => {
-                let rkey = MasterKey::from_slice(&decrypt(
-                    old_key,
-                    &record.wrapped_recovery,
-                    RECOVERY_AAD,
-                )?)?;
-                Some(RecoveryRecord {
-                    params: record.params,
-                    wrapped_master: encrypt(&rkey, new_key.as_bytes(), RECOVERY_AAD)?,
-                    wrapped_recovery: encrypt(&new_key, rkey.as_bytes(), RECOVERY_AAD)?,
-                })
-            }
-            None => None,
+        // An open vault was checked when it was opened.
+        let changes = match self.key {
+            Some(_) => Vec::new(),
+            None => self.seal_changes(old_key)?,
         };
+        let sealed = !is_passwordless_secret(new);
+        let new_key = derive_master_key(new, &params)?;
+        let new_verifier = new_verifier(&new_key, sealed)?;
+        let new_params_json = serde_json::to_string(&params)?;
 
         let tx = self.conn.transaction()?;
         let rows: Vec<(String, Vec<u8>)> = {
@@ -280,7 +391,16 @@ impl Vault {
         };
         for (id, blob) in rows {
             let aad = credential_aad(&id);
-            let secret = decrypt_secret(old_key, &blob, &aad)?;
+            let secret = match decrypt_secret(old_key, &blob, &aad) {
+                Ok(secret) => secret,
+                // A broken seal is one of the changes; the new password must not
+                // fail because of it.
+                Err(_) if seal::is_seal(&id) => {
+                    tx.execute("DELETE FROM credentials WHERE id = ?1", params![id])?;
+                    continue;
+                }
+                Err(err) => return Err(err.into()),
+            };
             let reblob = encrypt_secret(&new_key, &secret, &aad)?;
             tx.execute(
                 "UPDATE credentials SET secret = ?1 WHERE id = ?2",
@@ -289,22 +409,23 @@ impl Vault {
         }
         crate::device_configs::change_key(&tx, &new_key)?;
         crate::device_readings::change_key(&tx, &new_key)?;
+        if !sealed {
+            seal::remove(&tx)?;
+        } else if changes.is_empty() {
+            seal::write_all(&tx, &new_key)?;
+        }
         tx.execute(
             "UPDATE vault_meta SET kdf_params = ?1, key_verifier = ?2 WHERE id = 1",
             params![new_params_json, new_verifier],
         )?;
-        if let Some(record) = recovery {
-            tx.execute(
-                "INSERT INTO app_kv (key, value) VALUES (?1, ?2) \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![RECOVERY_KV, serde_json::to_string(&record)?],
-            )?;
-        }
         // Turned on again by hand: a new password may be there because somebody
         // knows the PIN of Windows.
         tx.execute("DELETE FROM app_kv WHERE key = ?1", params![HELLO_KV])?;
+        // An old copy of this file and the old password give the recovery key
+        // away, so it must not open what is stored from now on.
+        tx.execute("DELETE FROM app_kv WHERE key = ?1", params![RECOVERY_KV])?;
         tx.commit()?;
-        self.key = Some(LockedKey::new(new_key));
+        self.admit(new_key, changes);
         self.password_typed = true;
         // Copies encrypted with the old key may be left in free pages and in the
         // write-ahead log; that key is well known when it was the passwordless
@@ -320,15 +441,28 @@ impl Vault {
         Ok(self.get_value(RECOVERY_KV)?.is_some())
     }
 
+    /// The recovery key comes from a version up to 0.3.4, where it outlived a
+    /// change of the master password: an old copy of the vault may give it away.
+    pub fn recovery_key_is_old(&self) -> Result<bool> {
+        Ok(self
+            .load_recovery()?
+            .is_some_and(|record| !record.one_password))
+    }
+
     /// Generate (or replace) the one-time recovery key. Requires an unlocked
     /// vault. The returned code (24 characters, grouped by 4) is shown once;
-    /// only an Argon2id-derived key wrapping the master key is stored.
+    /// only an Argon2id-derived key wrapping the master key is stored. Refused
+    /// without a master password: there is nothing to forget, and anyone with the
+    /// file could read the key.
     pub fn create_recovery_key(&mut self) -> Result<SecretString> {
         self.create_recovery_key_with_params(KdfParams::generate())
     }
 
     /// [`Vault::create_recovery_key`] with explicit Argon2id parameters (fast tests).
     pub fn create_recovery_key_with_params(&mut self, params: KdfParams) -> Result<SecretString> {
+        if self.is_passwordless()? {
+            return Err(StorageError::MasterPasswordRequired);
+        }
         let master = self.key()?;
         let code = generate_recovery_code();
         let rkey = derive_master_key(&normalize_recovery_code(code.expose()), &params)?;
@@ -336,6 +470,7 @@ impl Vault {
             params,
             wrapped_master: encrypt(&rkey, master.as_bytes(), RECOVERY_AAD)?,
             wrapped_recovery: encrypt(master, rkey.as_bytes(), RECOVERY_AAD)?,
+            one_password: true,
         };
         self.set_value(RECOVERY_KV, &serde_json::to_string(&record)?)?;
         Ok(code)
@@ -454,7 +589,7 @@ impl Vault {
              DELETE FROM vault_meta;",
         )?;
         tx.commit()?;
-        self.key = None;
+        self.lock();
         Ok(())
     }
 
@@ -561,9 +696,21 @@ impl Vault {
     }
 
     /// Persist application preferences (normalized first); returns what was stored.
+    /// Works while locked, unless one that protects the connections changes.
     pub fn save_app_settings(&self, settings: AppSettings) -> Result<AppSettings> {
         let settings = settings.normalized();
-        self.set_value("settings", &serde_json::to_string(&settings)?)?;
+        let json = serde_json::to_string(&settings)?;
+        // Unreadable ones count as changed.
+        let same = self
+            .load_app_settings()
+            .is_ok_and(|old| seal::settings(&old) == seal::settings(&settings));
+        self.atomically(|| {
+            self.set_value("settings", &json)?;
+            if same {
+                return Ok(());
+            }
+            self.reseal_only(Part::Rest, seal::SETTINGS)
+        })?;
         Ok(settings)
     }
 
@@ -592,6 +739,7 @@ impl Vault {
     /// Clear the in-memory master key (zeroized on drop).
     pub fn lock(&mut self) {
         self.key = None;
+        self.waiting = None;
     }
 
     /// Returns `true` if the vault is currently unlocked.
@@ -606,7 +754,7 @@ impl Vault {
 
     /// Persist the entire connection tree and global defaults transactionally.
     ///
-    /// Does not require the vault to be unlocked (only credentials are encrypted).
+    /// A sealed vault must be unlocked.
     pub fn save_tree(&mut self, tree: &ConnectionTree) -> Result<()> {
         self.save_tree_with_credentials(tree, &[])
     }
@@ -705,6 +853,7 @@ impl Vault {
             "DELETE FROM recent_connections WHERE node_id NOT IN (SELECT id FROM nodes)",
             [],
         )?;
+        self.reseal(Part::Tree)?;
 
         tx.commit()?;
         Ok(())
@@ -864,7 +1013,10 @@ impl Vault {
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut refs = Vec::new();
         for row in rows {
-            refs.push(CredentialRef(row?));
+            let id = row?;
+            if !seal::is_seal(&id) {
+                refs.push(CredentialRef(id));
+            }
         }
         Ok(refs)
     }
@@ -971,14 +1123,22 @@ impl Vault {
         if let Some(password) = password {
             self.put_credential(&domain_credential_ref(id), password)?;
         }
-        self.set_value(DOMAIN_CREDENTIALS_KV, &serde_json::to_string(&list)?)
+        self.set_domain_credentials(&list, id)
+    }
+
+    fn set_domain_credentials(&self, list: &[DomainCredential], id: Uuid) -> Result<()> {
+        let json = serde_json::to_string(list)?;
+        self.atomically(|| {
+            self.set_value(DOMAIN_CREDENTIALS_KV, &json)?;
+            self.reseal_only(Part::Rest, &seal::login_item(&id.to_string()))
+        })
     }
 
     /// Delete a domain login and its password.
     pub fn delete_domain_credential(&mut self, id: Uuid) -> Result<()> {
         let mut list = self.domain_credentials()?;
         list.retain(|entry| entry.id != id);
-        self.set_value(DOMAIN_CREDENTIALS_KV, &serde_json::to_string(&list)?)?;
+        self.set_domain_credentials(&list, id)?;
         self.delete_credential(&domain_credential_ref(id))?;
         Ok(())
     }
@@ -1151,18 +1311,17 @@ impl Vault {
                 "empty host key fingerprint".into(),
             ));
         }
-        self.conn.execute(
-            "INSERT INTO known_hosts (host, port, fingerprint, added_at) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(host, port) DO UPDATE SET fingerprint = excluded.fingerprint, \
-             added_at = excluded.added_at",
-            params![
-                host.to_ascii_lowercase(),
-                port,
-                fingerprint,
-                unix_timestamp_secs()
-            ],
-        )?;
-        Ok(())
+        let host = host.to_ascii_lowercase();
+        self.atomically(|| {
+            self.conn.execute(
+                "INSERT INTO known_hosts (host, port, fingerprint, added_at) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT(host, port) DO UPDATE SET fingerprint = excluded.fingerprint, \
+                 added_at = excluded.added_at",
+                params![host, port, fingerprint, unix_timestamp_secs()],
+            )?;
+            self.reseal_only(Part::KnownHosts, &seal::known_host_item(&host, port.into()))
+        })
     }
 
     /// Remember a successful connection to `node` (keeps the newest
@@ -1205,18 +1364,22 @@ impl Vault {
 
     /// Forget the pinned host key for `host:port`; returns `true` if one existed.
     pub fn forget_host(&self, host: &str, port: u16) -> Result<bool> {
-        let affected = self.conn.execute(
-            "DELETE FROM known_hosts WHERE host = ?1 AND port = ?2",
-            params![host.to_ascii_lowercase(), port],
-        )?;
-        Ok(affected > 0)
+        let host = host.to_ascii_lowercase();
+        self.atomically(|| {
+            let affected = self.conn.execute(
+                "DELETE FROM known_hosts WHERE host = ?1 AND port = ?2",
+                params![host, port],
+            )?;
+            self.reseal_only(Part::KnownHosts, &seal::known_host_item(&host, port.into()))?;
+            Ok(affected > 0)
+        })
     }
 
     pub(crate) fn key(&self) -> Result<&MasterKey> {
         self.key.as_deref().ok_or(StorageError::Locked)
     }
 
-    fn load_meta(&self) -> Result<Option<(String, Vec<u8>)>> {
+    pub(crate) fn load_meta(&self) -> Result<Option<(String, Vec<u8>)>> {
         let row = self
             .conn
             .query_row(
@@ -1242,8 +1405,12 @@ struct RecoveryRecord {
     params: KdfParams,
     /// Master key encrypted with the recovery key.
     wrapped_master: Vec<u8>,
-    /// Recovery key encrypted with the master key (to re-wrap on password change).
+    /// Recovery key encrypted with the master key. Only versions up to 0.3.4 read
+    /// it, and they cannot use a record without it.
     wrapped_recovery: Vec<u8>,
+    /// Ends with the master password it was made for; missing up to 0.3.4.
+    #[serde(default)]
+    one_password: bool,
 }
 
 /// 24 random Crockford base32 characters (120 bits), grouped `XXXX-XXXX-…`.
@@ -2151,7 +2318,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_key_resets_password_and_survives_password_change() {
+    fn recovery_key_resets_the_password_once() {
         let mut vault = unlocked_test_vault();
         let cref = CredentialRef("conn:a".into());
         vault
@@ -2163,15 +2330,7 @@ mod tests {
             .expect("create");
         assert_eq!(code.expose().len(), 29);
         assert!(vault.has_recovery_key().expect("has"));
-
-        // A later password change keeps the recovery key usable.
-        vault
-            .change_password_with_params(
-                &SecretString::new("master-pw"),
-                &SecretString::new("second-pw"),
-                test_kdf_params(),
-            )
-            .expect("change");
+        assert!(!vault.recovery_key_is_old().expect("old"));
         vault.lock();
 
         let wrong = SecretString::new("0000-0000-0000-0000-0000-0000");
@@ -2191,11 +2350,72 @@ mod tests {
                 .expose(),
             "s3cret"
         );
+        assert!(!vault.has_recovery_key().expect("used up"));
         vault.lock();
         vault
             .unlock(&SecretString::new("third-pw"))
             .expect("unlock new");
-        assert!(vault.unlock(&SecretString::new("second-pw")).is_err());
+        assert!(vault.unlock(&SecretString::new("master-pw")).is_err());
+    }
+
+    #[test]
+    fn a_new_master_password_ends_the_recovery_key() {
+        let mut vault = unlocked_test_vault();
+        let code = vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        vault
+            .change_password_with_params(
+                &SecretString::new("master-pw"),
+                &SecretString::new("second-pw"),
+                test_kdf_params(),
+            )
+            .expect("change");
+        assert!(!vault.has_recovery_key().expect("has"));
+        vault.lock();
+        assert!(matches!(
+            vault.recover_with_key_params(&code, &SecretString::new("x"), test_kdf_params()),
+            Err(StorageError::WrongPassword)
+        ));
+    }
+
+    #[test]
+    fn no_recovery_key_without_a_master_password() {
+        let mut vault = unlocked_test_vault();
+        vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        vault
+            .remove_password_with_params(&SecretString::new("master-pw"), test_kdf_params())
+            .expect("remove");
+        assert!(!vault.has_recovery_key().expect("has"));
+        assert!(matches!(
+            vault.create_recovery_key_with_params(test_kdf_params()),
+            Err(StorageError::MasterPasswordRequired)
+        ));
+    }
+
+    #[test]
+    fn a_recovery_key_of_an_older_version_is_named_and_still_works() {
+        let mut vault = unlocked_test_vault();
+        let code = vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("create");
+        let mut record: serde_json::Value = serde_json::from_str(
+            &vault
+                .get_value(super::RECOVERY_KV)
+                .expect("get")
+                .expect("some"),
+        )
+        .expect("json");
+        record.as_object_mut().expect("map").remove("one_password");
+        vault
+            .set_value(super::RECOVERY_KV, &record.to_string())
+            .expect("set");
+        assert!(vault.recovery_key_is_old().expect("old"));
+        vault
+            .recover_with_key_params(&code, &SecretString::new("new-pw"), test_kdf_params())
+            .expect("recover");
     }
 
     #[test]

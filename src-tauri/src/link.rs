@@ -29,13 +29,15 @@ fn checked(link: &str) -> AppResult<Url> {
 pub fn link_open(url: String) -> AppResult<()> {
     let url = checked(&url)?;
     // `explorer.exe` takes a comma in the address for the end of its argument.
-    let mut command = if cfg!(windows) {
-        let mut command = std::process::Command::new("rundll32.exe");
+    #[cfg(windows)]
+    let mut command = {
+        let program = rustremote_proto_rdp::system_program("rundll32.exe");
+        let mut command = std::process::Command::new(program);
         command.arg("url.dll,FileProtocolHandler");
         command
-    } else {
-        std::process::Command::new("xdg-open")
     };
+    #[cfg(not(windows))]
+    let mut command = std::process::Command::new("xdg-open");
     command
         .arg(url.as_str())
         .spawn()

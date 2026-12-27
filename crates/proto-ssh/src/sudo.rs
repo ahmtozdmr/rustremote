@@ -24,28 +24,39 @@ const WRITE_LIMIT: Duration = Duration::from_secs(120);
 const MAX_MESSAGE: usize = 4 * 1024;
 
 /// Runs as root: `$1` is the target, `$2` the size of the text, `$3` the mark for
-/// "send the text". The text goes to a private temporary file first, so a broken
-/// connection cannot leave half a file. Then it is written in place, which keeps
-/// owner, mode and links. No single quotes in here, it is quoted with them.
+/// "send the text", `$4` the real path of the target when it was checked. The text
+/// goes to a private temporary file first, so a broken connection cannot leave half
+/// a file. Then it is written in place, which keeps
+/// owner, mode and links. Between the check and now, someone who may write to the
+/// folder can have put a link to another file there, which root would follow. So
+/// the file is opened first, and what is open must be the checked one. Where there
+/// is no `/proc`, the path is looked at once more instead. No single quotes in here,
+/// it is quoted with them.
 const SCRIPT: &str = concat!(
     "umask 077; t=$(mktemp) || exit 91; trap \"rm -f \\\"$t\\\"\" EXIT; ",
     "printf %s \"$3\"; cat >\"$t\" || exit 92; ",
     "[ \"$(wc -c <\"$t\")\" -eq \"$2\" ] || exit 92; ",
-    "true >>\"$1\" || exit 93; cat \"$t\" >\"$1\" || exit 94"
+    "o=$4; [ -f \"$1\" ] || exit 93; exec 3<\"$1\"; ",
+    "if [ -e /proc/$$/fd/3 ]; then o=/proc/$$/fd/3; n=$(readlink \"$o\"); ",
+    "elif [ -L \"$4\" ]; then n=; else n=$4; fi; ",
+    "[ \"$n\" = \"$4\" ] || exit 95; true >>\"$o\" || exit 93; cat \"$t\" >\"$o\" || exit 94"
 );
 /// The script had started to replace the content when it failed.
 const EXIT_INCOMPLETE: u32 = 94;
+/// The path leads to another file than the one that was checked.
+const EXIT_OTHER_FILE: u32 = 95;
 
 /// Quote one argument for the login shell of the server.
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-fn command(path: &str, size: usize, ask: &str, go: &str) -> String {
+fn command(path: &str, real: &str, size: usize, ask: &str, go: &str) -> String {
     format!(
-        "env LC_ALL=C sudo -S -p {ask} -- sh -c {} sh {} {size} {go}",
+        "env LC_ALL=C sudo -S -p {ask} -- sh -c {} sh {} {size} {go} {}",
         quote(SCRIPT),
         quote(path),
+        quote(real),
     )
 }
 
@@ -119,7 +130,9 @@ impl Dialog {
         }
         let text = String::from_utf8_lossy(&self.err).replace(&self.ask, "");
         let text = text.trim();
-        let text = if text.is_empty() {
+        let text = if self.started && status == Some(EXIT_OTHER_FILE) {
+            "the path leads to another file now, nothing was written".to_owned()
+        } else if text.is_empty() {
             format!("exit code {}", status.unwrap_or_default())
         } else {
             text.to_owned()
@@ -145,11 +158,12 @@ fn lost(err: russh::Error) -> ProtoSshError {
 async fn converse(
     channel: &mut Channel<russh::client::Msg>,
     path: &str,
+    real: &str,
     data: &[u8],
     password: Option<&str>,
 ) -> Result<()> {
     let mut dialog = Dialog::new(password.is_some());
-    let command = command(path, data.len(), &dialog.ask, &dialog.go);
+    let command = command(path, real, data.len(), &dialog.ask, &dialog.go);
     channel.exec(true, command).await.map_err(lost)?;
     let mut deadline = Instant::now() + ANSWER_LIMIT;
     let mut status = None;
@@ -212,9 +226,13 @@ impl SshSession {
             return Err(ProtoSshError::InvalidFileName);
         }
         let data = text_file::encode(content, ending)?;
-        sftp.check_writable_target(path, expected).await?;
+        let real = sftp.canonicalize(path).await?;
+        if real.contains(['\0', '\n', '\r']) {
+            return Err(ProtoSshError::InvalidFileName);
+        }
+        sftp.check_writable_target(&real, expected).await?;
         let mut channel = self.open_channel().await?;
-        let result = converse(&mut channel, path, &data, password).await;
+        let result = converse(&mut channel, path, &real, &data, password).await;
         let _ = tokio::time::timeout(Duration::from_secs(1), channel.close()).await;
         result?;
         Ok(SavedText {
@@ -303,11 +321,15 @@ mod tests {
         let file = dir.join("it's a.conf");
         std::fs::write(&file, "a much longer old text\n").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
-        let run = |size: &str, text: &[u8]| {
+        let real = std::fs::canonicalize(&file).unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let run_on = |path: &std::path::Path, size: &str, text: &[u8]| {
             let mut child = Command::new("sh")
                 .args(["-c", SCRIPT, "sh"])
-                .arg(&file)
+                .arg(path)
                 .args([size, "GO"])
+                .arg(&real)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
@@ -317,6 +339,7 @@ mod tests {
             assert_eq!(done.stdout, b"GO");
             done.status.code()
         };
+        let run = |size: &str, text: &[u8]| run_on(&file, size, text);
         // Cut off on the way: the old content stays.
         assert_eq!(run("8", b"new"), Some(92));
         let old = std::fs::read(&file).unwrap();
@@ -325,6 +348,18 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"new\n");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
+        // A link that led there from the start is fine.
+        assert_eq!(run_on(&link, "5", b"link\n"), Some(0));
+        assert_eq!(std::fs::read(&file).unwrap(), b"link\n");
+        // Someone puts a link to another file in its place.
+        let other = dir.join("shadow");
+        std::fs::write(&other, "secret").unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&other, &file).unwrap();
+        assert_eq!(run("4", b"new\n"), Some(95));
+        assert_eq!(std::fs::read(&other).unwrap(), b"secret");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(run("4", b"new\n"), Some(93));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

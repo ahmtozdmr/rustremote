@@ -225,6 +225,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.sign.result == 'success' && 'packages-signed' || 'packages-unsigned' }}
@@ -236,6 +239,18 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
+      # The signatures the app asks for before it installs an update. Without the
+      # secret they are made on the developer's computer, see docs/releasing.md.
+      - name: Sign for the update inside the app
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            node scripts/update-signature.mjs sign packages
+          elif grep -qE '^[^#]' packaging/signing/update-keys.txt; then
+            echo "**Not signed for the update inside the app.** Before you publish: \`node scripts/update-signature.mjs sign <folder>\` and add the file it writes to the draft." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Create the draft release
         shell: bash
         env:

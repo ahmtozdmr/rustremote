@@ -1,7 +1,7 @@
 //! Shared application state: vault handle and active session registry.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rustremote_core::bulk::BulkUndo;
@@ -30,7 +30,13 @@ use crate::terminal_output::TerminalOutput;
 #[derive(Clone)]
 pub enum DisplayHandle {
     /// Embedded IronRDP session.
-    Rdp(EmbeddedRdpSession),
+    Rdp {
+        /// The connection.
+        session: EmbeddedRdpSession,
+        /// Whether its tab is the one on the screen: only then does the server
+        /// hear of what is copied on this computer. `None` = no shared clipboard.
+        shown: Option<Arc<AtomicBool>>,
+    },
     /// Embedded VNC session.
     Vnc(VncSession),
 }
@@ -102,7 +108,7 @@ impl SessionEntry {
             terminal.close().await;
         }
         match &self.display {
-            Some(DisplayHandle::Rdp(rdp)) => {
+            Some(DisplayHandle::Rdp { session: rdp, .. }) => {
                 let _ = rdp.disconnect().await;
             }
             Some(DisplayHandle::Vnc(vnc)) => {
@@ -486,6 +492,20 @@ impl AppState {
             .get(&id)
             .and_then(|entry| entry.output.clone())
             .ok_or(AppError::SessionNotFound)
+    }
+
+    /// Note a session that has just come up. If the vault was locked meanwhile
+    /// it is closed: nobody would see it any more.
+    pub async fn add_session(&self, id: Uuid, entry: SessionEntry) -> AppResult<()> {
+        let mut sessions = self.sessions.lock().await;
+        // Asked while `sessions` is held: `vault_lock` empties it after locking.
+        if with_vault(self.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
+            sessions.insert(id, entry);
+            return Ok(());
+        }
+        drop(sessions);
+        entry.shutdown().await;
+        Err(AppError::VaultClosed)
     }
 
     /// Close and drop every session.

@@ -47,6 +47,8 @@ pub struct RdpConnectConfig {
     pub nla: bool,
     /// Play the sound of the remote computer (embedded sessions).
     pub sound: bool,
+    /// Share the clipboard with the remote computer (embedded modes).
+    pub clipboard: bool,
     /// What the embedded modes do with the server's certificate.
     pub certificate: CertificateCheck,
 }
@@ -64,6 +66,7 @@ impl fmt::Debug for RdpConnectConfig {
             .field("connect_timeout", &self.connect_timeout)
             .field("client_name", &self.client_name)
             .field("sound", &self.sound)
+            .field("clipboard", &self.clipboard)
             .finish()
     }
 }
@@ -133,6 +136,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: true,
             sound: true,
+            clipboard: true,
             certificate: CertificateCheck::Off,
         }
     }

@@ -114,11 +114,15 @@ fn parse_file(bytes: &[u8]) -> AppResult<CommandLibrary> {
 }
 
 /// Add the command vault of a backup. What exists here is kept; returns how
-/// many commands were added.
+/// many commands were left out because they cannot be stored.
 pub fn restore(vault: &mut Vault, saved: &CommandLibrary) -> AppResult<usize> {
     let known = vault.command_library()?;
-    let new: Vec<SavedCommand> = saved
+    let usable: Vec<SavedCommand> = saved
         .commands
+        .iter()
+        .filter_map(|c| c.clone().from_backup().ok())
+        .collect();
+    let new: Vec<SavedCommand> = usable
         .iter()
         .filter(|c| {
             !known.commands.iter().any(|k| {
@@ -129,11 +133,14 @@ pub fn restore(vault: &mut Vault, saved: &CommandLibrary) -> AppResult<usize> {
         .collect();
     vault.update_commands(&new, &[])?;
     for group in &saved.groups {
+        let Ok(group) = group.clone().checked() else {
+            continue;
+        };
         if !known.groups.iter().any(|k| k.name == group.name) {
-            vault.save_command_group(group.clone())?;
+            vault.save_command_group(group)?;
         }
     }
-    Ok(new.len())
+    Ok(saved.commands.len() - usable.len())
 }
 
 #[cfg(test)]
@@ -208,14 +215,17 @@ mod tests {
                 theirs,
                 command("Logs", "docker logs x"),
                 command("Ps", "docker ps"),
+                command("Empty", "\u{8}"),
             ],
             groups: vec![group.clone()],
         };
+        // The last one shows nothing and is left out.
         assert_eq!(restore(&mut vault, &saved).unwrap(), 1);
         let now = vault.command_library().unwrap();
         assert_eq!(now.commands.len(), 2);
         assert_eq!(now.commands[0], mine);
         assert_eq!(now.groups, [group]);
-        assert_eq!(restore(&mut vault, &saved).unwrap(), 0);
+        restore(&mut vault, &saved).unwrap();
+        assert_eq!(vault.command_library().unwrap().commands.len(), 2);
     }
 }

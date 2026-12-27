@@ -700,7 +700,15 @@ impl MstscHost {
             optional(&advanced, "AuthenticationLevel", Var::u4(0));
         }
         optional(&advanced, "SmartSizing", Var::bool(true));
-        optional(&advanced, "RedirectClipboard", Var::bool(true));
+        if config.clipboard {
+            optional(&advanced, "RedirectClipboard", Var::bool(true));
+        } else {
+            // The control shares it by default, so turning it off has to succeed.
+            com(
+                "RedirectClipboard",
+                put(&advanced, "RedirectClipboard", Var::bool(false)),
+            )?;
+        }
         optional(&advanced, "EnableAutoReconnect", Var::bool(true));
         optional(&advanced, "DisplayConnectionBar", Var::bool(false));
         // A tab connecting in the background must not take the keyboard.

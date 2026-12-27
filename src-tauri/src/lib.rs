@@ -29,6 +29,7 @@ mod log_search;
 mod login;
 mod password_prompt;
 mod portable;
+mod private_files;
 mod rdp_files;
 mod secret_clipboard;
 mod self_update;
@@ -73,6 +74,9 @@ pub fn run() {
         .clone()
         .or_else(|| app_log::default_data_dir(&context.config().identifier));
     app_log::init(data_dir.clone(), requested.as_deref());
+    if let Some(dir) = &data_dir {
+        private_files::close_folder(dir);
+    }
     if data_dir.is_some_and(|dir| !single_instance::claim(&dir, after_update)) {
         tracing::info!("RustRemote is already open, its window was brought to the front");
         return;
@@ -98,6 +102,8 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             auto_backup::spawn(app.handle().clone());
+            // A crash leaves them behind.
+            std::thread::spawn(rustremote_proto_rdp::remove_left_logins);
             single_instance::listen(app.handle().clone());
             Ok(())
         })
@@ -109,6 +115,8 @@ pub fn run() {
                 web_popup::close_all(window.app_handle());
                 commands::tab_window::close_all(window.app_handle());
                 commands::native_rdp::close_all_now();
+                secret_clipboard::clear_now();
+                rustremote_proto_rdp::forget_logins();
             } else {
                 commands::tab_window::destroyed(window.app_handle(), window.label());
             }
@@ -128,11 +136,13 @@ pub fn run() {
             commands::vault::vault_create,
             commands::vault::vault_create_passwordless,
             commands::vault::vault_unlock,
+            commands::vault::vault_accept_changes,
             commands::vault::vault_lock,
             commands::vault::vault_unlock_passwordless,
             commands::vault::vault_remove_password,
             commands::vault::vault_set_password,
             commands::vault::vault_recovery_create,
+            secret_clipboard::secret_copy,
             commands::vault::vault_recover,
             commands::vault::vault_reset,
             commands::hello::hello_support,
@@ -286,6 +296,7 @@ pub fn run() {
             commands::import::csv_template_save,
             commands::import::export_csv_file,
             commands::import::backup_export,
+            commands::import::backup_look,
             commands::import::backup_import,
             commands::backup::auto_backup_status,
             commands::backup::auto_backup_set_password,

@@ -167,6 +167,8 @@ The list says for every host (or folder) **which kind** of login counts. The kin
 
 The default login of the personal tree is never used for a team host. The first two kinds are bound to the address they were used for: if the list gives a host another address, port or protocol, the password is not sent until the person has compared both and agreed.
 
+A domain account opens more than one host, so it is guarded further. RDP with NLA only proves the password to the server. With SSH, SFTP, a web page or RDP without NLA the server itself gets it: before the first time the program shows the address and asks. Over VNC and `http:` pages it is never sent, and an RDP host's management page does not get it either; such hosts need a login of their own or a shared one.
+
 A shared login has no such question: whoever can change the address in the list, an administrator, can read that password anyway.
 
 When hosts are copied into a list, passwords, key files, colours and the default login stay behind. A user name set on a host becomes a suggestion, unless it belongs to a domain.

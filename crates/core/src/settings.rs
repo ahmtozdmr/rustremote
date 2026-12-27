@@ -70,6 +70,8 @@ pub struct Settings {
     pub rdp_no_nla: Inheritable<bool>,
     /// Do not play the sound of the remote computer in embedded RDP.
     pub rdp_no_sound: Inheritable<bool>,
+    /// Do not share the clipboard with the remote computer in embedded RDP.
+    pub rdp_no_clipboard: Inheritable<bool>,
     /// Whether VNC sessions connect in view-only mode.
     pub vnc_view_only: Inheritable<bool>,
     /// Hosting engine for Web connections.
@@ -121,6 +123,8 @@ pub struct ResolvedSettings {
     pub rdp_no_nla: bool,
     /// Effective "sound off" flag (default: sound on).
     pub rdp_no_sound: bool,
+    /// Effective "clipboard off" flag (default: shared).
+    pub rdp_no_clipboard: bool,
     /// Effective VNC view-only flag.
     pub vnc_view_only: bool,
     /// Effective Web hosting engine.
@@ -159,6 +163,7 @@ impl ResolvedSettings {
         layer.rdp_resolution.apply_to(&mut self.rdp_resolution);
         layer.rdp_no_nla.apply_to(&mut self.rdp_no_nla);
         layer.rdp_no_sound.apply_to(&mut self.rdp_no_sound);
+        layer.rdp_no_clipboard.apply_to(&mut self.rdp_no_clipboard);
         layer.vnc_view_only.apply_to(&mut self.vnc_view_only);
         layer.web_engine.apply_to(&mut self.web_engine);
         layer

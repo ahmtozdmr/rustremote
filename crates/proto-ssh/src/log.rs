@@ -6,11 +6,16 @@
 ///
 /// Carriage returns that are not part of `\r\n` start the line over (as a
 /// terminal would redraw it) and backspace removes the previous character.
+///
+/// A sequence ends where it ends in the terminal of the app (xterm.js):
+/// otherwise a server could show lines that the log does not have.
 #[derive(Debug, Default)]
 pub struct AnsiStripper {
     state: State,
     line: Vec<u8>,
     pending_cr: bool,
+    /// The byte before was `0xC2`, the first half of U+0080 to U+00BF.
+    after_c2: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -20,9 +25,14 @@ enum State {
     Esc,
     EscIntermediate,
     Csi,
-    /// OSC / DCS / SOS / PM / APC string, ended by BEL or ESC `\`.
+    /// Start of a DCS string, up to its final character.
+    Dcs,
+    /// OSC string; BEL ends it too.
+    Osc,
+    /// Content of a DCS string.
     Str,
-    StrEsc,
+    /// SOS / PM / APC string.
+    Sos,
 }
 
 /// Longest line kept before it is written out anyway.
@@ -43,38 +53,51 @@ impl AnsiStripper {
     pub fn feed(&mut self, input: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         for &b in input {
-            match self.state {
-                State::Normal => self.normal(b, &mut out),
-                State::Esc => {
+            let after_c2 = std::mem::replace(&mut self.after_c2, b == 0xc2);
+            match (self.state, b) {
+                (State::Normal, _) => self.normal(b, &mut out),
+                // CAN and SUB end every sequence, and ESC starts a new one.
+                (_, 0x18 | 0x1a) => self.state = State::Normal,
+                (_, 0x1b) => self.state = State::Esc,
+                // Other control characters work in the middle of a sequence.
+                (State::Esc | State::EscIntermediate | State::Csi, 0x00..=0x1f) => {
+                    self.normal(b, &mut out);
+                }
+                (State::Osc, 0x07) => self.state = State::Normal,
+                // U+0080 to U+009F, `ESC` and a letter in one character.
+                (State::Osc | State::Str, 0x80..=0x9f) if after_c2 => {
                     self.state = match b {
-                        b'[' => State::Csi,
-                        b']' | b'P' | b'X' | b'^' | b'_' => State::Str,
-                        0x20..=0x2f => State::EscIntermediate,
+                        0x90 => State::Dcs,
+                        0x9b => State::Csi,
+                        0x9d => State::Osc,
+                        0x98 | 0x9e | 0x9f => State::Sos,
                         _ => State::Normal,
                     }
                 }
-                State::EscIntermediate => {
-                    if (0x30..=0x7e).contains(&b) {
-                        self.state = State::Normal;
+                // Any other letter breaks these off.
+                (
+                    State::Esc | State::EscIntermediate | State::Csi | State::Dcs | State::Sos,
+                    0x80..,
+                ) => {
+                    self.state = State::Normal;
+                    self.normal(b, &mut out);
+                }
+                (State::Esc, _) => {
+                    self.state = match b {
+                        b'[' => State::Csi,
+                        b']' => State::Osc,
+                        b'P' => State::Dcs,
+                        b'X' | b'^' | b'_' => State::Sos,
+                        0x20..=0x2f => State::EscIntermediate,
+                        0x7f => State::Esc,
+                        _ => State::Normal,
                     }
                 }
-                State::Csi => {
-                    if (0x40..=0x7e).contains(&b) {
-                        self.state = State::Normal;
-                    }
+                (State::EscIntermediate, 0x30..=0x7e) | (State::Csi, 0x40..=0x7e) => {
+                    self.state = State::Normal;
                 }
-                State::Str => match b {
-                    0x07 => self.state = State::Normal,
-                    0x1b => self.state = State::StrEsc,
-                    _ => {}
-                },
-                State::StrEsc => {
-                    self.state = if b == b'\\' {
-                        State::Normal
-                    } else {
-                        State::Str
-                    }
-                }
+                (State::Dcs, 0x40..=0x7e) => self.state = State::Str,
+                _ => {}
             }
         }
         out
@@ -153,6 +176,23 @@ mod tests {
             strip(&[b"a\x1b[3", b"1mb\x1b", b"]2;t\x1b", b"\\c\r", b"\n"]),
             "abc\n"
         );
+    }
+
+    #[test]
+    fn a_broken_off_sequence_hides_nothing() {
+        for start in [
+            "\x1b]0;t", "\x1bP1$q", "\x1bXt", "\x1b_t", "\x1b[1;", "\x1b", "\x1b(",
+        ] {
+            for end in ["\x18", "\x1a", "\x1b[m", "\x1b\\"] {
+                let raw = format!("{start}{end}one\r\ntwo\r\n");
+                assert_eq!(strip(&[raw.as_bytes()]), "one\ntwo\n", "{raw:?}");
+            }
+        }
+        // U+009C ends a string as well, also when it arrives in two parts.
+        assert_eq!(strip(&[b"\x1b]0;t\xc2", b"\x9cone\n"]), "one\n");
+        assert_eq!(strip(&["\x1bXü one\n".as_bytes()]), "ü one\n");
+        assert_eq!(strip(&["\x1b]0;tü\x07one\n".as_bytes()]), "one\n");
+        assert_eq!(strip(&[b"one\x1b[1\r\n;2mtwo\n"]), "one\ntwo\n");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// Fills in the login form of a web tab. `u`, `p` and `hide` are added by `web.rs`.
+// Fills in the login form of a web tab. `origin`, `u`, `p` and `hide` are added by `web.rs`.
 //
 // Only pages of the connection's own origin are touched: the page itself and
 // frames of the same origin (HPE iLO has its form in one). A frame of another
@@ -6,7 +6,8 @@
 //
 // With `hide` the password is one the person must not see: it stays dots, also
 // if the page has a button that shows it, and leaves the form after the login.
-function (u, p, hide) {
+function (origin, u, p, hide) {
+  if (location.origin !== origin) return;
   if (window.__rustremoteAutoLogin) return;
   window.__rustremoteAutoLogin = true;
   var KEY = "__rustremote_autologin_" + location.host;

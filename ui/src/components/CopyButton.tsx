@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "../api";
 import { t } from "../i18n";
 
 interface Props {
@@ -8,12 +9,14 @@ interface Props {
   /** Written beside the icon. */
   label?: string;
   className?: string;
+  /** A code that opens something: copied like a password and cleared after 30 s. */
+  secret?: boolean;
 }
 
 const small = "rounded px-1.5 py-0.5 text-xs opacity-80 hover:bg-white/10 hover:opacity-100";
 
 /** Small copy icon beside a text; turns into "Copied" for a moment. */
-export default function CopyButton({ text, onMissing, label, className = small }: Props) {
+export default function CopyButton({ text, onMissing, label, className = small, secret = false }: Props) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -33,8 +36,7 @@ export default function CopyButton({ text, onMissing, label, className = small }
           onMissing?.();
           return;
         }
-        navigator.clipboard
-          .writeText(text)
+        (secret ? api.secretCopy(text) : navigator.clipboard.writeText(text))
           .then(() => setCopied(true))
           .catch(() => undefined);
       }}

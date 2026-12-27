@@ -326,15 +326,9 @@ struct Reached {
 }
 
 impl Reached {
-    /// `offered` is used for a certificate nobody has accepted here yet.
-    async fn new(
-        state: &AppState,
-        request: &mut FetchRequest,
-        offered: impl FnOnce(&str, u16) -> Option<String>,
-    ) -> AppResult<Self> {
+    async fn new(state: &AppState, request: &mut FetchRequest) -> AppResult<Self> {
         let source = request.source;
         let (host, port) = split_address(&request.address, source.default_port())?;
-        let offered = offered(&host, port);
         let choice = std::mem::replace(&mut request.login, LoginChoice::Host);
         let trust = request.trust.clone();
         with_vault(state.vault_slot(), move |vault| {
@@ -345,7 +339,7 @@ impl Reached {
                 server: Server {
                     host,
                     port,
-                    trusted: trust.or(known).or(offered),
+                    trusted: trust.or(known),
                 },
             })
         })
@@ -387,7 +381,9 @@ impl Reached {
 
 /// Stored ways into a cluster of a Datacenter Manager: for each address the
 /// login that would be offered first. The login of the Datacenter Manager itself,
-/// at `own`, is never used for a cluster.
+/// at `own`, is never used for a cluster. Neither is the fingerprint it lists:
+/// it names the addresses too, so it could lead a login to a server of its own.
+/// A certificate Windows does not trust has to be accepted here once.
 fn ways(vault: &Vault, own: &str, cluster: &Cluster) -> AppResult<Vec<(Server, Login)>> {
     let mut ways = Vec::new();
     for at in &cluster.endpoints {
@@ -409,10 +405,12 @@ fn ways(vault: &Vault, own: &str, cluster: &Cluster) -> AppResult<Vec<(Server, L
         let server = Server {
             host: at.host.clone(),
             port: at.port,
-            trusted: pinned.or_else(|| at.fingerprint.clone()),
+            trusted: pinned,
         };
         ways.push((server, login));
     }
+    // An unknown certificate ends the attempt: the accepted ones go first.
+    ways.sort_by_key(|(server, _)| server.trusted.is_none());
     Ok(ways)
 }
 
@@ -451,7 +449,7 @@ pub async fn virtual_fetch(
 ) -> AppResult<Fetched> {
     let running = state.start_transfer(transfer_id);
     let save = matches!(request.login, LoginChoice::Typed { save: true, .. });
-    let reached = Reached::new(&state, &mut request, |_, _| None).await?;
+    let reached = Reached::new(&state, &mut request).await?;
     let mut progress = |done, total| {
         // The window may be gone; the caller finds out by itself.
         let _ = on_progress.send(FetchProgress { done, total });
@@ -508,13 +506,7 @@ pub async fn virtual_cluster(
     request.source = Source::Proxmox;
     let running = state.start_transfer(transfer_id);
     let save = matches!(request.login, LoginChoice::Typed { save: true, .. });
-    let reached = Reached::new(&state, &mut request, |host, port| {
-        let mut known = cluster.endpoints.iter();
-        known
-            .find(|at| at.host == host && at.port == port)
-            .and_then(|at| at.fingerprint.clone())
-    })
-    .await?;
+    let reached = Reached::new(&state, &mut request).await?;
     let mut progress = |done, total| {
         let _ = on_progress.send(FetchProgress { done, total });
     };
@@ -678,7 +670,6 @@ mod tests {
         let at = |host: &str| rustremote_virtualization::Endpoint {
             host: host.into(),
             port: 8006,
-            fingerprint: Some("LISTED".into()),
         };
         let mut cluster = Cluster {
             name: "a".into(),
@@ -707,7 +698,13 @@ mod tests {
         assert!(ways(&vault, "10.0.0.250", &cluster).unwrap().is_empty());
         save_login(&mut vault, HOST, "root@pam", "pw").unwrap();
         let found = ways(&vault, "10.0.0.250", &cluster).unwrap();
-        assert_eq!(found[0].0.trusted.as_deref(), Some("LISTED"));
+        assert_eq!(found[0].0.trusted, None);
+        // The node with an accepted certificate is asked first.
+        cluster.endpoints.push(at("10.0.0.2"));
+        let found = ways(&vault, "10.0.0.250", &cluster).unwrap();
+        let hosts: Vec<_> = found.iter().map(|(at, _)| at.host.as_str()).collect();
+        assert_eq!(hosts, ["10.0.0.2", HOST]);
+        cluster.endpoints.pop();
         // It runs on the node itself: whose login is whose cannot be told.
         assert!(ways(&vault, HOST, &cluster).unwrap().is_empty());
     }

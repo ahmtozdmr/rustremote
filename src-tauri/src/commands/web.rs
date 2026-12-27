@@ -370,6 +370,7 @@ fn add_webview(
     let profile = profile_dir(&profile_root(app)?, &url, ep.web_ignore_cert_errors);
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(url.clone()))
         .data_directory(profile)
+        .on_navigation(|url| !crate::web_popup::is_own(url))
         .on_new_window(crate::web_popup::handler(
             app.clone(),
             label.to_owned(),
@@ -387,6 +388,7 @@ fn add_webview(
     }
     if ep.web_auto_login {
         if let Some(script) = auto_login_script(
+            &url,
             ep.username.as_deref(),
             ep.password.as_ref().map(|p| p.as_str()),
             ep.hidden,
@@ -528,7 +530,11 @@ pub async fn web_embed_close(
 /// out of the string literals. Returns `None` unless both a user name and a
 /// password are known: a half-filled form could lock the account. With `hide`
 /// the password stays dots, whatever the page does, and is taken out again.
+///
+/// The script looks at the address again by itself: the page may have changed
+/// since the app saw it.
 fn auto_login_script(
+    url: &Url,
     username: Option<&str>,
     password: Option<&str>,
     hide: bool,
@@ -537,10 +543,15 @@ fn auto_login_script(
     let password = password.filter(|p| !p.is_empty())?;
     let user = Zeroizing::new(serde_json::to_string(username).ok()?);
     let pass = Zeroizing::new(serde_json::to_string(password).ok()?);
-    let mut script = Zeroizing::new(String::with_capacity(AUTO_LOGIN_JS.len() + 64));
+    let origin = serde_json::to_string(&url.origin().ascii_serialization()).ok()?;
+    let mut script = Zeroizing::new(String::with_capacity(
+        AUTO_LOGIN_JS.len() + origin.len() + user.len() + pass.len() + 16,
+    ));
     script.push('(');
     script.push_str(AUTO_LOGIN_JS.trim_end());
     script.push_str(")(");
+    script.push_str(&origin);
+    script.push(',');
     script.push_str(&user);
     script.push(',');
     script.push_str(&pass);
@@ -559,12 +570,16 @@ mod tests {
 
     #[test]
     fn auto_login_script_escapes_values_and_needs_user_and_password() {
-        assert!(auto_login_script(Some("admin"), None, false).is_none());
-        assert!(auto_login_script(Some("admin"), Some(""), false).is_none());
-        assert!(auto_login_script(None, Some("pw"), false).is_none());
-        assert!(auto_login_script(Some(" "), Some("pw"), false).is_none());
-        let script = auto_login_script(Some("ad\"min"), Some("p\"); alert(1); //"), true).unwrap();
-        assert!(script.ends_with(r#")("ad\"min","p\"); alert(1); //",true);"#));
+        let url = web_url("10.0.0.1", 8443).unwrap();
+        assert!(auto_login_script(&url, Some("admin"), None, false).is_none());
+        assert!(auto_login_script(&url, Some("admin"), Some(""), false).is_none());
+        assert!(auto_login_script(&url, None, Some("pw"), false).is_none());
+        assert!(auto_login_script(&url, Some(" "), Some("pw"), false).is_none());
+        let script =
+            auto_login_script(&url, Some("ad\"min"), Some("p\"); alert(1); //"), true).unwrap();
+        assert!(
+            script.ends_with(r#")("https://10.0.0.1:8443","ad\"min","p\"); alert(1); //",true);"#)
+        );
     }
 
     #[test]

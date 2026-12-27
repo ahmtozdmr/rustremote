@@ -130,6 +130,8 @@ pub struct MstscConfig {
     pub nla: bool,
     /// Let Windows ask when it cannot verify the server's certificate.
     pub check_certificate: bool,
+    /// Share the clipboard with the remote computer.
+    pub clipboard: bool,
     /// Fixed remote desktop size; `None` follows the tab.
     pub fixed_size: Option<(u32, u32)>,
 }
@@ -144,6 +146,7 @@ impl std::fmt::Debug for MstscConfig {
             .field("password", &"***")
             .field("nla", &self.nla)
             .field("check_certificate", &self.check_certificate)
+            .field("clipboard", &self.clipboard)
             .field("fixed_size", &self.fixed_size)
             .finish()
     }
@@ -161,6 +164,7 @@ impl From<&RdpConnectConfig> for MstscConfig {
             password: config.password.clone(),
             nla: config.nla,
             check_certificate: config.certificate != CertificateCheck::Off,
+            clipboard: config.clipboard,
             fixed_size: match config.resolution {
                 RdpResolution::Fixed { width, height } => Some((fit(width), fit(height))),
                 RdpResolution::FitToWindow | RdpResolution::Fullscreen => None,
@@ -526,6 +530,7 @@ mod tests {
             client_name: "RustRemote".into(),
             nla: false,
             sound: true,
+            clipboard: true,
             certificate: CertificateCheck::On { accepted: None },
         };
         let native = MstscConfig::from(&config);

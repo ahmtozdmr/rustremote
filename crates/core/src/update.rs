@@ -98,6 +98,27 @@ pub fn self_update_file(version: Version, portable: bool) -> String {
     }
 }
 
+/// The release file with the signatures of the others.
+pub fn signature_file(version: Version) -> String {
+    format!("RustRemote_{version}_signatures.txt")
+}
+
+/// What is signed for a release file. Its name holds the version, so an old
+/// file cannot pass for a new one. The same text as in
+/// `scripts/update-signature.mjs`; versions in use depend on it.
+pub fn signed_text(name: &str, sha256: &[u8; 32]) -> String {
+    let hex: String = sha256.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("rustremote-update-v1\n{name}\n{hex}\n")
+}
+
+/// The signature (Base64) of the file `name` in the text of [`signature_file`].
+pub fn signature_of<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.lines()
+        .filter_map(|line| line.split_once("  "))
+        .find(|(_, file)| *file == name)
+        .map(|(signature, _)| signature)
+}
+
 /// The SHA-256 GitHub gives for a release file (`sha256:<64 hex digits>`).
 pub fn parse_digest(text: &str) -> Option<[u8; 32]> {
     let hex = text.strip_prefix("sha256:")?;

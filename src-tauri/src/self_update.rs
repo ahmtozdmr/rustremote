@@ -16,6 +16,10 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use ed25519_dalek::{Signature, VerifyingKey};
+use rustremote_core::update::{signature_of, signed_text};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
@@ -61,6 +65,8 @@ pub enum Outcome {
     Changed,
     /// GitHub gives no checksum for the file.
     Unverifiable,
+    /// The file does not have the signature of the developer.
+    Unsigned,
     /// The file is not the one GitHub describes.
     Damaged,
     /// The package holds more than a new program.
@@ -159,6 +165,52 @@ fn on_network(path: &Path) -> bool {
         Some(Component::Prefix(prefix))
             if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
     )
+}
+
+/// Public keys of the developer. None yet: then only the checksum counts.
+const UPDATE_KEYS: &str = include_str!("../../packaging/signing/update-keys.txt");
+
+/// Who may sign an update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signers(Vec<VerifyingKey>);
+
+impl Signers {
+    /// The keys this version was built with; `None` when it asks for no signature.
+    pub fn known() -> Result<Option<Self>, Outcome> {
+        Self::parse(UPDATE_KEYS)
+    }
+
+    /// A line that is no key is an error, or a slip would switch the check off.
+    fn parse(text: &str) -> Result<Option<Self>, Outcome> {
+        let lines = text.lines().map(str::trim);
+        let keys: Vec<_> = lines
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| {
+                let bytes = BASE64.decode(line).ok()?;
+                VerifyingKey::from_bytes(&bytes.try_into().ok()?).ok()
+            })
+            .collect::<Option<_>>()
+            .ok_or(Outcome::Unsigned)?;
+        Ok((!keys.is_empty()).then_some(Self(keys)))
+    }
+
+    /// Whether one of them signed the release file `name` with this checksum.
+    pub fn check(&self, signatures: &str, name: &str, sha: &Sha) -> Result<(), Outcome> {
+        let signature = signature_of(signatures, name)
+            .and_then(|text| BASE64.decode(text).ok())
+            .and_then(|bytes| Signature::from_slice(&bytes).ok());
+        let text = signed_text(name, sha);
+        let signed = signature.is_some_and(|signature| {
+            let mut keys = self.0.iter();
+            keys.any(|key| key.verify_strict(text.as_bytes(), &signature).is_ok())
+        });
+        if signed {
+            Ok(())
+        } else {
+            tracing::warn!("update: {name} is not signed by the developer");
+            Err(Outcome::Unsigned)
+        }
+    }
 }
 
 pub fn sha256(bytes: &[u8]) -> Sha {
@@ -531,6 +583,47 @@ mod tests {
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    /// Made by scripts/update-signature.mjs with a key that is gone.
+    const KEY: &str = "FmhHGe0U5loFHDPOKQpErZvVpUUEk/qK8TRY+25/DDQ=";
+    const SIGNATURES: &str = "\
+VJ/67kJFDNpF2snW4TfrUmaf+LtgkrCOIVVifegb4D43hxBL+068+N9trwrRKmAsemTofaFwJ7p6DFAlYGNCDA==  RustRemote-Portable-0.3.6-x64.zip
+qeg0kV18agDsC/P5eH40bVIEKgIw6bXcZOADNyEnh3UkBYwTGZ/ItlBRxqGzI36fi+ET3pcCWrIAZIt0LlSKBQ==  RustRemote_0.3.6_x64-setup.exe
+";
+
+    #[test]
+    fn only_files_of_the_developer_are_accepted() {
+        const ZIP: &str = "RustRemote-Portable-0.3.6-x64.zip";
+        const SETUP: &str = "RustRemote_0.3.6_x64-setup.exe";
+        let other = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+        let signers = |text: &str| Signers::parse(text).unwrap().unwrap();
+        let ours = signers(&format!("# a comment\r\n{other}\r\n{KEY}\r\n"));
+        assert_eq!(ours.check(SIGNATURES, ZIP, &sha256(b"zip")), Ok(()));
+        assert_eq!(ours.check(SIGNATURES, SETUP, &sha256(b"setup")), Ok(()));
+        let renamed = SIGNATURES.replace("0.3.6", "0.3.7");
+        for (signatures, name, content) in [
+            (SIGNATURES, ZIP, "evil"),
+            (SIGNATURES, SETUP, "zip"),
+            (SIGNATURES, "RustRemote_0.3.7_x64-setup.exe", "setup"),
+            (&renamed, "RustRemote_0.3.7_x64-setup.exe", "setup"),
+            ("", ZIP, "zip"),
+            ("AAAA  RustRemote-Portable-0.3.6-x64.zip", ZIP, "zip"),
+        ] {
+            let checked = ours.check(signatures, name, &sha256(content.as_bytes()));
+            assert_eq!(checked, Err(Outcome::Unsigned), "{name} {content}");
+        }
+        let stranger = signers(other).check(SIGNATURES, ZIP, &sha256(b"zip"));
+        assert_eq!(stranger, Err(Outcome::Unsigned));
+    }
+
+    #[test]
+    fn the_list_of_keys_is_complete_or_refused() {
+        assert!(Signers::known().is_ok());
+        assert_eq!(Signers::parse("# nothing\n\n"), Ok(None));
+        for broken in ["abc", &KEY[1..], &format!("{KEY}\nabc")] {
+            assert_eq!(Signers::parse(broken), Err(Outcome::Unsigned), "{broken}");
+        }
     }
 
     #[test]

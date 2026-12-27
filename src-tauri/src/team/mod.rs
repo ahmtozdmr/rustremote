@@ -306,6 +306,16 @@ impl Deref for FullTree {
 }
 
 impl FullTree {
+    /// Whether `id` logs in with a domain password over RDP, which must not go
+    /// to a page of the same computer.
+    pub fn keeps_password(&self, id: NodeId) -> bool {
+        let domain = |host: &TeamHost| matches!(host.login, TeamLogin::Domain { .. });
+        self.team_host(id).is_some_and(domain)
+            && self
+                .resolve_settings(id)
+                .is_ok_and(|resolved| resolved.protocol == Protocol::Rdp)
+    }
+
     /// Team data of a node; `None` for a personal one and for folders.
     pub fn team_host(&self, id: NodeId) -> Option<&TeamHost> {
         self.hosts.get(&id)
@@ -426,8 +436,65 @@ pub fn changed_address(vault: &Vault, tree: &FullTree, id: NodeId) -> AppResult<
         // Whoever may change the address knows this password anyway.
         TeamLogin::Shared { .. } => None,
     };
-    let now = address(tree, id)?;
+    let now = used_address(tree, id, &host.login)?;
     Ok(known.filter(|known| *known != now))
+}
+
+/// Whether the server itself gets the password. RDP with NLA only proves it.
+fn gives_password(tree: &ConnectionTree, id: NodeId) -> AppResult<bool> {
+    let resolved = tree.resolve_settings(id)?;
+    Ok(match resolved.protocol {
+        Protocol::Rdp => resolved.rdp_no_nla,
+        protocol => protocol.on_network(),
+    })
+}
+
+/// Whether the password would be sent where others can read it.
+fn is_plain(tree: &ConnectionTree, id: NodeId) -> AppResult<bool> {
+    let protocol = tree.resolve_settings(id)?.protocol;
+    let host = address(tree, id)?;
+    Ok(match protocol {
+        Protocol::Vnc | Protocol::Telnet => true,
+        Protocol::Web => host.starts_with("http:"),
+        _ => false,
+    })
+}
+
+/// [`address`], and for a domain password also whether RDP gives it away.
+fn used_address(tree: &ConnectionTree, id: NodeId, login: &TeamLogin) -> AppResult<String> {
+    let mut now = address(tree, id)?;
+    let resolved = tree.resolve_settings(id)?;
+    if matches!(login, TeamLogin::Domain { .. })
+        && resolved.protocol == Protocol::Rdp
+        && resolved.rdp_no_nla
+    {
+        now.push_str(" (no NLA)");
+    }
+    Ok(now)
+}
+
+/// The address the person has to agree to before their domain password goes
+/// there for the first time. `None`: nothing to ask, or nothing to send.
+pub fn first_use(vault: &Vault, tree: &FullTree, id: NodeId) -> AppResult<Option<String>> {
+    let Some(TeamHost {
+        list,
+        login: login @ TeamLogin::Domain { domain },
+    }) = tree.team_host(id)
+    else {
+        return Ok(None);
+    };
+    let ready = vault
+        .domain_credentials()?
+        .iter()
+        .any(|entry| entry.has_name(domain));
+    if !ready
+        || !gives_password(tree, id)?
+        || is_plain(tree, id)?
+        || seen(vault, *list)?.contains_key(&id.0)
+    {
+        return Ok(None);
+    }
+    used_address(tree, id, login).map(Some)
 }
 
 /// Address of a host as it is compared.
@@ -501,10 +568,10 @@ fn seen(vault: &Vault, list: Uuid) -> AppResult<BTreeMap<Uuid, String>> {
 
 /// Accept the address a host of the list has now for this person's password.
 pub fn accept_address(vault: &Vault, tree: &FullTree, id: NodeId) -> AppResult<()> {
-    let now = address(tree, id)?;
     let Some(host) = tree.team_host(id) else {
         return Err(AppError::Invalid("not a team host".into()));
     };
+    let now = used_address(tree, id, &host.login)?;
     if let Some(mut own) = own_login(vault, id)? {
         own.address = now.clone();
         write(vault, &own_ref(id), &own)?;
@@ -567,7 +634,7 @@ fn team_login(vault: &Vault, tree: &FullTree, id: NodeId, host: &TeamHost) -> Ap
     if !login.resolved.protocol.on_network() {
         return Ok(login);
     }
-    let now = address(tree, id)?;
+    let now = used_address(tree, id, &host.login)?;
     match &host.login {
         TeamLogin::Domain { domain } => {
             let entries = vault.domain_credentials()?;
@@ -579,11 +646,15 @@ fn team_login(vault: &Vault, tree: &FullTree, id: NodeId, host: &TeamHost) -> Ap
             let (Some(entry), Some(password)) = (entry, password) else {
                 return Err(AppError::TeamDomain(domain.clone()));
             };
+            if is_plain(tree, id)? {
+                return Err(AppError::TeamPlain);
+            }
             // Whoever changes the list must not collect domain passwords by
             // pointing a known host to a server of their own.
             let mut all = seen(vault, host.list)?;
             match all.get(&id.0) {
                 Some(old) => changed(old, &now)?,
+                None if gives_password(tree, id)? => return Err(AppError::TeamFirstUse(now)),
                 None => {
                     all.insert(id.0, now);
                     write(vault, &seen_ref(host.list), &all)?;
@@ -748,6 +819,9 @@ mod tests {
         f.vault
             .save_domain_credential(firma, Some(&SecretString::new("dom")))
             .unwrap();
+        // SSH hands the password to the server: asked before the first time.
+        assert!(matches!(f.login(), Err(AppError::TeamFirstUse(at)) if at == "ssh 10.0.0.1:22"));
+        accept_address(&f.vault, &full_tree(&f.vault).unwrap(), f.host).unwrap();
         assert_eq!(
             f.login().unwrap(),
             (Some("ahmet.o".into()), Some("dom".into()))
@@ -837,6 +911,7 @@ mod tests {
         f.vault
             .save_domain_credential(firma, Some(&SecretString::new("dom")))
             .unwrap();
+        accept_address(&f.vault, &full_tree(&f.vault).unwrap(), f.host).unwrap();
         assert!(f.login().is_ok());
         assert!(f.login().is_ok());
         let (old, id) = (f.list.id, f.host.0);
@@ -846,6 +921,64 @@ mod tests {
         write(&f.vault, &seen_ref(f.list.id), &known).unwrap();
         assert_ne!(old, f.list.id);
         assert!(matches!(f.login(), Err(AppError::TeamAddress { .. })));
+    }
+
+    #[test]
+    fn a_domain_password_is_given_away_only_after_a_question() {
+        let host = |protocol: Protocol, address: &str, no_nla: bool| {
+            let mut node = node(
+                address,
+                TeamLogin::Domain {
+                    domain: "FIRMA".into(),
+                },
+            );
+            node.settings.protocol = Inheritable::Value(protocol);
+            node.settings.rdp_no_nla = Inheritable::Value(no_nla);
+            node
+        };
+        let mut f = Fixture::new(own(None));
+        let firma = DomainCredential::checked(Uuid::new_v4(), &["FIRMA".into()], "a", &[]).unwrap();
+        f.vault
+            .save_domain_credential(firma, Some(&SecretString::new("dom")))
+            .unwrap();
+        let first = |f: &Fixture| first_use(&f.vault, &full_tree(&f.vault).unwrap(), f.host);
+        for (protocol, address) in [
+            (Protocol::Vnc, "10.0.0.1"),
+            (Protocol::Web, "http://10.0.0.1"),
+            (Protocol::Web, "HTTP://10.0.0.1"),
+        ] {
+            f.change(host(protocol, address, false));
+            assert!(matches!(f.login(), Err(AppError::TeamPlain)), "{address}");
+            assert_eq!(first(&f).unwrap(), None);
+        }
+        f.change(host(Protocol::Web, "10.0.0.1", false));
+        assert!(matches!(f.login(), Err(AppError::TeamFirstUse(_))));
+        f.change(host(Protocol::Rdp, "10.0.0.1", true));
+        let asked = "rdp 10.0.0.1:3389 (no NLA)";
+        assert_eq!(first(&f).unwrap().as_deref(), Some(asked));
+        accept_address(&f.vault, &full_tree(&f.vault).unwrap(), f.host).unwrap();
+        assert!(f.login().is_ok());
+        assert_eq!(first(&f).unwrap(), None);
+
+        // With NLA nothing is asked, but turning it off later is a change.
+        f.change(host(Protocol::Rdp, "10.0.0.1", false));
+        assert_eq!(first(&f).unwrap(), None);
+        assert!(f.login().is_ok());
+        let known = seen(&f.vault, f.list.id).unwrap();
+        f.change(host(Protocol::Rdp, "10.0.0.1", true));
+        write(&f.vault, &seen_ref(f.list.id), &known).unwrap();
+        assert!(matches!(f.login(), Err(AppError::TeamAddress { new, .. }) if new == asked));
+
+        // Nor does a page of the computer get what RDP keeps to itself.
+        let mut page = host(Protocol::Rdp, "10.0.0.1", false);
+        page.settings.management = Inheritable::Value(Some("https://10.0.0.1".into()));
+        f.change(page);
+        let id = f.host.to_string();
+        let page = TargetDto::Node {
+            id,
+            management: true,
+        };
+        assert!(resolve(&f.vault, page).unwrap().password.is_none());
     }
 
     #[test]

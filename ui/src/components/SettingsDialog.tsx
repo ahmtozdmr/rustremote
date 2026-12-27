@@ -9,6 +9,7 @@ import { LOCALES, t, useLang } from "../i18n";
 import { runMode } from "../runMode";
 import { THEMES, resolveTerminalTheme, resolveTheme, themeName } from "../themes";
 import { useLook } from "../useLook";
+import CopyButton from "./CopyButton";
 import Movable from "./Movable";
 import LookPicker from "./LookPicker";
 import { ask, open } from "@tauri-apps/plugin-dialog";
@@ -159,6 +160,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   // The field is gone while another section is open; what was typed is not.
   const defPw = useRef("");
   const [resolution, setResolution] = useState<RdpResolution>("fit_to_window");
+  const [shareClipboard, setShareClipboard] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Hosts that store the old default login; asked about before anything is saved. */
@@ -169,6 +171,8 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   const [passwordless, setPasswordless] = useState(false);
   const [removePw, setRemovePw] = useState("");
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  /** The key is from a version up to 0.3.4 and should be renewed. */
+  const [oldRecovery, setOldRecovery] = useState(false);
   const [recoveryPw, setRecoveryPw] = useState("");
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -193,6 +197,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       .vaultStatus()
       .then((st) => {
         setHasRecovery(st.recovery);
+        setOldRecovery(st.recoveryOld);
         setPasswordless(st.passwordless);
       })
       .catch(() => undefined);
@@ -213,6 +218,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       setRecoveryCode(await api.vaultRecoveryCreate(recoveryPw));
       setRecoveryPw("");
       setHasRecovery(true);
+      setOldRecovery(false);
     } catch (err) {
       const code = (err as { code?: string }).code;
       setRecoveryError(code === "wrong_password" ? t("settings.pw.wrong") : errorText(err));
@@ -229,6 +235,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
         setDefDomain(inhValue(d.domain, null) ?? "");
         setDefPwStored(inhValue(d.credential, null) !== null);
         setResolution(inhValue(d.rdp_resolution, "fit_to_window"));
+        setShareClipboard(!inhValue(d.rdp_no_clipboard ?? "inherit", false));
       })
       .catch((err) => setError(errorText(err)));
   }, []);
@@ -269,12 +276,14 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       if (defaults) {
         const oldMode = inhValue(defaults.rdp_mode, "embedded");
         const oldRes = inhValue(defaults.rdp_resolution, "fit_to_window");
-        if (oldMode !== rdpMode || JSON.stringify(oldRes) !== JSON.stringify(resolution)) {
+        const oldShare = !inhValue(defaults.rdp_no_clipboard ?? "inherit", false);
+        if (oldMode !== rdpMode || oldShare !== shareClipboard || JSON.stringify(oldRes) !== JSON.stringify(resolution)) {
           onTree(
             await api.defaultsSet({
               ...defaults,
               rdp_mode: { value: rdpMode },
               rdp_resolution: { value: resolution },
+              rdp_no_clipboard: { value: !shareClipboard },
               username: { value: defUser.trim() || null },
               domain: { value: defDomain.trim() || null },
             }),
@@ -292,6 +301,14 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
     }
   }
 
+  /** The recovery key ends with the master password; a text for whoever had one. */
+  function recoveryEnded(): string {
+    setHasRecovery(false);
+    setOldRecovery(false);
+    setRecoveryCode(null);
+    return hasRecovery ? t("settings.recovery.ended") : "";
+  }
+
   async function changePassword() {
     setPwMsg(null);
     if (pw.next.length < 8) return setPwMsg({ ok: false, text: t("settings.pw.too_short") });
@@ -299,7 +316,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
     try {
       await api.changePassword(pw.old, pw.next);
       setPw({ old: "", next: "", again: "" });
-      setPwMsg({ ok: true, text: t("settings.pw.changed") });
+      setPwMsg({ ok: true, text: [t("settings.pw.changed"), recoveryEnded()].join(" ").trim() });
     } catch (err) {
       const code = (err as { code?: string }).code;
       setPwMsg({ ok: false, text: code === "wrong_password" ? t("settings.pw.wrong") : errorText(err) });
@@ -318,6 +335,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       setRemovePw("");
       setPasswordless(st.passwordless);
       onVault(st);
+      recoveryEnded();
       setPwMsg({ ok: true, text: t("settings.passwordless.done") });
     } catch (err) {
       const code = (err as { code?: string }).code;
@@ -334,6 +352,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       onVault(st);
       setPw({ old: "", next: "", again: "" });
       setPasswordless(st.passwordless);
+      recoveryEnded();
       setPwMsg({ ok: true, text: t("settings.pw.set_done") });
     } catch (err) {
       setPwMsg({ ok: false, text: errorText(err) });
@@ -698,6 +717,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     </>
                   )}
                 </Row>
+                <Row label={t("editor.rdp_clipboard")} hint={t("settings.rdp_clipboard.hint")}>
+                  <Check checked={shareClipboard} disabled={!defaults} onChange={setShareClipboard} />
+                </Row>
                 <Row label={t("settings.reconnect")} hint={t("settings.reconnect.hint")}>
                   <Check checked={draft.display.auto_reconnect} onChange={(v) => patch("display", { auto_reconnect: v })} />
                 </Row>
@@ -804,32 +826,29 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   {t("settings.recovery.status")}{" "}
                   {hasRecovery ? <span className="text-emerald-400">{t("settings.recovery.created")}</span> : <span className="text-amber-400">{t("settings.recovery.missing")}</span>}
                 </p>
+                {oldRecovery && !passwordless && <p className="mb-2 max-w-md text-xs text-amber-400">{t("settings.recovery.old")}</p>}
+                {passwordless ? (
+                  <p className="max-w-md text-xs text-slate-400">{t("settings.recovery.needs_password")}</p>
+                ) : (
                 <div className="flex max-w-md gap-2">
-                  {!passwordless && (
-                    <input className={`${input} flex-1`} type="password" autoComplete="off" placeholder={t("settings.pw.current")} value={recoveryPw} onChange={(e) => setRecoveryPw(e.target.value)} />
-                  )}
+                  <input className={`${input} flex-1`} type="password" autoComplete="off" placeholder={t("settings.pw.current")} value={recoveryPw} onChange={(e) => setRecoveryPw(e.target.value)} />
                   <button
                     type="button"
                     className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600 disabled:opacity-50"
-                    disabled={!passwordless && !recoveryPw}
+                    disabled={!recoveryPw}
                     onClick={() => void createRecovery()}
                   >
                     {hasRecovery ? t("settings.recovery.renew") : t("settings.recovery.create")}
                   </button>
                 </div>
+                )}
                 {recoveryError && <p className="mt-2 text-red-400">{recoveryError}</p>}
                 {recoveryCode && (
                   <div className="mt-3 max-w-md rounded-md border border-amber-700 bg-amber-950/30 p-3">
                     <p className="mb-2 text-xs text-amber-300">{t("settings.recovery.save_now")}</p>
                     <div className="flex items-center gap-2">
                       <code className="select-all rounded bg-slate-950 px-2 py-1 font-mono text-base tracking-wider">{recoveryCode}</code>
-                      <button
-                        type="button"
-                        className="rounded border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
-                        onClick={() => void navigator.clipboard.writeText(recoveryCode)}
-                      >
-                        {t("common.copy")}
-                      </button>
+                      <CopyButton text={recoveryCode} secret />
                     </div>
                   </div>
                 )}

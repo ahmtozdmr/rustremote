@@ -240,8 +240,11 @@ fn excel_rows(mut range: Range<Data>, merged: &[Dimensions]) -> Vec<Row> {
     let (Some((top, left)), (height, width)) = (range.start(), range.get_size()) else {
         return Vec::new();
     };
-    let (height, width) = (height.min(MAX_ROWS), width.min(MAX_COLUMNS));
     let left = left as usize;
+    if left >= MAX_COLUMNS {
+        return Vec::new();
+    }
+    let (height, width) = (height.min(MAX_ROWS), width.min(MAX_COLUMNS - left));
     let mut rows: Vec<Row> = (0..height)
         .map(|r| Row {
             line: top as usize + r + 1,
@@ -701,6 +704,18 @@ mod tests {
             [letter(0), letter(25), letter(26), letter(701), letter(702)],
             ["A", "Z", "AA", "ZZ", "AAA"]
         );
+    }
+
+    #[test]
+    fn a_sheet_far_to_the_right_takes_no_memory() {
+        let sheet = |column: u32| {
+            let cell = calamine::Cell::new((0, column), Data::String("a".into()));
+            let end = calamine::Cell::new((2, column + 1), Data::String("b".into()));
+            excel_rows(Range::from_sparse(vec![cell, end]).unwrap(), &[])
+        };
+        assert!(sheet(16_000).is_empty());
+        assert_eq!(sheet(99)[0].cells.len(), 100);
+        assert_eq!(sheet(3)[2].cells[4].text.as_str(), "b");
     }
 
     #[test]

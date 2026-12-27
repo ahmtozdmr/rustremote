@@ -4,9 +4,10 @@
 //! `[version: u8 = 1][nonce: 12 bytes][ciphertext || 16-byte GCM tag]`
 
 use aes_gcm::{
-    aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
+    aead::{consts::U12, Aead, AeadCore, KeyInit, OsRng, Payload},
     Aes256Gcm, Nonce,
 };
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::{CryptoError, Result};
@@ -31,7 +32,20 @@ pub fn encrypt(key: &MasterKey, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>>
             expected: MasterKey::LEN,
             actual: key.as_bytes().len(),
         })?;
-    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    seal_with(
+        &cipher,
+        Aes256Gcm::generate_nonce(&mut OsRng),
+        plaintext,
+        aad,
+    )
+}
+
+fn seal_with(
+    cipher: &Aes256Gcm,
+    nonce: Nonce<U12>,
+    plaintext: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>> {
     let ciphertext = cipher
         .encrypt(
             &nonce,
@@ -94,6 +108,34 @@ pub fn decrypt_secret(key: &MasterKey, blob: &[u8], aad: &[u8]) -> Result<Secret
 /// Create an encrypted sentinel blob used to verify a candidate master key.
 pub fn create_key_verifier(key: &MasterKey) -> Result<Vec<u8>> {
     encrypt(key, VERIFIER_PLAINTEXT, VERIFIER_AAD)
+}
+
+/// A verifier that also says that the plain parts of the vault are sealed. Every
+/// version accepts it: the mark is the nonce, which only the key can make.
+/// Without it, deleting the seal would look like a vault that never had one.
+pub fn create_sealed_verifier(key: &MasterKey) -> Result<Vec<u8>> {
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_bytes()).map_err(|_| CryptoError::InvalidKeyLength {
+            expected: MasterKey::LEN,
+            actual: key.as_bytes().len(),
+        })?;
+    // Always the same bytes under this nonce, so using it again gives nothing away.
+    let nonce = Nonce::clone_from_slice(&sealed_mark(key));
+    seal_with(&cipher, nonce, VERIFIER_PLAINTEXT, VERIFIER_AAD)
+}
+
+/// Whether `verifier` was made by [`create_sealed_verifier`] with this key.
+pub fn is_sealed_verifier(key: &MasterKey, verifier: &[u8]) -> bool {
+    verifier.get(1..HEADER_LEN) == Some(sealed_mark(key).as_slice())
+}
+
+fn sealed_mark(key: &MasterKey) -> [u8; NONCE_LEN] {
+    let mut hash = Sha256::new();
+    hash.update(b"rustremote:sealed:v1");
+    hash.update(key.as_bytes());
+    let mut mark = [0; NONCE_LEN];
+    mark.copy_from_slice(&hash.finalize()[..NONCE_LEN]);
+    mark
 }
 
 /// Return `true` iff `verifier` decrypts under `key` to the expected sentinel.

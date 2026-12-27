@@ -2,6 +2,7 @@
 
 use rustremote_crypto::SecretString;
 use rustremote_storage::hello::{HelloLevel, HelloState};
+use rustremote_storage::seal::Change;
 use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -10,7 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::{lock_vault, AppState};
 
 /// Vault status reported to the UI.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultStatus {
     /// A master password has been set.
@@ -19,12 +20,36 @@ pub struct VaultStatus {
     pub unlocked: bool,
     /// A recovery key exists.
     pub recovery: bool,
+    /// It was made by a version whose keys outlive a change of the password.
+    pub recovery_old: bool,
     /// The vault opens without a master password.
     pub passwordless: bool,
     /// Whether Windows Hello can open the vault now.
     pub hello: HelloState,
     /// When Windows Hello may open it; `None` when it is off.
     pub hello_level: Option<HelloLevel>,
+    /// The password was right, but the vault waits for [`vault_accept_changes`].
+    pub changes: Option<VaultChanges>,
+}
+
+/// What was changed in the file without the password.
+#[derive(Debug, Clone, Serialize)]
+pub struct VaultChanges {
+    /// How many there are.
+    total: usize,
+    /// The first [`MAX_CHANGES`] of them.
+    list: Vec<Change>,
+}
+
+/// More than anybody reads.
+const MAX_CHANGES: usize = 200;
+
+fn changes_of(vault: &Vault) -> Option<VaultChanges> {
+    let all = vault.changes();
+    (!all.is_empty()).then(|| VaultChanges {
+        total: all.len(),
+        list: all.iter().take(MAX_CHANGES).cloned().collect(),
+    })
 }
 
 pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
@@ -35,7 +60,9 @@ pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
         initialized: vault.is_initialized()?,
         unlocked: vault.is_unlocked(),
         recovery: vault.has_recovery_key()?,
+        recovery_old: vault.recovery_key_is_old()?,
         passwordless: vault.is_passwordless()?,
+        changes: changes_of(vault),
     })
 }
 
@@ -94,6 +121,17 @@ pub async fn vault_unlock(password: String, state: State<'_, AppState>) -> AppRe
     let secret = SecretString::new(password);
     crate::state::with_vault(state.vault_slot(), move |vault| {
         vault.unlock(&secret)?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Open the vault although its file was changed outside the app: the person has
+/// seen the changes.
+#[tauri::command]
+pub async fn vault_accept_changes(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    crate::state::with_vault(state.vault_slot(), |vault| {
+        vault.accept_changes()?;
         status_of(vault)
     })
     .await
@@ -165,11 +203,21 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
     state.set_bulk_undo(None);
     state.set_inventory(None);
     crate::commands::native_rdp::close_all(&app, &state).await;
-    crate::state::with_vault(state.vault_slot(), |vault| {
+    let locked = crate::state::with_vault(state.vault_slot(), |vault| {
         vault.lock();
         status_of(vault)
     })
-    .await
+    .await;
+    // What came up between the two: from here on nothing new is let in.
+    state.close_all().await;
+    crate::commands::native_rdp::close_all(&app, &state).await;
+    // `mstsc.exe` stays open, but Windows need not keep its login.
+    let _ = tokio::task::spawn_blocking(|| {
+        crate::secret_clipboard::clear_now();
+        rustremote_proto_rdp::forget_logins();
+    })
+    .await;
+    locked
 }
 
 /// Generate or replace the recovery key (vault must be unlocked). The code
@@ -182,9 +230,10 @@ pub async fn vault_recovery_create(
 ) -> AppResult<String> {
     let password = SecretString::new(password);
     crate::state::with_vault(state.vault_slot(), move |vault| {
-        if !vault.is_passwordless()? {
-            vault.check_password(&password)?;
+        if vault.is_passwordless()? {
+            return Err(rustremote_storage::StorageError::MasterPasswordRequired.into());
         }
+        vault.check_password(&password)?;
         Ok(vault.create_recovery_key()?.expose().to_owned())
     })
     .await
@@ -239,6 +288,7 @@ pub async fn vault_reset(
         .app_data_dir()
         .map_err(|err| AppError::Io(err.to_string()))?;
     state.close_all().await;
+    crate::commands::native_rdp::close_all(&app, &state).await;
     let done = crate::state::with_vault(state.vault_slot(), move |vault| {
         let mut backup = dir.join("rustremote.db.bak");
         if backup.exists() {

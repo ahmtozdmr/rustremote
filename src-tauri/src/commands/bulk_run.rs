@@ -61,7 +61,9 @@ fn planned(vault: &Vault, tree: &FullTree, id: String) -> AppResult<PlannedHost>
         Err(
             err @ (AppError::DeviceChoice { .. }
             | AppError::TeamDomain(_)
-            | AppError::TeamAddress { .. }),
+            | AppError::TeamAddress { .. }
+            | AppError::TeamFirstUse(_)
+            | AppError::TeamPlain),
         ) => {
             return Ok(PlannedHost {
                 id,

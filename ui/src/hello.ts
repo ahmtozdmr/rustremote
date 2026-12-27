@@ -17,5 +17,5 @@ export function helloReason(state: HelloState): string | null {
  * comes up by itself later should make people suspicious.
  */
 export function asksAtStart(status: VaultStatus, justStarted: boolean): boolean {
-  return justStarted && !status.unlocked && status.hello === "ready" && status.helloLevel === "start";
+  return justStarted && !status.unlocked && !status.changes && status.hello === "ready" && status.helloLevel === "start";
 }

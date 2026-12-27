@@ -456,6 +456,8 @@ export default function App() {
   tabsRef.current = tabs;
   /** Tabs are only remembered after the restore step of this unlock has run. */
   const restoredRef = useRef(false);
+  /** The vault was opened although its file was changed: connect to nothing by itself. */
+  const changedRef = useRef(false);
   const lastActivity = useRef(Date.now());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -735,7 +737,9 @@ export default function App() {
         const loaded = withTeam(own, teams?.tree ?? null);
         if (teams?.lists.length) void refreshTeam();
         api.recentList().then(setRecent).catch(() => undefined);
-        if (settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
+        const changed = changedRef.current;
+        changedRef.current = false;
+        if (!changed && settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
           await openLayout(await api.lastSessionGet(), new Map(loaded.nodes.map((n) => [n.id, n])), 0);
         }
       })
@@ -1439,13 +1443,18 @@ export default function App() {
   }, []);
 
   /**
-   * A list of the team may give a host another address. Before the person's password goes
-   * there they are asked; false = do not connect.
+   * A list of the team may give a host another address, or a new host may want the person's
+   * domain password. Before it goes there they are asked; false = do not connect.
    */
   const sameAddress = useCallback(async (node: TreeNode): Promise<boolean> => {
     if (!node.team) return true;
     try {
-      const { oldAddress } = await api.teamHostGet(node.id);
+      const { oldAddress, firstAddress } = await api.teamHostGet(node.id);
+      if (firstAddress) {
+        const ok = await ask(t("team.first_use", { addr: firstAddress }), { title: node.name, kind: "warning", okLabel: t("team.first_use_accept"), cancelLabel: t("common.cancel") });
+        if (ok) await api.teamAcceptAddress(node.id);
+        return ok;
+      }
       if (!oldAddress) return true;
       const now = node.protocol === "web" ? node.host : `${node.host}:${node.port}`;
       const ok = await ask(t("team.address_changed", { old: oldAddress, new: now ?? "" }), { title: node.name, kind: "warning", okLabel: t("team.address_accept"), cancelLabel: t("common.cancel") });
@@ -2956,8 +2965,11 @@ export default function App() {
         onLanguage={saveLanguage}
         onStatus={setStatus}
         onUnlocked={(st) => {
+          changedRef.current = !!status.changes;
           setStatus(st);
           if (st.hello === "broken") setNotice(t("hello.turn_on_again"));
+          // Opened with the recovery key, which is used up now.
+          if (status.recovery && !st.recovery && st.initialized) setNotice(t("unlock.recovery_used"));
         }}
       />
     );

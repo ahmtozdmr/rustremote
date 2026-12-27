@@ -27,6 +27,8 @@ const BLOCK: u32 = 1024 * 1024;
 const MAX_PART: u32 = 8 * 1024 * 1024;
 /// Parts kept in memory.
 const MAX_BLOCKS: usize = 4;
+/// Requests of our server that wait at the same time; it asks for a few at most.
+const MAX_WAITING: usize = 32;
 /// Longest name with its folders the clipboard can carry, in UTF-16 units.
 const MAX_NAME: usize = 259;
 
@@ -248,6 +250,9 @@ impl RelaySource {
         queue: &mpsc::UnboundedSender<ClipboardSignal>,
         tickets: &mut u32,
     ) -> Option<FileContentsResponse<'static>> {
+        if self.waiting.len() >= MAX_WAITING {
+            return Some(FileContentsResponse::new_error(request.stream_id));
+        }
         let response = self.answer(request, queue, tickets);
         if response.is_none() {
             self.waiting.push(request.clone());

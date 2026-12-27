@@ -2,6 +2,31 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.5
+
+### Before you update
+- Save a backup first (Settings > Backup).
+- **If you have a recovery key, renew it** (Settings > Security) if you have changed the master password since you created it, or set one later. The app shows a note there.
+- If you go back to 0.3.4 and change hosts there, 0.3.5 lists these changes once when you unlock the vault and asks whether to accept them.
+- The default password now goes only with the default user name. A host or quick connection with another user name and no password of its own asks for one. A default password without a user name still counts for everyone.
+
+### Security
+- The vault notices when somebody changes its hosts, trusted server keys or security settings in the file without knowing the master password. It then stays locked, shows what is different and opens only if you accept it.
+- A recovery key now ends with the master password it was made for, and after it has been used once. Without a master password none can be created.
+- The clipboard shared with an RDP server can be turned off, for all hosts or for one. With IronRDP a server hears of what you copy only while its tab is in front, and of copied passwords only when you press Ctrl+V.
+- Recovery keys and invitation codes are copied like passwords: they stay out of the clipboard history and are cleared after 30 seconds.
+- Restoring a backup shows the external programs in it and security settings it would loosen, and takes them over only if you agree.
+- If the certificate check for RDP is off, IronRDP no longer tries again without NLA. If an old server needs that, turn NLA off for this host.
+- Automatic web logins check the address once more before they fill in the form, web tabs cannot open the app's own page, and a connection that comes up while the vault is being locked is closed.
+- VNC: no copy of the password stays in memory after the login.
+- Clusters of a Proxmox Datacenter Manager: a certificate Windows does not trust is accepted only by you, once per cluster, before a login is sent.
+- Team lists: before your domain password goes to a server itself for the first time (SSH, SFTP, web, RDP without NLA), you are shown the address and asked. It is never sent over VNC or http.
+- Locking the vault or closing the app also clears a password copied from the app and the login stored in Windows for `mstsc.exe`. A login you had stored there yourself comes back.
+- External tools: an address with characters that no address has, or a user name or domain with characters a command line could run, is refused.
+- Saving a file with sudo, copying between SMB shares and files from an RDP server are checked once more at the moment of writing. Session logs show what the terminal showed.
+- Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
+- Linux: only you can read the app's data folder, logs, backups and exports.
+
 ## 0.3.4
 
 ### Before you update

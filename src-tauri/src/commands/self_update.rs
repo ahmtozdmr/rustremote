@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use rustremote_core::update::{
-    is_download_host, is_repository_url, parse_digest, self_update_file, Version,
+    is_download_host, is_repository_url, parse_digest, self_update_file, signature_file, Version,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager as _};
@@ -18,13 +18,15 @@ use super::update::{self, Release};
 use crate::error::{AppError, AppResult};
 use crate::self_update::{
     clean_portable, clean_setup, installed_place, portable_place, program_from_package, sha256,
-    Files, InApp, Outcome, Portable, Setup, Sha,
+    Files, InApp, Outcome, Portable, Setup, Sha, Signers,
 };
 
 /// Longest silence of the server during the download.
 const SILENCE: Duration = Duration::from_secs(30);
 /// Largest package that is downloaded.
 const MAX_PACKAGE_BYTES: u64 = 200 * 1024 * 1024;
+/// Largest list of signatures; it has a line for every file.
+const MAX_SIGNATURES_BYTES: u64 = 16 * 1024;
 /// How long the previous program may take to close before it is left there.
 const CLOSING_TIME: Duration = Duration::from_secs(30);
 /// Folder of the setup file inside the data folder.
@@ -72,6 +74,18 @@ fn choose(release: &Release, wanted: Version, portable: bool) -> Result<(&str, u
         return Err(Outcome::UnknownPackage);
     }
     Ok((&asset.browser_download_url, asset.size, digest))
+}
+
+/// The list of signatures of the release, for a version that wants one.
+fn choose_signatures(release: &Release, wanted: Version) -> Result<(&str, u64), Outcome> {
+    let name = signature_file(wanted);
+    release
+        .assets
+        .iter()
+        .find(|a| a.name == name && is_repository_url(&a.browser_download_url))
+        .filter(|a| (1..=MAX_SIGNATURES_BYTES).contains(&a.size))
+        .map(|a| (a.browser_download_url.as_str(), a.size))
+        .ok_or(Outcome::Unsigned)
 }
 
 fn unreachable(err: reqwest::Error) -> Outcome {
@@ -137,12 +151,23 @@ async fn download(
         .map_err(unreachable)?;
     let release = update::parse_answer(status, &body).map_err(|_| Outcome::Unreachable)?;
     let (url, size, digest) = choose(&release, wanted, portable)?;
+    let signed = match Signers::known()? {
+        Some(signers) => {
+            let (url, size) = choose_signatures(&release, wanted)?;
+            let list = fetch(&current, url, size, |_| ()).await?;
+            Some((signers, String::from_utf8_lossy(&list).into_owned()))
+        }
+        None => None,
+    };
     let package = fetch(&current, url, size, on_share).await?;
     let setup_dir = setup_dir(app).ok_or(Outcome::Failed)?;
     tauri::async_runtime::spawn_blocking(move || {
         if sha256(&package) != digest {
             tracing::warn!("update download: not the file GitHub describes");
             return Err(Outcome::Damaged);
+        }
+        if let Some((signers, list)) = &signed {
+            signers.check(list, &self_update_file(wanted, portable), &digest)?;
         }
         let version = wanted.to_string();
         if portable {
@@ -265,6 +290,7 @@ mod tests {
             "assets": [
                 file("RustRemote-Portable-0.3.1-x64.zip"),
                 file("RustRemote_0.3.1_x64-setup.exe"),
+                file("RustRemote_0.3.1_signatures.txt"),
             ],
         }))
         .unwrap()
@@ -282,6 +308,19 @@ mod tests {
             .unwrap()
             .0
             .ends_with("-setup.exe"));
+    }
+
+    #[test]
+    fn the_signatures_must_belong_to_the_version() {
+        let mut release = release("v0.3.1", None);
+        let wanted = Version::parse("0.3.1").unwrap();
+        // 9 MB is no list.
+        assert_eq!(choose_signatures(&release, wanted), Err(Outcome::Unsigned));
+        release.assets[2].size = 300;
+        let (url, size) = choose_signatures(&release, wanted).unwrap();
+        assert!(url.ends_with("/RustRemote_0.3.1_signatures.txt") && size == 300);
+        let next = Version::parse("0.3.2").unwrap();
+        assert_eq!(choose_signatures(&release, next), Err(Outcome::Unsigned));
     }
 
     #[test]

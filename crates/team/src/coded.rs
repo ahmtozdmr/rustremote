@@ -79,7 +79,7 @@ pub(crate) fn open<T: DeserializeOwned>(
     let params: KdfParams =
         serde_json::from_slice(&file[start..end]).map_err(|_| TeamError::NotAFile)?;
     // A file must not be able to use up the memory of the computer.
-    if params.m_cost_kib > 1024 * 1024 || params.t_cost > 20 || params.p_cost > 16 {
+    if !params.is_acceptable() {
         return Err(TeamError::NotAFile);
     }
     let key = derive_master_key(&typed(code), &params)?;

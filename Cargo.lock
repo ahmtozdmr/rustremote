@@ -5168,8 +5168,10 @@ name = "rustremote-app"
 version = "0.3.4"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "chrono",
  "clipboard-win",
+ "ed25519-dalek",
  "reqwest",
  "rustls",
  "rustremote-core",
@@ -5220,6 +5222,7 @@ dependencies = [
  "argon2 0.5.3",
  "keyring",
  "serde",
+ "sha2",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -5309,6 +5312,7 @@ dependencies = [
 name = "rustremote-proto-vnc"
 version = "0.3.4"
 dependencies = [
+ "des",
  "serde",
  "thiserror 2.0.21",
  "tokio",
@@ -5329,6 +5333,7 @@ dependencies = [
  "rustremote-crypto",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

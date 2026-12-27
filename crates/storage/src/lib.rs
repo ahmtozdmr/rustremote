@@ -11,6 +11,7 @@ pub mod error;
 pub mod hello;
 mod locked_key;
 pub mod migrations;
+pub mod seal;
 mod stored;
 pub mod vault;
 
