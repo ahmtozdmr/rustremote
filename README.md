@@ -371,6 +371,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Windows renews the certificate it makes for RDP itself about every six months, so RustRemote then asks about that server again. Behind one address with several servers (a remote desktop farm) every change of server gives the warning about a changed certificate; use a certificate from an authority your computers trust there.
 - When encryption is required for shares, old servers such as Windows Server 2008 R2 cannot be opened, and All shares is not available.
 - The IP scanner works with IPv4. It cannot see a host that blocks pings and has none of the chosen ports open, and names appear only if your name server knows them.
+- On Ubuntu 24.04 a normal user may not be allowed to send pings. The IP scanner then finds only hosts that answer on one of the chosen ports. This allows pings for all users of the computer: `echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/60-ping.conf && sudo sysctl --system`
 - The import from Proxmox Datacenter Manager was tried with a stand-in so far, not with a real one.
 - With an SSH agent, its keys are tried in turn. A server that allows only a few attempts may hang up when the agent holds many; choose the key file for that host then.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.
