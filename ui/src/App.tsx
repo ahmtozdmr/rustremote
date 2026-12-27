@@ -1439,13 +1439,18 @@ export default function App() {
   }, []);
 
   /**
-   * A list of the team may give a host another address. Before the person's password goes
-   * there they are asked; false = do not connect.
+   * A list of the team may give a host another address, or a new host may want the person's
+   * domain password. Before it goes there they are asked; false = do not connect.
    */
   const sameAddress = useCallback(async (node: TreeNode): Promise<boolean> => {
     if (!node.team) return true;
     try {
-      const { oldAddress } = await api.teamHostGet(node.id);
+      const { oldAddress, firstAddress } = await api.teamHostGet(node.id);
+      if (firstAddress) {
+        const ok = await ask(t("team.first_use", { addr: firstAddress }), { title: node.name, kind: "warning", okLabel: t("team.first_use_accept"), cancelLabel: t("common.cancel") });
+        if (ok) await api.teamAcceptAddress(node.id);
+        return ok;
+      }
       if (!oldAddress) return true;
       const now = node.protocol === "web" ? node.host : `${node.host}:${node.port}`;
       const ok = await ask(t("team.address_changed", { old: oldAddress, new: now ?? "" }), { title: node.name, kind: "warning", okLabel: t("team.address_accept"), cancelLabel: t("common.cancel") });

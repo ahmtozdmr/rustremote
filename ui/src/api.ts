@@ -1257,7 +1257,7 @@ export interface AppError {
   /** With `device_choice`. */
   choices?: DeviceLogin[];
   noUsername?: boolean;
-  /** With `team_address`. */
+  /** With `team_address`; `team_first_use` has only the new one. */
   oldAddress?: string;
   newAddress?: string;
   /** With `team_domain`. */
@@ -2060,6 +2060,7 @@ const ERROR_TEXT: Record<string, string> = {
   team_user_name: "error.team_user_name",
   team_hidden: "error.team_hidden",
   team_no_shared: "error.team_no_shared",
+  team_plain: "error.team_plain",
   team_still_used: "error.team_still_used",
   team_domain_user: "error.team_domain_user",
   team_spare_gone: "error.team_spare_gone",
@@ -2093,6 +2094,7 @@ export function missingLogin(err: unknown): MissingLogin | null {
 export function errorText(err: unknown): string {
   if (isAppError(err)) {
     if (err.code === "team_domain") return t("error.team_domain", { domain: err.domain ?? "" });
+    if (err.code === "team_first_use") return t("error.team_first_use", { addr: err.newAddress ?? "" });
     if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
     if (err.code === "team_no_access") return t("error.team_no_access", { name: err.name ?? "" });
     if (err.code === "team_offline") return t("error.team_offline", { days: err.days ?? 0 });

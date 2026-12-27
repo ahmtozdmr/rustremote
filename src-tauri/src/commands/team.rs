@@ -27,9 +27,9 @@ use crate::error::{AppError, AppResult};
 use crate::state::{with_vault, AppState, TeamProblem};
 use crate::team::store::{request_folder, AnyStore, SftpLogin, SftpStore};
 use crate::team::{
-    accept_address, changed_address, delete_own_login, forget_list, full_tree, identity, list_ids,
-    load_list, load_lists, need_identity, own_login, save_list, save_own_login, save_sftp_login,
-    sftp_login, usage, with_own_login, Identity, OwnLogin, Prefs,
+    accept_address, changed_address, delete_own_login, first_use, forget_list, full_tree, identity,
+    list_ids, load_list, load_lists, need_identity, own_login, save_list, save_own_login,
+    save_sftp_login, sftp_login, usage, with_own_login, Identity, OwnLogin, Prefs,
 };
 
 /// An administrator, for comparing on the telephone.
@@ -759,6 +759,8 @@ pub struct TeamHostDto {
     domain_ready: bool,
     /// The address the login was used for, if it is another one now.
     old_address: Option<String>,
+    /// The address this person's domain password would go to for the first time.
+    first_address: Option<String>,
     /// The shared login, if the host has one.
     shared: Option<SharedHostDto>,
 }
@@ -818,6 +820,7 @@ pub async fn team_host_get(id: String, state: State<'_, AppState>) -> AppResult<
             key_path: own.as_ref().and_then(|own| own.key_path.clone()),
             domain_ready,
             old_address: changed_address(vault, &tree, id)?,
+            first_address: first_use(vault, &tree, id)?,
         })
     })
     .await

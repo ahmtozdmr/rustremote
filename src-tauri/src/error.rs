@@ -254,6 +254,13 @@ pub enum AppError {
         /// Address now.
         new: String,
     },
+    /// A team host would hand this person's domain password to its server, and
+    /// nobody has agreed to that yet.
+    #[error("the domain password was not sent to {0} yet")]
+    TeamFirstUse(String),
+    /// A team host would send this person's domain password unprotected.
+    #[error("the domain password is not sent without encryption")]
+    TeamPlain,
     /// Filesystem / path resolution failure.
     #[error("io: {0}")]
     Io(String),
@@ -487,6 +494,8 @@ impl AppError {
             Self::NoPasswordPrompt => "no_password_prompt",
             Self::TeamDomain(_) => "team_domain",
             Self::TeamAddress { .. } => "team_address",
+            Self::TeamFirstUse(_) => "team_first_use",
+            Self::TeamPlain => "team_plain",
             Self::Io(_) => "io",
         }
     }
@@ -560,6 +569,10 @@ impl Serialize for AppError {
         match self {
             Self::TeamAddress { old, new } => {
                 st.serialize_field("oldAddress", old)?;
+                st.serialize_field("newAddress", new)?;
+            }
+            Self::TeamFirstUse(new) => {
+                st.skip_field("oldAddress")?;
                 st.serialize_field("newAddress", new)?;
             }
             _ => {

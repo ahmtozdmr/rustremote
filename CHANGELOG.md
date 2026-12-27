@@ -7,6 +7,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ### Before you update
 - Save a backup first (Settings > Backup).
 - **If you have a recovery key, renew it** (Settings > Security) if you have changed the master password since you created it, or set one later. The app shows a note there.
+- The default password now goes only with the default user name. A host or quick connection with another user name and no password of its own asks for one. A default password without a user name still counts for everyone.
 
 ### Security
 - A recovery key now ends with the master password it was made for, and after it has been used once. Without a master password none can be created.
@@ -16,6 +17,8 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - If the certificate check for RDP is off, IronRDP no longer tries again without NLA. If an old server needs that, turn NLA off for this host.
 - Automatic web logins check the address once more before they fill in the form, web tabs cannot open the app's own page, and a connection that comes up while the vault is being locked is closed.
 - VNC: no copy of the password stays in memory after the login.
+- Clusters of a Proxmox Datacenter Manager: a certificate Windows does not trust is accepted only by you, once per cluster, before a login is sent.
+- Team lists: before your domain password goes to a server itself for the first time (SSH, SFTP, web, RDP without NLA), you are shown the address and asked. It is never sent over VNC or http.
 - Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
 - Linux: only you can read the app's data folder, logs, backups and exports.
 

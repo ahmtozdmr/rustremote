@@ -91,6 +91,8 @@ export interface TeamHost {
   domainReady: boolean;
   /** The address the stored login was used for, if it is another one now. */
   oldAddress: string | null;
+  /** The address the person's domain password would go to for the first time. */
+  firstAddress: string | null;
   /** `problem`: code of the error that keeps it from being used now; `days` goes with it. */
   shared: { name: string; username: string; problem: string | null; days: number } | null;
 }

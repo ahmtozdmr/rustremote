@@ -273,7 +273,12 @@ fn resolve_in(
                     .as_deref()
                     .and_then(|page| page_url(&conn.host, page))
                     .ok_or(AppError::ManagementAddress)?;
-                let login = choose(page_login(vault, tree, id, tree.login(vault, id)?, &url)?)?;
+                let mut own = tree.login(vault, id)?;
+                if tree.keeps_password(id) {
+                    // RDP proves the domain password, a page would be given it.
+                    own.password = None;
+                }
+                let login = choose(page_login(vault, tree, id, own, &url)?)?;
                 let mut endpoint = from_login(login, url, Protocol::Web.default_port());
                 endpoint.web_auto_login = true;
                 return Ok(endpoint);

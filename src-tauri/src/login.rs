@@ -272,7 +272,8 @@ fn apply_domain(
 /// (Settings > Default credentials), like mRemoteNG's default credentials.
 /// Covers hosts that store an explicit empty value (e.g. imported ones), which
 /// normal inheritance does not replace. Key-file passphrases are left alone,
-/// and so is a login from the domain or the device list.
+/// and so is a login from the domain or the device list. The default password
+/// belongs to the default user: another user name never gets it.
 fn apply_defaults(
     vault: &impl LoginStore,
     tree: &ConnectionTree,
@@ -291,7 +292,10 @@ fn apply_defaults(
     if blank(&resolved.domain) && !blank(&defaults.domain) {
         resolved.domain = defaults.domain.clone();
     }
-    if login.password.is_none() && !uses_key(resolved) {
+    let name = |user: &Option<String>| user.as_deref().unwrap_or("").trim().to_lowercase();
+    let same_user =
+        blank(&defaults.username) || name(&resolved.username) == name(&defaults.username);
+    if login.password.is_none() && same_user && !uses_key(resolved) {
         if let Some(cref) = &defaults.credential {
             login.password = secret(vault, cref)?;
             login.source = login.password.as_ref().map(|_| PasswordSource::Defaults);
@@ -730,6 +734,32 @@ mod tests {
         f.set(host).username = Inheritable::Inherit;
         f.set(host).domain = text("BASKA");
         assert_eq!(f.login(), "BASKA\\: None Some(NoEntry(\"BASKA\"))");
+    }
+
+    #[test]
+    fn the_default_password_belongs_to_the_default_user() {
+        let mut f = Fixture::new("192.0.2.7");
+        let host = f.host;
+        let defaults = f.password("defaults");
+        f.tree.defaults_mut().credential = defaults;
+        f.tree.defaults_mut().username = text("root");
+        f.set(host).protocol = Inheritable::Value(Protocol::Ssh);
+        assert_eq!(f.login(), "\\root:defaults-pw Some(Defaults) None");
+        f.set(host).username = text(" Root");
+        assert_eq!(f.login(), "\\ Root:defaults-pw Some(Defaults) None");
+        f.set(host).username = text("oper");
+        assert_eq!(f.login(), "\\oper: None None");
+        let quick = |f: &Fixture, user: Option<&str>| {
+            let mut resolved = ResolvedSettings::default();
+            resolved.apply(f.tree.defaults());
+            let login = adhoc_login(&f.vault, &f.tree, resolved, "x", user, None).unwrap();
+            login.password.is_some()
+        };
+        assert!(quick(&f, None) && quick(&f, Some("root")));
+        assert!(!quick(&f, Some("oper")));
+        // A default password without a user is meant for every user.
+        f.tree.defaults_mut().username = Inheritable::Inherit;
+        assert_eq!(f.login(), "\\oper:defaults-pw Some(Defaults) None");
     }
 
     #[test]

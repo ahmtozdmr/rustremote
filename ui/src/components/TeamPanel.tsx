@@ -108,6 +108,14 @@ export default function TeamPanel({ node, list, revision, onState, right, onEdit
         </p>
       )}
       {host?.description && <p className="select-text whitespace-pre-wrap text-slate-300">{host.description}</p>}
+      {host?.firstAddress && (
+        <div data-team-first-use className="space-y-2 rounded-md border border-amber-700 bg-amber-950/30 p-2 text-amber-200">
+          <p className="whitespace-pre-line">{t("team.first_use", { addr: host.firstAddress })}</p>
+          <button type="button" disabled={busy} className="rounded-md border border-amber-700 px-2.5 py-1 hover:bg-amber-900/40" onClick={() => void act(() => api.teamAcceptAddress(node.id))}>
+            {t("team.first_use_accept")}
+          </button>
+        </div>
+      )}
       {host?.oldAddress && (
         <div className="space-y-2 rounded-md border border-amber-700 bg-amber-950/30 p-2 text-amber-200">
           <p className="whitespace-pre-line">{t("team.address_changed", { old: host.oldAddress, new: address ?? "" })}</p>

@@ -32,8 +32,6 @@ pub struct Endpoint {
     pub host: String,
     /// TCP port.
     pub port: u16,
-    /// Certificate it is expected to have, as `AB:CD:…`.
-    pub fingerprint: Option<String>,
 }
 
 /// Why a cluster was not read itself.
@@ -251,24 +249,20 @@ fn as_in_ve(mut entry: Value) -> Value {
     entry
 }
 
-/// `10.0.0.1,fingerprint=AB:CD:…`, also written with `hostname=`.
+/// `10.0.0.1,fingerprint=AB:CD:…`, also written with `hostname=`. The
+/// fingerprint is left out: a certificate is accepted by the person only.
 fn endpoint(entry: &Value) -> Option<Endpoint> {
     let line = entry.as_str()?;
-    let (mut host, mut fingerprint) = (None, None);
+    let mut host = None;
     for part in line.split(',') {
         match part.split_once('=') {
             None => host = Some(part),
             Some(("hostname", name)) => host = Some(name),
-            Some(("fingerprint", print)) => fingerprint = Some(print.trim().to_uppercase()),
             Some(_) => {}
         }
     }
     let (host, port) = split_address(host?, Source::Proxmox.default_port()).ok()?;
-    Some(Endpoint {
-        host,
-        port,
-        fingerprint,
-    })
+    Some(Endpoint { host, port })
 }
 
 /// The clusters of the resource list, by name.
@@ -544,13 +538,11 @@ mod tests {
             [
                 Endpoint {
                     host: "10.0.0.9".into(),
-                    port: 443,
-                    fingerprint: Some("AB:CD".into())
+                    port: 443
                 },
                 Endpoint {
                     host: "10.0.0.10".into(),
-                    port: 8006,
-                    fingerprint: None
+                    port: 8006
                 }
             ]
         );
