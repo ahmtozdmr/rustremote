@@ -22,10 +22,11 @@ SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one c
 [![Total downloads](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
 [![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#license)
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/rustremote/)
 
 English | [Türkçe](README.tr.md)
 
-<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="https://ahmtozdmr.github.io/rustremote/">Website</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
 
 </div>
 
@@ -374,6 +375,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - Windows renews the certificate it makes for RDP itself about every six months, so RustRemote then asks about that server again. Behind one address with several servers (a remote desktop farm) every change of server gives the warning about a changed certificate; use a certificate from an authority your computers trust there.
 - When encryption is required for shares, old servers such as Windows Server 2008 R2 cannot be opened, and All shares is not available.
 - The IP scanner works with IPv4. It cannot see a host that blocks pings and has none of the chosen ports open, and names appear only if your name server knows them.
+- On Ubuntu 24.04 a normal user may not be allowed to send pings. The IP scanner then finds only hosts that answer on one of the chosen ports. This allows pings for all users of the computer: `echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/60-ping.conf && sudo sysctl --system`
 - The import from Proxmox Datacenter Manager was tried with a stand-in so far, not with a real one.
 - With an SSH agent, its keys are tried in turn. A server that allows only a few attempts may hang up when the agent holds many; choose the key file for that host then.
 - Very old switches whose RSA host key is shorter than 1024 bits are refused; create a new, longer key on the switch.

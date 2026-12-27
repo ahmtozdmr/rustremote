@@ -22,10 +22,11 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 [![Toplam indirme](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
 [![MIT veya Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#lisans)
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/rustremote/)
 
 [English](README.md) | Türkçe
 
-<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://ahmtozdmr.github.io/rustremote/tr/">Web sitesi</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
 </div>
 
@@ -374,6 +375,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Windows, RDP için kendi ürettiği sertifikayı yaklaşık altı ayda bir yeniler; RustRemote o zaman bu sunucuyu yeniden sorar. Tek adresin arkasında birden çok sunucu varsa (uzak masaüstü grubu), sunucu her değiştiğinde sertifikanın değiştiği uyarısı çıkar; orada bilgisayarlarınızın güvendiği bir kurumun sertifikasını kullanın.
 - Paylaşımlarda şifreleme zorunlu tutulursa Windows Server 2008 R2 gibi eski sunucular açılamaz, Tüm Paylaşımlar da kullanılamaz.
 - IP tarayıcı IPv4 ile çalışır. Ping'i engelleyen ve seçilen portlarından hiçbiri açık olmayan bir hostu göremez; adlar ancak ad sunucunuz biliyorsa çıkar.
+- Ubuntu 24.04'te normal kullanıcının ping göndermesine izin verilmeyebilir. IP tarayıcı o zaman yalnızca seçilen portlardan birinde yanıt veren hostları bulur. Şu komut, bilgisayardaki tüm kullanıcılara ping izni verir: `echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/60-ping.conf && sudo sysctl --system`
 - Proxmox Datacenter Manager'dan içe aktarma şimdiye kadar taklit bir sunucuyla denendi, gerçeğiyle denenmedi.
 - SSH ajanındaki anahtarlar sırayla denenir. Yalnızca birkaç denemeye izin veren bir sunucu, ajanda çok anahtar varsa bağlantıyı kapatabilir; o host için anahtar dosyasını seçin.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
