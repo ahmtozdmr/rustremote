@@ -2,6 +2,11 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.5
+
+### Improved
+- Settings > RDP & VNC explains under the default RDP mode what each mode is good for (Windows).
+
 ## 0.3.4
 
 ### Before you update
