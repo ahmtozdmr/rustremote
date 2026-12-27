@@ -26,7 +26,7 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 
 [English](README.md) | Türkçe
 
-<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://ahmtozdmr.github.io/rustremote/tr/">Web sitesi</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR">Microsoft Store</a> · <a href="https://rustremote.app/tr/">Web sitesi</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">İndir</a> · <a href="#neler-yapar">Özellikler</a> · <a href="#güvenlik">Güvenlik</a> · <a href="#kısayollar">Kısayollar</a> · <a href="#bilinen-sınırlamalar">Sınırlamalar</a> · <a href="#kaynaktan-derleme">Derleme</a>
 
 </div>
 
@@ -38,7 +38,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [
 
 | Hepsi sekmelerde | Şifreleriniz sizde kalır | Geçişi kolay |
 |---|---|---|
-| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Her hosta ayrı ayrı yazmak yerine klasör veya Windows domaini başına tek giriş bilgisi ya da Excel'deki cihaz şifreleriniz.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz. |
+| Terminaller, dosyalar, uzak masaüstleri ve web sayfaları tek pencerede, klasöre veya panele göre gruplu.<br><br>`Ctrl+K` her yerden istediğiniz hostu bulur. | Kendi bilgisayarınızda Argon2id ve AES-256-GCM ile korunan kasa.<br><br>Her hosta ayrı ayrı yazmak yerine klasör veya Windows domaini başına tek giriş bilgisi ya da Excel'deki cihaz şifreleriniz.<br><br>Hesap yok, kişisel veri gönderilmez. Otomatik şifreli yedek. | mRemoteNG `confCons.xml` dosyasını klasörler, şifreler ve devralma ayarlarıyla içe aktarır.<br><br>CSV içe ve dışa aktarma. Türkçe ve İngilizce arayüz; Almanca, İspanyolca ve Fransızca beta. |
 
 ## Neler yapar
 
@@ -46,7 +46,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [
 |---|---|
 | **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre, özel anahtar, SSH ajanındaki anahtarlar (Windows OpenSSH ajanı veya Pageant, özel anahtar uygulamaya hiç gelmez) veya sunucunun sorularıyla giriş (keyboard-interactive, ör. ESXi veya tek kullanımlık kod): kayıtlı şifre yalnızca şifre sorusuna verilir, diğer sorular sekmede size sorulur. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. Durum çubuğu kullanılan anahtar değişimini ve kuantum sonrası olup olmadığını gösterir. |
 | **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, klasör indirme, çoklu seçim, yeni dosya ve klasör, yeniden adlandırma, silme (klasörler yalnızca boşken). İstenirse ikinci panelde kendi bilgisayarınız veya başka bir sunucu görünür; dosya ve klasörler bilgisayarınıza kaydedilmeden bir sunucudan diğerine kopyalanabilir. Küçük metin dosyaları yerleşik düzenleyicide açılır ve `sudo` ile de kaydedilebilir. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
-| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, kopan bağlantıda otomatik yeniden bağlanma; oturumu kapatınca sekme de kapanır. Kendi parolası olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur; alt çubuk ilerlemeyi her sekmeden gösterir. |
+| **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, kopan bağlantıda otomatik yeniden bağlanma; oturumu kapatınca sekme de kapanır. Bağlantı kurulamazsa sekme ne olduğunu ve ne deneyebileceğinizi kısaca yazar. Ortak pano bütün hostlar veya tek bir host için kapatılabilir. Kendi şifresi olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur; alt çubuk ilerlemeyi her sekmeden gösterir. |
 | **VNC** | Gömülü görüntüleyici, salt görüntüleme seçeneği. |
 | **SMB** | Windows'ta bir hostun `C$`, `D$`, `ADMIN$` veya başka bir paylaşımı, hosta bağlandıktan sonra kasadaki giriş bilgisiyle Dosya Gezgini'nde açılır. İki bölmeli bir pencerede dosyalar bir sunucunun paylaşımından diğerine, bu bilgisayara kaydedilmeden kopyalanabilir. |
 | **Web** | Uygulama içinde WebView2 sekmesi veya ayrı Chrome/Edge penceresi. İsteğe bağlı otomatik giriş. Self-signed sertifika kabulü bağlantı başına açılır ve ayrı bir profilde kalır, diğer sayfaları etkilemez. Sayfanın açtığı pencereler (ör. sunucu yönetim sayfasındaki uzak konsol) aynı oturumla ayrı pencerede açılır. |
@@ -66,7 +66,7 @@ Cihaz düz metin gönderse bile arayüz durumları, hatalar ve adresler göze ç
 
 ### Cihaz şifreleri Excel listenizden
 
-Adresleri, kullanıcıları ve şifreleri Excel veya CSV'den bir kez içe aktarın; kendi parolası olmayan her host, adresi birebir aynı olan satırı kullanır. Önizleme neyin yeni veya çelişkili olduğunu şifreleri göstermeden bildirir. Listenin tamamı kasada şifrelidir.
+Adresleri, kullanıcıları ve şifreleri Excel veya CSV'den bir kez içe aktarın; kendi şifresi olmayan her host, adresi birebir aynı olan satırı kullanır. Önizleme neyin yeni veya çelişkili olduğunu şifreleri göstermeden bildirir. Listenin tamamı kasada şifrelidir.
 
 [![Ayarlarda cihaz şifreleri listesi](docs/readme/devices.png)](docs/readme/devices.png)
 
@@ -82,11 +82,11 @@ Metin ve ayar dosyaları indirilmeden düzenlenebilir: dosyaya sağ tıklayıp *
 
 ### Windows paylaşımları Dosya Gezgini'nde
 
-Bir hosta RDP veya VNC ile bağlanın, sonra hosta veya sekmesine sağ tıklayıp `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşımı açın. RustRemote o hostun kayıtlı bilgileriyle giriş yapar; sürücü eşlenmez, Windows'a parola kaydedilmez.
+Bir hosta RDP veya VNC ile bağlanın, sonra hosta veya sekmesine sağ tıklayıp `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşımı açın. RustRemote o hostun kayıtlı bilgileriyle giriş yapar; sürücü eşlenmez, Windows'a şifre kaydedilmez.
 
 [![Bir Windows hostunun sağ tık menüsünde paylaşımları](docs/readme/smb.png)](docs/readme/smb.png)
 
-Aynı menüdeki **Başka Sunucuya Kopyala**, bağlı iki sunucunun paylaşımlarını yan yana açar. Dosya ve klasörler bu bilgisayara kaydedilmeden birinden diğerine gider.
+Aynı menüdeki **Başka sunucuya kopyala**, bağlı iki sunucunun paylaşımlarını yan yana açar. Dosya ve klasörler bu bilgisayara kaydedilmeden birinden diğerine gider.
 
 [![Yan yana iki dosya sunucusu, birinden diğerine dosya kopyalanırken](docs/readme/smbcopy.png)](docs/readme/smbcopy.png)
 
@@ -144,10 +144,11 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 - Host başına tek sekme: açık bir hosta yeniden tıklamak mevcut sekmesine geçer; SSH'ta sağ tık ile ikinci sekme açılabilir.
 - Birden çok hostu birlikte düzenleme: satırları `Ctrl` veya `Shift` ile tıklayarak seçip `F2`'ye basın. Klasör, kullanıcı adı, panel, ikon, port ve protokol ayarları birlikte değişir; yalnızca işaretledikleriniz değişir, kaydetmeden önce etkilenen host sayısı görünür ve son değişiklik geri alınabilir. Şifreler bu yolla hiç değişmez.
 - Bir klasördeki tüm bağlantıları tek seferde açma.
-- Domain kimlikleri: istediğiniz kadar Windows domaini için birer kullanıcı ve parola. Kendi parolası olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir. Hangi bilgiyle girileceği Özellikler panelinde görünür.
-- Cihaz şifreleri: `IP, host adı, kullanıcı, şifre` satırlarını Excel veya CSV'den içe aktarın. Kendi parolası olmayan host, adresi birebir aynı olan satırı kullanır; birden çok kullanıcı varsa siz seçersiniz, şifreler sırayla denenmez. Adres ve kullanıcılar dahil listenin tamamı şifrelidir ve ana şifre gerektirir.
-- Varsayılan giriş bilgisi: kendi bilgisi olmayan bütün hostlar için tek giriş. Değiştirdiğinizde uygulama, eski şifreyi kendi üzerinde saklayan host ve klasörleri listeler ve işaretlediklerinizi günceller.
-- Eksik kullanıcı adı veya parola: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
+- Domain girişleri: istediğiniz kadar Windows domaini için birer kullanıcı ve şifre. Kendi şifresi olmayan RDP hostu domaininin kaydını kullanır; yalnızca tam eşleşme geçerlidir. Hangi bilgiyle girileceği Özellikler panelinde görünür.
+- Cihaz şifreleri: `IP, host adı, kullanıcı, şifre` satırlarını Excel veya CSV'den içe aktarın. Kendi şifresi olmayan host, adresi birebir aynı olan satırı kullanır; birden çok kullanıcı varsa siz seçersiniz, şifreler sırayla denenmez. Adres ve kullanıcılar dahil listenin tamamı şifrelidir ve ana şifre gerektirir.
+- Varsayılan giriş: kendi bilgisi olmayan bütün hostlar için tek giriş. Şifresi yalnızca kendi kullanıcı adıyla gönderilir; başka kullanıcı adı olan host şifre sorar. Değiştirdiğinizde uygulama, eski şifreyi kendi üzerinde saklayan host ve klasörleri listeler ve işaretlediklerinizi günceller.
+- Yinelenen hostlar (ana menü > Araçlar): adresi, protokolü ve portu aynı olan kayıtlar klasörü, kullanıcı adı ve kendi şifresi olup olmadığıyla yan yana görünür. Kendiliğinden hiçbir şey silinmez.
+- Eksik kullanıcı adı veya şifre: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
 - Durum çubuğu: TCP gecikmesi, bağlantı süresi, RDP çözünürlüğü ve SFTP düğmesi.
 - Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`, `COM3`.
 
@@ -157,10 +158,11 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 <summary><b>Araçlar</b></summary>
 
 - TCP Port Testi: bir hosta sağ tıklayıp Araçlar altından veya Araçlar panelinden tek port, liste ya da aralık (`22,443,8000-8010`, en çok 64 port) denenir. Sonuç açık, kapalı veya zaman aşımıdır.
+- Şifre üreteci, Araçlar panelinde açık oturumun yanında ve `Ctrl+K` içinde: uzunluğu ve karakter türlerini seçin; 0 ve O gibi birbirine benzeyenler kullanılmaz. Şifre hiçbir yere kaydedilmez.
 - IP tarayıcı: listenin üstündeki **+** düğmesinden veya port testine bir subnet yazarak açılır. `192.168.1.x` gibi tek bir subneti, bir seferde en çok 256 adresi tarar; yanıt veren hostları adları ve açık portlarıyla (SSH, RDP, VNC, web, Proxmox VE, Prism veya kendi yazdığınız portlar) listeler. Klasöre eklenecekleri siz seçersiniz, zaten listede olanlar işaretlidir. Hızı sınırlıdır, durdurulabilir. Yalnızca yetkili olduğunuz ağları tarayın.
 - Ping ve canlı izleme: bir hosta, klasöre veya seçime sağ tıklayıp Ping'i seçin. RustRemote listedeki hostlara birkaç saniyede bir ping atar; kaybı, gecikmeyi, her hostun düşme ve dönme saatini gösterir. Açık pencereye kayıtlı hostlar ve kayıtlı olmayan IP adresleri eklenebilir, hostlar listeden çıkarılabilir veya duraklatılabilir. Host geri gelince haber verebilir, bakım kaydınız için kısa bir metin kopyalar. Ping'e hiç yanıt vermeyen hostun bağlantı portuna bakılır. En çok 250 host izlenir; RustRemote kapanınca durur. Bir yolun MTU değerini bulmak için ping boyutu değiştirilebilir ve parçalama kapatılabilir (DF).
 - Şablondan yapılandırma: `{{ip}}` gibi değişkenleri olan bir şablon ve bir Excel veya CSV tablosu, her cihaz için kopyalanacak veya kaydedilecek ayrı bir metin verir. Değeri eksik olan cihaz için metin verilmez. Cihaza hiçbir şey gönderilmez. Şablonlar kasada şifreli saklanır, tablo saklanmaz.
-- Switch veya firewall yazılımı için geçici dosya sunucusu (TFTP). Tek klasördeki dosyaları tek adrese, yalnızca okunur olarak verir ve seçtiğiniz süre dolunca kapanır (en çok iki saat). TFTP'nin kendisinde parola ve şifreleme yoktur.
+- Switch veya firewall yazılımı için geçici dosya sunucusu (TFTP). Tek klasördeki dosyaları tek adrese, yalnızca okunur olarak verir ve seçtiğiniz süre dolunca kapanır (en çok iki saat). TFTP'nin kendisinde şifre ve şifreleme yoktur.
 - Cihaz türleri: bir hosta veya klasöre switch, firewall ya da sunucu türü verilir; klasördeki hostlar türü devralır. Tür seçilmemişse SSH kimliğinden, addan veya klasör adından tanınmaya çalışılır. Ağ araçları yalnızca ağ cihazlarında, hazır komutlar türe göre görünür.
 - Yönetim sayfaları: bir SSH hostuna sağ tıklayıp Proxmox, Proxmox Backup, Proxmox Datacenter Manager, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate veya Palo Alto sayfasını ya da yazdığınız bir adresi sekmede açın. Seçim hatırlanır, bütün bir klasöre de verilebilir. Giriş için cihaz şifrelerindeki web satırı kullanılır; hostun kendi adresindeki `https` sayfada SSH girişi de kullanılabilir.
 - Dosya Gezgini'nde paylaşımlar (Windows): bir hosta RDP veya VNC ile bağlandıktan sonra hosta veya sekmesine sağ tıklayarak `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşım, o hostun kayıtlı bilgileriyle açılır. Windows'ta sürücü eşlenmez, bilgi kaydedilmez; bağlantı aynı menüden kapatılabilir. TCP 445 portu erişilebilir olmalıdır. Ayarlar > Paylaşımlar (SMB) altında şifreleme zorunlu tutulabilir veya paylaşımlar kapatılabilir.
@@ -196,8 +198,8 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 <details>
 <summary><b>Kasa ve yedekleme</b></summary>
 
-- Tek seferlik kurtarma kodu, otomatik kilit, Windows Hello ile açma ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
-- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız, her cihazın en yeni yapılandırması ve uygulama ayarları da yedeğe girer. Ekip listeleri, liste yöneticisinin anahtarı, Windows Hello kaydı ve envanter girmez. Geri yüklerken ayarları almak isteyip istemediğiniz sorulur. Yedek parolası kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
+- Tek seferlik kurtarma anahtarı, otomatik kilit, Windows Hello ile açma ve isteğe bağlı şifresiz mod. Her şeyin nasıl korunduğu [Güvenlik](#güvenlik) bölümünde anlatılır.
+- Otomatik şifreli yedek (`.rustbackup`): günlük veya haftalık, son N dosya saklanır. Komut kasası, harici araçlar, cihaz şifreleri, çalışma alanları, akıllı klasörler, şablonlar, denetim kurallarınız, her cihazın en yeni yapılandırması ve uygulama ayarları da yedeğe girer. Ekip listeleri, liste yöneticisinin anahtarı, Windows Hello kaydı ve envanter girmez. Geri yüklerken ayarları almak isteyip istemediğiniz sorulur; yedekteki harici programlar ve gevşeyecek güvenlik ayarları gösterilir, ancak siz onaylarsanız alınır. Yedek şifresi kasa şifresinden ayrıdır. Her yedek yazıldıktan sonra yeniden açılıp denenir; Ayarlar > Yedekleme içinde kaç host bulunduğu görünür, açılmayan bir yedek eskisinin yerini almaz.
 
 </details>
 
@@ -209,7 +211,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 - Proxmox VE, Proxmox Datacenter Manager, VMware (vCenter veya tek bir ESXi sunucusu) ve Nutanix'ten (Prism Central veya Prism Element) içe aktarma: sunucuları, sanal makineleri ve konteynerleri okur, yeni, değişmiş ve artık görünmeyenleri gösterir, yalnızca seçtiklerinizi alır; hiçbir şey silinmez. Yalnızca okuma yetkisi olan bir giriş yeterlidir (`PVEAuditor`, Datacenter Manager'da `Auditor`, `Read-only`, `Viewer`). Sanal makinelerin adresleri QEMU misafir ajanından, VMware Tools'tan ve Prism'den gelir. İçe aktarırken adlar değiştirilebilir, sonraki okumalar bu adları korur. Datacenter Manager, adresteki 8443 portundan tanınır (`192.168.1.20:8443`). Bütün cluster'larını birlikte gösterir ama misafir ajanındaki adresleri vermez; bunlar her cluster'dan kendi girişiyle okunur. İçe aktarma, listenin üstündeki **+** düğmesinden ya da vCenter, ESXi, Prism veya Proxmox hostunun kendisine sağ tıklayarak açılır; web hostu olarak kayıtlıysa da.
 - Beş görünüm (Klasik, Sade, Neon, Kabin, Neon Kabin): Ayarlar > Tema ve görünüm. Klasik dışındakilerde son bağlandığınız hostları ve bütün hostların durumunu gösteren bir başlangıç sayfası var.
 - Her görünüm için birçok koyu ve açık tema, sistem temasını izleme, terminal yazı tipi seçimi, terminale özel renk paleti (Ayarlar > Terminal).
-- Türkçe (`tr`) ve İngilizce (`en`) arayüz.
+- Türkçe ve İngilizce arayüz, beta olarak Almanca, İspanyolca ve Fransızca: Ayarlar > Genel > Dil. Beta metinlerini henüz anadili bu diller olan biri okumadı; gördüğünüz hataları [issue](https://github.com/ahmtozdmr/rustremote/issues) ile bildirin.
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
 - Açılışta kısık lamba sesiyle yanan bir neon tabela sizi karşılar. Herhangi bir tuş veya tıklama geçer; tabela ve ses Ayarlar > Genel'den kapatılabilir.
 - Güncelleme denetimi: yeni sürüm varsa durum çubuğunda görünür. Kurulu ve portable sürüm açılışta günde en fazla bir kez GitHub Releases'a, Microsoft Store sürümü Store'a sorar. Onay verirseniz uygulama yeni sürümü siz çalışırken indirir, denetler ve ikinci bir sorudan sonra kurar. Yazmaya kapalı klasördeki veya ağ klasöründeki portable sürüm bunun yerine indirme sayfasını gösterir. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
@@ -227,21 +229,21 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 - **Tamamı şifreli olanlar:** adres ve kullanıcılarıyla birlikte cihaz şifreleri listesi, komut kasası, harici araçlar, cihaz yapılandırmaları, denetim kurallarınız ve envanter ile değişiklik öncesi/sonrası için cihazlardan okunanlar.
 - **Dosyada şifreli olmayanlar:** bağlantı ve klasörlerin adları, adresleri, kullanıcı adları ve ayarları, domain adları ve kullanıcıları, son bağlantılar, SSH anahtarlarının ve RDP sertifikalarının parmak izleri. Bunların da gizli kalması gerekiyorsa BitLocker gibi bir disk şifrelemesi kullanın.
 - **Dışarıdan yapılan değişiklik fark edilir.** Ana şifre varsa kasa; hostların, klasörlerin, güvenilen sunucu anahtarlarının, domain adlarının ve bağlantıları koruyan ayarların şifreli bir kaydını da tutar. Biri bunları dosyada değiştirirse kasa doğru şifreden sonra da kilitli kalır ve farkları gösterir; ancak siz kabul ederseniz açılır. 0.3.4 ve öncesi bu kaydı tutmaz, o yüzden onlarla yapılan değişiklikler de gösterilir. Fark edilmeyenler: dosyanın tümünün kendi eski bir kopyasıyla değiştirilmesi, etiketler gibi hiçbir sunucuya götürmeyen bilgiler ve ana şifresiz kasadaki her şey.
-- **Unutulan ana şifreyi** biz dahil kimse geri getiremez. İsteğe bağlı kurtarma kodu 120 rastgele bitten oluşur, bir kez gösterilir ve saklanmaz. Bir kez kullanılır ve ana şifre değişince geçersiz olur.
+- **Unutulan ana şifreyi** biz dahil kimse geri getiremez. İsteğe bağlı kurtarma anahtarı 120 rastgele bitten oluşur, bir kez gösterilir ve saklanmaz. Bir kez kullanılır ve ana şifre değişince geçersiz olur.
 - **Windows Hello** (varsayılan kapalı) kasayı ana şifre yerine açabilir. Bu durumda kasa anahtarının ikinci bir kopyası, Windows Hello'nun imzasından türetilen bir anahtarla şifrelenerek saklanır; onayınız olmadan dosyada okunacak bir şey yoktur. Bilinmesi gerekenler:
   - **Windows PIN'inizi bilen kişi kasayı da açabilir**; Windows'a eklenen her parmak izi ve yüz de. Zayıf bir PIN, güçlü bir ana şifreyi boşa çıkarır.
   - Windows hesabınızda çalışan başka bir program da aynı Windows Hello sorusunu gösterebilir. Onaylarsanız anahtarı alabilir. Yalnızca kendiniz istediğinizde onaylayın.
-  - Ana şifre her zaman geçerlidir, 14 günde bir sorulur; değiştirmek, kurtarma kodu oluşturmak ve Windows Hello'yu açmak için gerekir. Bunlar uygulamanın kurallarıdır: PIN'inizi bilen ve kendi programını kullanan birini bağlamaz.
+  - Ana şifre her zaman geçerlidir, 14 günde bir sorulur; değiştirmek, kurtarma anahtarı oluşturmak ve Windows Hello'yu açmak için gerekir. Bunlar uygulamanın kurallarıdır: PIN'inizi bilen ve kendi programını kullanan birini bağlamaz.
   - Kayıt hiçbir yedeğe girmez ve başka bilgisayarda işe yaramaz. Ana şifre değişince Windows Hello kapanır. TPM çipi olmayan bilgisayarda yalnızca kilitlendikten sonra kullanılabilir, program açılırken kullanılamaz.
-- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır ve anahtarı bellekten siler. Kasa açıkken anahtarı, Windows izin verdiği sürece sayfa dosyasına yazılmayan bir bellek sayfasında durur; hazırda bekletme (hibernate) ve anahtar kullanılırken oluşan kısa süreli kopyalar bunun dışındadır. Silinen şifrelerin dosyadaki yeri ezilir.
-- **Kopyalanan şifreler** Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.
+- **Kilitleme**, elle veya boşta geçen dakikalardan sonra (varsayılan kapalı), açık oturumları kapatır, anahtarı bellekten siler ve uygulamadan kopyalanmış şifreyi panodan temizler. Kasa açıkken anahtarı, Windows izin verdiği sürece sayfa dosyasına yazılmayan bir bellek sayfasında durur; hazırda bekletme (hibernate) ve anahtar kullanılırken oluşan kısa süreli kopyalar bunun dışındadır. Silinen şifrelerin dosyadaki yeri ezilir.
+- **Kopyalanan şifreler,** kurtarma anahtarları ve davet kodları Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.
 
 ### Bağlantılar nasıl korunur
 
 | Bağlantı | Koruma | Bilmeniz gereken |
 |---|---|---|
 | **SSH, SFTP** | Şifre gönderilmeden önce sunucunun anahtarı denetlenir. Bilinen bir anahtar değişirse bağlantı uyarıyla durur. | Yeni hostun anahtarı parmak iziyle gösterilir ve yalnızca sizin onayınızla kabul edilir; çok sayıda hostta çalışan işler yenilerin hepsini bir kez sorar. Ayarlar > Güvenlik'ten kapatılırsa ilk anahtar sorulmadan kabul edilir. Eski algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. |
-| **RDP** | TLS; NLA (CredSSP) varsayılan olarak açık. | Sunucunun sertifikası şifre gönderilmeden önce denetlenir; Ayarlar > Güvenlik altından kapatılabilir. **IronRDP görüntüleyicisi:** bilgisayarınızın güvendiği bir kurumun verdiği sertifika kabul edilir, diğerleri parmak iziyle gösterilir ve yalnızca sizin onayınızla kabul edilir, değişen sertifika uyarı verir. NLA başarısız olursa aynı denetimle bir kez NLA olmadan dener. **`mstscax`:** Windows sertifikayı doğrulayamazsa sorar. Denetim kapalıyken ikisi de her sertifikayı kabul eder. **`mstsc.exe`:** sertifikayı her zaman Windows kendisi denetler. |
+| **RDP** | TLS; NLA (CredSSP) varsayılan olarak açık. | Sunucunun sertifikası şifre gönderilmeden önce denetlenir; Ayarlar > Güvenlik altından kapatılabilir. **IronRDP görüntüleyicisi:** bilgisayarınızın güvendiği bir kurumun verdiği sertifika kabul edilir, diğerleri parmak iziyle gösterilir ve yalnızca sizin onayınızla kabul edilir, değişen sertifika uyarı verir. NLA başarısız olursa aynı denetimle bir kez NLA olmadan dener; denetim kapalıysa denemez. Kopyaladıklarınızı yalnızca sekmesi öndeyken, kopyalanan şifreleri yalnızca `Ctrl+V` ile öğrenir. **`mstscax`:** Windows sertifikayı doğrulayamazsa sorar. Denetim kapalıyken ikisi de her sertifikayı kabul eder. `mstscax` ile, ortak pano açık olduğu sürece panoyu her açık oturum görür. **`mstsc.exe`:** sertifikayı her zaman Windows kendisi denetler. |
 | **VNC** | Sunucunun kendi girişi. | Oturumun kendisi çoğunlukla şifreli değildir. Güvendiğiniz ağda veya VPN üzerinden kullanın. |
 | **Web** | Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır, sayfalar uygulamaya komut veremez. | Self-signed sertifika kabulü bağlantı başına sizin seçiminizdir. Otomatik giriş yalnızca bağlantının kendi adresindeki sayfaları doldurur. Gömülü sekmelerde SmartScreen kapalıdır. |
 | **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır; Ayarlar > Paylaşımlar (SMB) bölümünde zorunlu yapılabilir. |
@@ -259,7 +261,7 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 
 ### Kasanın dışına çıkan dosyalar
 
-- `.rustbackup` dosyaları kendi parolasıyla, yine Argon2id ve AES-256-GCM kullanılarak şifrelenir.
+- `.rustbackup` dosyaları kendi şifresiyle, yine Argon2id ve AES-256-GCM kullanılarak şifrelenir.
 - Şifreli olmayanlar: şifreleri içeren CSV dışa aktarımları, dosyaya kaydettiğiniz cihaz yapılandırmaları, denetim sonuçları ve envanterler, paket yakalama dosyaları ve SSH oturum kayıtları. Paket dosyası gerçek trafik, belki şifre de içerir ve yalnızca siz kaydedince yazılır. Oturum kaydı sunucunun çıktısını içerir ve varsayılan olarak kapalıdır.
 - Web sekmeleri çerezleri veri klasöründeki tarayıcı profillerinde tutar. Gömülü RDP oturumundan kopyalanan dosyalar `%TEMP%` klasöründen geçer ve oturum bitince silinir.
 - Uygulama günlüğüne şifre ve pano içeriği yazılmaz. Host adları ve adresler bulunabilir, paylaşmadan önce göz atın.
@@ -295,7 +297,7 @@ Bu denetim bir güvenlik incelemesi değildir: Microsoft, uygulamanın kasanız�
 
 | Paket | Dosya |
 |---|---|
-| Kurulum (Türkçe ve İngilizce) | `RustRemote_<sürüm>_x64-setup.exe` |
+| Kurulum, dili sorar | `RustRemote_<sürüm>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
 | Ubuntu 22.04 ve 24.04, beta | `RustRemote_<sürüm>_amd64.deb` |
 
@@ -343,7 +345,7 @@ Her birinin kasası ayrıdır. Birinden diğerine geçmek için eskisinde şifre
 
 **Microsoft Store sürümünü kaldırmak kasasını da siler**, veri klasöründeki otomatik yedekler de gider. Önce uygulamanın dışında, örneğin Belgeler altında bir yedek klasörü seçin (Ayarlar > Yedekleme).
 
-Unutulan ana şifre geri getirilemez. Kurtarma kodu oluşturun (Ayarlar > Güvenlik) ve düzenli yedek alın (Ayarlar > Yedekleme).
+Unutulan ana şifre geri getirilemez. Kurtarma anahtarı oluşturun (Ayarlar > Güvenlik) ve düzenli yedek alın (Ayarlar > Yedekleme).
 
 ## Kısayollar
 
@@ -381,12 +383,12 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz; yalnızca sunucudan sunucuya kopyalanan yeni dosyalar kaynağın izinlerini alır. Okuma izni olmayan dosya `sudo` ile de açılamaz.
 - Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane. Kendi penceresine yalnızca SSH sekmeleri alınabilir.
-- Birden çok hostta komut, parola soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
-- Yapılandırma yedeği için kullanıcının yapılandırmanın tamamını okuma yetkisi olmalıdır; Cisco'da `enable` parolası girilmez. FortiGate şifreli parolaları her okumada farklı yazdığı için yalnızca bir parolanın değişmesi fark olarak görünmez. Kasa yedeğine (`.rustbackup`) her cihazın yalnızca en yeni tam yapılandırması girer.
+- Birden çok hostta komut, şifre soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.
+- Yapılandırma yedeği için kullanıcının yapılandırmanın tamamını okuma yetkisi olmalıdır; Cisco'da `enable` şifresi girilmez. FortiGate şifreli şifreleri her okumada farklı yazdığı için yalnızca bir şifrenin değişmesi fark olarak görünmez. Kasa yedeğine (`.rustbackup`) her cihazın yalnızca en yeni tam yapılandırması girer.
 - Günlük yapılandırma yedeği uygulama kapalıyken veya kasa kilitliyken çalışmaz. Her cihazı günde bir kez okur; iki okuma arasında yapılıp geri alınan bir değişiklik görünmez. Yedeklenecek cihazların listesi ve günlük yedek anahtarı kasa yedeğine girmez.
 - Arama ve denetim cihazın şu anki halini değil, son yedekteki halini görür. Cihazlar varsayılan ayarları çoğu zaman yazmaz; bu yüzden "uygun" yalnızca satırların kurala uyduğu anlamına gelir, güvenlik kanıtı değildir.
 - Ağ cihazı araçları sanal cihazlarla denendi. Gerçek cihazda şimdiye kadar yalnızca yapılandırma yedeği, tek bir Huawei switch üzerinde denendi.
-- Değişiklik öncesi/sonrası ve envanter Huawei, Juniper, Cisco, FortiGate ve Palo Alto cevaplarını okur. Biçimler modele ve sürüme göre değişir: tanınmayan satır cihazın yazdığı gibi gösterilir ve satır satır karşılaştırılır. Okunanlar kasa yedeğine (`.rustbackup`) girmez.
+- Değişiklik öncesi/sonrası ve envanter Huawei, Juniper, Cisco, FortiGate ve Palo Alto yanıtlarını okur. Biçimler modele ve sürüme göre değişir: tanınmayan satır cihazın yazdığı gibi gösterilir ve satır satır karşılaştırılır. Okunanlar kasa yedeğine (`.rustbackup`) girmez.
 - FortiGate'e kural sorgusu yalnızca IPv4 ile TCP ve UDP içindir, arayüz adı elle yazılır. Donanımla hızlandırdığı oturumlar paket yakalamada görünmeyebilir.
 
 ## Teknik ayrıntılar

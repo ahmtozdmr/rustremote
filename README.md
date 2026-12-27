@@ -26,7 +26,7 @@ SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one c
 
 English | [Türkçe](README.tr.md)
 
-<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="https://ahmtozdmr.github.io/rustremote/">Website</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
+<a href="https://apps.microsoft.com/detail/9PJ9T9NL17GG">Microsoft Store</a> · <a href="https://rustremote.app/">Website</a> · <a href="https://github.com/ahmtozdmr/rustremote/releases">Download</a> · <a href="#what-it-does">Features</a> · <a href="#security">Security</a> · <a href="#keyboard-shortcuts">Shortcuts</a> · <a href="#known-limitations">Limitations</a> · <a href="#building-from-source">Build</a>
 
 </div>
 
@@ -38,7 +38,7 @@ RustRemote is an open source remote connection manager for Windows, with a [beta
 
 | Everything in tabs | Your passwords stay yours | Easy to move in |
 |---|---|---|
-| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>One login per folder or Windows domain, or your Excel list of device passwords, instead of typing them per host.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface. |
+| Terminals, files, remote desktops and web pages in one window, grouped by folder or panel.<br><br>`Ctrl+K` finds any host from anywhere. | Argon2id and AES-256-GCM vault on your own computer.<br><br>One login per folder or Windows domain, or your Excel list of device passwords, instead of typing them per host.<br><br>No account and no personal data sent. Encrypted automatic backups. | Imports `confCons.xml` from mRemoteNG with folders, passwords and inheritance.<br><br>CSV import and export. English and Turkish interface, with German, Spanish and French as a beta. |
 
 ## What it does
 
@@ -46,7 +46,7 @@ RustRemote is an open source remote connection manager for Windows, with a [beta
 |---|---|
 | **SSH** | Built-in terminal (xterm.js, WebGL) that colours prompts, commands, states and IP addresses, also on switches that send no colours. Login with a password, a private key, the keys of an SSH agent (OpenSSH agent of Windows or Pageant, the private key never reaches the app) or the questions of the server (keyboard-interactive, e.g. ESXi or one-time codes): the stored password answers only the password question, everything else is asked in the tab. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. The status bar shows the key exchange in use and whether it is post-quantum. |
 | **SFTP** | Side panel over the same SSH session: browsing, drag and drop of files and whole folders, downloading folders, selecting several items, new files and folders, renaming, deleting (folders only when empty). A second pane can show your own computer or another server beside this one, and files and folders can be copied from server to server without being saved on your computer. Small text files open in a built-in editor, which can save with `sudo`. Server support is detected automatically. Uploads and downloads show size, percentage, speed and remaining time, and can be cancelled. |
-| **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection after a lost connection; signing out closes the tab. Hosts without a password of their own can use the login of their Windows domain. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied; the status bar shows it from every tab. |
+| **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection after a lost connection; signing out closes the tab. When a connection fails, the tab says in a few words what happened and what to try. The shared clipboard can be turned off, for all hosts or for one. Hosts without a password of their own can use the login of their Windows domain. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied; the status bar shows it from every tab. |
 | **VNC** | Embedded viewer with a view-only option. |
 | **SMB** | On Windows, `C$`, `D$`, `ADMIN$` or any other share of a host opens in File Explorer with the login stored in the vault, once you are connected to the host. Files can also be copied from a share of one server to another in a window with two panes, without saving them on this computer. |
 | **Web** | WebView2 tab inside the app or a separate Chrome/Edge window. Optional automatic login. Accepting self-signed certificates is turned on per connection and stays in a separate profile, so other pages are not affected. Windows opened by a page (e.g. the remote console of a server management page) open separately with the same session. |
@@ -146,7 +146,8 @@ New installations start in **Basic** mode, which hides what most people do not n
 - Editing several hosts at once: select rows with `Ctrl` or `Shift`+click and press `F2`. Folder, user name, panel, icon, port and protocol settings change together, only what you tick changes, the number of affected hosts is shown before saving, and the last change can be undone. Passwords are never changed this way.
 - Domain logins: one user and password per Windows domain, for any number of domains. An RDP host without a password of its own uses the login of its domain; only an exact match counts. The Properties panel shows which login will be used.
 - Device passwords: import `IP, host name, user, password` rows from Excel or CSV. A host without a password of its own uses the row with exactly its address; if there are several users you choose, passwords are never tried one after another. The whole list is encrypted, including addresses and users, and needs a master password.
-- Default login: one login for every host without one of its own. When you change it, the app lists the hosts and folders that store the old password themselves and updates those you tick.
+- Default login: one login for every host without one of its own. Its password goes only with its own user name; a host with another user name asks for a password. When you change it, the app lists the hosts and folders that store the old password themselves and updates those you tick.
+- Duplicate hosts (main menu > Tools): entries with the same address, protocol and port side by side, with their folder, user name and whether they have a password of their own. Nothing is deleted by itself.
 - Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.
 - Status bar: TCP latency, connection time, RDP resolution and the SFTP button.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`, `COM3`.
@@ -157,6 +158,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 <summary><b>Tools</b></summary>
 
 - TCP port test: right-click a host (under Tools) or use the Tools panel to try a single port, a list or a range (`22,443,8000-8010`, up to 64 ports). The result is open, closed or timed out.
+- Password generator, in the Tools panel beside the open session and in `Ctrl+K`: choose the length and the kinds of characters; look-alikes such as 0 and O are left out. The password is saved nowhere.
 - IP scanner: **+** above the list, or type a subnet into the port test. Scans one subnet such as `192.168.1.x`, at most 256 addresses at a time, and lists the hosts that answer with their name and open ports (SSH, RDP, VNC, web, Proxmox VE, Prism or your own ports). You pick what is added to a folder; hosts already in the list are marked. The scan is paced and can be stopped. Scan only networks you are allowed to scan.
 - Ping and live monitoring: right-click a host, a folder or a selection and choose Ping. RustRemote pings the hosts in the list every few seconds and shows loss, response time and when each one went and came back. Saved hosts and addresses that are not saved can be added to the open window, and hosts taken out of it or paused. It can tell you when a host is back, and copies a short text for your maintenance record. Hosts that never answer a ping are asked on their connection port. Up to 250 hosts; it stops when RustRemote quits. The ping size can be changed and splitting forbidden (DF), to find the MTU of a path.
 - Configuration from a template: a template with variables such as `{{ip}}` and an Excel or CSV table give one text per device to copy or save. A device with a missing value gets no text. Nothing is sent to a device. Templates are kept encrypted in the vault, the table is not kept.
@@ -196,8 +198,8 @@ New installations start in **Basic** mode, which hides what most people do not n
 <details>
 <summary><b>Vault and backup</b></summary>
 
-- One-time recovery code, automatic locking, opening with Windows Hello and an optional passwordless mode. How everything is protected is described under [Security](#security).
-- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules, the newest configuration of each device and the app settings. Team lists, the key of a list's administrator, Windows Hello and the inventory are not in it. When you restore it, you choose whether to take over the settings. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
+- One-time recovery key, automatic locking, opening with Windows Hello and an optional passwordless mode. How everything is protected is described under [Security](#security).
+- Automatic encrypted backup (`.rustbackup`): daily or weekly, keeping the last N files. It includes the command vault, the external tools, the device passwords, workspaces, smart folders, templates, your audit rules, the newest configuration of each device and the app settings. Team lists, the key of a list's administrator, Windows Hello and the inventory are not in it. When you restore it, you choose whether to take over the settings; external programs in it and security settings it would loosen are shown and need your consent. The backup password is separate from the vault password. Every backup is opened again after it is written; Settings > Backup shows how many hosts were found in it, and one that does not open never replaces an older one.
 
 </details>
 
@@ -209,7 +211,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 - Import from Proxmox VE, Proxmox Datacenter Manager, VMware (vCenter or a single ESXi host) and Nutanix (Prism Central or Prism Element): reads servers, virtual machines and containers, shows what is new, changed or gone, and takes over only what you pick; nothing is deleted. A login that may only read is enough (`PVEAuditor`, `Auditor` in Datacenter Manager, `Read-only`, `Viewer`). Addresses of virtual machines come from the QEMU guest agent, VMware Tools and Prism. Names can be changed while importing, and a later import keeps them. A Datacenter Manager is recognised by port 8443 in the address (`192.168.1.20:8443`). It shows all its clusters at once but does not pass on guest agent addresses; those are read from each cluster with a login of its own. Open the import with **+** above the list, or right-click the vCenter, ESXi, Prism or Proxmox host itself, also when it is saved as a web host.
 - Five looks (Classic, Plain, Neon, Cabin, Neon cabin) under Settings > Theme and look. All but the classic one have a start page with your last hosts and the state of all hosts.
 - Many dark and light themes for every look, following the system theme, choice of terminal font, a separate colour palette for the terminal (Settings > Terminal).
-- English (`en`) and Turkish (`tr`) interface.
+- Interface in English and Turkish, and as a beta in German, Spanish and French: Settings > General > Language. No native speaker has read the beta texts yet; please report mistakes in an [issue](https://github.com/ahmtozdmr/rustremote/issues).
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
 - A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sign and the sound can be turned off under Settings > General.
 - Update check: shows a new version in the status bar. The installed and the portable copy ask GitHub Releases at startup, at most once a day; the Microsoft Store copy asks the Store. Once you agree, the app downloads the new version while you keep working, checks it, and installs it after a second question. A portable copy in a write-protected or network folder shows the download page instead. No personal data is sent. It can be turned off under Settings > General.
@@ -227,21 +229,21 @@ RustRemote holds the keys to your servers, so this section says what it protects
 - **Encrypted as a whole:** the device password list with its addresses and users, the command vault, the external tools, device configurations, your audit rules, and what was read from devices for the inventory and before or after a change.
 - **Not encrypted in the file:** names, addresses, user names and settings of connections and folders, domain names with their users, recent connections and the fingerprints of SSH host keys and RDP certificates. Use disk encryption such as BitLocker if these must stay private too.
 - **Changes from outside are noticed.** With a master password, the vault also keeps an encrypted record of its hosts, folders, trusted server keys, domain names and the settings that protect connections. If somebody changes them in the file, the vault stays locked after the right password and shows what is different; it opens only if you accept that. A version up to 0.3.4 does not keep the record, so changes made with it are shown too. Not noticed: the whole file replaced by an older copy of itself, tags and other things that lead to no server, and anything in a vault without a master password.
-- **Forgotten master password:** nobody can recover it, us included. The optional recovery code has 120 random bits, is shown once and is not stored. It works once and ends when the master password changes.
+- **Forgotten master password:** nobody can recover it, us included. The optional recovery key has 120 random bits, is shown once and is not stored. It works once and ends when the master password changes.
 - **Windows Hello** (off by default) can open the vault instead of the master password. The vault key is then kept a second time, encrypted with a key that is made from a signature of Windows Hello; without your approval there is nothing to read in the file. What to keep in mind:
   - **Anyone who knows your Windows PIN can open the vault**, and so can every finger or face added to Windows. A weak PIN undoes a strong master password.
   - A program that runs under your Windows account can show the same Windows Hello question. If you approve it, that program can get the key. Approve only when you have just asked for it.
-  - The master password always works, is asked for every 14 days, and is needed to change it, to create a recovery code and to turn Windows Hello on. These are rules of the app: they do not bind somebody who has your PIN and a program of their own.
+  - The master password always works, is asked for every 14 days, and is needed to change it, to create a recovery key and to turn Windows Hello on. These are rules of the app: they do not bind somebody who has your PIN and a program of their own.
   - The record is in no backup and is of no use on another computer. Changing the master password turns Windows Hello off. A computer without a TPM chip can use it only after locking, not when the app starts.
-- **Locking** by hand or after idle minutes (off by default) closes the open sessions and wipes the key from memory. While the vault is open, its key is kept in a page of memory that Windows does not write to the page file, as long as Windows allows it. Hibernation and the short-lived copies made while the key is used are not covered. Deleted passwords are overwritten in the file.
-- **Copied passwords** are kept out of the Windows clipboard history and cloud clipboard and are cleared after 30 seconds.
+- **Locking** by hand or after idle minutes (off by default) closes the open sessions, wipes the key from memory and clears a password copied from the app. While the vault is open, its key is kept in a page of memory that Windows does not write to the page file, as long as Windows allows it. Hibernation and the short-lived copies made while the key is used are not covered. Deleted passwords are overwritten in the file.
+- **Copied passwords,** recovery keys and invitation codes are kept out of the Windows clipboard history and cloud clipboard and are cleared after 30 seconds.
 
 ### How connections are protected
 
 | Connection | Protection | Keep in mind |
 |---|---|---|
 | **SSH, SFTP** | The server's key is checked before any password is sent. If a known key changes, the connection stops with a warning. | The key of a new host is shown with its fingerprint and accepted only by you; a job on many hosts asks about all new ones at once. Settings > Security can turn the question off, then the first key is accepted without asking. Outdated algorithms are used only when the server offers nothing newer, and the tab says so. |
-| **RDP** | TLS, with NLA (CredSSP) on by default. | The server's certificate is checked before the password is sent, unless you turn that off under Settings > Security. **IronRDP viewer:** a certificate from an authority your computer trusts is accepted, any other one is shown with its fingerprint and accepted only by you, and a changed one gives a warning. If NLA fails, it tries once more without NLA, with the same check. **`mstscax`:** Windows asks when it cannot verify the certificate. With the check off, both accept every certificate. **`mstsc.exe`:** Windows always checks it itself. |
+| **RDP** | TLS, with NLA (CredSSP) on by default. | The server's certificate is checked before the password is sent, unless you turn that off under Settings > Security. **IronRDP viewer:** a certificate from an authority your computer trusts is accepted, any other one is shown with its fingerprint and accepted only by you, and a changed one gives a warning. If NLA fails, it tries once more without NLA, with the same check; with the check off it does not. It learns of what you copy only while its tab is in front, and of copied passwords only when you press `Ctrl+V`. **`mstscax`:** Windows asks when it cannot verify the certificate. With the check off, both accept every certificate. With `mstscax`, every open session sees the clipboard as long as it is shared. **`mstsc.exe`:** Windows always checks it itself. |
 | **VNC** | The login of the server. | The session itself is usually not encrypted. Use it on trusted networks or through a VPN. |
 | **Web** | Certificates are verified. Each site has its own browser profile, and pages cannot call the app. | Accepting self-signed certificates is a choice per connection. Automatic login fills in only pages of the connection's own address. SmartScreen is off in embedded tabs. |
 | **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings, unless you require it in Settings > Shares (SMB). |
@@ -295,7 +297,7 @@ The [Releases](https://github.com/ahmtozdmr/rustremote/releases) page has the in
 
 | Package | File |
 |---|---|
-| Installer (English and Turkish) | `RustRemote_<version>_x64-setup.exe` |
+| Installer, asks for the language | `RustRemote_<version>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
 | Ubuntu 22.04 and 24.04, beta | `RustRemote_<version>_amd64.deb` |
 
@@ -343,7 +345,7 @@ Each of them has its own vault. To move from one to another, make an encrypted b
 
 **Uninstalling the Microsoft Store version deletes its vault**, together with the automatic backups in its data folder. Choose a backup folder outside the app first, for example under Documents (Settings > Backup).
 
-A forgotten master password cannot be recovered. Create a recovery code (Settings > Security) and back up regularly (Settings > Backup).
+A forgotten master password cannot be recovered. Create a recovery key (Settings > Security) and back up regularly (Settings > Backup).
 
 ## Keyboard shortcuts
 
