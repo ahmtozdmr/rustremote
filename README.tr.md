@@ -270,7 +270,9 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 - **Şifresiz mod:** kasa uygulamanın içindeki bir anahtarla açılır, yani dosyayı alan herkes şifreleri okuyabilir. Cihaz şifreleri bu modda kabul edilmez.
 - Değiştirilmiş bir kurulum dosyasına: GitHub'daki paketler henüz imzalı değil. Yalnızca bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirin veya uygulamayı, kendi kopyasını imzalayan [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)'dan kurun.
 
-Bir açık mı buldunuz? Ayrıntı yazmadan, yalnızca özel iletişim isteyen bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın; gerçek şifre veya adres paylaşmayın.
+Kütüphaneler, kod ve geçmiş GitHub'da [otomatik olarak denetlenir](docs/security-checks.md) (İngilizce).
+
+Bir açık mı buldunuz? Herkese açık bir issue yerine [özel olarak bildirin](https://github.com/ahmtozdmr/rustremote/security/advisories/new); gerçek şifre veya adres göndermeyin. Ayrıntılar: [güvenlik politikası](SECURITY.md#türkçe).
 
 ## İndirme ve kurulum
 

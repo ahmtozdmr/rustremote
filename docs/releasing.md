@@ -17,6 +17,8 @@
 3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package-beta) and creates a **draft** release. Only people with write access see a draft.
 4. Download and try the packages from the draft, [sign them](#signature-for-the-update-inside-the-app), then press **Publish release**. The app reports a new version only after that.
 
+4. Look at the [security checks](security-checks.md) of the commit on the **Actions** page. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
+
 The app installs updates by itself, so these things must stay as they are:
 
 - The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `X.Y.Z` or `vX.Y.Z`.

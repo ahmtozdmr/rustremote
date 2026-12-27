@@ -1,0 +1,7 @@
+name: RustRemote
+queries:
+  - uses: security-extended
+paths-ignore:
+  # Test code with made-up passwords and addresses.
+  - ui/tests/**
+  - crates/*/tests/**

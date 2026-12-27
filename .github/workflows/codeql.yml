@@ -1,0 +1,62 @@
+# Looks for security defects in the code itself with GitHub's CodeQL.
+# Findings: Security and quality > Code scanning, visible only with write access.
+# Keep the "default setup" of code scanning off, it refuses the results of this file.
+name: CodeQL
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Rust
+            language: rust
+          - name: Interface
+            language: javascript-typescript
+          - name: Workflows
+            language: actions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The app is made for Windows: without the target, the code behind cfg(windows) is
+      # not read. "-test" leaves out the unit tests, which are full of made-up passwords.
+      - name: Read the Rust code as it is released
+        if: matrix.language == 'rust'
+        run: |
+          rustup toolchain install stable --profile minimal --component rust-src --target x86_64-pc-windows-msvc
+          rustup default stable
+          {
+            echo "CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET=x86_64-pc-windows-msvc"
+            echo "CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES=-test"
+          } >> "$GITHUB_ENV"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/config.yml
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

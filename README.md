@@ -270,7 +270,9 @@ See also the [privacy policy](PRIVACY.md).
 - **Passwordless mode:** the vault is then opened with a key that is part of the app, so anyone with the file can read the passwords. Device passwords are refused in this mode.
 - A changed installer: the packages on GitHub are not signed yet. Download them only from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, or install the app from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG), which signs its copy.
 
-Found a weakness? Please open an [issue](https://github.com/ahmtozdmr/rustremote/issues) that only asks for a private contact, without the details, and never post real passwords or addresses.
+Libraries, code and history are [checked automatically](docs/security-checks.md) on GitHub.
+
+Found a weakness? Please [report it privately](https://github.com/ahmtozdmr/rustremote/security/advisories/new), not in a public issue, and never send real passwords or addresses. See the [security policy](SECURITY.md).
 
 ## Download and installation
 
