@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { endCode, endTextKey, isFailure, menuAreas, placementOf, type NativeEnd } from "../nativeRdp";
 import CopyButton from "./CopyButton";
 import PasswordPrompt from "./PasswordPrompt";
+import RdpFailure from "./RdpFailure";
 import type { TabStatus } from "./TerminalView";
 
 interface Props {
@@ -188,8 +189,22 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSigne
   }, [shown, menuOpen]);
 
   const retry = () => setAttempt((a) => a + 1);
+  const problem = end?.type === "disconnected" && isFailure(end) ? end : null;
   const failure = error ?? (end ? `${t(endTextKey(end))} (${t("mstsc.code", { code: endCode(end) })})` : null);
   const failed = error !== null || (end !== null && isFailure(end));
+
+  const buttons = (
+    <>
+      {onOpenMstsc && (
+        <button type="button" className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={onOpenMstsc}>
+          {t("tabmenu.mstsc")}
+        </button>
+      )}
+      <button type="button" className="rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500" onClick={retry}>
+        {t("tabmenu.reconnect")}
+      </button>
+    </>
+  );
 
   return (
     <div ref={area} className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
@@ -198,23 +213,22 @@ export default function NativeRdp({ target, exposed, menuOpen, onStatus, onSigne
           {t(asked ? "mstsc.certificate_question" : "terminal.connecting")}
         </p>
       )}
-      {failure && !askLogin && (
+      {problem && !askLogin && (
+        <RdpFailure
+          kind={problem.kind}
+          detail={[t("mstsc.code", { code: problem.reason }), problem.text && t("rdperr.windows", { text: problem.text })].filter(Boolean).join("\n")}
+        >
+          {buttons}
+        </RdpFailure>
+      )}
+      {failure && !problem && !askLogin && (
         <div role={failed ? "alert" : "status"} className="m-4 w-[34rem] max-w-[90%] space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4 text-sm text-slate-300">
           <p className="font-semibold">{failed ? t("mstsc.failed") : t("mstsc.ended")}</p>
           <div className="flex items-start gap-2">
             <p className="max-h-40 flex-1 select-text overflow-auto whitespace-pre-wrap break-words text-slate-400">{failure}</p>
             <CopyButton text={failure} />
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            {onOpenMstsc && (
-              <button type="button" className="rounded-md px-3 py-1.5 hover:bg-slate-800" onClick={onOpenMstsc}>
-                {t("tabmenu.mstsc")}
-              </button>
-            )}
-            <button type="button" className="rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500" onClick={retry}>
-              {t("tabmenu.reconnect")}
-            </button>
-          </div>
+          <div className="flex flex-wrap justify-end gap-2">{buttons}</div>
         </div>
       )}
       {askLogin && (

@@ -1267,6 +1267,8 @@ export interface TransferProgress {
 export interface AppError {
   code: string;
   message: string;
+  /** Why an RDP connection failed, when that is known. */
+  rdpProblem?: DisconnectKind | null;
   host?: string;
   port?: number;
   fingerprint?: string;
@@ -2137,7 +2139,7 @@ export function formatBytes(n: number): string {
 /** `native`: the tab is to be opened with `nativeRdpApi` (Windows RDP control). */
 export type DisplayOpened = { kind: "embedded"; sessionId: string } | { kind: "external"; program: string } | { kind: "native" };
 
-/** Why the Windows RDP control ended a session, grouped from its reason codes. */
+/** Why an RDP session failed or ended, grouped from the codes of the server or of Windows. */
 export type DisconnectKind =
   | "closed"
   | "signed_out"
@@ -2145,10 +2147,18 @@ export type DisconnectKind =
   | "host_not_found"
   | "timeout"
   | "connect_failed"
+  | "closed_early"
   | "connection_lost"
   | "login_failed"
-  | "account_unavailable"
+  | "login_unclear"
+  | "no_domain_controller"
+  | "account_locked"
+  | "account_disabled"
+  | "account_expired"
+  | "account_restricted"
   | "password_expired"
+  | "not_allowed"
+  | "clock_skew"
   | "nla_required"
   | "credentials_refused"
   | "security"
@@ -2158,7 +2168,8 @@ export type DisconnectKind =
 
 export type MstscEvent =
   | { type: "connecting" | "connected" | "login_complete" }
-  | { type: "disconnected"; reason: number; kind: DisconnectKind }
+  /** `text`: what Windows itself says about the reason, in its language. */
+  | { type: "disconnected"; reason: number; kind: DisconnectKind; text: string | null }
   | { type: "fatal_error"; code: number }
   /** Windows asks about the server's certificate in a window of its own. */
   | { type: "certificate_question"; open: boolean }

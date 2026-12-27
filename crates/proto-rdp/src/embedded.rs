@@ -35,6 +35,7 @@ use crate::clipboard::{
 };
 use crate::config::{CertificateCheck, RdpConnectConfig};
 use crate::error::{ProtoRdpError, Result};
+use crate::problem::DisconnectKind;
 use crate::relay::RemoteFiles;
 
 /// How often a running clipboard upload is checked for having been given up.
@@ -366,11 +367,11 @@ impl EmbeddedRdpSession {
                         Ok(done) => done,
                         Err(retry) => {
                             tracing::warn!("rdp: TLS-only retry failed too ({retry})");
-                            return Err(explain_credssp_error(&config, err, Some(retry)));
+                            return Err(with_retry(err, &retry));
                         }
                     }
                 }
-                Err(err) => return Err(explain_credssp_error(&config, err, None)),
+                Err(err) => return Err(err),
             };
 
         let negotiated_w = conn_result.desktop_size.width;
@@ -599,6 +600,25 @@ impl EmbeddedRdpSession {
 
 type TlsFramed = TokioFramed<ironrdp_tls::TlsStream<TcpStream>>;
 
+/// Resolve the host and connect: the two fail for different reasons.
+async fn open_socket(config: &RdpConnectConfig) -> Result<TcpStream> {
+    let addresses: Vec<_> = tokio::net::lookup_host((config.host.as_str(), config.port))
+        .await
+        .map_err(|err| ProtoRdpError::HostNotFound(err.to_string()))?
+        .collect();
+    TcpStream::connect(addresses.as_slice())
+        .await
+        .map_err(ProtoRdpError::Connect)
+}
+
+/// Keeps the cause sspi gives (e.g. logon denied), not just "[CredSSP]".
+fn connector_error(err: &connector::ConnectorError, nla: bool) -> ProtoRdpError {
+    ProtoRdpError::Connector {
+        detail: err.report().to_string(),
+        problem: DisconnectKind::from_connector(err, nla),
+    }
+}
+
 /// TCP connect, security negotiation (CredSSP when `nla`), TLS and the RDP
 /// connection sequence.
 async fn establish(
@@ -608,12 +628,9 @@ async fn establish(
     nla: bool,
     clip_tx: mpsc::UnboundedSender<ClipboardSignal>,
 ) -> Result<(ConnectionResult, TlsFramed)> {
-    let stream = tokio::time::timeout(
-        config.connect_timeout,
-        TcpStream::connect((config.host.as_str(), config.port)),
-    )
-    .await
-    .map_err(|_| ProtoRdpError::Timeout)??;
+    let stream = tokio::time::timeout(config.connect_timeout, open_socket(config))
+        .await
+        .map_err(|_| ProtoRdpError::Timeout)??;
     let client_addr = stream.local_addr()?;
 
     let mut connector_cfg = build_connector_config(config, width, height);
@@ -634,7 +651,8 @@ async fn establish(
 
     let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
         .await
-        .map_err(|err| ProtoRdpError::Connector(err.report().to_string()))?;
+        // Before any login: NLA has not started.
+        .map_err(|err| connector_error(&err, false))?;
 
     let (stream, leftover) = framed.into_inner();
     let (tls_stream, server_public_key) = upgrade_tls(stream, config).await?;
@@ -654,15 +672,15 @@ async fn establish(
         None,
     ))
     .await
-    // `report()` keeps the sspi cause (e.g. logon denied), not just "[CredSSP]".
-    .map_err(|err| ProtoRdpError::Connector(err.report().to_string()))?;
+    .map_err(|err| connector_error(&err, nla))?;
 
     let conn_result = match outcome {
         ConnectionOutcome::Connected(res) => res,
         other => {
-            return Err(ProtoRdpError::Connector(format!(
-                "unexpected connection outcome: {other:?}"
-            )));
+            return Err(ProtoRdpError::Connector {
+                detail: format!("unexpected connection outcome: {other:?}"),
+                problem: None,
+            });
         }
     };
     Ok((conn_result, tls_framed))
@@ -750,59 +768,30 @@ fn tls_upgrade_error(err: &std::io::Error) -> ProtoRdpError {
 /// Whether the server turned down TLS and NLA and offered only the old
 /// Standard RDP Security.
 fn is_standard_security_only(err: &ProtoRdpError) -> bool {
-    matches!(err, ProtoRdpError::Connector(msg) if msg.contains("Standard RDP Security"))
+    matches!(err, ProtoRdpError::Connector { detail, .. } if detail.contains("Standard RDP Security"))
 }
 
 /// Whether a connect error came from the CredSSP / NLA stage.
 fn is_credssp_error(err: &ProtoRdpError) -> bool {
-    let ProtoRdpError::Connector(msg) = err else {
+    let ProtoRdpError::Connector { detail, .. } = err else {
         return false;
     };
-    let msg = msg.to_ascii_lowercase();
+    let msg = detail.to_ascii_lowercase();
     ["credssp", "sspi", "ntlm", "kerberos", "nla", "hybrid"]
         .iter()
         .any(|k| msg.contains(k))
 }
 
-/// Add a plain-language reason to CredSSP failures (never includes secrets).
-/// `retry` is the error of the TLS-only attempt, if one was made.
-fn explain_credssp_error(
-    config: &RdpConnectConfig,
-    err: ProtoRdpError,
-    retry: Option<ProtoRdpError>,
-) -> ProtoRdpError {
-    if !is_credssp_error(&err) {
-        return err;
+/// Both attempts in one error. What the server said about the login counts, not
+/// that it refuses to go on without NLA afterwards.
+fn with_retry(err: ProtoRdpError, retry: &ProtoRdpError) -> ProtoRdpError {
+    match err {
+        ProtoRdpError::Connector { detail, problem } => ProtoRdpError::Connector {
+            detail: format!("NLA: {detail}; without NLA: {retry}"),
+            problem,
+        },
+        other => other,
     }
-    let ProtoRdpError::Connector(msg) = &err else {
-        return err;
-    };
-    let lower = msg.to_ascii_lowercase();
-    let retry_msg = retry.map(|e| e.to_string());
-    let server_needs_nla = retry_msg.as_deref().is_some_and(|m| {
-        let m = m.to_ascii_lowercase();
-        m.contains("hybrid") || m.contains("credssp") || m.contains("nla")
-    });
-    let reason = if config.password.as_str().is_empty() {
-        "no password is stored for this host; NLA (CredSSP) needs the password"
-    } else if lower.contains("logon")
-        || lower.contains("denied")
-        || lower.contains("8009030c")
-        || lower.contains("8009030e")
-    {
-        "the server rejected the user name, password or domain (try DOMAIN\\user or fill the Domain field)"
-    } else if lower.contains("hybrid_required") || lower.contains("hybrid required") {
-        "the server requires NLA (CredSSP); turn NLA back on for this host"
-    } else if server_needs_nla {
-        "NLA (CredSSP) authentication failed and the server does not allow connections without NLA; check the user name, domain and password"
-    } else {
-        "NLA (CredSSP) authentication failed; check the credentials or turn off NLA for this host"
-    };
-    let detail = match retry_msg {
-        Some(r) => format!("NLA: {msg}; without NLA: {r}"),
-        None => msg.clone(),
-    };
-    ProtoRdpError::Connector(format!("{reason} [{detail}]"))
 }
 
 /// Encode the channel PDUs for a clipboard signal into a frame for the server.
@@ -910,9 +899,10 @@ fn translate_input(input: RdpInput) -> Operation {
 mod tests {
     use std::sync::Arc;
 
-    use super::{build_connector_config, explain_credssp_error, extract_rgba_region};
+    use super::{build_connector_config, extract_rgba_region, with_retry};
     use crate::config::{CertificateCheck, RdpConnectConfig};
     use crate::error::ProtoRdpError;
+    use crate::problem::DisconnectKind;
     use rustremote_core::protocol::{RdpMode, RdpResolution};
     use std::time::Duration;
     use zeroize::Zeroizing;
@@ -944,6 +934,13 @@ mod tests {
         assert_eq!(of(None, Reason::UserInitiated), SignedOut);
         assert_eq!(of(None, Reason::ServerInitiated), ByServer);
         assert_eq!(of(None, Reason::Other("x".into())), Lost);
+    }
+
+    fn connector_error(detail: &str) -> ProtoRdpError {
+        ProtoRdpError::Connector {
+            detail: detail.into(),
+            problem: None,
+        }
     }
 
     #[test]
@@ -1001,14 +998,12 @@ mod tests {
     #[test]
     fn standard_security_only_is_told_apart_from_other_negotiation_errors() {
         use super::is_standard_security_only;
-        let refused = ProtoRdpError::Connector(
-            "[negotiation failure] negotiation failure: server only supports Standard RDP Security"
-                .into(),
+        let refused = connector_error(
+            "[negotiation failure] negotiation failure: server only supports Standard RDP Security",
         );
         assert!(is_standard_security_only(&refused));
         assert!(!super::is_credssp_error(&refused));
-        let other =
-            ProtoRdpError::Connector("[negotiation failure] HYBRID_REQUIRED_BY_SERVER".into());
+        let other = connector_error("[negotiation failure] HYBRID_REQUIRED_BY_SERVER");
         assert!(!is_standard_security_only(&other));
         assert!(!is_standard_security_only(&ProtoRdpError::Tls(
             "Standard RDP Security".into()
@@ -1016,32 +1011,32 @@ mod tests {
     }
 
     #[test]
-    fn explain_credssp_error_keeps_cause_and_retry() {
-        let mut cfg = RdpConnectConfig {
-            host: "h".into(),
-            port: 3389,
-            username: "u".into(),
-            password: Zeroizing::new(String::new()),
-            domain: None,
-            mode: RdpMode::Embedded,
-            resolution: RdpResolution::FitToWindow,
-            connect_timeout: Duration::from_secs(1),
-            client_name: "RustRemote".into(),
-            nla: true,
-            sound: true,
-            clipboard: true,
-            certificate: CertificateCheck::Off,
+    fn a_retry_without_nla_does_not_hide_why_the_login_failed() {
+        let login = ProtoRdpError::Connector {
+            detail: "[CredSSP] CredSSP, caused by: x".into(),
+            problem: Some(DisconnectKind::PasswordExpired),
         };
-        let err = || ProtoRdpError::Connector("[CredSSP] CredSSP, caused by: x".into());
-        let msg = explain_credssp_error(&cfg, err(), None).to_string();
-        assert!(msg.contains("no password is stored"));
+        let retry = ProtoRdpError::Connector {
+            detail: "HYBRID_REQUIRED_BY_SERVER".into(),
+            problem: Some(DisconnectKind::NlaRequired),
+        };
+        let both = with_retry(login, &retry);
+        assert_eq!(both.problem(), Some(DisconnectKind::PasswordExpired));
+        let msg = both.to_string();
+        assert!(msg.contains("caused by: x") && msg.contains("without NLA:"));
+    }
 
-        cfg.password = Zeroizing::new("pw".into());
-        let retry = ProtoRdpError::Connector("[negotiation] HYBRID_REQUIRED_BY_SERVER".into());
-        let msg = explain_credssp_error(&cfg, err(), Some(retry)).to_string();
-        assert!(msg.contains("does not allow connections without NLA"));
-        assert!(msg.contains("caused by: x"));
-        assert!(msg.contains("without NLA:"));
+    #[tokio::test]
+    async fn a_closed_port_and_an_unknown_name_are_told_apart() {
+        let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let err = connect_checking(port, CertificateCheck::Off).await;
+        assert_eq!(err.problem(), Some(DisconnectKind::ConnectFailed), "{err}");
+
+        // Not a valid name, so no name server is asked.
+        let err = connect_to("no such host", port, false, CertificateCheck::Off).await;
+        assert_eq!(err.problem(), Some(DisconnectKind::HostNotFound), "{err}");
     }
 
     #[test]
@@ -1159,6 +1154,75 @@ mod tests {
         port
     }
 
+    /// A server that insists on NLA and answers every login with `status`. Its
+    /// port and the fingerprint of its certificate.
+    #[allow(deprecated)]
+    async fn nla_server(status: u32) -> (u16, String) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        use tokio_rustls::rustls::{self, crypto::ring, pki_types::PrivatePkcs8KeyDer};
+
+        let made = rcgen::generate_simple_self_signed(["127.0.0.1".into()]).unwrap();
+        let fingerprint = super::certificate_fingerprint(made.cert.der());
+        let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der()).into();
+        let config = rustls::ServerConfig::builder_with_provider(ring::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![made.cert.der().clone()], key)
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap();
+                // requestedProtocols, the last field: is PROTOCOL_HYBRID among them?
+                let nla = buf[n - 4] & 2 != 0;
+                let mut answer = [
+                    0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, 0x02, 0x00,
+                    0x08, 0x00, 0x02, 0x00, 0x00, 0x00,
+                ];
+                if !nla {
+                    // RDP_NEG_FAILURE, HYBRID_REQUIRED_BY_SERVER.
+                    answer[11] = 0x03;
+                    answer[15] = 0x05;
+                }
+                socket.write_all(&answer).await.unwrap();
+                if !nla {
+                    continue;
+                }
+                let mut tls = acceptor.accept(socket).await.unwrap();
+                let _ = tls.read(&mut buf).await.unwrap();
+                // TSRequest { version [0] 6, errorCode [4] status }
+                let mut refusal = vec![
+                    0x30, 0x0d, 0xa0, 0x03, 0x02, 0x01, 0x06, 0xa4, 0x06, 0x02, 0x04,
+                ];
+                refusal.extend(status.to_be_bytes());
+                tls.write_all(&refusal).await.unwrap();
+                let _ = tls.shutdown().await;
+            }
+        });
+        (port, fingerprint)
+    }
+
+    #[tokio::test]
+    async fn the_servers_reason_for_refusing_a_login_reaches_the_user() {
+        for (status, problem) in [
+            (0xC000_006D_u32, DisconnectKind::LoginFailed),
+            (0xC000_005E, DisconnectKind::NoDomainController),
+            (0xC000_0224, DisconnectKind::PasswordExpired),
+            (0xC000_0234, DisconnectKind::AccountLocked),
+        ] {
+            let (port, fingerprint) = nla_server(status).await;
+            let known = accepting(Some(&fingerprint));
+            let err = connect_to("127.0.0.1", port, true, known).await;
+            assert_eq!(err.problem(), Some(problem), "{err}");
+            // The attempt without NLA was made and refused too.
+            assert!(err.to_string().contains("without NLA:"), "{err}");
+        }
+    }
+
     fn accepting(accepted: Option<&str>) -> CertificateCheck {
         CertificateCheck::On {
             accepted: accepted.map(Into::into),
@@ -1166,8 +1230,17 @@ mod tests {
     }
 
     async fn connect_checking(port: u16, certificate: CertificateCheck) -> ProtoRdpError {
+        connect_to("127.0.0.1", port, false, certificate).await
+    }
+
+    async fn connect_to(
+        host: &str,
+        port: u16,
+        nla: bool,
+        certificate: CertificateCheck,
+    ) -> ProtoRdpError {
         let config = RdpConnectConfig {
-            host: "127.0.0.1".into(),
+            host: host.into(),
             port,
             username: "u".into(),
             password: Zeroizing::new("p".into()),
@@ -1176,7 +1249,7 @@ mod tests {
             resolution: RdpResolution::FitToWindow,
             connect_timeout: Duration::from_secs(5),
             client_name: "RustRemote".into(),
-            nla: false,
+            nla,
             sound: false,
             clipboard: true,
             certificate,
@@ -1202,7 +1275,7 @@ mod tests {
         // The server hangs up afterwards: the connection got further.
         for check in [accepting(Some(&expected)), CertificateCheck::Off] {
             let err = connect_checking(port, check).await;
-            assert!(matches!(err, ProtoRdpError::Connector(_)), "{err:?}");
+            assert!(matches!(err, ProtoRdpError::Connector { .. }), "{err:?}");
         }
     }
 

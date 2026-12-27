@@ -74,7 +74,8 @@ impl fmt::Debug for RdpConnectConfig {
 impl RdpConnectConfig {
     /// User name and domain for authentication: surrounding whitespace is
     /// trimmed and `DOMAIN\user` is split (an explicit domain wins). A UPN
-    /// (`user@domain`) is passed through unchanged.
+    /// (`user@domain`) is passed through unchanged. `.\user`, an account of the
+    /// server itself, wins over the domain: that may come from the folder.
     pub fn login(&self) -> (String, Option<String>) {
         let user = self.username.trim();
         let explicit = self
@@ -86,8 +87,9 @@ impl RdpConnectConfig {
         match user.split_once('\\') {
             Some((domain, name)) if !name.trim().is_empty() => {
                 let embedded = domain.trim();
-                let domain =
-                    explicit.or_else(|| (!embedded.is_empty()).then(|| embedded.to_owned()));
+                let domain = explicit
+                    .filter(|_| embedded != ".")
+                    .or_else(|| (!embedded.is_empty()).then(|| embedded.to_owned()));
                 (name.trim().to_owned(), domain)
             }
             _ => (user.to_owned(), explicit),
@@ -186,6 +188,10 @@ mod tests {
         assert_eq!(cfg.login(), ("alice".into(), Some("CORP".into())));
         cfg.domain = Some(" OTHER ".into());
         assert_eq!(cfg.login(), ("alice".into(), Some("OTHER".into())));
+        cfg.username = ".\\alice".into();
+        assert_eq!(cfg.login(), ("alice".into(), Some(".".into())));
+        cfg.domain = None;
+        assert_eq!(cfg.login(), ("alice".into(), Some(".".into())));
         cfg.username = "alice@corp.local".into();
         cfg.domain = Some(String::new());
         assert_eq!(cfg.login(), ("alice@corp.local".into(), None));

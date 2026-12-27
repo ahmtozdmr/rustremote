@@ -182,6 +182,10 @@ mod tests {
         let without_domain = Login::of(&cfg(RdpResolution::Fullscreen, Some(""))).unwrap();
         assert_eq!(without_domain.user, "jdoe");
 
+        let mut local = cfg(RdpResolution::Fullscreen, Some("CORP"));
+        local.username = ".\\jdoe".into();
+        assert_eq!(Login::of(&local).unwrap().user, ".\\jdoe");
+
         let mut no_password = cfg(RdpResolution::Fullscreen, None);
         no_password.password = Zeroizing::new(String::new());
         assert!(Login::of(&no_password).is_none());

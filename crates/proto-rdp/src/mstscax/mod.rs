@@ -9,7 +9,7 @@ use serde::Serialize;
 use zeroize::Zeroizing;
 
 use crate::config::{CertificateCheck, RdpConnectConfig};
-use crate::embedded::SessionEnd;
+pub use crate::problem::DisconnectKind;
 use rustremote_core::protocol::RdpResolution;
 
 #[cfg(windows)]
@@ -173,79 +173,8 @@ impl From<&RdpConnectConfig> for MstscConfig {
     }
 }
 
-/// Why a session ended, grouped for the user. The UI has a text for each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DisconnectKind {
-    /// The user signed out or disconnected from inside the remote desktop.
-    SignedOut,
-    /// Closed from this side or by the user signing out: not an error.
-    Closed,
-    /// The server ended the session (another sign-in, an administrator, a time limit).
-    ByServer,
-    /// The host name could not be resolved.
-    HostNotFound,
-    /// No answer within the time limit.
-    Timeout,
-    /// The connection was refused or could not be made.
-    ConnectFailed,
-    /// An established connection broke.
-    ConnectionLost,
-    /// User name or password not accepted.
-    LoginFailed,
-    /// The account is disabled, locked, expired or restricted.
-    AccountUnavailable,
-    /// The password has expired or must be changed.
-    PasswordExpired,
-    /// The server asks for NLA and it is off or not possible.
-    NlaRequired,
-    /// A policy forbids sending the saved credentials.
-    CredentialsRefused,
-    /// Encryption, certificate or security negotiation failed.
-    Security,
-    /// Licensing failed.
-    Licensing,
-    /// This computer ran out of memory.
-    OutOfMemory,
-    /// Anything else; the code is shown.
-    Other,
-}
-
-impl DisconnectKind {
-    /// Group a `discReason` of the control's `OnDisconnected` event. `extended`
-    /// is its `ExtendedDisconnectReason`, 0 when the server gave none.
-    pub fn from_reason(reason: i32, extended: i32) -> Self {
-        let code = u32::try_from(extended).unwrap_or_default();
-        match reason {
-            1..=3 if SessionEnd::from_code(code) == SessionEnd::SignedOut => Self::SignedOut,
-            // "Remote disconnect by user", from servers that send no code.
-            2 if code == 0 => Self::SignedOut,
-            1 | 2 => Self::Closed,
-            3 => Self::ByServer,
-            260 | 520 | 1288 | 1540 | 776 | 2052 => Self::HostNotFound,
-            264 | 1796 => Self::Timeout,
-            516 => Self::ConnectFailed,
-            772 | 1028 | 2308 => Self::ConnectionLost,
-            2055 | 2567 => Self::LoginFailed,
-            2823 | 3079 | 3335 | 3591 => Self::AccountUnavailable,
-            3847 | 4615 => Self::PasswordExpired,
-            2825 => Self::NlaRequired,
-            5639 | 5895 | 8455 => Self::CredentialsRefused,
-            1030 | 1286 | 1542 | 1798 | 2310 | 2566 | 2822 | 3078 | 6919 => Self::Security,
-            2056 | 2312 => Self::Licensing,
-            262 | 518 | 774 => Self::OutOfMemory,
-            _ => Self::Other,
-        }
-    }
-
-    /// Whether the tab should show an error.
-    pub fn is_error(self) -> bool {
-        !matches!(self, Self::Closed | Self::SignedOut)
-    }
-}
-
 /// What the control reports about its session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MstscEvent {
     /// Connecting, or reconnecting after a network break.
@@ -260,6 +189,8 @@ pub enum MstscEvent {
         reason: i32,
         /// Its group.
         kind: DisconnectKind,
+        /// What Windows itself says about the reason, in the language of Windows.
+        text: Option<String>,
     },
     /// The control hit an internal error and cannot go on.
     FatalError {
@@ -296,8 +227,14 @@ pub mod event_id {
 }
 
 /// Translate one event of the control. `args` are its integer arguments in
-/// declaration order, `extended` its `ExtendedDisconnectReason`.
-pub fn event_from_dispatch(id: i32, args: &[i32], extended: i32) -> Option<MstscEvent> {
+/// declaration order, `extended` its `ExtendedDisconnectReason` and `text` its
+/// own description of the end.
+pub fn event_from_dispatch(
+    id: i32,
+    args: &[i32],
+    extended: i32,
+    text: Option<String>,
+) -> Option<MstscEvent> {
     let arg = |i: usize| args.get(i).copied().unwrap_or_default();
     match id {
         event_id::CONNECTING | event_id::AUTO_RECONNECTING => Some(MstscEvent::Connecting),
@@ -306,6 +243,7 @@ pub fn event_from_dispatch(id: i32, args: &[i32], extended: i32) -> Option<Mstsc
         event_id::DISCONNECTED => Some(MstscEvent::Disconnected {
             reason: arg(0),
             kind: DisconnectKind::from_reason(arg(0), extended),
+            text,
         }),
         event_id::FATAL_ERROR => Some(MstscEvent::FatalError { code: arg(0) }),
         event_id::AUTHENTICATION_WARNING_DISPLAYED => {
@@ -359,72 +297,29 @@ mod tests {
     }
 
     #[test]
-    fn disconnect_reasons_are_grouped() {
-        use DisconnectKind::*;
-        for (reason, kind) in [
-            (1, Closed),
-            (3, ByServer),
-            (260, HostNotFound),
-            (264, Timeout),
-            (516, ConnectFailed),
-            (2308, ConnectionLost),
-            (2055, LoginFailed),
-            (2823, AccountUnavailable),
-            (3335, AccountUnavailable),
-            (3847, PasswordExpired),
-            (2825, NlaRequired),
-            (8455, CredentialsRefused),
-            (1798, Security),
-            (2056, Licensing),
-            (262, OutOfMemory),
-            (0, Other),
-            (-1, Other),
-            (99_999, Other),
-        ] {
-            assert_eq!(DisconnectKind::from_reason(reason, 0), kind, "{reason}");
-        }
-        for (reason, extended, kind) in [
-            (2, 0, SignedOut),
-            (2, 12, SignedOut),
-            (3, 11, SignedOut),
-            (3, 2, SignedOut),
-            // Another connection, an administrator, a restart.
-            (3, 5, ByServer),
-            (3, 1, ByServer),
-            (3, 26, ByServer),
-            (2, 5, Closed),
-            // A code left over from before does not hide a broken connection.
-            (2308, 12, ConnectionLost),
-            (3, -1, ByServer),
-        ] {
-            let found = DisconnectKind::from_reason(reason, extended);
-            assert_eq!(found, kind, "{reason}/{extended}");
-        }
-        assert!(!SignedOut.is_error());
-        assert!(!Closed.is_error());
-        assert!(ByServer.is_error() && Other.is_error());
-    }
-
-    #[test]
     fn events_are_translated() {
-        assert_eq!(event_from_dispatch(1, &[], 0), Some(MstscEvent::Connecting));
         assert_eq!(
-            event_from_dispatch(17, &[], 0),
+            event_from_dispatch(1, &[], 0, None),
             Some(MstscEvent::Connecting)
         );
         assert_eq!(
-            event_from_dispatch(3, &[], 0),
+            event_from_dispatch(17, &[], 0, None),
+            Some(MstscEvent::Connecting)
+        );
+        assert_eq!(
+            event_from_dispatch(3, &[], 0, None),
             Some(MstscEvent::LoginComplete)
         );
         assert_eq!(
-            event_from_dispatch(4, &[2055], 0),
+            event_from_dispatch(4, &[2055], 0, Some("Windows says no".into())),
             Some(MstscEvent::Disconnected {
                 reason: 2055,
-                kind: DisconnectKind::LoginFailed
+                kind: DisconnectKind::LoginFailed,
+                text: Some("Windows says no".into())
             })
         );
         assert_eq!(
-            event_from_dispatch(12, &[1920, 1080], 0),
+            event_from_dispatch(12, &[1920, 1080], 0, None),
             Some(MstscEvent::DesktopSize {
                 width: 1920,
                 height: 1080
@@ -432,20 +327,20 @@ mod tests {
         );
         for (id, open) in [(18, true), (19, false)] {
             assert_eq!(
-                event_from_dispatch(id, &[], 0),
+                event_from_dispatch(id, &[], 0, None),
                 Some(MstscEvent::CertificateQuestion { open })
             );
         }
         // Events without a meaning here, and missing arguments.
-        assert_eq!(event_from_dispatch(5, &[], 0), None);
+        assert_eq!(event_from_dispatch(5, &[], 0, None), None);
         assert_eq!(
-            event_from_dispatch(10, &[], 0),
+            event_from_dispatch(10, &[], 0, None),
             Some(MstscEvent::FatalError { code: 0 })
         );
-        let json = serde_json::to_string(&event_from_dispatch(4, &[3], 0)).unwrap();
+        let json = serde_json::to_string(&event_from_dispatch(4, &[3], 0, None)).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"disconnected","reason":3,"kind":"by_server"}"#
+            r#"{"type":"disconnected","reason":3,"kind":"by_server","text":null}"#
         );
     }
 

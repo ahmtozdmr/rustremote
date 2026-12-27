@@ -24,12 +24,13 @@ pub(crate) struct Login {
 impl Login {
     /// `None` unless both a user name and a password are known.
     pub(crate) fn of(config: &RdpConnectConfig) -> Option<Self> {
-        if config.username.is_empty() || config.password.is_empty() {
+        let (name, domain) = config.login();
+        if name.is_empty() || config.password.is_empty() {
             return None;
         }
-        let user = match config.domain.as_deref().filter(|d| !d.is_empty()) {
-            Some(domain) => format!("{domain}\\{}", config.username),
-            None => config.username.clone(),
+        let user = match domain {
+            Some(domain) => format!("{domain}\\{name}"),
+            None => name,
         };
         // Room for the longest result, so that growing leaves no copy behind.
         let mut password = Zeroizing::new(Vec::with_capacity(config.password.len()));

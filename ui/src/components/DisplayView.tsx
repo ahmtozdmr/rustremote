@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { api, displayApi, errorText, isAppError, missingLogin, type AppError, type DisplayInput, type MissingLogin, type RdpFilesGone, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
+import { api, displayApi, errorText, isAppError, missingLogin, type AppError, type DisconnectKind, type DisplayInput, type MissingLogin, type RdpFilesGone, type RdpFileTransfer, type RdpMode, type Target, type Tree, type TypedLogin } from "../api";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import NativeRdp from "./NativeRdp";
 import PasswordPrompt from "./PasswordPrompt";
+import RdpFailure from "./RdpFailure";
+import { mayRetry, otherModeHelps } from "../rdpProblem";
 import { useNativeRdp } from "../platform";
 import ServerIdentityPrompt, { asksForTrust } from "./ServerIdentityPrompt";
 import RdpTransferBar, { useRdpTransfers } from "./RdpTransfers";
@@ -51,6 +53,8 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   const [failed, setFailed] = useState(false);
   /** The built-in client cannot talk to this server: offer Windows' own RDP. */
   const [legacyTls, setLegacyTls] = useState(false);
+  /** Why the connection failed, with an explanation of its own; replaces `message`. */
+  const [problem, setProblem] = useState<{ kind: DisconnectKind; detail: string } | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retries = useRef(0);
@@ -83,6 +87,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     callbacks.current.onStatus("connecting");
     setFailed(false);
     setLegacyTls(false);
+    setProblem(null);
 
     /** Schedule a reconnect with exponential backoff if the session had been up. */
     const maybeReconnect = (why: string): boolean => {
@@ -181,7 +186,14 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
             callbacks.current.onStatus("error");
             return;
           }
-          if (maybeReconnect(t("terminal.failed", { error: errorText(err) }))) return;
+          const kind = isAppError(err) ? err.rdpProblem : null;
+          if (mayRetry(kind) && maybeReconnect(kind ? t(`rdperr.${kind}.title`) : t("terminal.failed", { error: errorText(err) }))) return;
+          if (kind) {
+            setMessage(null);
+            setProblem({ kind, detail: errorText(err) });
+            callbacks.current.onStatus("error");
+            return;
+          }
           const code = isAppError(err) ? err.code : "";
           const hint = code === "rdp_legacy_tls" ? t("display.legacy_tls") : code === "rdp_standard_security" ? t("display.standard_security") : null;
           setLegacyTls(hint !== null);
@@ -284,6 +296,32 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     return <NativeRdp target={target} exposed={exposed} menuOpen={menuOpen} onStatus={nativeStatus} onSignedOut={onSignedOut} onOpenMstsc={onOpenMstsc} onSize={onSize} onTree={onTree} />;
   }
 
+  const otherModes = (
+    <>
+      {nativeAvailable && (
+        <button
+          type="button"
+          className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500"
+          onClick={() => {
+            nativeChosen.current = true;
+            setNative(true);
+          }}
+        >
+          {t("display.open_native")}
+        </button>
+      )}
+      {onOpenMstsc && (
+        <button
+          type="button"
+          className={`rounded-md px-4 py-1.5 font-medium text-white ${nativeAvailable ? "bg-slate-700 hover:bg-slate-600" : "bg-sky-600 hover:bg-sky-500"}`}
+          onClick={onOpenMstsc}
+        >
+          {t("tabmenu.mstsc")}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div ref={wrap} className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
       <canvas
@@ -309,31 +347,27 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
           </div>
           {legacyTls && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {nativeAvailable && (
-                <button
-                  type="button"
-                  className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500"
-                  onClick={() => {
-                    nativeChosen.current = true;
-                    setNative(true);
-                  }}
-                >
-                  {t("display.open_native")}
-                </button>
-              )}
-              {onOpenMstsc && (
-                <button
-                  type="button"
-                  className={`rounded-md px-4 py-1.5 font-medium text-white ${nativeAvailable ? "bg-slate-700 hover:bg-slate-600" : "bg-sky-600 hover:bg-sky-500"}`}
-                  onClick={onOpenMstsc}
-                >
-                  {t("tabmenu.mstsc")}
-                </button>
-              )}
+              {otherModes}
               {nativeAvailable && target.kind === "node" && <p className="w-full text-xs text-slate-500">{t("display.native_remember")}</p>}
             </div>
           )}
         </div>
+      )}
+      {problem && !askLogin && (
+        <RdpFailure kind={problem.kind} detail={problem.detail}>
+          {otherModeHelps(problem.kind) && otherModes}
+          <button
+            type="button"
+            className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500"
+            onClick={() => {
+              setProblem(null);
+              setMessage(t("terminal.connecting"));
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {t("tabmenu.reconnect")}
+          </button>
+        </RdpFailure>
       )}
       {certificate && <ServerIdentityPrompt error={certificate} problem={trustProblem} onTrust={() => void trust()} onCancel={refuse} />}
       {askLogin && <PasswordPrompt target={target} missing={askLogin} onTree={onTree} onDone={loginGiven} />}
