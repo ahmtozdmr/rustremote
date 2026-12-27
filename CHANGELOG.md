@@ -15,6 +15,7 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Restoring a backup shows the external programs in it and security settings it would loosen, and takes them over only if you agree.
 - If the certificate check for RDP is off, IronRDP no longer tries again without NLA. If an old server needs that, turn NLA off for this host.
 - Automatic web logins check the address once more before they fill in the form, web tabs cannot open the app's own page, and a connection that comes up while the vault is being locked is closed.
+- VNC: no copy of the password stays in memory after the login.
 - Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
 - Linux: only you can read the app's data folder, logs, backups and exports.
 

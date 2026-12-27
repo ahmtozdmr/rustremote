@@ -12,6 +12,7 @@ use vnc::{
 
 use crate::config::VncConnectConfig;
 use crate::error::{ProtoVncError, Result};
+use crate::login::{Asked, LoginStream};
 
 /// How often an incremental framebuffer update is requested (~30 fps).
 const REFRESH_INTERVAL: Duration = Duration::from_millis(33);
@@ -122,10 +123,13 @@ impl VncSession {
         .await
         .map_err(|_| ProtoVncError::Timeout)??;
 
-        let password = config.password.clone();
-        let vnc_client = VncConnector::new(tcp)
+        let password = config.password.clone().unwrap_or_default();
+        let asked = Asked::default();
+        let vnc_client = VncConnector::new(LoginStream::new(tcp, asked.clone()))
             .set_auth_method(async move {
-                Ok(password.map(|p| p.as_str().to_string()).unwrap_or_default())
+                // The stream answers; the library never sees the password.
+                asked.answer_with(password);
+                Ok(String::new())
             })
             .add_encoding(VncEncoding::Tight)
             .add_encoding(VncEncoding::Zrle)

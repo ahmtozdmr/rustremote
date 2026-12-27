@@ -5309,6 +5309,7 @@ dependencies = [
 name = "rustremote-proto-vnc"
 version = "0.3.4"
 dependencies = [
+ "des",
  "serde",
  "thiserror 2.0.21",
  "tokio",
