@@ -379,7 +379,9 @@ mod tests {
         vault.initialize(&SecretString::new("master")).unwrap();
         let secret = |name: &str| {
             let cref = CredentialRef(name.into());
-            vault.put_credential(&cref, &SecretString::new(name)).unwrap();
+            vault
+                .put_credential(&cref, &SecretString::new(name))
+                .unwrap();
             Inheritable::Value(Some(cref))
         };
         let web = Inheritable::Value(Protocol::Web);
@@ -418,7 +420,12 @@ mod tests {
             ..Settings::default()
         });
         vault.save_tree(&tree).unwrap();
-        for (id, logs_in) in [(general, false), (own, true), (chosen, true), (refused, false)] {
+        for (id, logs_in) in [
+            (general, false),
+            (own, true),
+            (chosen, true),
+            (refused, false),
+        ] {
             let ep = resolve(&vault, TargetDto::node(id.to_string())).unwrap();
             assert_eq!(ep.web_auto_login, logs_in);
             assert!(ep.web_ignore_cert_errors && ep.password.is_some());
