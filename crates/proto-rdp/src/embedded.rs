@@ -17,9 +17,10 @@ use ironrdp::pdu::rdp::capability_sets::{MajorPlatformType, RailSupportLevel};
 use ironrdp::pdu::rdp::client_info::{PerformanceFlags, TimezoneInfo};
 use ironrdp::session::image::DecodedImage;
 use ironrdp::session::{ActiveStageBuilder, ActiveStageOutput, GracefulDisconnectReason};
-use ironrdp_tokio::{FramedWrite as _, NetworkClient, TokioFramed};
+use ironrdp_tokio::{NetworkClient, TokioFramed};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use socket2::SockRef;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::{Duration, MissedTickBehavior};
@@ -35,11 +36,15 @@ use crate::clipboard::{
 };
 use crate::config::{CertificateCheck, RdpConnectConfig};
 use crate::error::{ProtoRdpError, Result};
+use crate::outbound::Outbound;
 use crate::problem::DisconnectKind;
 use crate::relay::RemoteFiles;
 
 /// How often a running clipboard upload is checked for having been given up.
 const CLIP_TICK: Duration = Duration::from_secs(1);
+
+/// Bytes on their way to the server that the system holds.
+const SEND_BUFFER: usize = 256 * 1024;
 
 /// Dirty-rectangle RGBA framebuffer patch emitted by an embedded RDP session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -345,7 +350,7 @@ impl EmbeddedRdpSession {
         tracing::debug!(width, height, "embedded rdp: requested desktop size");
 
         let (clip_tx, mut clip_rx) = mpsc::unbounded_channel::<ClipboardSignal>();
-        let (conn_result, mut tls_framed) =
+        let (conn_result, tls_framed) =
             // Boxed: keeps the large connect state machines off the caller's stack.
             match Box::pin(establish(&config, width, height, config.nla, clip_tx.clone())).await {
                 Ok(done) => done,
@@ -377,6 +382,9 @@ impl EmbeddedRdpSession {
         let negotiated_w = conn_result.desktop_size.width;
         let negotiated_h = conn_result.desktop_size.height;
 
+        let clipboard_channel = conn_result
+            .static_channels
+            .get_channel_id_by_type::<CliprdrClient>();
         let mut active_stage = ActiveStageBuilder {
             static_channels: conn_result.static_channels,
             user_channel_id: conn_result.user_channel_id,
@@ -412,6 +420,8 @@ impl EmbeddedRdpSession {
         tokio::spawn(async move {
             let mut input_db = Database::new();
             let mut clip = ClipState::new(clipboard_download_dir(), clip_tx);
+            let (mut reader, writer) = ironrdp_tokio::split_tokio_framed(tls_framed);
+            let mut out = Outbound::new(writer.into_inner_no_leftover(), clipboard_channel);
             let mut clip_tick = tokio::time::interval(CLIP_TICK);
             clip_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
             let mut end = SessionEnd::Lost;
@@ -424,7 +434,7 @@ impl EmbeddedRdpSession {
                         ClipboardSignal::AnnounceLocal,
                         &mut clip,
                     ) {
-                        if let Err(err) = tls_framed.write_all(&frame).await {
+                        if let Err(err) = out.send(frame).await {
                             break err.to_string();
                         }
                     }
@@ -433,17 +443,24 @@ impl EmbeddedRdpSession {
                     break "ui receiver closed".into();
                 }
                 tokio::select! {
-                    signal = clip_rx.recv() => {
+                    signal = clip_rx.recv(), if !out.is_full() => {
                         let Some(signal) = signal else { continue };
                         if let Some(frame) = clipboard_frame(&mut active_stage, signal, &mut clip) {
-                            if let Err(err) = tls_framed.write_all(&frame).await {
+                            if let Err(err) = out.send(frame).await {
                                 break err.to_string();
                             }
                             clip.sent(Instant::now());
                         }
                     }
-                    _ = clip_tick.tick(), if clip.needs_tick() => clip.tick(Instant::now()),
-                    pdu = tls_framed.read_pdu() => {
+                    () = out.written(), if out.is_full() => {}
+                    _ = clip_tick.tick(), if clip.needs_tick() => {
+                        // The server waits for us, not we for it.
+                        if out.is_busy() {
+                            clip.sent(Instant::now());
+                        }
+                        clip.tick(Instant::now());
+                    }
+                    pdu = reader.read_pdu() => {
                         match pdu {
                             Ok((action, payload)) => {
                                 match active_stage.process(&mut image, action, &payload, None) {
@@ -452,7 +469,7 @@ impl EmbeddedRdpSession {
                                         for output in outputs {
                                             match output {
                                                 ActiveStageOutput::ResponseFrame(frame) => {
-                                                    if let Err(err) = tls_framed.write_all(&frame).await {
+                                                    if let Err(err) = out.send(frame).await {
                                                         terminate_reason = Some(err.to_string());
                                                         break;
                                                     }
@@ -507,7 +524,7 @@ impl EmbeddedRdpSession {
                                 if let Ok(outputs) = active_stage.graceful_shutdown() {
                                     for output in outputs {
                                         if let ActiveStageOutput::ResponseFrame(frame) = output {
-                                            let _ = tls_framed.write_all(&frame).await;
+                                            let _ = out.send(frame).await;
                                         }
                                     }
                                 }
@@ -527,7 +544,7 @@ impl EmbeddedRdpSession {
                                         ClipboardSignal::AnnounceLocal,
                                         &mut clip,
                                     ) {
-                                        if let Err(err) = tls_framed.write_all(&frame).await {
+                                        if let Err(err) = out.send(frame).await {
                                             break err.to_string();
                                         }
                                     }
@@ -549,7 +566,7 @@ impl EmbeddedRdpSession {
                                         let mut input_error = None;
                                         for output in outputs {
                                             if let ActiveStageOutput::ResponseFrame(frame) = output {
-                                                if let Err(err) = tls_framed.write_all(&frame).await {
+                                                if let Err(err) = out.send(frame).await {
                                                     input_error = Some(err.to_string());
                                                     break;
                                                 }
@@ -567,6 +584,7 @@ impl EmbeddedRdpSession {
                 }
             };
 
+            out.finish().await;
             for direction in [
                 TransferDirection::RemoteToLocal,
                 TransferDirection::LocalToRemote,
@@ -606,9 +624,18 @@ async fn open_socket(config: &RdpConnectConfig) -> Result<TcpStream> {
         .await
         .map_err(|err| ProtoRdpError::HostNotFound(err.to_string()))?
         .collect();
-    TcpStream::connect(addresses.as_slice())
+    let stream = TcpStream::connect(addresses.as_slice())
         .await
-        .map_err(ProtoRdpError::Connect)
+        .map_err(ProtoRdpError::Connect)?;
+    // A mouse move must not wait until the server has confirmed what went before.
+    if let Err(err) = stream.set_nodelay(true) {
+        tracing::debug!(%err, "rdp: small packets may wait");
+    }
+    // What the system has taken cannot be overtaken any more, see `outbound`.
+    if let Err(err) = SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER) {
+        tracing::debug!(%err, "rdp: send buffer kept as it is");
+    }
+    Ok(stream)
 }
 
 /// Keeps the cause sspi gives (e.g. logon denied), not just "[CredSSP]".

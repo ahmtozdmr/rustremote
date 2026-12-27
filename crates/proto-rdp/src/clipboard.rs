@@ -36,8 +36,12 @@ use tracing::{debug, info, warn};
 
 use crate::relay::{is_folder, RelayRequest, RelaySource, RemoteFiles, Reply};
 
-/// Bytes requested per file contents range request.
+/// Bytes requested per file contents range request. The picture of the server
+/// waits behind each part, so a slow connection gets smaller ones.
 const CHUNK_SIZE: u32 = 1024 * 1024;
+const MIN_CHUNK_SIZE: u32 = 64 * 1024;
+/// How long one part should take.
+const CHUNK_TIME: Duration = Duration::from_millis(200);
 /// Largest range we serve to the server in one response.
 const MAX_SERVE_CHUNK: u32 = 8 * 1024 * 1024;
 /// Largest reassembled clipboard message accepted from the server.
@@ -420,6 +424,14 @@ impl Upload {
     }
 }
 
+/// Size of the next part after one of `len` bytes took `took`.
+fn next_chunk(len: u64, took: Duration) -> u32 {
+    let next = u128::from(len) * CHUNK_TIME.as_millis() / took.as_millis().max(1);
+    u32::try_from(next)
+        .unwrap_or(CHUNK_SIZE)
+        .clamp(MIN_CHUNK_SIZE, CHUNK_SIZE)
+}
+
 /// One file being downloaded from the server.
 #[derive(Debug)]
 struct Job {
@@ -455,6 +467,9 @@ struct Download {
     received: u64,
     /// Name and position of the latest file, for progress reports.
     current: (String, usize),
+    /// Size of the next part, and when the last one was asked for.
+    chunk: u32,
+    asked: Instant,
 }
 
 impl Download {
@@ -541,6 +556,8 @@ impl Download {
             known_bytes: jobs.iter().filter_map(|j| j.size).sum(),
             unknown_sizes: jobs.iter().filter(|j| j.size.is_none()).count(),
             received: 0,
+            chunk: CHUNK_SIZE,
+            asked: Instant::now(),
             current: jobs
                 .front()
                 .map(|j| (j.name.clone(), j.number))
@@ -1073,6 +1090,7 @@ impl ClipState {
                 continue;
             };
             active.stream_id = stream_id;
+            download.asked = Instant::now();
             let request = match active.job.size {
                 None => FileContentsRequest {
                     stream_id,
@@ -1089,7 +1107,9 @@ impl ClipState {
                         index: active.job.index,
                         flags: FileContentsFlags::RANGE,
                         position: active.position,
-                        requested_size: u32::try_from(left).unwrap_or(CHUNK_SIZE).min(CHUNK_SIZE),
+                        requested_size: u32::try_from(left)
+                            .unwrap_or(CHUNK_SIZE)
+                            .min(download.chunk),
                         data_id: None,
                     }
                 }
@@ -1156,6 +1176,10 @@ impl ClipState {
                         failed = true;
                     } else {
                         let len = data.len() as u64;
+                        // The short end of a file says little about the connection.
+                        if len >= u64::from(download.chunk) {
+                            download.chunk = next_chunk(len, download.asked.elapsed());
+                        }
                         active.position = active.position.saturating_add(len);
                         download.received = download.received.saturating_add(len);
                         finished = active.position >= size;
@@ -2203,6 +2227,18 @@ mod tests {
         // The session ends (also when it just drops): the folder goes too.
         drop(sim);
         assert!(!base.exists());
+    }
+
+    #[test]
+    fn a_slow_connection_gets_smaller_parts() {
+        let mib = u64::from(CHUNK_SIZE);
+        let next = |len, ms| next_chunk(len, Duration::from_millis(ms));
+        assert_eq!(next(mib, 10), CHUNK_SIZE);
+        assert_eq!(next(mib, 0), CHUNK_SIZE);
+        assert_eq!(next(mib, 400), CHUNK_SIZE / 2);
+        assert_eq!(next(mib, 60_000), MIN_CHUNK_SIZE);
+        // And bigger ones again when it gets faster.
+        assert_eq!(next(u64::from(MIN_CHUNK_SIZE), 50), 4 * MIN_CHUNK_SIZE);
     }
 
     #[test]

@@ -16,6 +16,7 @@ ironrdp-tls = { workspace = true }
 ironrdp-tokio = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
+socket2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
