@@ -450,8 +450,8 @@ pub fn bulk_run_stop(state: State<'_, AppState>) {
 /// Write the results as the UI made them (CSV or text) to a file the person chose.
 #[tauri::command]
 pub async fn bulk_run_save(path: String, content: String) -> AppResult<()> {
-    tokio::fs::write(path, content)
-        .await
+    tokio::task::spawn_blocking(move || crate::private_files::write(path, content))
+        .await?
         .map_err(|err| AppError::Io(err.to_string()))
 }
 

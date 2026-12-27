@@ -566,7 +566,7 @@ pub async fn team_invite(
     .await?;
     tokio::task::spawn_blocking(move || {
         let (file, code) = invite.seal()?;
-        std::fs::write(&path, file).map_err(|err| AppError::Io(err.to_string()))?;
+        crate::private_files::write(&path, file).map_err(|err| AppError::Io(err.to_string()))?;
         Ok(code.expose().to_owned())
     })
     .await?
