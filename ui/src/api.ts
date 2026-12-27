@@ -1361,7 +1361,7 @@ export interface VirtualSelection {
   target: { folder: string } | { new: string };
   /** Name of the folder for the guests. */
   guests: string;
-  add: { key: string; host: string; protocol: "ssh" | "rdp" | null }[];
+  add: { key: string; host: string; protocol: "ssh" | "rdp" | null; name: string | null }[];
   rename: string[];
   readdress: string[];
   tags: boolean;

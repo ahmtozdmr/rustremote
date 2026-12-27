@@ -88,7 +88,7 @@ import ManagementDialog from "./components/ManagementDialog";
 import VirtualImport from "./components/VirtualImport";
 import IpScan, { type ScanStart } from "./components/IpScan";
 import { subnetOf } from "./ipScan";
-import { sourceOfPage } from "./virtualImport";
+import { sourceOfPage, startAddress } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
 import FileServer from "./components/FileServer";
@@ -2167,7 +2167,7 @@ export default function App() {
     // The machines go into the user's own list, so a team host does not offer it.
     if (!node?.host || node.team) return null;
     const source = node.protocol === "web" ? sourceOfPage(guessWebPage(node)) : SSH_PROTOCOLS.includes(node.protocol) ? sourceOfPage(likelyPage(node)) : null;
-    return source && { source, address: node.host };
+    return source && { source, address: startAddress(source, node.host) };
   }
 
   function importItem(node: TreeNode): MenuItem[] {

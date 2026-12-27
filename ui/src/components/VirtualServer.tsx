@@ -3,17 +3,18 @@ import { api, errorText, isAppError, type AppError, type VirtualInventory, type 
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
-import { isProxmox, SOURCES } from "../virtualImport";
+import { isProxmox, sourceAt, SOURCES, withoutPort } from "../virtualImport";
 import { input } from "./settingsForm";
 
 interface Props {
+  /** The chosen system; the port of the address can make it a Datacenter Manager. */
   source: VirtualSource;
   /** Address to start with. */
   address: string;
   /** It is one cluster of a Datacenter Manager. */
   cluster?: boolean;
   fetch: (request: VirtualRequest, onProgress: (p: VirtualProgress) => void, signal: AbortSignal) => Promise<VirtualInventory>;
-  onRead: (inventory: VirtualInventory) => void;
+  onRead: (inventory: VirtualInventory, source: VirtualSource) => void;
   onClose: () => void;
   /** Shown above the address; locked while a read is running. */
   children?: ReactNode;
@@ -25,8 +26,10 @@ export const primary = "rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sk
 export const plain = "rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50";
 
 /** Address and login of a server whose machines are imported, up to the finished read. */
-export default function VirtualServer({ source, address: start, cluster = false, fetch, onRead, onClose, children }: Props) {
+export default function VirtualServer({ source: chosen, address: start, cluster = false, fetch, onRead, onClose, children }: Props) {
   const [address, setAddress] = useState(start);
+  const system = (text: string) => (cluster ? chosen : sourceAt(chosen, text));
+  const source = system(address);
   const [known, setKnown] = useState<VirtualLogins | null>(null);
   const [choice, setChoice] = useState(TYPED);
   const [username, setUsername] = useState("");
@@ -46,11 +49,11 @@ export default function VirtualServer({ source, address: start, cluster = false,
 
   // The newest answer wins when the address is changed quickly.
   const asked = useRef(0);
-  async function lookUp(text: string, from: VirtualSource) {
+  async function lookUp(text: string) {
     const id = ++asked.current;
     if (!text.trim()) return setKnown(null);
     try {
-      const next = await api.virtualLogins(from, text);
+      const next = await api.virtualLogins(system(text), text);
       if (id !== asked.current) return;
       setKnown(next);
       setChoice(next.logins.length ? "0" : TYPED);
@@ -65,8 +68,8 @@ export default function VirtualServer({ source, address: start, cluster = false,
     setError(null);
     setKnown(null);
     setChoice(TYPED);
-    void lookUp(address, source);
-  }, [source]);
+    void lookUp(address);
+  }, [chosen]);
 
   function login(): VirtualLoginChoice {
     const found = choice === TYPED ? null : known?.logins[Number(choice)];
@@ -81,10 +84,13 @@ export default function VirtualServer({ source, address: start, cluster = false,
     setCertificate(null);
     setProgress({ done: 0, total: 0 });
     try {
-      onRead(await fetch({ source, address, login: login(), trust }, setProgress, stop.signal));
+      onRead(await fetch({ source, address, login: login(), trust }, setProgress, stop.signal), source);
     } catch (err) {
       if (isAppError(err) && (err.code === "certificate_unknown" || err.code === "certificate_changed")) setCertificate(err);
-      else if (!stop.signal.aborted) setError(errorText(err));
+      else if (!stop.signal.aborted) {
+        const other = !cluster && source === "proxmox" && withoutPort(address) && isAppError(err) && err.code === "virtual_unreachable";
+        setError(other ? `${errorText(err)}\n${t("virtual.other_port")}` : errorText(err));
+      }
     } finally {
       reading.current = null;
       setProgress(null);
@@ -109,7 +115,7 @@ export default function VirtualServer({ source, address: start, cluster = false,
             autoComplete="off"
             spellCheck={false}
             className={input}
-            placeholder="10.0.0.1"
+            placeholder="192.168.1.10"
             value={address}
             onChange={(e) => {
               setAddress(e.target.value);
@@ -118,7 +124,7 @@ export default function VirtualServer({ source, address: start, cluster = false,
               setKnown(null);
               setChoice(TYPED);
             }}
-            onBlur={() => !known && void lookUp(address, source)}
+            onBlur={() => !known && void lookUp(address)}
           />
         </label>
         {known && known.logins.length > 0 && (
