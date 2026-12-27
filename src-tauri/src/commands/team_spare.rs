@@ -1,7 +1,6 @@
 //! The spare key of a team list: a file with a key of its own, for the day the
 //! computer of the only administrator is lost. See `docs/team-list.md`.
 
-use std::fs::File;
 use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 
@@ -35,7 +34,11 @@ pub struct SpareDto {
 fn write_spare(path: &Path, spare: &Spare) -> AppResult<SecretString> {
     let io = |err: std::io::Error| AppError::Io(err.to_string());
     let (content, code) = spare.seal()?;
-    let mut file = File::create_new(path).map_err(|err| match err.kind() {
+    let file = crate::private_files::options()
+        .write(true)
+        .create_new(true)
+        .open(path);
+    let mut file = file.map_err(|err| match err.kind() {
         ErrorKind::AlreadyExists => ProtoSshError::AlreadyExists.into(),
         _ => io(err),
     })?;

@@ -341,8 +341,9 @@ pub async fn capture_save(id: Uuid, path: String, state: State<'_, AppState>) ->
         Some(kept) if kept.id == id => kept.file.clone(),
         _ => return Err(gone()),
     };
-    tokio::fs::write(&path, &*file)
-        .await
+    let target = path.clone();
+    tokio::task::spawn_blocking(move || crate::private_files::write(target, &*file))
+        .await?
         .map_err(|err| AppError::Io(err.to_string()))?;
     if let Some(kept) = state.capture().as_mut().filter(|kept| kept.id == id) {
         kept.saved = Some(path.into());

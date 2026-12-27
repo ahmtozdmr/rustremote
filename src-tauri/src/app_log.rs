@@ -114,6 +114,22 @@ impl<'a> MakeWriter<'a> for FileWriter {
     }
 }
 
+/// The error output, with the same values masked: on Linux it can end up in the
+/// system journal.
+struct Redacted<W>(W);
+
+impl<W: Write> Write for Redacted<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .write_all(redact(&String::from_utf8_lossy(buf)).as_bytes())?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
 fn append(text: &str) {
     if let Some(log) = LOG.get() {
         let mut log = log.lock().unwrap_or_else(|p| p.into_inner());
@@ -159,7 +175,7 @@ pub fn init(data_dir: Option<PathBuf>, requested: Option<&str>) {
             .unwrap_or_else(|| EnvFilter::new(default))
     };
     let stderr = tracing_subscriber::fmt::layer()
-        .with_writer(io::stderr)
+        .with_writer(|| Redacted(io::stderr()))
         .with_filter(filter("warn"));
     let file = tracing_subscriber::fmt::layer()
         .with_ansi(false)
@@ -234,12 +250,19 @@ fn tail_of(path: &Path, lines: usize) -> io::Result<String> {
 }
 
 /// Words whose value must never reach the log (`password=...`, `"token": "..."`).
-const SECRET_WORDS: [&str; 10] = [
+const SECRET_WORDS: [&str; 16] = [
     "password",
     "passwd",
     "passphrase",
     "pwd",
     "parola",
+    "sifre",
+    "şifre",
+    // Only ASCII letters are lowered for the search.
+    "Şifre",
+    "api_key",
+    "apikey",
+    "cookie",
     "secret",
     "token",
     "authorization",
@@ -379,6 +402,18 @@ mod tests {
         assert!(tail.starts_with("row 201\n"));
         assert!(tail.ends_with("password=*** end"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_error_output_is_masked_too() {
+        let mut out = Vec::new();
+        Redacted(&mut out)
+            .write_all("Şifre: gizli, api_key=k1 cookie: c1\n".as_bytes())
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Şifre: ***, api_key=*** cookie: ***\n"
+        );
     }
 
     #[test]
