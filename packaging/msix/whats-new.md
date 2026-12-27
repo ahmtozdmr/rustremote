@@ -10,6 +10,7 @@ as plain text, so no links or bold.
 
 - New: IP scanner. Scan one subnet such as 192.168.1.x (at most 256 addresses at a time), see which hosts answer with their name and open ports, and add the ones you pick to a folder. Open it with + above the list. Scan only networks you are allowed to scan.
 - New: import from Proxmox Datacenter Manager. All its clusters are shown in one list, each in a folder of its own. Addresses from the guest agent are read from each cluster with a read-only login of its own.
+- Machines can be given another name while they are imported; a later import keeps it.
 - The port test names the usual service of an open port.
 - The key of an open vault is kept in memory that Windows does not write to its page file.
 
@@ -17,6 +18,7 @@ as plain text, so no links or bold.
 
 - Yeni: IP tarayıcı. 192.168.1.x gibi tek bir subneti tarar (bir seferde en çok 256 adres), yanıt veren hostları adları ve açık portlarıyla gösterir, seçtiklerinizi bir klasöre ekler. Listenin üstündeki + düğmesinden açılır. Yalnızca taramaya yetkili olduğunuz ağları tarayın.
 - Yeni: Proxmox Datacenter Manager'dan içe aktarma. Yönettiği bütün cluster'lar tek listede çıkar, her biri kendi klasörüne girer. Misafir ajanının bildirdiği adresler, her cluster'ın kendi salt okunur girişiyle okunur.
+- İçe aktarırken makinelere başka bir ad verilebilir; sonraki okumalar bu adı korur.
 - Port testi, açık portta genellikle hangi servisin çalıştığını yazar.
 - Açık kasanın anahtarı, Windows'un sayfa dosyasına yazmadığı bir bellek alanında durur.
 
