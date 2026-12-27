@@ -56,6 +56,8 @@ interface Props {
   start?: Section;
   /** This person is administrator of a team list. */
   teamAdmin: boolean;
+  /** There is a team list, or nobody knows: the team lists are offered whatever is set. */
+  teamInUse: boolean;
   /** Look and theme picked but not saved yet; null = back to the stored ones. */
   onPreview: (picked: Pick<AppSettings["general"], "look" | "theme"> | null) => void;
   /** Show the backup of device configurations. */
@@ -126,7 +128,7 @@ function inhValue<T>(field: "inherit" | { value: T }, fallback: T): T {
   return field === "inherit" ? fallback : field.value;
 }
 
-export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, start = "general", teamAdmin, onPreview, onConfig, onClose }: Props) {
+export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTree, onVault, onUpdate, start = "general", teamAdmin, teamInUse, onPreview, onConfig, onClose }: Props) {
   useLang();
   const lookInUse = useLook();
   const [section, setSection] = useState<Section>(start);
@@ -458,6 +460,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     </select>
                   </Row>
                 )}
+                <Row label={t("settings.team_lists")} hint={t(teamInUse ? "settings.team_lists.in_use" : "settings.team_lists.hint")}>
+                  <Check checked={teamInUse || draft.general.team_lists} disabled={teamInUse} onChange={(v) => patch("general", { team_lists: v })} />
+                </Row>
                 <Row label={t("settings.check_updates")} hint={t(info?.store ? "settings.check_updates.store_hint" : "settings.check_updates.hint")}>
                   <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
                 </Row>

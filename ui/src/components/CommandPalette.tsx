@@ -18,6 +18,8 @@ export interface PaletteItem {
   group: string;
   /** Hidden in basic mode: found by typing, not listed before. */
   advanced?: boolean;
+  /** Not offered in the menus either: found by typing, not listed before. */
+  typedOnly?: boolean;
   run: () => void;
   /** Show the item in the connection tree (hosts only). */
   reveal?: () => void;
@@ -40,7 +42,7 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
 
   const results = useMemo(() => {
     const found = items
-      .filter((item) => !item.advanced || query.trim() !== "")
+      .filter((item) => !(item.advanced || item.typedOnly) || query.trim() !== "")
       .map((item) => ({ item, s: paletteScore(query, `${item.label} ${item.hint ?? ""} ${item.group}`, item.description) }))
       .filter((r): r is { item: PaletteItem; s: number } => r.s !== null)
       .sort((a, b) => a.s - b.s)

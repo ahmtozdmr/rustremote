@@ -38,6 +38,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 ### Improved
 - Settings > RDP & VNC explains under the default RDP mode what each mode is good for (Windows).
 
+### Improved
+- Team lists are no longer shown to people who use RustRemote alone: not in the main menu, the bar on the left or the menu of a folder. Whoever has a team list sees everything as before. Switch them on with Settings > General > Show team lists; Ctrl+K finds them in any case.
+
 ## 0.3.4
 
 ### Before you update
