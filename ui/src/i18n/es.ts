@@ -1894,7 +1894,7 @@ const dict: Dict = {
   "port.usual": "Lo que suele escuchar en este puerto",
   "scan.title": "Escáner de IP",
   "scan.menu": "Escáner de IP…",
-  "scan.range": "Subred o rango (256 direcciones como máximo)",
+  "scan.range": "Subred o rango (máx. 256 direcciones)",
   "scan.hint": "Por ejemplo 192.168.1.x, 192.168.1.0/26 o 192.168.1.20-60.",
   "scan.plan": "{n} {n|dirección|direcciones}: {first} - {last}",
   "scan.plan_one": "Solo una dirección: {first}. Para su subred, escriba x como último número.",

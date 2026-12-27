@@ -1894,7 +1894,7 @@ const dict: Dict = {
   "port.usual": "Was an diesem Port üblicherweise lauscht",
   "scan.title": "IP-Scanner",
   "scan.menu": "IP-Scanner…",
-  "scan.range": "Subnetz oder Bereich (höchstens 256 Adressen)",
+  "scan.range": "Subnetz oder Bereich (max. 256 Adressen)",
   "scan.hint": "Etwa 192.168.1.x, 192.168.1.0/26 oder 192.168.1.20-60.",
   "scan.plan": "{n} {n|Adresse|Adressen}: {first} - {last}",
   "scan.plan_one": "Nur eine Adresse: {first}. Für ihr Subnetz geben Sie x als letzte Zahl ein.",
