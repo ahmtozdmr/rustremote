@@ -174,6 +174,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   const [webLogin, setWebLogin] = useState(false);
   /** What the last save stored; the note about it goes with the next change. */
   const [savedForm, setSavedForm] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Hosts that store the old default login; asked about before anything is saved. */
@@ -332,6 +333,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       setDraft(stored);
       setDefPwStored(inhValue(next.credential, null) !== null);
       setDefPwTyped(false);
+      setSaves((n) => n + 1);
       setSavedForm(JSON.stringify([stored, rdpMode, resolution, shareClipboard, webCert, webLogin, defUser.trim(), defDomain.trim(), false]));
     } catch (err) {
       setCarriers(null);
@@ -528,6 +530,8 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 </Row>
                 <Row label={t("settings.cred.password")} hint={defPwStored ? t("settings.cred.password.stored") : t("settings.cred.password.none")}>
                   <input
+                    // A saved password does not stay in the field.
+                    key={saves}
                     defaultValue={defPw.current}
                     type="password"
                     autoComplete="off"
