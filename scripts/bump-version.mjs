@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bump the patch version for a new build and write it everywhere the version
 // lives, so every installer/portable package gets its own version and file
-// name and the app shows it (window title, lock screen, Settings > General).
+// name and the app shows it (start page, lock screen, Settings > General).
 //
 //   node scripts/bump-version.mjs          -> 0.1.4 becomes 0.1.5
 //   node scripts/bump-version.mjs 0.2.0    -> set an explicit version

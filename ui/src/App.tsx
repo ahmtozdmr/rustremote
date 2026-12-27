@@ -3326,6 +3326,7 @@ export default function App() {
         <div className="relative min-h-0 flex-1 overflow-hidden bg-slate-950">
           {fresh && !active && (
             <StartPage
+              version={version}
               tree={tree}
               recent={recent}
               workspaces={workspaces}

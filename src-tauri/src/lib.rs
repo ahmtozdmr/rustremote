@@ -55,11 +55,6 @@ pub fn run() {
         std::process::exit(code);
     }
     let after_update = self_update::started_by_update();
-    // Show the build version in the window title ("RustRemote 0.1.3").
-    let title = format!("RustRemote {}", context.package_info().version);
-    for w in context.config_mut().app.windows.iter_mut() {
-        w.title = title.clone();
-    }
     // This variable overrides the folder of *every* webview. Web tabs with other
     // browser switches would then share the main window's folder, which WebView2
     // refuses with 0x8007139F.
