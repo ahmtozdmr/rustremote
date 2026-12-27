@@ -15,13 +15,14 @@
    ```
 
 3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package-beta) and creates a **draft** release. Only people with write access see a draft.
-4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
+4. Download and try the packages from the draft, [sign them](#signature-for-the-update-inside-the-app), then press **Publish release**. The app reports a new version only after that.
 
 The app installs updates by itself, so these things must stay as they are:
 
 - The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `X.Y.Z` or `vX.Y.Z`.
 - The contents of the portable zip: one folder with `rustremote.exe`, `portable.flag`, `README.txt` and `data\.keep`. With any other file in it, older versions show the download page instead.
 - The trial start (`answer_trial` in `src-tauri/src/self_update.rs`): older versions start the new program once with it before they install it.
+- The name and lines of `RustRemote_X.Y.Z_signatures.txt`, and the text that is signed (`signed_text` in `crates/core/src/update.rs`).
 - Do not exchange a file of a published release. Publish a new version instead.
 
 Paste the release text with its Markdown marks (`###`, `-`); the app shows them as headings and lists.
@@ -33,6 +34,28 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 **If something fails:** no draft is created. Fix it, then delete the tag (`git push origin :vX.Y.Z` and `git tag -d vX.Y.Z`) and tag the new commit. Do this only while the version is not published.
 
 `npm run build` still raises the version by itself. Do not use it between steps 2 and 3.
+
+## Signature for the update inside the app
+
+GitHub's checksum shows that a download is the file on the release page, not who put it there. With a signature, somebody who gets into the GitHub account still cannot send an update to the installed copies. This is not [code signing](#code-signing): Windows does not know this signature.
+
+**Status: prepared, not active.** Until [update-keys.txt](../packaging/signing/update-keys.txt) holds a key, the app checks the checksum only.
+
+Switch it on, once:
+
+1. `node scripts/update-signature.mjs new-key` writes the private key to `rustremote-update.key` in your user folder and adds the public key to `update-keys.txt`.
+2. Copy the private key to a place away from this computer, such as a password manager or a USB stick. **If it is lost, installed copies refuse every later update** and everybody has to download the next version by hand.
+3. Commit `update-keys.txt`. The first version built with it is still installed by older versions without a signature; from then on **every** release needs one.
+
+For each release, before you publish the draft:
+
+1. Download all packages of the draft into an empty folder and try them.
+2. `node scripts/update-signature.mjs sign <folder>` writes `RustRemote_X.Y.Z_signatures.txt` there.
+3. Add this file to the draft. If you forget it, the app refuses the update and says why; adding the file later repairs that.
+
+The workflow can do this instead if the text of the key file is stored as the repository secret `UPDATE_SIGNING_KEY`. That is easier, but somebody who takes over the account can then sign as well: it protects only against exchanged files. So keep the key off GitHub if you can.
+
+A second key can be added with `new-key <other file>`; the app accepts either. Add a new one a version before you stop using the old one.
 
 ## The Ubuntu package (beta)
 

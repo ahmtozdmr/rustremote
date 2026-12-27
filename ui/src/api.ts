@@ -857,7 +857,7 @@ export interface UpdateInfo {
 export type StoreOutcome = "done" | "cancelled" | "no_update" | "low_battery" | "wifi_needed" | "failed";
 
 /** How a download or an installation of a copy from GitHub ended. */
-export type SelfOutcome = "done" | "changed" | "unverifiable" | "damaged" | "unknown_package" | "does_not_start" | "unreachable" | "no_space" | "failed";
+export type SelfOutcome = "done" | "changed" | "unverifiable" | "unsigned" | "damaged" | "unknown_package" | "does_not_start" | "unreachable" | "no_space" | "failed";
 
 export type UpdateCheckResult =
   | { status: "up_to_date" }

@@ -5168,8 +5168,10 @@ name = "rustremote-app"
 version = "0.3.4"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "chrono",
  "clipboard-win",
+ "ed25519-dalek",
  "reqwest",
  "rustls",
  "rustremote-core",

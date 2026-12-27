@@ -1585,6 +1585,7 @@ const dict: Dict = {
   "update.app_read_only": "The app cannot update itself here because its folder is write-protected. Download the package and replace rustremote.exe by hand.",
   "update.app_network_folder": "The app does not update itself in a network folder, others may be using it too. Download the package and replace rustremote.exe by hand.",
   "update.app_changed": "The release on GitHub has changed in the meantime. Check for updates again under Settings > About.",
+  "update.app_unsigned": "This file does not carry the signature of RustRemote's developer, so it was not installed. Do not install it by hand either; try again later.",
   "update.app_unverifiable": "GitHub gives no checksum for this file, so it was not installed. Use the download page.",
   "update.app_damaged": "The downloaded file is not the one GitHub describes, so it was not installed. Try again.",
   "update.app_unknown_package": "This version changes more than the program and has to be installed by hand. Use the download page.",

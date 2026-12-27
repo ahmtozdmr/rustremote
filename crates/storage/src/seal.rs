@@ -575,7 +575,7 @@ mod tests {
             now: Some("6.6.6.6".into()),
             ..change(ChangeKind::Host, ChangeHow::Changed, "db")
         };
-        assert_eq!(f.tampered(MOVE), [expected.clone()]);
+        assert_eq!(f.tampered(MOVE), std::slice::from_ref(&expected));
         assert!(matches!(
             f.vault.get_credential(&CredentialRef("x".into())),
             Err(StorageError::Locked)

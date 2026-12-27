@@ -1,0 +1,5 @@
+# Public keys for the updates the app installs by itself, one per line.
+# While there is none, the app checks only the SHA-256 value GitHub gives.
+# From the first version with a key on, it installs only files signed with one
+# of them. Made with: node scripts/update-signature.mjs new-key
+# See docs/releasing.md. The private key never belongs into the repository.

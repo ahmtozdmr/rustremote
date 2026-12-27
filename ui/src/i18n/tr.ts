@@ -1585,6 +1585,7 @@ const dict: Dict = {
   "update.app_read_only": "Klasör yazmaya kapalı olduğu için uygulama burada kendini güncelleyemez. Paketi indirip rustremote.exe dosyasını elle değiştirin.",
   "update.app_network_folder": "Uygulama ağ klasöründe kendini güncellemez, başkaları da kullanıyor olabilir. Paketi indirip rustremote.exe dosyasını elle değiştirin.",
   "update.app_changed": "GitHub'daki sürüm bu arada değişti. Ayarlar > Hakkında bölümünden yeniden denetleyin.",
+  "update.app_unsigned": "Bu dosyada RustRemote geliştiricisinin imzası yok, bu yüzden kurulmadı. Elle de kurmayın, daha sonra yeniden deneyin.",
   "update.app_unverifiable": "GitHub bu dosya için denetim değeri vermiyor, bu yüzden kurulmadı. İndirme sayfasını kullanın.",
   "update.app_damaged": "İnen dosya GitHub'ın tarif ettiği dosya değil, bu yüzden kurulmadı. Yeniden deneyin.",
   "update.app_unknown_package": "Bu sürüm programdan fazlasını değiştiriyor, elle kurulması gerekir. İndirme sayfasını kullanın.",
