@@ -27,6 +27,13 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
 - Linux: only you can read the app's data folder, logs, backups and exports.
 
+### New: languages
+- The app now also speaks German, Spanish and French (beta): Settings > General > Language. The texts have not been read by native speakers yet; tell us about mistakes. `setup.exe` asks for the language at the first installation.
+- The Turkish and English texts were gone through and made uniform.
+
+### New: duplicate hosts
+- Main menu > Tools > **Duplicate hosts** lists entries with the same address, protocol and port side by side, with their folder, user name and whether they have a password of their own. Click a name to show it in the list. Nothing is deleted by itself.
+
 ### New: password generator
 - Makes a password for a new user, for example. It is in the **Tools** panel, beside the open session, and in Ctrl+K: choose the length and the kinds of characters, look-alikes such as 0 and O are left out. It is saved nowhere, and a copied password is cleared from the clipboard after 30 seconds.
 
@@ -34,12 +41,10 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - A failed RDP connection now says in a few words what happened and what to try, in both embedded modes: a wrong login, a password that has to be changed, a locked account, no right to use Remote Desktop, an unreachable domain controller (NLA), licences, certificates and the network. **Copy** takes the explanation and the technical text together. Settings > Help explains the messages Windows itself shows with mstsc.exe.
 - `.\user` signs in with an account of the server itself also when the host or its folder has a domain.
 - When a session has dropped and the server then refuses the login, RustRemote stops reconnecting, so the account does not get locked.
-
-### Improved
 - Settings > RDP & VNC explains under the default RDP mode what each mode is good for (Windows).
-
-### Improved
 - Team lists are no longer shown to people who use RustRemote alone: not in the main menu, the bar on the left or the menu of a folder. Whoever has a team list sees everything as before. Switch them on with Settings > General > Show team lists; Ctrl+K finds them in any case.
+- An open VNC tab no longer keeps one processor core busy.
+- Linux: the IP scanner says when the system does not let it ping, because hosts that answer only to a ping are then missing from the list.
 
 ## 0.3.4
 

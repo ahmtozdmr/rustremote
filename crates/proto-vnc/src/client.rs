@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use vnc::{
-    ClientKeyEvent, ClientMouseEvent, PixelFormat, VncConnector, VncEncoding, VncEvent, X11Event,
+    ClientKeyEvent, ClientMouseEvent, PixelFormat, VncClient, VncConnector, VncEncoding, VncError,
+    VncEvent, X11Event,
 };
 
 use crate::config::VncConnectConfig;
@@ -16,6 +17,19 @@ use crate::login::{Asked, LoginStream};
 
 /// How often an incremental framebuffer update is requested (~30 fps).
 const REFRESH_INTERVAL: Duration = Duration::from_millis(33);
+
+/// Pause while the server sends nothing; without it one processor core is busy.
+const IDLE_WAIT: Duration = Duration::from_millis(4);
+
+/// Next event, or `None` after a short wait. `recv_event` would wait longer but
+/// keep the client locked meanwhile, and with it every input.
+async fn next_event(client: &VncClient) -> std::result::Result<Option<VncEvent>, VncError> {
+    let event = client.poll_event().await;
+    if matches!(event, Ok(None)) {
+        tokio::time::sleep(IDLE_WAIT).await;
+    }
+    event
+}
 
 /// Rectangular pixel region reported by VNC framebuffer updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,7 +181,7 @@ impl VncSession {
                             break err.to_string();
                         }
                     }
-                    polled = vnc_client.poll_event() => {
+                    polled = next_event(&vnc_client) => {
                         match polled {
                             Ok(Some(event)) => {
                                 let mapped = match event {
