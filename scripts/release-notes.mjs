@@ -36,7 +36,7 @@ if (!text) fail(`the section ${version} in CHANGELOG.md is empty`);
 // Versions before 0.3.0 have MSI installers as well; there they stay the recommended file.
 const installer = config.bundle.targets.includes("msi")
   ? `RustRemote_${version}_x64_en-US.msi (Turkish installer: tr-TR)`
-  : `RustRemote_${version}_x64-setup.exe (English and Turkish)`;
+  : `RustRemote_${version}_x64-setup.exe (asks for the language)`;
 const notes = `${text}
 
 ## Which file should I download?
