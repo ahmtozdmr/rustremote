@@ -51,6 +51,9 @@ pub struct GeneralSettings {
     /// first start of a version with this choice: an existing vault then keeps
     /// seeing everything, a new one starts simple (`ui/src/advanced.ts`).
     pub advanced: Option<bool>,
+    /// Offer the team lists in the menus to somebody who has none. Whoever has
+    /// one always sees them (`teamOffered` in `ui/src/team.ts`).
+    pub team_lists: bool,
     /// Reopen the connections that were open when the app was last closed.
     pub restore_sessions: bool,
     /// Ask before closing the window while sessions are open.
@@ -89,6 +92,7 @@ impl Default for GeneralSettings {
             theme: DEFAULT_THEME.into(),
             look: None,
             advanced: None,
+            team_lists: false,
             restore_sessions: false,
             confirm_on_close: true,
             tab_show_protocol: false,
@@ -442,6 +446,7 @@ mod tests {
         // Tells an update from a version without looks.
         assert_eq!(partial.general.look, None);
         assert_eq!(partial.general.advanced, None);
+        assert!(!partial.general.team_lists);
         assert!(!partial.logging.ssh_auto_log);
         assert!(partial.logging.strip_ansi);
         assert!(!partial.logging.timestamps);
@@ -470,6 +475,7 @@ mod tests {
         s.general.theme = "light".into();
         s.general.look = Some("neon_cabin".into());
         s.general.advanced = Some(false);
+        s.general.team_lists = true;
         s.terminal.theme = "zenburn".into();
         s.sftp.overwrite = OverwritePolicy::Skip;
         let json = serde_json::to_string(&s).unwrap();

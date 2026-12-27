@@ -111,7 +111,7 @@ import { useTabDrag } from "./tabDrag";
 import { barBox, changeSplit, joinTabs, paneBox, partnerOf, ratioAt, splitOf, swapped, turned, withoutTabs, type Split, type SplitDirection } from "./split";
 import { moveInGroup, stableOrder } from "./tabOrder";
 import { filterLayout, layoutOf, openTabFor } from "./workspaces";
-import { dropBefore, hostCount, rightIn, teamSummary, withExpanded, withTeam, type TeamState } from "./team";
+import { dropBefore, hostCount, rightIn, teamOffered, teamSummary, withExpanded, withTeam, type TeamState } from "./team";
 import { EMPTY_HISTORY, syncHistory } from "./tabHistory";
 import { COLOR_NAMES, lineTone, markText, markTint, STATUS_DOT, tone } from "./colors";
 import { NodeIcon } from "./icons";
@@ -331,6 +331,8 @@ export default function App() {
   /** The personal tree, the only one that can be changed here. */
   const [ownTree, setTree] = useState<Tree>({ roots: [], nodes: [] });
   const [team, setTeam] = useState<TeamState | null>(null);
+  /** The lists could not be loaded, so nobody knows whether there are any. */
+  const [teamUnread, setTeamUnread] = useState(false);
   const [teamBusy, setTeamBusy] = useState(false);
   /** The window about team lists; `start` = folder for a new list. */
   const [teamOpen, setTeamOpen] = useState<{ start: string | null; manage?: string } | null>(null);
@@ -725,6 +727,7 @@ export default function App() {
     let current = true;
     // The personal hosts do not depend on the lists of the team.
     const lists = api.teamState().catch((err) => {
+      setTeamUnread(true);
       setError(errorText(err));
       return null;
     });
@@ -768,6 +771,7 @@ export default function App() {
     }
   }, []);
   const hasTeam = !!team?.lists.length;
+  const offerTeam = teamOffered(settings.general.team_lists, team, teamUnread);
   useEffect(() => {
     if (!hasTeam) return;
     const timer = window.setInterval(() => void refreshTeam(), TEAM_REFRESH_MS);
@@ -2689,7 +2693,7 @@ export default function App() {
       moreItem(node),
       "separator",
       { label: t("menu.export"), disabled: none, run: () => openImport(node.id) },
-      { label: t("team.from_folder"), advanced: !hasTeam, disabled: none, run: () => setTeamOpen({ start: node.id }) },
+      ...(offerTeam ? [{ label: t("team.from_folder"), disabled: none, run: () => setTeamOpen({ start: node.id }) }] : []),
     );
     return items;
   }
@@ -2705,6 +2709,7 @@ export default function App() {
     setOverlay(null);
     setReveal(null);
     setTeam(null);
+    setTeamUnread(false);
     setTeamOpen(null);
     setTeamEditor(null);
     setTeamDelete(null);
@@ -2883,7 +2888,7 @@ export default function App() {
       ["mode", t(advanced ? "mode.to_basic" : "mode.to_advanced"), () => void saveGeneral({ advanced: !advanced })],
       ["lock", t("palette.lock"), lock],
     ];
-    for (const [id, label, fn] of actions) items.push({ id: `a-${id}`, group: t("palette.group_command"), label, advanced: !advanced && ADVANCED_ACTIONS.has(id), run: fn });
+    for (const [id, label, fn] of actions) items.push({ id: `a-${id}`, group: t("palette.group_command"), label, advanced: !advanced && ADVANCED_ACTIONS.has(id), typedOnly: id === "team" && !offerTeam, run: fn });
     return items;
   })();
 
@@ -2922,7 +2927,7 @@ export default function App() {
             { label: t("logs.menu"), run: () => setSessionLogs({ owner: null }) },
             { label: t("tools.menu"), advanced: tools.length === 0, run: () => setToolsOpen(true) },
           ]),
-          { label: t("team.menu"), run: () => setTeamOpen({ start: null }) },
+          ...(offerTeam ? [{ label: t("team.menu"), run: () => setTeamOpen({ start: null }) }] : []),
           "separator",
           { label: t("mode.menu"), checked: advanced, run: () => void saveGeneral({ advanced: !advanced }) },
           { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
@@ -2998,7 +3003,7 @@ export default function App() {
             { id: "tools", icon: "bolt", open: sidebarOpen && sidebarView === "tools" && !vaultInTools, run: () => (vaultInTools ? showToolList() : showSidebar("tools")) },
             { id: "commands", icon: "commands", open: activeTerminal ? commandsOpen : vaultShown, run: () => (activeTerminal ? setCommandsOpen((o) => !o) : toggleVaultInTools()) },
             { id: "logs", icon: "log", run: () => setSessionLogs({ owner: null }) },
-            { id: "team", icon: "team", run: () => setTeamOpen({ start: null }) },
+            ...(offerTeam ? [{ id: "team" as const, icon: "team" as const, run: () => setTeamOpen({ start: null }) }] : []),
           ]}
           actions={[
             { id: "settings", icon: "sliders", run: () => setOverlay("settings") },
@@ -3603,7 +3608,7 @@ export default function App() {
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
       )}
       {overlay === "settings" && (
-        <SettingsDialog teamAdmin={!!team?.lists.some((list) => list.isAdmin)} settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onConfig={() => { setOverlay(null); setConfigBackup({ ids: [] }); }} onClose={() => setOverlay(null)} />
+        <SettingsDialog teamInUse={hasTeam || teamUnread} teamAdmin={!!team?.lists.some((list) => list.isAdmin)} settings={settings} tree={ownTree} onNotice={setNotice} onSaved={setSettings} onTree={setTree} onVault={setStatus} onUpdate={showUpdate} start={settingsStart} onPreview={setPreview} onConfig={() => { setOverlay(null); setConfigBackup({ ids: [] }); }} onClose={() => setOverlay(null)} />
       )}
       {update?.store && updateOpen && (
         <StoreUpdateDialog

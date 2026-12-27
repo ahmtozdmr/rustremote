@@ -699,6 +699,8 @@ export interface AppSettings {
     look: string | null;
     /** Everything is shown, not only what most people need; `null` until the first start of a version with this choice. */
     advanced: boolean | null;
+    /** Offer the team lists without having one, see `teamOffered`. */
+    team_lists: boolean;
     restore_sessions: boolean;
     confirm_on_close: boolean;
     tab_show_protocol: boolean;
@@ -751,6 +753,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     theme: "dark",
     look: null,
     advanced: null,
+    team_lists: false,
     restore_sessions: false,
     confirm_on_close: true,
     tab_show_protocol: false,

@@ -68,6 +68,12 @@ export interface TeamState {
   ownLogins: string[];
 }
 
+/**
+ * Menus and the bar on the left offer the team lists: switched on in the settings, or
+ * somebody has a list. `unread`: the lists could not be loaded, so there may be one.
+ */
+export const teamOffered = (setting: boolean, team: Pick<TeamState, "lists"> | null, unread: boolean): boolean => setting || unread || !!team?.lists.length;
+
 /** How a team host is logged in to. */
 export type TeamLogin = { kind: "own"; username?: string | null } | { kind: "domain"; domain: string } | { kind: "shared"; login: string };
 

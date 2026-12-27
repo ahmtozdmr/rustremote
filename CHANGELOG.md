@@ -2,6 +2,11 @@
 
 The text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.5
+
+### Improved
+- Team lists are no longer shown to people who use RustRemote alone: not in the main menu, the bar on the left or the menu of a folder. Whoever has a team list sees everything as before. Switch them on with Settings > General > Show team lists; Ctrl+K finds them in any case.
+
 ## 0.3.4
 
 ### Before you update

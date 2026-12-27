@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Tree, TreeNode } from "../src/api.ts";
-import { age, dropBefore, hostCount, needsSpare, nodeDiff, rightIn, teamSummary, withExpanded, withTeam, type TeamList, type TeamNode } from "../src/team.ts";
+import { age, dropBefore, hostCount, needsSpare, nodeDiff, rightIn, teamOffered, teamSummary, withExpanded, withTeam, type TeamList, type TeamNode } from "../src/team.ts";
 import { nodeRows } from "../src/treeRows.ts";
 
 const node = (id: string, extra: Partial<TreeNode> = {}) => ({ id, name: id, isFolder: false, expanded: false, children: [], ...extra }) as unknown as TreeNode;
@@ -39,6 +39,17 @@ test("age and summary of the lists", () => {
   assert.equal(teamSummary([]), null);
   assert.deepEqual(teamSummary([list(50), list(20)]), { syncedAt: 20, problem: false, todo: 0 });
   assert.deepEqual(teamSummary([list(50), list(null, { code: "x", message: "" })]), { syncedAt: null, problem: true, todo: 0 });
+});
+
+test("team lists are offered on request, and always to whoever has one", () => {
+  const none = { lists: [] };
+  const one = { lists: [{} as TeamList] };
+  assert.equal(teamOffered(false, null, false), false);
+  assert.equal(teamOffered(false, none, false), false);
+  assert.equal(teamOffered(true, none, false), true);
+  assert.equal(teamOffered(false, one, false), true);
+  // The lists could not be read: nobody knows, so nothing is hidden.
+  assert.equal(teamOffered(false, null, true), true);
 });
 
 test("only administrators have something to do, and members may propose", () => {
