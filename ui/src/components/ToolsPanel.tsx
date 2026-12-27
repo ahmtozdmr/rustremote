@@ -7,6 +7,7 @@ import { useAdvanced } from "../useAdvanced";
 import CommandPanel, { type CommandNear, type CommandTarget } from "./CommandPanel";
 import { IpCalcForm } from "./IpCalc";
 import NetTools, { type NetTool } from "./NetTools";
+import { PasswordGeneratorForm } from "./PasswordGenerator";
 import { PortTestForm } from "./PortTest";
 import { QuickConnectForm } from "./QuickConnect";
 import type { SendResult } from "./TerminalView";
@@ -127,6 +128,9 @@ export default function ToolsPanel({
       <div className="space-y-3">
         <Fold id="port" title={t("port.title")} first>
           <PortTestForm onFirewall={onFirewall} onScan={onScan} />
+        </Fold>
+        <Fold id="generator" title={t("generator.title")}>
+          <PasswordGeneratorForm />
         </Fold>
         {advanced && (
           <Fold id="calc" title={t("calc.title")}>

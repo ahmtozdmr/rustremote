@@ -27,6 +27,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - Files that ask for an unreasonable amount of memory or time are refused. Names in exported CSV files cannot act as Excel formulas.
 - Linux: only you can read the app's data folder, logs, backups and exports.
 
+### New: password generator
+- Makes a password for a new user, for example. It is in the **Tools** panel, beside the open session, and in Ctrl+K: choose the length and the kinds of characters, look-alikes such as 0 and O are left out. It is saved nowhere, and a copied password is cleared from the clipboard after 30 seconds.
+
 ## 0.3.4
 
 ### Before you update

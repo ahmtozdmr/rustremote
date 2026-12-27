@@ -29,6 +29,7 @@ import ContextMenu, { type MenuItem } from "./components/ContextMenu";
 import PasswordReveal from "./components/PasswordReveal";
 import PortTestDialog from "./components/PortTest";
 import IpCalcDialog from "./components/IpCalc";
+import PasswordGeneratorDialog from "./components/PasswordGenerator";
 import TerminalStatus, { maySend, RollbackDialog } from "./components/TerminalStatus";
 import { SmbLoginDialog, SmbShareDialog } from "./components/SmbDialogs";
 import { SmartFolderDialog, TagDialog } from "./components/SmartFolderDialogs";
@@ -80,6 +81,7 @@ import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } f
 import { hostCounts, searchNodes } from "./search";
 import { hostsAt, macForms, readAddress, type Address } from "./address";
 import { calcNetwork, calcRows } from "./ipCalc";
+import { forgetPassword } from "./passwordStore";
 import { openMatters, type WatchState } from "./deviceWatch";
 import type { PasteState } from "./safePaste";
 import { guessPage, guessWebPage, isKnownPage, PAGES, pageText } from "./management";
@@ -410,6 +412,7 @@ export default function App() {
   const [selectedAddress, setSelectedAddress] = useState<{ key: string; address: Address } | null>(null);
   /** IP calculator, with this text to start with. */
   const [calc, setCalc] = useState<string | null>(null);
+  const [generator, setGenerator] = useState(false);
   /** Tab whose countdown is being looked at. */
   const [rollbackOf, setRollbackOf] = useState<string | null>(null);
   const [portTest, setPortTest] = useState<{ title: string; host: string; port: number | null; near: string | null } | null>(null);
@@ -722,6 +725,8 @@ export default function App() {
       setTools([]);
       setCommandPick(null);
       forgetCommandValues();
+      forgetPassword();
+      setGenerator(false);
       return;
     }
     let current = true;
@@ -2871,6 +2876,7 @@ export default function App() {
       ["new-smart", t("smart.new"), () => setSmartEdit({ folder: null })],
       ...(layoutNow.tabs.length > 0 ? [["save-workspace", t("workspace.save_open"), () => setWorkspaceEdit({ workspace: null })] as [string, string, () => void]] : []),
       ["calc", t("calc.title"), () => setCalc("")],
+      ["generator", t("generator.title"), () => setGenerator(true)],
       ["commands", t("palette.commands"), () => showCommands()],
       ["run", t("run.title"), () => setBulkCommand({ ids: chosenIds })],
       ["config", t("config.title"), () => setConfigBackup({ ids: [] })],
@@ -3744,6 +3750,7 @@ export default function App() {
       {ipScan && <IpScan start={ipScan} ownTree={ownTree} tree={tree} folder={targetFolder ?? null} onAdded={setTree} onClose={() => setIpScan(null)} />}
       {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}
+      {generator && <PasswordGeneratorDialog onClose={() => setGenerator(false)} />}
       {calc !== null && <IpCalcDialog start={calc} onClose={() => setCalc(null)} />}
       {rollbackShown?.watch.rollback && (
         <RollbackDialog
