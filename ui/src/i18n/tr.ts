@@ -1810,6 +1810,7 @@ const dict: Dict = {
   "scan.minutes": "{n} dakika",
   "scan.warning": "Yalnızca yetkili olduğunuz ağları tarayın: firewall veya saldırı tespit sistemi taramayı saldırı sanabilir.",
   "scan.public": "Bunlar özel ağ değil, internet adresleri. Yalnızca size aitlerse devam edin.",
+  "scan.cannot_ping": "Bu sistem RustRemote'un ping göndermesine izin vermiyor. Yalnızca ping'e yanıt veren hostlar listede görünmez. Yönetici buna Linux'un net.ipv4.ping_group_range ayarıyla izin verebilir.",
   "scan.run": "Tara",
   "scan.again": "Yeniden tara",
   "scan.stop": "Durdur",

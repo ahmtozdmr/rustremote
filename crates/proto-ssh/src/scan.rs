@@ -55,6 +55,12 @@ pub fn longest(questions: usize) -> Duration {
     per_question * u32::try_from(questions).unwrap_or(u32::MAX) + PATIENCE
 }
 
+/// Whether the system lets this program ping. Without it a scan finds only
+/// addresses that answer on one of the ports.
+pub fn can_ping() -> bool {
+    icmp::allowed()
+}
+
 /// Ask every address for every port until all have answered, `on_news` returns
 /// `false` or the future is dropped.
 pub async fn scan(addresses: &[Ipv4Addr], ports: &[u16], on_news: impl FnMut(News) -> bool) {
@@ -208,6 +214,12 @@ mod tests {
             sleep(NEVER).await;
         }
         (of == ip(1)).then(|| "srv1.example".to_owned())
+    }
+
+    #[tokio::test]
+    async fn the_right_to_ping_agrees_with_a_real_ping() {
+        let answer = icmp::answers_ping(Ipv4Addr::LOCALHOST.into()).await;
+        assert_eq!(can_ping(), answer);
     }
 
     #[tokio::test(start_paused = true)]
