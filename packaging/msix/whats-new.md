@@ -8,25 +8,37 @@ as plain text, so no links or bold.
 
 ### en-us
 
-- Please note: save a backup first. If you have a recovery key and have changed the master password since you made it, renew the key (Settings > Security). The default password now goes only with the default user name.
-- New languages: German, Spanish and French (beta). Settings > General > Language.
-- New: duplicate hosts. Main menu > Tools lists entries with the same address, protocol and port side by side. Nothing is deleted by itself.
-- New: password generator in the Tools panel and in Ctrl+K. Nothing it makes is saved.
-- A failed RDP connection now says in a few words what happened and what to try. The settings explain the three RDP modes.
-- Security: the vault notices when its file was changed without the master password, shows the changes and asks before it opens. A recovery key works only once. The clipboard shared with RDP servers can be turned off, and copied passwords reach an IronRDP server only with Ctrl+V.
-- Restoring a backup asks before it adds external programs or loosens security settings.
+This version puts security first:
+- The vault notices when its file was changed without the master password. It stays locked, shows the changes and asks before it opens.
+- The default password goes only with the default user name.
+- Copied passwords reach an IronRDP server only with Ctrl+V, and the clipboard shared with RDP servers can be turned off. Locking the vault also clears a copied password.
+- A recovery key works only once. Restoring a backup asks before it adds external programs or loosens security settings.
+
+Before you update: save a backup. If you have a recovery key and have changed the master password since you made it, renew the key (Settings > Security).
+
+Also new:
+- German, Spanish and French (beta). Settings > General > Language.
+- Duplicate hosts: Main menu > Tools lists entries with the same address, protocol and port side by side. Nothing is deleted by itself.
+- Password generator in the Tools panel and in Ctrl+K. Nothing it makes is saved.
+- A failed RDP connection says in a few words what happened and what to try.
 - Team lists are hidden until you switch them on or have one.
 - Fixed: an open VNC tab kept one processor core busy.
 
 ### tr-tr
 
-- Lütfen dikkat: önce yedek alın. Kurtarma anahtarınız varsa ve onu oluşturduktan sonra ana şifreyi değiştirdiyseniz anahtarı yenileyin (Ayarlar > Güvenlik). Varsayılan şifre artık yalnızca varsayılan kullanıcı adıyla gönderilir.
-- Yeni diller: Almanca, İspanyolca ve Fransızca (beta). Ayarlar > Genel > Dil.
-- Yeni: yinelenen hostlar. Ana menü > Araçlar altında adresi, protokolü ve portu aynı olan kayıtlar yan yana listelenir. Kendiliğinden hiçbir şey silinmez.
-- Yeni: Araçlar panelinde ve Ctrl+K'de şifre üreteci. Ürettiği şifreler hiçbir yere kaydedilmez.
-- Kurulamayan RDP bağlantısı artık ne olduğunu ve ne deneyebileceğinizi kısaca yazar. Ayarlar üç RDP modunu açıklar.
-- Güvenlik: kasa dosyası ana şifre bilinmeden değiştirildiyse kasa bunu fark eder, değişiklikleri gösterir ve açmadan önce sorar. Kurtarma anahtarı yalnızca bir kez kullanılır. RDP sunucularıyla ortak pano kapatılabilir; kopyalanan şifreler IronRDP sunucusuna yalnızca Ctrl+V ile gider.
-- Yedek geri yüklenirken harici programlar eklenmeden veya güvenlik ayarları gevşetilmeden önce sorulur.
+Bu sürümde güvenlik önde:
+- Kasa, dosyası ana şifre bilinmeden değiştirildiyse bunu fark eder. Kilitli kalır, değişiklikleri gösterir ve açmadan önce sorar.
+- Varsayılan şifre yalnızca varsayılan kullanıcı adıyla gönderilir.
+- Kopyalanan şifreler IronRDP sunucusuna yalnızca Ctrl+V ile gider, RDP sunucularıyla ortak pano kapatılabilir. Kasayı kilitlemek kopyalanan şifreyi de siler.
+- Kurtarma anahtarı yalnızca bir kez kullanılır. Yedek geri yüklenirken harici programlar eklenmeden veya güvenlik ayarları gevşetilmeden önce sorulur.
+
+Güncellemeden önce yedek alın. Kurtarma anahtarınız varsa ve onu oluşturduktan sonra ana şifreyi değiştirdiyseniz anahtarı yenileyin (Ayarlar > Güvenlik).
+
+Diğer yenilikler:
+- Almanca, İspanyolca ve Fransızca (beta). Ayarlar > Genel > Dil.
+- Yinelenen hostlar: ana menü > Araçlar altında adresi, protokolü ve portu aynı olan kayıtlar yan yana listelenir. Kendiliğinden hiçbir şey silinmez.
+- Araçlar panelinde ve Ctrl+K'de şifre üreteci. Ürettiği şifreler hiçbir yere kaydedilmez.
+- Kurulamayan RDP bağlantısı ne olduğunu ve ne deneyebileceğinizi kısaca yazar.
 - Ekip listeleri, siz açana veya bir listeniz olana kadar gizlidir.
 - Düzeltildi: açık bir VNC sekmesi bir işlemci çekirdeğini sürekli meşgul ediyordu.
 
