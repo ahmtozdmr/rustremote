@@ -215,7 +215,7 @@ mod tests {
     fn pieces_end_where_a_pdu_ends() {
         let frame = pdu(CLIPBOARD, 1600, 1).repeat(100);
         let len = piece_len(&frame);
-        assert!(len >= PIECE && len < PIECE + 1600);
+        assert!((PIECE..PIECE + 1600).contains(&len));
         assert_eq!(len % 1600, 0);
         assert_eq!(piece_len(&pdu(CLIPBOARD, 40, 1)), 40);
         // Nothing that cannot be read may stop the writer.
