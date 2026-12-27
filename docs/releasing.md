@@ -15,7 +15,7 @@
    ```
 
 3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package-beta) and creates a **draft** release. Only people with write access see a draft.
-4. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
+4. Look at the [security checks](security-checks.md) of the commit on the **Actions** page. Download and try the packages from the draft, then press **Publish release**. The app reports a new version only after that.
 
 The app installs updates by itself, so these things must stay as they are:
 

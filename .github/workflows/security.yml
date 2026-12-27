@@ -1,0 +1,90 @@
+# Looks for known holes in the libraries and for leaked keys and passwords.
+# The code itself is checked by codeql.yml. See docs/security-checks.md.
+name: Security
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  schedule:
+    # A library can become unsafe without a change here.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-libraries:
+    name: Rust libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: "0.23.0"
+      SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/audit.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSION/cargo-audit-x86_64-unknown-linux-musl-v$VERSION.tgz"
+          echo "$SHA256  $RUNNER_TEMP/audit.tgz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/audit"
+          tar xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP/audit" --strip-components=1
+      # Fails on known holes. Libraries that are only unmaintained or unsound are listed.
+      - name: cargo audit
+        run: |
+          "$RUNNER_TEMP/audit/cargo-audit" audit
+
+  npm-libraries:
+    name: npm libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Libraries that are part of the app
+        run: npm --prefix ui audit --omit=dev
+      # These only run while building, so small findings are listed without failing.
+      - name: Build tools
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          npm audit --audit-level=high || failed=1
+          npm --prefix ui audit --audit-level=high || failed=1
+          exit $failed
+
+  secrets:
+    name: Leaked keys and passwords
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: "8.30.1"
+      SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history: a deleted key can still be read there.
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks"
+      # --redact: the log of a public repository is public too.
+      - name: gitleaks
+        run: |
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --no-banner --no-color --redact --verbose .
