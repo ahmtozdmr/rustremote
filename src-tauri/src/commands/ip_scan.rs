@@ -8,7 +8,7 @@ use rustremote_core::ports::parse_ports;
 use rustremote_core::subnet::Subnet;
 use rustremote_core::{Connection, ConnectionTree, NodeId, Settings};
 use rustremote_importer::PortTarget;
-use rustremote_proto_ssh::scan::{longest, questions, scan, News};
+use rustremote_proto_ssh::scan::{can_ping, longest, questions, scan, News};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::State;
@@ -30,6 +30,8 @@ pub struct ScanPlan {
     public: bool,
     /// Longest time it takes.
     seconds: u64,
+    /// Without it, hosts that answer only to a ping stay unseen.
+    can_ping: bool,
 }
 
 /// Check what was typed: one subnet and a list of ports.
@@ -44,6 +46,7 @@ pub fn scan_plan(range: String, ports: String) -> AppResult<ScanPlan> {
         count: all.len(),
         public: subnet.is_public(),
         seconds: longest(questions(all.len(), ports.len())).as_secs(),
+        can_ping: can_ping(),
     })
 }
 

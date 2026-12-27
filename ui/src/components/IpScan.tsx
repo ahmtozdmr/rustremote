@@ -213,6 +213,7 @@ export default function IpScan({ start, ownTree, tree, folder: startFolder, onAd
             )}
           </div>
           {plan?.public && percent === null && <p className="rounded-md border border-amber-800 bg-amber-900/30 px-3 py-2 text-xs text-amber-200">{t("scan.public")}</p>}
+          {plan?.can_ping === false && <p className="rounded-md border border-amber-800 bg-amber-900/30 px-3 py-2 text-xs text-amber-200">{t("scan.cannot_ping")}</p>}
           <p className="text-xs text-slate-500">{t("scan.warning")}</p>
         </form>
         {scanned !== null && (

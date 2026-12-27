@@ -1411,6 +1411,8 @@ export interface ScanPlan {
   public: boolean;
   /** Longest time it takes. */
   seconds: number;
+  /** Without it, hosts that answer only to a ping stay unseen. */
+  can_ping: boolean;
 }
 
 /** An address that answers, with its open ports; a target when the port says for sure what it is. */

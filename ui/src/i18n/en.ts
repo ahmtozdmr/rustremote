@@ -1903,6 +1903,7 @@ const dict: Dict = {
   "scan.minutes": "{n} minutes",
   "scan.warning": "Scan only networks you are allowed to scan: a firewall or an intrusion detection system may take a scan for an attack.",
   "scan.public": "These are addresses of the internet, not of a private network. Go on only if they belong to you.",
+  "scan.cannot_ping": "This system does not let RustRemote ping. Hosts that answer only to a ping will be missing from the list. An administrator can allow it with the Linux setting net.ipv4.ping_group_range.",
   "scan.run": "Scan",
   "scan.again": "Scan again",
   "scan.stop": "Stop",

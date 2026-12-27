@@ -38,6 +38,15 @@ pub(crate) enum Silence {
     TooBig,
 }
 
+/// Whether the system lets this program ping. Linux can keep ping sockets from
+/// normal users (`net.ipv4.ping_group_range`); Windows always allows it.
+pub(crate) fn allowed() -> bool {
+    #[cfg(target_os = "linux")]
+    return !matches!(ping_socket(), Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied);
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
 /// Whether the device answers a ping; false when it cannot be asked.
 pub(crate) async fn answers_ping(ip: IpAddr) -> bool {
     ping(ip, Packet::default(), CHECK_TIMEOUT).await.is_ok()
