@@ -65,6 +65,13 @@ interface Props {
 
 export type Section = "general" | "look" | "credentials" | "devices" | "terminal" | "commands" | "logging" | "sftp" | "smb" | "display" | "security" | "backup" | "help" | "about";
 
+/** What each RDP mode is good for, in the order of the list. */
+const RDP_MODE_NOTES = [
+  ["embedded", "rdp.mode.embedded", "settings.rdp_mode.about.embedded"],
+  ["external_mstsc", "rdp.mode.mstsc", "settings.rdp_mode.about.mstsc"],
+  ["embedded_native", "rdp.mode.native", "settings.rdp_mode.about.native"],
+] as const;
+
 const SECTIONS: [Section, string][] = [
   ["general", "settings.section.general"],
   ["look", "settings.section.look"],
@@ -685,6 +692,16 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     {(info?.nativeRdp || rdpMode === "embedded_native") && <option value="embedded_native">{t("rdp.mode.native")}</option>}
                   </select>
                 </Row>
+                {info?.nativeRdp && (
+                  <div className="mb-2 space-y-1.5 rounded-md border border-slate-800 p-3 text-xs text-slate-400" data-rdp-modes>
+                    {RDP_MODE_NOTES.map(([mode, name, about]) => (
+                      <p key={mode} className={mode === rdpMode ? "text-slate-200" : undefined}>
+                        <span className="font-semibold">{t(name)}:</span> {t(about)}
+                      </p>
+                    ))}
+                    <p>{t("settings.rdp_mode.about.try", { menu: t("menu.rdp_modes") })}</p>
+                  </div>
+                )}
                 <Row label={t("settings.resolution")}>
                   <select
                     className={input}

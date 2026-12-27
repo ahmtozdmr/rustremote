@@ -35,6 +35,9 @@ The text of every GitHub release comes from this file, see [docs/releasing.md](d
 - `.\user` signs in with an account of the server itself also when the host or its folder has a domain.
 - When a session has dropped and the server then refuses the login, RustRemote stops reconnecting, so the account does not get locked.
 
+### Improved
+- Settings > RDP & VNC explains under the default RDP mode what each mode is good for (Windows).
+
 ## 0.3.4
 
 ### Before you update
