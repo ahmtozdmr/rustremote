@@ -142,6 +142,10 @@ export const configKind = (id: string | null | undefined): ConfigKind | null => 
 export const netKind = (id: string | null | undefined): NetKind | null => NET[id ?? ""] ?? null;
 /** The management page such a device has. */
 export const pageKind = (id: string | null | undefined): string | null => PAGE[id ?? ""] ?? null;
+/** Systems that are appliances: a Docker on them is none of ours. */
+const NO_DOCKER = ["esxi", "idrac", "windows"];
+/** Whether Docker may run on such a host; unknown hosts count. */
+export const mayHaveDocker = (id: string | null | undefined): boolean => !id || !(isNetwork(id) || NO_DOCKER.includes(id));
 /** The kind behind the one a tool uses. */
 export const fromNetKind = (id: NetKind): string => (id === "aruba" ? "procurve" : id);
 

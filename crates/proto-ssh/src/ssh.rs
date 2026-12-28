@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::agent;
+use crate::docker::SudoAnswer;
 use crate::error::{ProtoSshError, Result};
 use crate::login::{self, LoginQuestions};
 use crate::sftp::SftpClient;
@@ -621,16 +622,41 @@ impl SshSession {
         cols: u32,
         rows: u32,
     ) -> Result<(SshTerminal, mpsc::Receiver<TerminalEvent>)> {
+        self.open_pty(None, None, term, cols, rows).await
+    }
+
+    /// A terminal with `command` instead of the login shell. `sudo` answers the
+    /// question for a password it may begin with.
+    pub(crate) async fn open_command(
+        &self,
+        command: &str,
+        sudo: Option<SudoAnswer>,
+        term: &str,
+        cols: u32,
+        rows: u32,
+    ) -> Result<(SshTerminal, mpsc::Receiver<TerminalEvent>)> {
+        self.open_pty(Some(command), sudo, term, cols, rows).await
+    }
+
+    async fn open_pty(
+        &self,
+        command: Option<&str>,
+        mut sudo: Option<SudoAnswer>,
+        term: &str,
+        cols: u32,
+        rows: u32,
+    ) -> Result<(SshTerminal, mpsc::Receiver<TerminalEvent>)> {
         let mut channel = self.open_channel().await?;
 
         channel
             .request_pty(false, term, cols, rows, 0, 0, &[])
             .await
             .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
-        channel
-            .request_shell(false)
-            .await
-            .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
+        match command {
+            Some(command) => channel.exec(false, command).await,
+            None => channel.request_shell(false).await,
+        }
+        .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
 
         let (cmd_tx, mut cmd_rx) = mpsc::channel::<TerminalCmd>(64);
         let (evt_tx, evt_rx) = mpsc::channel::<TerminalEvent>(128);
@@ -641,7 +667,17 @@ impl SshSession {
                     msg = channel.wait() => {
                         match msg {
                             Some(ChannelMsg::Data { data }) => {
-                                if evt_tx.send(TerminalEvent::Data(data.to_vec())).await.is_err() {
+                                let mut data = data.to_vec();
+                                if let Some(sudo) = &mut sudo {
+                                    let (shown, typed) = sudo.output(data);
+                                    data = shown;
+                                    if let Some(typed) = typed {
+                                        if channel.data(typed.as_slice()).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                }
+                                if !data.is_empty() && evt_tx.send(TerminalEvent::Data(data)).await.is_err() {
                                     break;
                                 }
                             }
@@ -654,6 +690,9 @@ impl SshSession {
                                 let _ = evt_tx.send(TerminalEvent::ExitStatus(exit_status)).await;
                             }
                             Some(ChannelMsg::Eof) => {
+                                if let Some(rest) = sudo.take().map(|mut sudo| sudo.end()) {
+                                    let _ = evt_tx.send(TerminalEvent::Data(rest)).await;
+                                }
                                 let _ = evt_tx.send(TerminalEvent::Eof).await;
                             }
                             Some(ChannelMsg::Close) | None => {

@@ -75,7 +75,7 @@ import { readRunning } from "./deviceReadStore";
 import { forgetNet, netRunning } from "./netRunStore";
 import { isIp } from "./netTables";
 import { captureRunning, dropCapture } from "./captureStore";
-import { configKind, deviceKinds, kindsVersion, nameKind, netKind, onKinds, pageKind, rememberKinds, serverKind, type FoundKind } from "./deviceKind";
+import { configKind, deviceKinds, kindsVersion, mayHaveDocker, nameKind, netKind, onKinds, pageKind, rememberKinds, serverKind, type FoundKind } from "./deviceKind";
 import { FIREWALL_KINDS } from "./firewall";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, forgetOld, hostSum, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
@@ -92,6 +92,8 @@ import VirtualImport from "./components/VirtualImport";
 import IpScan, { type ScanStart } from "./components/IpScan";
 import { subnetOf } from "./ipScan";
 import DeletedHosts from "./components/DeletedHosts";
+import DockerWindow, { type DockerStart } from "./components/DockerWindow";
+import { dockerHosts } from "./docker";
 import DuplicateHosts from "./components/DuplicateHosts";
 import EncryptHosts, { isOldVault, wasAsked } from "./components/EncryptHosts";
 import { sourceOfPage, startAddress } from "./virtualImport";
@@ -320,7 +322,7 @@ function sftpShown(tab: Tab): boolean {
 
 /** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
 /** Commands of the palette that basic mode shows only when they are searched for. */
-const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "net-tunnel"]);
+const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "net-tunnel", "docker"]);
 /** How often the app looks which hosts are due for a check. */
 const CHECK_TICK_MS = 2000;
 
@@ -416,6 +418,10 @@ export default function App() {
   const [justDeleted, setJustDeleted] = useState<{ entry: string; name: string } | null>(null);
   /** A restored node, shown as soon as the tree has it. */
   const [toReveal, setToReveal] = useState<string | null>(null);
+  /** SSH host whose Docker containers are shown. */
+  const [docker, setDocker] = useState<DockerStart | null>(null);
+  /** Read again when the window closes: it may have found Docker on a new host. */
+  const withDocker = useMemo(() => dockerHosts(), [docker]);
   const [importAt, setImportAt] = useState<{ source: VirtualSource; address: string } | null>(null);
   const [tools, setTools] = useState<ExternalTool[]>([]);
   /** Window with the list of external tools. */
@@ -1393,10 +1399,10 @@ export default function App() {
     };
   }, [activeTerminal, commandNear, nodesById]);
 
-  // Live SSH tabs the broadcast can go to; closed or failed tabs drop out on their own.
+  // Live SSH tabs the broadcast can go to, not what is meant for hosts into their containers; closed or failed tabs drop out on their own.
   const broadcastTabs = useMemo(() => {
     if (!broadcast.on) return [];
-    const live = (list: Tab[]) => list.filter((tb) => tb.protocol === "ssh" && tb.sessionId && tb.status === "connected");
+    const live = (list: Tab[]) => list.filter((tb) => tb.protocol === "ssh" && !tb.target.docker && tb.sessionId && tb.status === "connected");
     if (broadcast.scope === "all") return live(tabs);
     const group = tabGroups.find((g) => g.tabs.some((tb) => tb.key === activeTab));
     if (!group) return [];
@@ -1418,7 +1424,7 @@ export default function App() {
       line: serialLineOf(active, node),
       connectedAt,
       resolution,
-      sftp: sftpSupported,
+      sftp: active.target.docker ? null : sftpSupported,
       sftpOpen: hasSftp(active) ? active.sftpOpen : null,
       weakCrypto,
       keyExchange,
@@ -2306,10 +2312,25 @@ export default function App() {
       ...whereItems(host, node?.id ?? null),
       ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(host, node?.name)] : []),
       ...(page && !page.likely ? [{ ...page.item, advanced: true }] : []),
+      ...(node && withDocker.has(node.id) ? [] : dockerItem(target, title, node).map((item) => ({ ...item, advanced: true }))),
       "separator",
       ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
       { label: t(tools.length > 0 ? "tools.edit" : "tools.add_first"), advanced: tools.length === 0, run: () => setToolsOpen(true) },
     ]);
+  }
+
+  /** The host that Docker is asked on. */
+  async function openDocker(start: DockerStart) {
+    const node = start.target.kind === "node" ? nodesById.get(start.target.id) : undefined;
+    if (!node || (await sameAddress(node))) setDocker(start);
+  }
+
+  /** "Docker…" of an SSH host; switches, firewalls and the like have none. */
+  function dockerItem(target: Target, title: string, node?: TreeNode): MenuItem[] {
+    const { host, protocol } = target.kind === "adhoc" ? target : (node ?? { host: null, protocol: "web" as Protocol });
+    if (!host || !SSH_PROTOCOLS.includes(protocol) || !mayHaveDocker(node ? kindOfNode(node) : nameKind(title))) return [];
+    const { docker: _, ...own } = target;
+    return [{ label: t("docker.menu"), run: () => void openDocker({ target: own, title: node?.name ?? title, address: host }) }];
   }
 
   const logsItem = (host: string | null | undefined, name: string | undefined): MenuItem => ({
@@ -2481,7 +2502,7 @@ export default function App() {
     if (tab.protocol === "serial") {
       items.push({ label: t("serial.break"), disabled: tab.status !== "connected" || !tab.sessionId, run: () => void sendBreak(tab) });
     }
-    if (SSH_PROTOCOLS.includes(tab.protocol)) {
+    if (SSH_PROTOCOLS.includes(tab.protocol) && !tab.target.docker) {
       items.push({
         label: t(sftpShown(tab) ? "tabmenu.sftp_close" : "tabmenu.sftp_open"),
         hint: tab.key === activeTab ? "Ctrl+Shift+S" : undefined,
@@ -2510,6 +2531,7 @@ export default function App() {
       items.push(...oneNetworkItem(node));
       const management = pageItem(node);
       if (management?.likely) items.push(management.item);
+      if (withDocker.has(node.id)) items.push(...dockerItem(tab.target, node.name, node));
     }
     // The page of a vCenter is in front: its machines are one step away.
     if (node && tab.protocol === "web") items.push(...importItem(node));
@@ -2738,6 +2760,7 @@ export default function App() {
     items.push("separator", ...oneNetworkItem(node), ...shareItems({ kind: "node", id: node.id }, node.name, host, protocol));
     const page = pageItem(node);
     if (page?.likely) items.push(page.item);
+    if (withDocker.has(node.id)) items.push(...dockerItem({ kind: "node", id: node.id }, node.name, node));
     if (protocol === "web") items.push(...importItem(node));
     if (onNetwork(protocol)) items.push(toolItem({ target: { kind: "node", id: node.id }, title: node.name, host, port: node.port, protocol, node }));
     else if (protocol === "serial") items.push(logsItem(host, node.name));
@@ -2826,6 +2849,7 @@ export default function App() {
     setImportAt(null);
     setDuplicates(false);
     setDeletedOpen(false);
+    setDocker(null);
     void api.probeStop();
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
@@ -2835,7 +2859,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || docker || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -2945,6 +2969,11 @@ export default function App() {
     for (const w of workspaces) {
       items.push({ id: `w-${w.id}`, group: t("workspace.one"), label: w.name, hint: t("workspace.tabs", { n: w.layout.tabs.length }), run: () => void openWorkspace(w) });
     }
+    // Of the open tab, else of the chosen host.
+    const openHost = active?.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
+    const dockerNode = openHost ?? (active ? undefined : selectedNode);
+    const dockerRow = active && !openHost ? dockerItem(active.target, active.title) : dockerNode ? dockerItem({ kind: "node", id: dockerNode.id }, dockerNode.name, dockerNode) : [];
+    const dockerTitle = t("docker.title", { host: dockerNode?.name ?? active?.title ?? "" });
     const actions: [string, string, () => void][] = [
       ["quick", t("palette.quick"), () => setOverlay("quick")],
       ["new-conn", t("palette.new_conn"), () => setEditor({ mode: "create", parent: targetFolder, isFolder: false })],
@@ -2964,6 +2993,7 @@ export default function App() {
       ["where", t("where.title"), () => setNetWhere({})],
       ["firewall-query", t("fw.title"), () => setFirewallQuery({ id: chosenFirewall })],
       ["packet-capture", t("cap.title"), () => setPacketCapture({ id: chosenFirewall })],
+      ...dockerRow.map(({ run }): [string, string, () => void] => ["docker", dockerTitle, run]),
       ["logs", t("logs.title"), () => setSessionLogs({ owner: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["duplicates", t("dup.title"), () => setDuplicates(true)],
@@ -3856,6 +3886,17 @@ export default function App() {
           onRestored={(back, entry) => nodeRestored(back, entry.name)}
           onGone={(ids) => setJustDeleted((last) => (last && ids.includes(last.entry) ? null : last))}
           onClose={() => setDeletedOpen(false)}
+        />
+      )}
+      {docker && (
+        <DockerWindow
+          start={docker}
+          onOpen={(container, tab) => {
+            setDocker(null);
+            void openTarget({ ...docker.target, docker: tab }, t(tab.shell ? "docker.tab_shell" : "docker.tab_log", { name: container.name, host: docker.title }), "ssh");
+          }}
+          onTree={loginStored}
+          onClose={() => setDocker(null)}
         />
       )}
       {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}

@@ -12,6 +12,7 @@ pub mod default_login;
 pub mod device;
 pub mod device_read;
 pub mod display;
+pub mod docker;
 pub mod domain;
 pub mod firewall;
 pub mod hello;

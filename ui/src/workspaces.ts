@@ -16,7 +16,8 @@ export function layoutOf(tabs: OpenTab[], splits: Split[], activeTab: string | n
   const places = new Map<string, number>();
   const kept: LayoutTab[] = [];
   for (const tab of tabs) {
-    if (tab.target.kind !== "node") continue;
+    // A container may be gone by then, and a log or shell in it is a thing of the moment.
+    if (tab.target.kind !== "node" || tab.target.docker) continue;
     places.set(tab.key, kept.length);
     kept.push({ node: tab.target.id, management: !!tab.target.management, sftp: tab.sftpOpen });
   }
@@ -55,7 +56,7 @@ export function filterLayout(layout: Layout, keep: (tab: LayoutTab, at: number) 
  * a dropped one. `taken`: tabs that stand for another entry of the layout.
  */
 export function openTabFor<T extends OpenTab>(tabs: T[], wanted: LayoutTab, taken: ReadonlySet<string>): T | null {
-  const own = tabs.filter((tab) => tab.target.kind === "node" && tab.target.id === wanted.node && !!tab.target.management === wanted.management && !taken.has(tab.key));
+  const own = tabs.filter((tab) => tab.target.kind === "node" && tab.target.id === wanted.node && !!tab.target.management === wanted.management && !tab.target.docker && !taken.has(tab.key));
   return own.find((tab) => tab.status === "connecting" || tab.status === "connected") ?? own[0] ?? null;
 }
 

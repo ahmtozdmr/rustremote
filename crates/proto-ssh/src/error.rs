@@ -99,6 +99,10 @@ pub enum ProtoSshError {
     #[error("{0}")]
     Sudo(String),
 
+    /// Docker did not do what it was asked.
+    #[error(transparent)]
+    Docker(#[from] crate::docker::DockerError),
+
     /// Not usable as the name of a single remote file.
     #[error("invalid file name")]
     InvalidFileName,

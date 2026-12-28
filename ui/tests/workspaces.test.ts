@@ -50,3 +50,13 @@ test("names differ by more than their case", () => {
   assert.equal(workspaceNamed(list, " sabah ışık ")?.id, "1");
   assert.equal(workspaceNamed(list, "sabah"), null);
 });
+
+test("the log and shell of a container are not part of a layout, nor the host's tab", () => {
+  const log = { ...tab("log", "1"), target: { kind: "node" as const, id: "1", docker: { ticket: null, container: "c", shell: null, sudo: false } } };
+  assert.deepEqual(layoutOf([log, tab("b", "2")], [split("log", "b")], "log"), {
+    tabs: [{ node: "2", management: false, sftp: false }],
+    splits: [],
+    active: null,
+  });
+  assert.equal(openTabFor([log], { node: "1", management: false, sftp: false }, new Set()), null);
+});

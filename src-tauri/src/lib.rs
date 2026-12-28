@@ -118,6 +118,8 @@ pub fn run() {
                 commands::tab_window::close_all(window.app_handle());
                 commands::native_rdp::close_all_now();
                 secret_clipboard::clear_now();
+                let state = tauri::Manager::state::<AppState>(window);
+                tauri::async_runtime::block_on(state.end_docker_shells());
                 rustremote_proto_rdp::forget_logins();
             } else {
                 commands::tab_window::destroyed(window.app_handle(), window.label());
@@ -226,6 +228,12 @@ pub fn run() {
             commands::terminal::terminal_answer,
             commands::terminal::terminal_open,
             commands::terminal::ssh_trust_host,
+            commands::docker::docker_open,
+            commands::docker::docker_close,
+            commands::docker::docker_list,
+            commands::docker::docker_sudo,
+            commands::docker::docker_prepare,
+            commands::docker::docker_restart,
             commands::terminal::ssh_agent_keys,
             commands::terminal::terminal_write,
             commands::terminal::terminal_send_password,

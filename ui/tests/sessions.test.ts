@@ -38,3 +38,9 @@ test("quick connect tabs do not count", () => {
   const adhoc: Tab = { ...tab("t1", ""), target: { kind: "adhoc", protocol: "ssh", host: "192.0.2.1", port: null, username: null, password: null } };
   assert.deepEqual(openAction([adhoc], { id: "a", protocol: "ssh" }), { kind: "new" });
 });
+
+test("a container's tab is not the host's tab", () => {
+  const docker = { ticket: "t", container: "c", shell: null, sudo: false };
+  const tabs = [tab("log", "a", { target: { kind: "node", id: "a", docker } })];
+  assert.deepEqual(openAction(tabs, { id: "a", protocol: "ssh" }), { kind: "new" });
+});

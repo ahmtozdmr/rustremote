@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use super::docker::{DockerTab, TabPlan};
 use crate::auto_logs::{self, AutoIndex};
 use crate::dto::{LoginPromptDto, LoginQuestionDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
@@ -270,7 +271,8 @@ pub fn terminal_answer(
 ///
 /// `log` is the tab's own choice about session logging; without one the setting
 /// decides. `login` was typed at the prompt after `login_required`,
-/// `username_required` or `password_required`; it is not stored.
+/// `username_required` or `password_required`; it is not stored. `docker` opens
+/// the log or a shell of a container on that host instead of its own shell.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn terminal_open(
@@ -279,11 +281,13 @@ pub async fn terminal_open(
     rows: u32,
     log: Option<bool>,
     login: Option<TypedLogin>,
+    docker: Option<DockerTab>,
     on_event: Channel<TerminalEventDto>,
     webview: tauri::Webview,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<String> {
+    let docker = docker.map(|tab| tab.plan(&state));
     let (plan, stored, logging, words) = with_vault(state.vault_slot(), move |vault| {
         let typed = login.as_ref().is_some_and(|login| login.password.is_some());
         let endpoint = crate::target::resolve_with(vault, target.clone(), login)?;
@@ -301,6 +305,13 @@ pub async fn terminal_open(
         Plan::Ssh { config, sftp, name } => {
             let (host, port) = (config.host.clone(), config.port);
             let username = config.username.clone();
+            // In a container nothing but `sudo` asks for the password of the host.
+            let stored = stored.filter(|_| docker.as_ref().is_none_or(TabPlan::asks));
+            let sftp = if docker.is_some() {
+                SftpAccess::Off
+            } else {
+                sftp
+            };
             let prompt = Arc::new(TerminalPrompt {
                 target: stored,
                 host: config.host.clone(),
@@ -313,8 +324,10 @@ pub async fn terminal_open(
                     .is_ok()
             };
             let session = Arc::new(connect_and_ask(config, ask, &state).await?);
-            let (terminal, mut events) =
-                session.open_terminal("xterm-256color", cols, rows).await?;
+            let (terminal, mut events) = match &docker {
+                Some(docker) => docker.open(&session, cols, rows).await?,
+                None => session.open_terminal("xterm-256color", cols, rows).await?,
+            };
             if !session.weak_algorithms().is_empty() {
                 let _ = on_event.send(TerminalEventDto::WeakCrypto {
                     algorithms: session.weak_algorithms().to_vec(),
@@ -339,6 +352,9 @@ pub async fn terminal_open(
             if log.unwrap_or(logging.ssh_auto_log) {
                 log_from_start(&app, &logging, &file, log.is_none(), &on_event);
             }
+            if let Some(ticket) = docker.as_ref().and_then(|docker| docker.ticket) {
+                state.drop_docker_ticket(ticket);
+            }
             let output = Arc::new(TerminalOutput::new(on_event));
             state
                 .add_session(
@@ -351,6 +367,7 @@ pub async fn terminal_open(
                         display: None,
                         ssh: Some(Arc::clone(&session)),
                         sftp: None,
+                        docker: docker.as_ref().and_then(TabPlan::shell),
                     },
                 )
                 .await?;
@@ -443,6 +460,7 @@ pub async fn terminal_open(
                         display: None,
                         ssh: None,
                         sftp: None,
+                        docker: None,
                     },
                 )
                 .await?;

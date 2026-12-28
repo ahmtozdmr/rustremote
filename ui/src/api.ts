@@ -1,4 +1,5 @@
 import type { LogFile, LogLine, LogSearch, LogUsage } from "./sessionLogs";
+import type { Container, DockerTab } from "./docker";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
@@ -28,7 +29,10 @@ export interface SerialPort {
 }
 
 /** What to open: a saved node or an unsaved Quick Connect endpoint. */
-export type Target =
+export type Target = {
+  /** A container on the host instead of the host itself. */
+  docker?: DockerTab;
+} & (
   /** `management`: the host's management page instead of its connection. */
   | { kind: "node"; id: string; management?: boolean }
   | {
@@ -40,7 +44,8 @@ export type Target =
       password: string | null;
       /** Serial ports only. */
       serial_line?: SerialLine;
-    };
+    }
+);
 
 /** A command of the command vault. */
 export interface SavedCommand {
@@ -1857,8 +1862,18 @@ export const api = {
   terminalOpen: (target: Target, cols: number, rows: number, log: boolean | null, login: TypedLogin | null, onEvent: (e: TerminalEvent) => void) => {
     const channel = new Channel<TerminalEvent>();
     channel.onmessage = onEvent;
-    return invoke<string>("terminal_open", { target, cols, rows, log, login, onEvent: channel });
+    return invoke<string>("terminal_open", { target, cols, rows, log, login, docker: target.docker ?? null, onEvent: channel });
   },
+  /** Connect the Docker window `id`. */
+  dockerOpen: (id: string, target: Target, login: TypedLogin | null) => invoke<void>("docker_open", { id, target, login }),
+  dockerClose: (id: string) => invoke<void>("docker_close", { id }),
+  dockerList: (id: string) => invoke<Container[]>("docker_list", { id }),
+  /** Through sudo from now on. `password` null: only where sudo asks for none, else `sudo_password_needed`. */
+  dockerSudo: (id: string, password: string | null) => invoke<Container[]>("docker_sudo", { id, password }),
+  /** Look whether the log or a shell can be shown; what the tab for it needs. */
+  dockerPrepare: (id: string, container: string, shell: boolean) => invoke<DockerTab>("docker_prepare", { id, container, shell }),
+  /** Restart a container, or `start` one that does not run. */
+  dockerRestart: (id: string, container: string, start: boolean) => invoke<void>("docker_restart", { id, container, start }),
   serialPorts: () => invoke<SerialPort[]>("serial_ports"),
   serialBreak: (sessionId: string) => invoke<void>("serial_break", { sessionId }),
   /** Type the stored password at the prompt the terminal shows. */
@@ -2106,6 +2121,15 @@ const ERROR_TEXT: Record<string, string> = {
   sudo_password_needed: "error.sudo_password_needed",
   sudo_wrong_password: "error.sudo_wrong_password",
   sudo_failed: "error.sudo_failed",
+  docker_missing: "error.docker_missing",
+  docker_denied: "error.docker_denied",
+  docker_sudo_denied: "error.docker_sudo_denied",
+  docker_service_down: "error.docker_service_down",
+  docker_gone: "error.docker_gone",
+  docker_not_running: "error.docker_not_running",
+  docker_no_log: "error.docker_no_log",
+  docker_no_shell: "error.docker_no_shell",
+  docker_failed: "error.docker_failed",
   smb_bad_host: "error.smb_bad_host",
   smb_bad_share: "error.smb_bad_share",
   smb_off: "error.smb_off",
@@ -2196,7 +2220,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

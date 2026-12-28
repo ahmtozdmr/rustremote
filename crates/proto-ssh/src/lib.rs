@@ -3,6 +3,7 @@
 //! health probing for RustRemote.
 
 pub mod agent;
+pub mod docker;
 pub mod error;
 pub mod forward;
 pub mod health;
@@ -23,6 +24,10 @@ mod sudo;
 pub mod text_file;
 pub mod trace;
 
+pub use docker::{
+    Container, ContainerState, ContainerStatus, DockerAccess, DockerError, DockerView, Health,
+    Shell, Unit,
+};
 pub use error::{ProtoSshError, Result};
 pub use forward::{Forward, ForwardEnd, ForwardPort, ForwardProblem, ForwardState};
 pub use health::{probe_node, probe_tcp_port};

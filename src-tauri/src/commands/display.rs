@@ -751,6 +751,7 @@ pub async fn display_open(
                 display: Some(handle),
                 ssh: None,
                 sftp: None,
+                docker: None,
             },
         )
         .await?;

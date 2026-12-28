@@ -47,7 +47,7 @@ const EXIT_INCOMPLETE: u32 = 94;
 const EXIT_OTHER_FILE: u32 = 95;
 
 /// Quote one argument for the login shell of the server.
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 

@@ -273,6 +273,21 @@ pub enum AppError {
     Io(String),
 }
 
+fn docker_code(err: &rustremote_proto_ssh::DockerError) -> &'static str {
+    use rustremote_proto_ssh::DockerError as E;
+    match err {
+        E::Missing => "docker_missing",
+        E::Denied => "docker_denied",
+        E::SudoDenied => "docker_sudo_denied",
+        E::ServiceDown => "docker_service_down",
+        E::Gone => "docker_gone",
+        E::NotRunning => "docker_not_running",
+        E::NoLog => "docker_no_log",
+        E::NoShell => "docker_no_shell",
+        E::Other(_) => "docker_failed",
+    }
+}
+
 impl AppError {
     /// What to ask the user for when parts of a login are missing.
     pub fn missing_login(no_username: bool, no_password: bool) -> Option<Self> {
@@ -342,6 +357,7 @@ impl AppError {
                 "sudo_wrong_password"
             }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Sudo(_)) => "sudo_failed",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Docker(err)) => docker_code(err),
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentUnavailable) => "agent_unavailable",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentNoKeys) => "agent_no_keys",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentRefused) => "agent_refused",

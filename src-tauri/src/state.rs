@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rustremote_core::bulk::BulkUndo;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_serial::SerialTerminal;
-use rustremote_proto_ssh::{CancelFlag, SftpClient, SshSession, SshTerminal};
+use rustremote_proto_ssh::{CancelFlag, DockerAccess, SftpClient, SshSession, SshTerminal};
 use rustremote_proto_tftp::Stop;
 use rustremote_proto_vnc::VncSession;
 use rustremote_storage::Vault;
@@ -16,6 +16,7 @@ use tokio::sync::{oneshot, watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::commands::docker::{DockerHost, DockerShell};
 use crate::commands::native_rdp::NativeTabs;
 use crate::commands::smb_files::OpenHosts;
 use crate::commands::tab_window::TabWindows;
@@ -100,6 +101,8 @@ pub struct SessionEntry {
     pub ssh: Option<Arc<SshSession>>,
     /// SFTP client opened over `ssh`, if the panel was opened.
     pub sftp: Option<Arc<SftpClient>>,
+    /// Shell in a container, which outlives its terminal unless it is ended.
+    pub docker: Option<DockerShell>,
 }
 
 impl SessionEntry {
@@ -124,6 +127,9 @@ impl SessionEntry {
             None => {}
         }
         if let Some(ssh) = &self.ssh {
+            if let Some(shell) = &self.docker {
+                shell.end(ssh).await;
+            }
             let _ = ssh.disconnect().await;
         }
     }
@@ -134,6 +140,8 @@ impl SessionEntry {
 pub struct AppState {
     vault: Arc<Mutex<Option<Vault>>>,
     sessions: AsyncMutex<HashMap<Uuid, SessionEntry>>,
+    docker_hosts: Mutex<HashMap<Uuid, DockerHost>>,
+    docker_tickets: Mutex<HashMap<Uuid, Zeroizing<String>>>,
     backup: AsyncMutex<()>,
     web_tabs: AsyncMutex<WebTabs>,
     native_tabs: AsyncMutex<NativeTabs>,
@@ -547,15 +555,103 @@ impl AppState {
         Err(AppError::VaultClosed)
     }
 
-    /// Close and drop every session, port forwardings included.
+    /// Close and drop every session, port forwardings and the connections of the
+    /// Docker windows included.
     pub async fn close_all(&self) {
         for stop in self.lock_tunnels().values() {
             stop.send_replace(true);
         }
-        let entries: Vec<_> = self.sessions.lock().await.drain().map(|(_, e)| e).collect();
-        for entry in entries {
-            entry.shutdown().await;
+        let hosts: Vec<_> = self.docker_hosts().drain().map(|(_, h)| h).collect();
+        for host in hosts {
+            let _ = host.ssh.disconnect().await;
         }
+        self.docker_tickets().clear();
+        // Together: ending a shell in a container can take seconds.
+        let mut closing = tokio::task::JoinSet::new();
+        for (_, entry) in self.sessions.lock().await.drain() {
+            closing.spawn(entry.shutdown());
+        }
+        while closing.join_next().await.is_some() {}
+    }
+
+    fn docker_tickets(&self) -> MutexGuard<'_, HashMap<Uuid, Zeroizing<String>>> {
+        self.docker_tickets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Keep the password for `sudo` until the tab that needs it is connected.
+    /// `None` if there is no password.
+    pub fn add_docker_ticket(&self, access: DockerAccess) -> Option<Uuid> {
+        let DockerAccess::Sudo(Some(password)) = access else {
+            return None;
+        };
+        let ticket = Uuid::new_v4();
+        self.docker_tickets().insert(ticket, password);
+        Some(ticket)
+    }
+
+    /// The password behind `ticket`.
+    pub fn docker_ticket(&self, ticket: Uuid) -> Option<Zeroizing<String>> {
+        self.docker_tickets().get(&ticket).cloned()
+    }
+
+    /// The tab is connected.
+    pub fn drop_docker_ticket(&self, ticket: Uuid) {
+        self.docker_tickets().remove(&ticket);
+    }
+
+    fn docker_hosts(&self) -> MutexGuard<'_, HashMap<Uuid, DockerHost>> {
+        self.docker_hosts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The server behind the Docker window `id`.
+    pub fn docker_host(&self, id: Uuid) -> AppResult<DockerHost> {
+        let host = self.docker_hosts().get(&id).cloned();
+        host.ok_or(AppError::SessionNotFound)
+    }
+
+    /// Note a connection that has just come up; returns the one it replaces. If
+    /// the vault was locked meanwhile it is closed, see [`Self::add_session`].
+    pub async fn add_docker_host(
+        &self,
+        id: Uuid,
+        host: DockerHost,
+    ) -> AppResult<Option<DockerHost>> {
+        let ssh = Arc::clone(&host.ssh);
+        let old = self.docker_hosts().insert(id, host);
+        // Noted first: whoever locks after this question finds it.
+        if with_vault(self.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
+            return Ok(old);
+        }
+        self.take_docker_host(id);
+        let _ = ssh.disconnect().await;
+        Err(AppError::VaultClosed)
+    }
+
+    /// Forget the server of a window.
+    pub fn take_docker_host(&self, id: Uuid) -> Option<DockerHost> {
+        self.docker_hosts().remove(&id)
+    }
+
+    /// Ask Docker differently from now on.
+    pub fn set_docker_access(&self, id: Uuid, access: DockerAccess) {
+        if let Some(host) = self.docker_hosts().get_mut(&id) {
+            host.access = access;
+        }
+    }
+
+    /// The program ends: end the shells in containers, which would stay.
+    pub async fn end_docker_shells(&self) {
+        let mut ending = tokio::task::JoinSet::new();
+        for (_, entry) in self.sessions.lock().await.drain() {
+            if entry.docker.is_some() {
+                ending.spawn(entry.shutdown());
+            }
+        }
+        while ending.join_next().await.is_some() {}
     }
 }
 
