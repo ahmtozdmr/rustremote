@@ -4,6 +4,7 @@
 //! `-ssh {{user}}@{{host}}`. There is no variable for the password on purpose:
 //! every program on the computer can read the command line of the others.
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -246,6 +247,13 @@ fn means_something(c: char) -> bool {
     c.is_control() || matches!(c, '"' | '%' | '!' | '&' | '|' | '<' | '>' | '^')
 }
 
+/// Characters that end the quotes around a text in a line for `cmd.exe`, or are
+/// replaced inside them. The others mean nothing there, and a folder may well be
+/// called `R&D`.
+fn leaves_quotes(c: char) -> bool {
+    c.is_control() || matches!(c, '"' | '%')
+}
+
 /// Characters PowerShell or `sh` would run something with, if the tool is one
 /// of them and the value stands in its command.
 fn runs_something(c: char) -> bool {
@@ -323,13 +331,28 @@ impl ExternalTool {
         host: &ToolHost,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<ToolCommand, ToolError> {
+        // In a command window `cmd.exe` reads the line once more.
+        let expand = |text: &str| {
+            let unsafe_name = RefCell::new(None);
+            let expanded = expand(text, &|name: &str| {
+                let value = env(name)?;
+                if self.console && value.contains(leaves_quotes) {
+                    unsafe_name.replace(Some(format!("%{name}%")));
+                }
+                Some(value)
+            });
+            match unsafe_name.into_inner() {
+                Some(name) => Err(ToolError::UnsafeValue(name)),
+                None => Ok(expanded),
+            }
+        };
         let mut args = Vec::new();
         for template in split(&self.args)? {
             let mut arg = String::new();
             for part in parts(&template)? {
                 let (kind, name, fallback) = match part {
                     Part::Text(text) => {
-                        arg.push_str(&expand(text, &env));
+                        arg.push_str(&expand(text)?);
                         continue;
                     }
                     Part::Variable {
@@ -342,6 +365,9 @@ impl ExternalTool {
                 if value.is_empty() {
                     // Without it the next argument would take its place.
                     let fallback = fallback.ok_or_else(|| ToolError::NoValue(shown(name)))?;
+                    if self.console && fallback.contains(means_something) {
+                        return Err(ToolError::UnsafeValue(shown(name)));
+                    }
                     arg.push_str(fallback);
                     continue;
                 }
@@ -356,7 +382,7 @@ impl ExternalTool {
             args.push(arg);
         }
         Ok(ToolCommand {
-            program: expand(&self.program, &env),
+            program: expand(&self.program)?,
             args,
         })
     }
@@ -583,6 +609,37 @@ mod tests {
             .unwrap();
         assert_eq!(command.program, r"C:\Program Files\x.exe");
         assert_eq!(command.args, [r"C:\Program Files\a", "100%", "%nope%"]);
+    }
+
+    #[test]
+    fn a_command_window_takes_only_text_that_stays_inside_its_quotes() {
+        let run = |program: &str, args: &str, console: bool, value: &str| {
+            let mut tool = tool(program, args);
+            tool.console = console;
+            let mut nobody = host();
+            nobody.user.clear();
+            tool.command(&nobody, |name| (name == "X").then(|| value.to_owned()))
+        };
+        let refused = |name: &str| Err(ToolError::UnsafeValue(name.into()));
+        for bad in ["a&calc", "a|b", "a^b", "a%PATH%", "a!b!", "a>b"] {
+            let args = format!("{{{{user={bad}}}}}");
+            assert_eq!(run("x", &args, true, ""), refused("{{user}}"), "{bad}");
+            // Without a command window nothing else reads the line.
+            assert_eq!(run("x", &args, false, "").unwrap().args, [bad]);
+        }
+        let fine = run("x", "{{user=net admin}}", true, "").unwrap();
+        assert_eq!(fine.args, ["net admin"]);
+
+        for bad in ["C:\\a\" & calc & \"", "%PATH%", "a\nb"] {
+            assert_eq!(run(r"%X%\x.exe", "", true, bad), refused("%X%"), "{bad}");
+            assert_eq!(run("x", "-f %X%", true, bad), refused("%X%"), "{bad}");
+            assert!(run(r"%X%\x.exe", "-f %X%", false, bad).is_ok());
+        }
+        let folder = run(r"%X%\x.exe", "%X%", true, r"C:\R&D").unwrap();
+        assert_eq!(
+            folder.console_args(),
+            r#"/d /s /k ""C:\R&D\x.exe" "C:\R&D"""#
+        );
     }
 
     #[test]
