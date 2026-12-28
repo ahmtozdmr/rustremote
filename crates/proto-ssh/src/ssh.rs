@@ -1,7 +1,7 @@
 //! Async SSH2 session manager (`russh`) supporting PTY shells and multiplexed SFTP.
 
 use std::fmt;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -11,8 +11,8 @@ use russh::keys::{
     decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
 };
 use russh::{
-    cipher, kex, mac, AlgorithmKind, Channel, ChannelId, ChannelMsg, Disconnect, MethodKind,
-    Preferred,
+    cipher, kex, mac, AlgorithmKind, Channel, ChannelId, ChannelMsg, ChannelOpenFailure,
+    ChannelStream, Disconnect, MethodKind, Preferred,
 };
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -581,6 +581,37 @@ impl SshSession {
             .channel_open_session()
             .await
             .map_err(|err| ProtoSshError::Ssh(err.to_string()))
+    }
+
+    /// Let the server connect to `host:port` for the program at `from`.
+    pub(crate) async fn open_forward(
+        &self,
+        host: &str,
+        port: u16,
+        from: SocketAddr,
+    ) -> Result<ChannelStream<client::Msg>> {
+        let opened = self.handle.channel_open_direct_tcpip(
+            host,
+            u32::from(port),
+            from.ip().to_string(),
+            u32::from(from.port()),
+        );
+        match opened.await {
+            Ok(channel) => Ok(channel.into_stream()),
+            Err(russh::Error::ChannelOpenFailure(ChannelOpenFailure::ConnectFailed)) => {
+                Err(ProtoSshError::ForwardUnreachable)
+            }
+            Err(russh::Error::ChannelOpenFailure(
+                ChannelOpenFailure::AdministrativelyProhibited
+                | ChannelOpenFailure::UnknownChannelType,
+            )) => Err(ProtoSshError::ForwardDenied),
+            Err(err) => Err(ProtoSshError::Ssh(err.to_string())),
+        }
+    }
+
+    /// Whether the connection to the server has ended.
+    pub fn is_closed(&self) -> bool {
+        self.handle.is_closed()
     }
 
     /// Open a PTY shell channel multiplexed over this SSH session.

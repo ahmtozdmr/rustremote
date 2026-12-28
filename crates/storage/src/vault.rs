@@ -11,7 +11,7 @@ use rustremote_core::config_search::AuditRules;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::tag_key;
 use rustremote_core::{
-    AppSettings, ConfigTemplate, DeviceLogin, DomainCredential, ExternalTool, SmartFolder,
+    AppSettings, ConfigTemplate, DeviceLogin, DomainCredential, ExternalTool, SmartFolder, Tunnel,
     Workspace,
 };
 use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
@@ -101,6 +101,12 @@ fn audit_rules_ref() -> CredentialRef {
 /// vault can put another program behind an entry of the menu.
 fn external_tools_ref() -> CredentialRef {
     CredentialRef("external-tools".into())
+}
+
+/// Credential holding the port forwardings. Encrypted like the tools: nobody
+/// without the vault can lead one to another address.
+fn tunnels_ref() -> CredentialRef {
+    CredentialRef("tunnels".into())
 }
 
 /// Credential holding the templates of device configurations; they may contain
@@ -691,6 +697,7 @@ impl Vault {
         payload.device_configs = self.latest_device_configs()?;
         payload.workspaces = self.workspaces()?;
         payload.external_tools = self.external_tools()?;
+        payload.tunnels = self.tunnels()?;
         payload.audit_rules = self.audit_rules()?;
         payload.config_templates = self.config_templates()?;
         payload.app_settings = Some(self.load_app_settings()?);
@@ -750,6 +757,7 @@ impl Vault {
             device_configs: Vec::new(),
             workspaces: Vec::new(),
             external_tools: Vec::new(),
+            tunnels: Vec::new(),
             audit_rules: AuditRules::default(),
             config_templates: Vec::new(),
             app_settings: None,
@@ -1190,6 +1198,21 @@ impl Vault {
         list.sort_by_cached_key(|tool| (tag_key(&tool.name), tool.id));
         let json = SecretString::new(serde_json::to_string(&list)?);
         self.put_credential(&external_tools_ref(), &json)
+    }
+
+    /// Port forwardings in alphabetical order (requires unlocked vault).
+    pub fn tunnels(&self) -> Result<Vec<Tunnel>> {
+        Ok(match self.get_credential(&tunnels_ref())? {
+            Some(json) => serde_json::from_str(json.expose())?,
+            None => Vec::new(),
+        })
+    }
+
+    /// Store the whole list of port forwardings.
+    pub fn set_tunnels(&self, mut list: Vec<Tunnel>) -> Result<()> {
+        list.sort_by_cached_key(|tunnel| (tag_key(&tunnel.name), tunnel.local_port, tunnel.id));
+        let json = SecretString::new(serde_json::to_string(&list)?);
+        self.put_credential(&tunnels_ref(), &json)
     }
 
     /// Rules for stored configurations (requires unlocked vault). Encrypted: a
@@ -2070,6 +2093,38 @@ mod tests {
         assert!(!blob.windows(13).any(|w| w == b"gizli-program"));
         vault.lock();
         assert!(matches!(vault.external_tools(), Err(StorageError::Locked)));
+    }
+
+    #[test]
+    fn tunnels_are_encrypted_and_part_of_a_backup() {
+        let mut vault = unlocked_test_vault();
+        assert!(vault.tunnels().expect("none").is_empty());
+        let tunnel = |name: &str| rustremote_core::Tunnel {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            via: rustremote_core::NodeId::new(),
+            host: "gizli-sunucu".into(),
+            port: 5432,
+            local_port: 15432,
+        };
+        vault
+            .set_tunnels(vec![tunnel("web"), tunnel("DB")])
+            .expect("save");
+        let payload = vault.backup_payload().expect("payload");
+        let names: Vec<_> = payload.tunnels.iter().map(|t| &t.name).collect();
+        assert_eq!(names, ["DB", "web"]);
+        assert_eq!(payload.counts().tunnels, 2);
+        let blob: Vec<u8> = vault
+            .conn
+            .query_row(
+                "SELECT secret FROM credentials WHERE id = 'tunnels'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("row");
+        assert!(!blob.windows(12).any(|w| w == b"gizli-sunucu"));
+        vault.lock();
+        assert!(matches!(vault.tunnels(), Err(StorageError::Locked)));
     }
 
     #[test]

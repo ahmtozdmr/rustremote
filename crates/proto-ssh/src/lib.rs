@@ -4,6 +4,7 @@
 
 pub mod agent;
 pub mod error;
+pub mod forward;
 pub mod health;
 mod icmp;
 pub mod log;
@@ -23,6 +24,7 @@ pub mod text_file;
 pub mod trace;
 
 pub use error::{ProtoSshError, Result};
+pub use forward::{Forward, ForwardEnd, ForwardPort, ForwardProblem, ForwardState};
 pub use health::{probe_node, probe_tcp_port};
 pub use log::AnsiStripper;
 pub use login::{LoginPrompt, LoginQuestion, LoginQuestions};

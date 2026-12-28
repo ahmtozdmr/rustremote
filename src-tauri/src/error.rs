@@ -7,6 +7,7 @@ use rustremote_core::external_tool::ToolError;
 use rustremote_core::policy_lookup::FirewallError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::subnet::SubnetError;
+use rustremote_core::tunnel::TunnelError;
 use rustremote_core::DeviceLogin;
 use rustremote_proto_serial::SerialError;
 use rustremote_proto_tftp::TftpError;
@@ -45,6 +46,12 @@ pub enum AppError {
     /// The folder may not be given away.
     #[error("this folder cannot be shared")]
     TftpFolder,
+    /// A tunnel cannot be stored as typed.
+    #[error(transparent)]
+    Tunnel(#[from] TunnelError),
+    /// The tunnel is open, or on its way.
+    #[error("the tunnel is already open")]
+    TunnelOpen,
     /// More hosts than live monitoring takes.
     #[error("too many hosts")]
     MonitorFull,
@@ -353,6 +360,12 @@ impl AppError {
                 }
             }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Timeout) => "timed_out",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::PortInUse(_)) => "tunnel_port_in_use",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::PortDenied(_)) => "tunnel_port_denied",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::ForwardDenied) => "tunnel_denied",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::ForwardUnreachable) => {
+                "tunnel_unreachable"
+            }
             Self::Ssh(_) | Self::Rdp(_) | Self::Vnc(_) => "protocol",
             Self::Serial(err) => match err {
                 SerialError::BadName => "serial_bad_name",
@@ -371,6 +384,13 @@ impl AppError {
             },
             Self::TftpRunning => "tftp_running",
             Self::TftpFolder => "tftp_folder",
+            Self::Tunnel(err) => match err {
+                TunnelError::Host => "tunnel_host",
+                TunnelError::Port => "tunnel_port",
+                TunnelError::Name => "tunnel_name",
+                TunnelError::TooMany => "tunnel_too_many",
+            },
+            Self::TunnelOpen => "tunnel_open",
             Self::MonitorFull => "monitor_full",
             Self::HostKeyUnknown { .. } => "host_key_unknown",
             Self::HostKeyChanged { .. } => "host_key_changed",

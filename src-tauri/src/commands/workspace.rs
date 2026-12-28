@@ -57,8 +57,7 @@ pub fn restore(
     if saved.is_empty() {
         return Ok(());
     }
-    let mut hosts = HashMap::new();
-    pair_hosts(from, None, tree, root, &mut hosts)?;
+    let hosts = restored_hosts(from, tree, root)?;
     let mut list = vault.workspaces()?;
     for workspace in saved {
         if list.iter().any(|known| known.name == workspace.name) {
@@ -75,6 +74,18 @@ pub fn restore(
         }
     }
     Ok(vault.set_workspaces(list)?)
+}
+
+/// The new host for every host of a backup: everything below `root` is a copy of
+/// `from`.
+pub(super) fn restored_hosts(
+    from: &ConnectionTree,
+    tree: &ConnectionTree,
+    root: NodeId,
+) -> AppResult<HashMap<NodeId, NodeId>> {
+    let mut hosts = HashMap::new();
+    pair_hosts(from, None, tree, root, &mut hosts)?;
+    Ok(hosts)
 }
 
 /// The host in `to` for every host in `from`; both have the same shape.

@@ -98,11 +98,13 @@ import { sourceOfPage, startAddress } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
 import FileServer from "./components/FileServer";
+import Tunnels from "./components/Tunnels";
 import LiveMonitor from "./components/LiveMonitor";
 import RouteTrace from "./components/RouteTrace";
 import type { MonitorTarget } from "./monitor";
 import { monitorNow, monitorRecord, onMonitorNews, startMonitor } from "./monitorStore";
 import { closeFileServer, fileServerOpen, fileServerSending } from "./tftpStore";
+import { forgetTunnels, loadTunnels, tunnelsInUse, tunnelsMoved, useTunnels } from "./tunnelStore";
 import { hasTag, knownTags } from "./tags";
 import { useSmartFolders, type SmartView } from "./useSmartFolders";
 import { folderChoices, hostsOf, pick, single, type Selection } from "./selection";
@@ -318,7 +320,7 @@ function sftpShown(tab: Tab): boolean {
 
 /** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
 /** Commands of the palette that basic mode shows only when they are searched for. */
-const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp"]);
+const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "net-tunnel"]);
 /** How often the app looks which hosts are due for a check. */
 const CHECK_TICK_MS = 2000;
 
@@ -419,6 +421,7 @@ export default function App() {
   /** Window with the list of external tools. */
   const [toolsOpen, setToolsOpen] = useState(false);
   /** Window of a network tool; `device` = address to start the file server with. */
+  const tunnels = useTunnels();
   const [netTool, setNetTool] = useState<{ kind: NetTool["id"]; device?: string; target?: MonitorTarget; host?: string } | null>(null);
   /** Host or folder whose tags are being changed. */
   const [tagsOf, setTagsOf] = useState<TreeNode | null>(null);
@@ -698,7 +701,8 @@ export default function App() {
     if (editedDraft.current?.() && !(await quit(t("fileedit.quit_confirm")))) return false;
     if ((bulkRunning() || configRunning() || readRunning() || captureRunning()) && !(await quit(t("run.quit_confirm")))) return false;
     const server = fileServerOpen() ? t("nettools.quit_confirm") : monitorRecord() ? t("monitor.quit_confirm") : null;
-    const open = [openTexts(tabsRef.current), server].filter(Boolean).join("\n\n");
+    const inUse = tunnelsInUse();
+    const open = [openTexts(tabsRef.current), server, inUse > 0 && t("tunnel.quit_confirm", { n: inUse })].filter(Boolean).join("\n\n");
     if (open && !(await quit(open))) return false;
     // Asked even without "confirm on close": files would be cut off.
     const copying = [...keys, SMB_COPY];
@@ -779,6 +783,7 @@ export default function App() {
       });
     api.commandList().then(setLibrary).catch((err) => setError(errorText(err)));
     api.toolList().then(setTools).catch((err) => setError(errorText(err)));
+    loadTunnels().catch((err) => setError(errorText(err)));
     api.workspaceList().then(setWorkspaces).catch((err) => setError(errorText(err)));
     return () => {
       current = false;
@@ -834,7 +839,7 @@ export default function App() {
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
       const pasting = tabsRef.current.some((tb) => tb.paste?.phase === "waiting" && Date.now() - tb.paste.sentAt < PASTE_WAIT_MS);
-      if (bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || transfers.any() || pasting) lastActivity.current = Date.now();
+      if (bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || tunnelsMoved() || transfers.any() || pasting) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) return lock();
       // Embedded Windows RDP and web pages lie above this page, which does not see the input there.
       api.appInUse().then((used) => {
@@ -2297,6 +2302,7 @@ export default function App() {
     return submenu(t("menu.tools"), [
       { label: t("menu.port_test"), disabled: !host, run: () => host && openPortTest(title, host, port, protocol, node?.id ?? null) },
       { label: t("trace.title"), advanced: true, disabled: !host, run: () => host && setNetTool({ kind: "trace", target: { id: node?.id ?? title, name: title, protocol, host, port } }) },
+      ...(node && canRun(node) ? [{ label: t("tunnel.menu"), advanced: true, run: () => setNetTool({ kind: "tunnel", host: node.id }) }] : []),
       ...whereItems(host, node?.id ?? null),
       ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(host, node?.name)] : []),
       ...(page && !page.likely ? [{ ...page.item, advanced: true }] : []),
@@ -2815,6 +2821,7 @@ export default function App() {
     forgetTemplateTable();
     // Nobody watches the open port any more; a file on its way still arrives.
     closeFileServer(false);
+    forgetTunnels();
     setPageOf(null);
     setImportAt(null);
     setDuplicates(false);
@@ -2904,6 +2911,7 @@ export default function App() {
   const chosenIds = picked.size > 0 ? pickedIds : selectedNode?.isFolder ? [selectedNode.id] : [];
   /** Switch or firewall in front or selected: the likely receiver of a file. */
   const deviceAddress = (active?.protocol === "ssh" && (active.target.kind === "node" ? nodesById.get(active.target.id)?.host : active.target.host)) || (selectedNode?.protocol === "ssh" && selectedNode.host) || undefined;
+  const hasTunnels = !!tunnels.saved?.length;
   const netTools: NetTool[] = [
     // With hosts chosen in the tree their monitoring starts at once.
     { id: "monitor", run: () => (chosenIds.length === 0 || monitorNow() ? setNetTool({ kind: "monitor" }) : watchItem(hostsOf(tree, chosenIds)).run()) },
@@ -2911,6 +2919,7 @@ export default function App() {
     { id: "trace", run: () => setNetTool({ kind: "trace" }) },
     { id: "template", run: () => setNetTool({ kind: "template" }) },
     { id: "tftp", run: () => setNetTool({ kind: "tftp", device: deviceAddress }) },
+    { id: "tunnel", run: () => setNetTool({ kind: "tunnel" }) },
     ...(smbShares ? [{ id: "smb" as const, run: () => setNetTool({ kind: "smb" }) }] : []),
   ];
   const chosenFirewall = selectedNode && picked.size === 0 && canRun(selectedNode) ? selectedNode.id : null;
@@ -3134,7 +3143,7 @@ export default function App() {
             onMany={(command) => setBulkCommand({ ids: chosenIds, command })}
             packChoices={settings.commands.packs}
             onPackChoices={changePacks}
-            netTools={advanced ? netTools : netTools.filter(({ id }) => id === "monitor")}
+            netTools={advanced ? netTools : netTools.filter(({ id }) => id === "monitor" || (id === "tunnel" && hasTunnels))}
           />
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
@@ -3659,6 +3668,7 @@ export default function App() {
       {netTool?.kind === "template" && <ConfigTemplates onClose={() => setNetTool(null)} />}
       {netTool?.kind === "smb" && <SmbCopy hosts={smbHosts} start={netTool.host ?? null} showHidden={settings.sftp.show_hidden} onClose={() => setNetTool(null)} />}
       {netTool?.kind === "tftp" && <FileServer device={netTool.device ?? null} onClose={() => setNetTool(null)} />}
+      {netTool?.kind === "tunnel" && <Tunnels nodes={tree.nodes} start={netTool.host ?? null} onTree={setTree} onClose={() => setNetTool(null)} />}
       {bulkCommand && (
         <BulkCommand start={bulkCommand} tree={tree} library={library} packChoices={settings.commands.packs} smart={smart.views.map((v) => v.folder)} onClose={() => setBulkCommand(null)} />
       )}

@@ -7,7 +7,7 @@
 use rustremote_core::config_search::AuditRules;
 use rustremote_core::{
     AppSettings, CommandLibrary, ConfigTemplate, ConnectionTree, DeviceLogin, DomainCredential,
-    ExternalTool, NodeId, SmartFolder, Workspace,
+    ExternalTool, NodeId, SmartFolder, Tunnel, Workspace,
 };
 use rustremote_crypto::{decrypt, derive_master_key, encrypt, KdfParams, SecretString};
 use serde::{Deserialize, Serialize};
@@ -126,6 +126,9 @@ pub struct BackupPayload {
     /// External tools. Missing in old files.
     #[serde(default)]
     pub external_tools: Vec<ExternalTool>,
+    /// Port forwardings through the hosts in `tree`. Missing in old files.
+    #[serde(default)]
+    pub tunnels: Vec<Tunnel>,
     /// Rules for configurations. Missing in old files.
     #[serde(default)]
     pub audit_rules: AuditRules,
@@ -158,6 +161,8 @@ pub struct BackupCounts {
     pub workspaces: usize,
     /// External tools.
     pub external_tools: usize,
+    /// Port forwardings.
+    pub tunnels: usize,
     /// The person's own rules for configurations.
     pub audit_rules: usize,
     /// Templates of device configurations.
@@ -180,6 +185,7 @@ impl BackupPayload {
             device_configs: self.device_configs.len(),
             workspaces: self.workspaces.len(),
             external_tools: self.external_tools.len(),
+            tunnels: self.tunnels.len(),
             audit_rules: self.audit_rules.own.len(),
             config_templates: self.config_templates.len(),
             app_settings: self.app_settings.is_some(),
@@ -330,6 +336,7 @@ mod tests {
                 "external_tools",
                 "smart_folders",
                 "tree",
+                "tunnels",
                 "workspaces",
             ]
         );
@@ -377,6 +384,7 @@ mod tests {
             device_configs: Vec::new(),
             workspaces: Vec::new(),
             external_tools: Vec::new(),
+            tunnels: Vec::new(),
             audit_rules: AuditRules::default(),
             config_templates: Vec::new(),
             app_settings: None,

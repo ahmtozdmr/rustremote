@@ -35,6 +35,7 @@ pub mod smb;
 pub mod subnet;
 pub mod tags;
 pub mod tree;
+pub mod tunnel;
 pub mod update;
 pub mod workspace;
 
@@ -53,4 +54,5 @@ pub use serial::SerialLine;
 pub use settings::{ResolvedSettings, Settings};
 pub use smart_folder::SmartFolder;
 pub use tree::{Connection, ConnectionTree, Folder, Node, NodeKind};
+pub use tunnel::Tunnel;
 pub use workspace::{Layout, Workspace};

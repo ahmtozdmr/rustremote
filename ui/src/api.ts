@@ -1223,6 +1223,28 @@ export interface TeamNodeInput {
 }
 
 /** Asked by the SSH server during the login, e.g. for a one-time code. */
+/** A port of this computer that leads through an SSH host to `host:port`. */
+export interface Tunnel {
+  id: string;
+  /** Empty = none given. */
+  name: string;
+  /** Id of the SSH host. */
+  via: string;
+  /** As the SSH host sees it: `127.0.0.1` is that host itself. */
+  host: string;
+  port: number;
+  local_port: number;
+}
+
+/** Why the last connection through a tunnel failed. */
+export type TunnelProblem = "denied" | "unreachable";
+
+export type TunnelEvent =
+  | ({ type: "loginQuestion" } & LoginQuestion)
+  | { type: "state"; connections: number; bytes: number; problem: TunnelProblem | null }
+  /** `lost`: because the SSH connection ended. */
+  | { type: "closed"; lost: boolean };
+
 export interface LoginQuestion {
   id: string;
   /** Texts of the server; may be empty. */
@@ -1747,6 +1769,17 @@ export const api = {
   },
   /** `now` cuts running transfers off, else they are finished first. */
   tftpStop: (now: boolean) => invoke<void>("tftp_stop", { now }),
+  tunnelList: () => invoke<Tunnel[]>("tunnel_list"),
+  tunnelSave: (tunnel: Tunnel) => invoke<Tunnel[]>("tunnel_save", { tunnel }),
+  /** Closes it too. */
+  tunnelDelete: (id: string) => invoke<Tunnel[]>("tunnel_delete", { id }),
+  /** Resolves once the port can be used. */
+  tunnelOpen: (id: string, login: TypedLogin | null, onEvent: (event: TunnelEvent) => void) => {
+    const channel = new Channel<TunnelEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("tunnel_open", { id, login, onEvent: channel });
+  },
+  tunnelClose: (id: string) => invoke<void>("tunnel_close", { id }),
   toolSave: (tool: ExternalTool) => invoke<ExternalTool[]>("tool_save", { tool }),
   toolDelete: (id: string) => invoke<ExternalTool[]>("tool_delete", { id }),
   toolRun: (id: string, target: Target) => invoke<void>("tool_run", { id, target }),
@@ -2149,6 +2182,15 @@ const ERROR_TEXT: Record<string, string> = {
   tftp_running: "error.tftp_running",
   tftp_folder: "error.tftp_folder",
   monitor_full: "error.monitor_full",
+  tunnel_host: "error.tunnel_host",
+  tunnel_port: "error.tunnel_port",
+  tunnel_name: "error.tunnel_name",
+  tunnel_too_many: "error.tunnel_too_many",
+  tunnel_open: "error.tunnel_open",
+  tunnel_port_in_use: "error.tunnel_port_in_use",
+  tunnel_port_denied: "error.tunnel_port_denied",
+  tunnel_denied: "error.tunnel_denied",
+  tunnel_unreachable: "error.tunnel_unreachable",
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */

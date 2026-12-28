@@ -1,5 +1,6 @@
 //! Shared application state: vault handle and active session registry.
 
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -148,6 +149,7 @@ pub struct AppState {
     monitors: Mutex<HashMap<String, tokio::task::AbortHandle>>,
     trace: Mutex<Option<tokio::task::AbortHandle>>,
     tftp: Mutex<Option<watch::Sender<Stop>>>,
+    tunnels: Mutex<HashMap<Uuid, watch::Sender<bool>>>,
 }
 
 /// Why the last look at the store of a team list failed.
@@ -338,6 +340,37 @@ impl AppState {
         self.lock_tftp().take();
     }
 
+    fn lock_tunnels(&self) -> MutexGuard<'_, HashMap<Uuid, watch::Sender<bool>>> {
+        self.tunnels
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Claim the place of the port forwarding `id`. The receiver turns `true` when
+    /// it is to close; `None` while it is open. [`Self::tunnel_ended`] gives it back.
+    pub fn start_tunnel(&self, id: Uuid) -> Option<watch::Receiver<bool>> {
+        match self.lock_tunnels().entry(id) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(place) => {
+                let (tx, rx) = watch::channel(false);
+                place.insert(tx);
+                Some(rx)
+            }
+        }
+    }
+
+    /// Close the port forwarding `id`, also while it still logs in.
+    pub fn stop_tunnel(&self, id: Uuid) {
+        if let Some(stop) = self.lock_tunnels().get(&id) {
+            stop.send_replace(true);
+        }
+    }
+
+    /// The port forwarding `id` is closed.
+    pub fn tunnel_ended(&self, id: Uuid) {
+        self.lock_tunnels().remove(&id);
+    }
+
     /// Start a search in the session logs and stop the one before it. The result
     /// tells whether this one has been stopped in turn.
     pub fn start_log_search(&self) -> impl Fn() -> bool + Send + 'static {
@@ -508,8 +541,11 @@ impl AppState {
         Err(AppError::VaultClosed)
     }
 
-    /// Close and drop every session.
+    /// Close and drop every session, port forwardings included.
     pub async fn close_all(&self) {
+        for stop in self.lock_tunnels().values() {
+            stop.send_replace(true);
+        }
         let entries: Vec<_> = self.sessions.lock().await.drain().map(|(_, e)| e).collect();
         for entry in entries {
             entry.shutdown().await;
@@ -557,6 +593,26 @@ mod tests {
         // The next one does not inherit the stop.
         let (_guard, stop) = state.start_bulk_run().unwrap();
         assert!(!*stop.borrow());
+    }
+
+    #[tokio::test]
+    async fn a_lock_closes_every_tunnel() {
+        let state = AppState::default();
+        let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        let (first, second) = (
+            state.start_tunnel(a).unwrap(),
+            state.start_tunnel(b).unwrap(),
+        );
+        assert!(state.start_tunnel(a).is_none());
+        state.stop_tunnel(a);
+        assert!(*first.borrow() && !*second.borrow());
+        // Its port may still be open.
+        assert!(state.start_tunnel(a).is_none());
+        state.tunnel_ended(a);
+        let again = state.start_tunnel(a).unwrap();
+        assert!(!*again.borrow());
+        state.close_all().await;
+        assert!(*again.borrow() && *second.borrow());
     }
 
     #[test]

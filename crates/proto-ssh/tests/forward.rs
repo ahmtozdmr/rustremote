@@ -1,0 +1,304 @@
+//! Port forwarding through a real SSH server in this process.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use russh::keys::{Algorithm, PrivateKey};
+use russh::server::{
+    self, Auth, ChannelOpenHandle, Msg, RunningServerHandle, Server as _, Session,
+};
+use russh::{Channel, ChannelOpenFailure};
+use rustremote_proto_ssh::{
+    ForwardEnd, ForwardPort, ForwardProblem, ForwardState, HostKeyPolicy, ProtoSshError,
+    SshConnectConfig, SshCredentials, SshSession,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use zeroize::Zeroizing;
+
+const SOON: Duration = Duration::from_secs(5);
+
+/// Like sshd: connects to what it is told to, unless the port is refused.
+/// Nothing ever answers for the host `silent`.
+#[derive(Clone)]
+struct Gate {
+    allowed: Arc<AtomicBool>,
+}
+
+impl server::Server for Gate {
+    type Handler = Self;
+    fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> Self {
+        self.clone()
+    }
+}
+
+impl server::Handler for Gate {
+    type Error = russh::Error;
+
+    async fn auth_password(&mut self, _: &str, _: &str) -> Result<Auth, Self::Error> {
+        Ok(Auth::Accept)
+    }
+
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host: &str,
+        port: u32,
+        from: &str,
+        _: u32,
+        reply: ChannelOpenHandle,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        assert_eq!(from, "127.0.0.1");
+        if !self.allowed.load(Ordering::Relaxed) {
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        }
+        let target = (host.to_owned(), u16::try_from(port).unwrap());
+        tokio::spawn(async move {
+            if target.0 == "silent" {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            match TcpStream::connect(target).await {
+                Ok(mut stream) => {
+                    reply.accept().await;
+                    let mut channel = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut channel, &mut stream).await;
+                }
+                Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
+            }
+        });
+        Ok(())
+    }
+}
+
+struct Bench {
+    config: SshConnectConfig,
+    allowed: Arc<AtomicBool>,
+    server: RunningServerHandle,
+}
+
+async fn bench() -> Bench {
+    let mut config = server::Config::default();
+    config.keys = vec![PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()];
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let allowed = Arc::new(AtomicBool::new(true));
+    let mut gate = Gate {
+        allowed: Arc::clone(&allowed),
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let running = gate.run_on_socket(Arc::new(config), &listener);
+        let _ = tx.send(running.handle());
+        let _ = running.await;
+    });
+    Bench {
+        config: SshConnectConfig {
+            host: "127.0.0.1".into(),
+            port,
+            username: "root".into(),
+            credentials: SshCredentials::Password(Zeroizing::new("x".into())),
+            host_key_policy: HostKeyPolicy::AcceptAny,
+            connect_timeout: SOON,
+            keepalive_interval: None,
+        },
+        allowed,
+        server: rx.await.unwrap(),
+    }
+}
+
+/// Sends back what it gets.
+async fn echo(port: u16) -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let (mut read, mut write) = stream.split();
+                let _ = tokio::io::copy(&mut read, &mut write).await;
+            });
+        }
+    });
+    port
+}
+
+/// A port on which nothing listens.
+async fn free_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+struct Open {
+    port: u16,
+    stop: watch::Sender<bool>,
+    states: mpsc::UnboundedReceiver<ForwardState>,
+    running: JoinHandle<ForwardEnd>,
+}
+
+impl Open {
+    async fn until(&mut self, wanted: impl Fn(&ForwardState) -> bool) -> ForwardState {
+        timeout(SOON, async {
+            loop {
+                let state = self.states.recv().await.expect("still open");
+                if wanted(&state) {
+                    return state;
+                }
+            }
+        })
+        .await
+        .expect("the state")
+    }
+
+    async fn connect(&self) -> TcpStream {
+        TcpStream::connect(("127.0.0.1", self.port)).await.unwrap()
+    }
+}
+
+async fn open(bench: &Bench, host: &str, port: u16) -> Result<Open, ProtoSshError> {
+    let taken = ForwardPort::bind(0).await?;
+    let local = taken.address().port();
+    let session = SshSession::connect(bench.config.clone()).await?;
+    let forward = taken.lead(session, host, port).await?;
+    let (stop, stopped) = watch::channel(false);
+    let (tx, states) = mpsc::unbounded_channel();
+    let running = tokio::spawn(async move {
+        forward
+            .run(stopped, |state| {
+                let _ = tx.send(state);
+            })
+            .await
+    });
+    Ok(Open {
+        port: local,
+        stop,
+        states,
+        running,
+    })
+}
+
+async fn say(stream: &mut TcpStream, text: &[u8]) {
+    stream.write_all(text).await.unwrap();
+    let mut back = vec![0; text.len()];
+    timeout(SOON, stream.read_exact(&mut back))
+        .await
+        .expect("an answer")
+        .unwrap();
+    assert_eq!(back, text);
+}
+
+/// The connection was closed without an answer.
+async fn is_cut(stream: &mut TcpStream) {
+    let read = timeout(SOON, stream.read(&mut [0; 8])).await.expect("cut");
+    assert!(matches!(read, Ok(0) | Err(_)));
+}
+
+#[tokio::test]
+async fn data_gets_through_and_is_counted() {
+    let bench = bench().await;
+    let mut open = open(&bench, "127.0.0.1", echo(0).await).await.unwrap();
+    let mut one = open.connect().await;
+    let mut two = open.connect().await;
+    say(&mut one, b"hello").await;
+    say(&mut two, b"abc").await;
+    let state = open.until(|state| state.bytes == 16).await;
+    assert_eq!((state.connections, state.problem), (2, None));
+
+    // The end of one side reaches the other one.
+    let big = vec![7; 3_000_000];
+    let (mut read, mut write) = one.into_split();
+    let sent = big.clone();
+    tokio::spawn(async move {
+        write.write_all(&sent).await.unwrap();
+        write.shutdown().await.unwrap();
+    });
+    let mut back = Vec::new();
+    timeout(SOON * 4, read.read_to_end(&mut back))
+        .await
+        .expect("the end")
+        .unwrap();
+    assert!(back == big);
+    open.until(|state| state.connections == 1).await;
+}
+
+#[tokio::test]
+async fn stopping_closes_the_port_and_its_connections() {
+    let bench = bench().await;
+    let open = open(&bench, "127.0.0.1", echo(0).await).await.unwrap();
+    let mut stream = open.connect().await;
+    say(&mut stream, b"hello").await;
+    open.stop.send_replace(true);
+    let end = timeout(SOON, open.running).await.expect("an end").unwrap();
+    assert_eq!(end, ForwardEnd::Stopped);
+    is_cut(&mut stream).await;
+    ForwardPort::bind(open.port)
+        .await
+        .expect("the port is free");
+}
+
+#[tokio::test]
+async fn a_server_that_goes_away_ends_it() {
+    let bench = bench().await;
+    let open = open(&bench, "127.0.0.1", echo(0).await).await.unwrap();
+    bench.server.shutdown("bye".into());
+    let end = timeout(SOON, open.running).await.expect("an end").unwrap();
+    assert_eq!(end, ForwardEnd::Lost);
+    assert!(TcpStream::connect(("127.0.0.1", open.port)).await.is_err());
+}
+
+#[tokio::test]
+async fn a_server_that_refuses_does_not_open_it() {
+    let bench = bench().await;
+    let target = echo(0).await;
+    bench.allowed.store(false, Ordering::Relaxed);
+    let refused = open(&bench, "127.0.0.1", target).await;
+    assert!(matches!(refused, Err(ProtoSshError::ForwardDenied)));
+
+    // Refused later: the port stays, and the reason is known.
+    bench.allowed.store(true, Ordering::Relaxed);
+    let mut open = open(&bench, "127.0.0.1", target).await.unwrap();
+    bench.allowed.store(false, Ordering::Relaxed);
+    is_cut(&mut open.connect().await).await;
+    open.until(|state| state.problem == Some(ForwardProblem::Denied))
+        .await;
+}
+
+#[tokio::test]
+async fn a_service_may_start_later() {
+    let bench = bench().await;
+    let target = free_port().await;
+    let mut open = open(&bench, "127.0.0.1", target).await.unwrap();
+    open.until(|state| state.problem == Some(ForwardProblem::Unreachable))
+        .await;
+    is_cut(&mut open.connect().await).await;
+    echo(target).await;
+    let mut stream = open.connect().await;
+    say(&mut stream, b"hello").await;
+    open.until(|state| state.problem.is_none()).await;
+}
+
+#[tokio::test]
+async fn a_target_that_never_answers_does_not_hold_up_the_end() {
+    let bench = bench().await;
+    let open = open(&bench, "silent", 1).await.unwrap();
+    let mut waiting = open.connect().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    open.stop.send_replace(true);
+    let end = timeout(SOON, open.running).await.expect("an end").unwrap();
+    assert_eq!(end, ForwardEnd::Stopped);
+    is_cut(&mut waiting).await;
+}
+
+#[tokio::test]
+async fn a_port_in_use_is_named() {
+    let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let refused = ForwardPort::bind(port).await;
+    assert!(matches!(refused, Err(ProtoSshError::PortInUse(p)) if p == port));
+}

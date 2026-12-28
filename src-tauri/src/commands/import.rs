@@ -621,6 +621,7 @@ pub(crate) fn restore_backup(
         })?;
     }
     super::workspace::restore(vault, &payload.workspaces, &restored, &tree, root)?;
+    super::tunnel::restore(vault, &payload.tunnels, &restored, &tree, root)?;
     Ok(report)
 }
 
@@ -1067,6 +1068,45 @@ mod tests {
         let report = restore_backup(&mut open_to_all, &payload, "backup".into()).unwrap();
         assert_eq!(report.warnings.len(), 1);
         assert!(!open_to_all.has_device_configs().unwrap());
+    }
+
+    #[test]
+    fn a_restored_tunnel_leads_through_the_restored_host() {
+        use rustremote_core::Tunnel;
+        let open = || {
+            let mut vault = rustremote_storage::Vault::open_in_memory().unwrap();
+            vault.initialize(&SecretString::new("master")).unwrap();
+            vault
+        };
+        let mut from = open();
+        let mut tree = ConnectionTree::new();
+        let site = tree.add_folder(None, "site").unwrap();
+        let host = tree
+            .add_connection(Some(site), "gate", Connection::default())
+            .unwrap();
+        from.save_tree(&tree).unwrap();
+        let tunnel = |name: &str, via| Tunnel {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            via,
+            host: "127.0.0.1".into(),
+            port: 5432,
+            local_port: 15432,
+        };
+        from.set_tunnels(vec![tunnel("db", host), tunnel("old", NodeId::new())])
+            .unwrap();
+
+        let mut to = open();
+        let payload = from.backup_payload().unwrap();
+        for name in ["first", "second"] {
+            restore_backup(&mut to, &payload, name.into()).unwrap();
+        }
+        let list = to.tunnels().unwrap();
+        assert_eq!(list.len(), 1, "once, and none without its host");
+        assert_ne!(list[0].via, host);
+        let tree = to.load_tree().unwrap();
+        assert_eq!(tree.get(list[0].via).unwrap().name, "gate");
+        assert!(folder_payload(&from, site).unwrap().tunnels.is_empty());
     }
 
     #[test]

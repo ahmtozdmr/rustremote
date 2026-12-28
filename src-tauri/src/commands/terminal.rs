@@ -20,7 +20,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::auto_logs::{self, AutoIndex};
-use crate::dto::{LoginPromptDto, TerminalEventDto};
+use crate::dto::{LoginPromptDto, LoginQuestionDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
 use crate::password_prompt::PromptWatch;
 use crate::session_log::{AutoLog, LogDevice, LogLink, LogWords, TerminalLog};
@@ -175,6 +175,15 @@ pub(super) async fn connect_unattended(
     connect_ssh(config, None, state).await
 }
 
+/// Connect for something that has no tab, with somebody there to answer.
+pub(super) async fn connect_attended(
+    config: SshConnectConfig,
+    ask: impl Fn(LoginQuestionDto) -> bool,
+    state: &AppState,
+) -> AppResult<SshSession> {
+    connect_and_ask(config, ask, state).await
+}
+
 /// Connect while nobody is there: a host whose key is not known yet is refused
 /// like one whose key has changed, before a login is sent.
 pub(super) async fn connect_known(
@@ -193,10 +202,11 @@ pub(super) async fn connect_known(
     }
 }
 
-/// [`connect_ssh`], passing what the server asks during the login on to the tab.
+/// [`connect_ssh`], passing what the server asks during the login to `ask`, which
+/// tells whether somebody is there to answer.
 async fn connect_and_ask(
     config: SshConnectConfig,
-    on_event: &Channel<TerminalEventDto>,
+    ask: impl Fn(LoginQuestionDto) -> bool,
     state: &AppState,
 ) -> AppResult<SshSession> {
     let (tx, mut questions) = mpsc::channel(1);
@@ -208,7 +218,7 @@ async fn connect_and_ask(
             result = &mut connect => break result,
             Some(question) = questions.recv() => {
                 let id = Uuid::new_v4();
-                let event = TerminalEventDto::LoginQuestion {
+                let asked = LoginQuestionDto {
                     id: id.to_string(),
                     title: question.title.clone(),
                     text: question.text.clone(),
@@ -219,7 +229,7 @@ async fn connect_and_ask(
                         .collect(),
                 };
                 // Without a tab to answer the question is dropped, which cancels.
-                if on_event.send(event).is_ok() {
+                if ask(asked) {
                     state.add_question(id, question.into_answer());
                     waiting = Some(id);
                 }
@@ -297,7 +307,12 @@ pub async fn terminal_open(
                 port: config.port,
                 watch: Mutex::default(),
             });
-            let session = Arc::new(connect_and_ask(config, &on_event, &state).await?);
+            let ask = |question| {
+                on_event
+                    .send(TerminalEventDto::LoginQuestion(question))
+                    .is_ok()
+            };
+            let session = Arc::new(connect_and_ask(config, ask, &state).await?);
             let (terminal, mut events) =
                 session.open_terminal("xterm-256color", cols, rows).await?;
             if !session.weak_algorithms().is_empty() {

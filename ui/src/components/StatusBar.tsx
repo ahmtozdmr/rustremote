@@ -10,6 +10,7 @@ import { useNet } from "../netRunStore";
 import { sumUp } from "../monitor";
 import { useMonitor } from "../monitorStore";
 import { useFileServer } from "../tftpStore";
+import { useTunnels } from "../tunnelStore";
 import { onNetwork, protocolTag } from "../serial";
 import { ageText } from "./TeamDialog";
 import { addToTrace, tracePath, type Traces } from "../latencyTrace";
@@ -70,8 +71,8 @@ interface Props {
   onReadRun: (purpose: ReadRun["info"]["purpose"]) => void;
   /** Show the devices whose tables are being read. */
   onNetRun: () => void;
-  /** Show the live monitoring or the file server. */
-  onNetTool: (kind: "monitor" | "tftp") => void;
+  /** Show the live monitoring, the file server or the tunnels. */
+  onNetTool: (kind: "monitor" | "tftp" | "tunnel") => void;
   /** Show the packet capture that runs or waits to be saved. */
   onCapture: () => void;
   /** Session logs of the host in the active SSH tab; `on`: this tab is being logged. Null for other tabs. */
@@ -174,10 +175,14 @@ const LATENCY_COLORS = { good: "text-emerald-400", slow: "text-amber-400", bad: 
 /** The protocol badge takes the colour of the latency beside it. */
 const BADGE_COLORS = { good: "bg-emerald-900 text-emerald-300", slow: "bg-amber-900 text-amber-300", bad: "bg-red-900 text-red-300" };
 
-/** Live monitoring and file server, while there is one. */
+/** Live monitoring, file server and tunnels, while there are any. */
 function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
   const monitor = useMonitor();
   const server = useFileServer();
+  const tunnels = Object.values(useTunnels().live);
+  const open = tunnels.filter((tunnel) => tunnel.state === "open").length;
+  const waiting = tunnels.some((tunnel) => tunnel.state === "opening");
+  const trouble = tunnels.some((tunnel) => tunnel.ask || tunnel.problem || tunnel.state === "lost" || tunnel.state === "failed");
   const { up, down, total, paused } = sumUp(monitor?.rows ?? []);
   const button = "rounded px-1.5 leading-4 tabular-nums hover:brightness-125";
   return (
@@ -196,6 +201,11 @@ function NetToolButtons({ onNetTool }: { onNetTool: Props["onNetTool"] }) {
       {server && server.state !== "closed" && (
         <button type="button" data-status-tftp className={`${button} bg-amber-900 text-amber-200`} title={t("tftp.status_bar_hint", { device: server.device, time: new Date(server.endsAt).toLocaleTimeString(getLang(), { timeStyle: "short" }) })} onClick={() => onNetTool("tftp")}>
           TFTP
+        </button>
+      )}
+      {tunnels.length > 0 && (
+        <button type="button" data-status-tunnels className={`${button} ${trouble ? "bg-amber-900 text-amber-200" : "bg-sky-900/60 text-sky-200"}`} title={t("tunnel.status_bar_hint")} onClick={() => onNetTool("tunnel")}>
+          {open > 0 ? t("tunnel.status_bar", { n: open }) : t(waiting ? "tunnel.status_bar_opening" : "tunnel.status_bar_closed")}
         </button>
       )}
     </>

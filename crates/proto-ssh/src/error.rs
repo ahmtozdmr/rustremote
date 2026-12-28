@@ -167,6 +167,22 @@ pub enum ProtoSshError {
     #[error("the server closed the connection after {0} keys of the SSH agent")]
     AgentHungUp(usize),
 
+    /// Another program uses the port on this computer.
+    #[error("port {0} is already in use on this computer")]
+    PortInUse(u16),
+
+    /// The system does not let this program use the port.
+    #[error("the system does not allow port {0}")]
+    PortDenied(u16),
+
+    /// The SSH server does not forward ports, or not to this address.
+    #[error("the SSH server does not allow port forwarding to this address")]
+    ForwardDenied,
+
+    /// The SSH server got no connection to the address behind it.
+    #[error("the SSH server could not connect to the address")]
+    ForwardUnreachable,
+
     /// Underlying session is no longer connected.
     #[error("session disconnected")]
     Disconnected,

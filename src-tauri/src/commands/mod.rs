@@ -44,6 +44,7 @@ pub mod tftp;
 pub mod tool;
 pub mod trace;
 pub mod tree;
+pub mod tunnel;
 pub mod update;
 pub mod vault;
 pub mod virtualization;

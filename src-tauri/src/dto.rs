@@ -160,6 +160,19 @@ impl TreeDto {
     }
 }
 
+/// What an SSH server asks during the login.
+#[derive(Debug, Clone, Serialize)]
+pub struct LoginQuestionDto {
+    /// Identifies the question.
+    pub id: String,
+    /// Title given by the server, may be empty.
+    pub title: String,
+    /// Explanation given by the server, may be empty.
+    pub text: String,
+    /// What to ask for, in this order.
+    pub prompts: Vec<LoginPromptDto>,
+}
+
 /// One question of an SSH server during the login.
 #[derive(Debug, Clone, Serialize)]
 pub struct LoginPromptDto {
@@ -198,16 +211,7 @@ pub enum TerminalEventDto {
         id: String,
     },
     /// The SSH server asks something during the login; `terminal_answer` replies.
-    LoginQuestion {
-        /// Identifies the question.
-        id: String,
-        /// Title given by the server, may be empty.
-        title: String,
-        /// Explanation given by the server, may be empty.
-        text: String,
-        /// What to ask for, in this order.
-        prompts: Vec<LoginPromptDto>,
-    },
+    LoginQuestion(LoginQuestionDto),
     /// The server only offers outdated encryption (sent before any output).
     WeakCrypto {
         /// SSH names of the outdated algorithms in use.
