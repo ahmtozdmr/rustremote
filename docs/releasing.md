@@ -53,7 +53,9 @@ For each release, before you publish the draft:
 2. `node scripts/update-signature.mjs sign <folder>` writes `RustRemote_X.Y.Z_signatures.txt` there.
 3. Add this file to the draft. If you forget it, the app refuses the update and says why; adding the file later repairs that.
 
-The workflow can do this instead if the text of the key file is stored as the repository secret `UPDATE_SIGNING_KEY`. That is easier, but somebody who takes over the account can then sign as well: it protects only against exchanged files. So keep the key off GitHub if you can.
+Never store the private key on GitHub, not even as a secret: somebody who takes over the account could then sign as well.
+
+If the computer is lost, go on with the copy of the key. If it is stolen, add a new key, release a version signed with the old one that knows both, and remove the old key in the version after it.
 
 A second key can be added with `new-key <other file>`; the app accepts either. Add a new one a version before you stop using the old one.
 

@@ -6,7 +6,6 @@
 //   node scripts/update-signature.mjs sign <folder> [key file]
 //
 // The key file is rustremote-update.key in your user folder if you name none.
-// `sign` takes the key from the variable UPDATE_SIGNING_KEY if that is set.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -37,7 +36,7 @@ if (command === "new-key") {
   console.log(`Public key added to ${list}: commit this file.`);
 } else if (command === "sign" && rest[0]) {
   const [folder, name] = rest;
-  const pem = process.env.UPDATE_SIGNING_KEY || (existsSync(keyFile(name)) ? readFileSync(keyFile(name), "utf8") : fail(`${keyFile(name)} is missing`));
+  const pem = existsSync(keyFile(name)) ? readFileSync(keyFile(name), "utf8") : fail(`${keyFile(name)} is missing`);
   const key = createPrivateKey(pem);
   if (!known().includes(publicPart(key))) fail(`this key is not in ${list}; the app would refuse the files`);
   const files = readdirSync(folder).filter((file) => /^RustRemote.*\.(exe|zip|deb|msi)$/.test(file)).sort();
