@@ -107,6 +107,8 @@ pub struct Endpoint {
     pub web_ignore_cert_errors: bool,
     /// Fill the login form of embedded web tabs.
     pub web_auto_login: bool,
+    /// That was turned on for this host or its folder, not only in general.
+    pub web_login_chosen: bool,
     /// Speed and format of a serial port.
     pub serial_line: SerialLine,
     /// Name of the saved connection.
@@ -200,6 +202,7 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         web_engine: resolved.web_engine,
         web_ignore_cert_errors: resolved.web_ignore_cert_errors,
         web_auto_login: resolved.web_auto_login,
+        web_login_chosen: false,
         serial_line: resolved.serial_line,
         name: None,
         hidden: secrecy.is_hidden(),
@@ -300,12 +303,15 @@ fn resolve_in(
                 return Ok(endpoint);
             }
             let mut login = choose(tree.login(vault, id)?)?;
-            if login.resolved.web_auto_login && !chosen_for(tree, id, node)? {
+            let logs_in = login.resolved.web_auto_login;
+            let chosen = logs_in && chosen_for(tree, id, node)?;
+            if logs_in && !chosen {
                 login.keep_general_password();
             }
             let port = conn.effective_port(login.resolved.protocol);
             let mut endpoint = from_login(login, conn.host.clone(), port);
             endpoint.name = Some(node.name.clone());
+            endpoint.web_login_chosen = chosen;
             Ok(endpoint)
         }
         TargetDto::Adhoc {
@@ -431,6 +437,7 @@ mod tests {
         ] {
             let ep = resolve(&vault, TargetDto::node(id.to_string())).unwrap();
             assert_eq!(ep.web_auto_login, logs_in);
+            assert_eq!(ep.web_login_chosen, id == chosen);
             assert!(ep.web_ignore_cert_errors && ep.password.is_some());
         }
     }

@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustremote_core::address::is_this_computer;
 use rustremote_core::protocol::WebEngine;
 use rustremote_core::Protocol;
+use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::webview::PageLoadEvent;
 use tauri::{
@@ -130,6 +132,78 @@ pub enum WebOpened {
     },
     /// Must be shown as an embedded tab (see [`web_embed_open`]).
     Embedded,
+}
+
+/// Why others on the way to a page could read the login it is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Exposed {
+    /// `http://` over a network: nothing is encrypted.
+    Http,
+    /// Any certificate is accepted, so nobody knows whose page it is.
+    Certificate,
+}
+
+impl Exposed {
+    fn of(url: &Url, ignore_cert: bool) -> Option<Self> {
+        if url.host_str().is_some_and(is_this_computer) {
+            None
+        } else if url.scheme() == "http" {
+            Some(Self::Http)
+        } else {
+            ignore_cert.then_some(Self::Certificate)
+        }
+    }
+
+    /// Where the vault keeps that the person agreed: among the trusted servers,
+    /// which nobody can change in the file unseen.
+    fn entry(self, url: &Url) -> (String, u16, &'static str) {
+        let host = format!("web:{}", url.host_str().unwrap_or_default());
+        let how = match self {
+            Self::Http => "login over http",
+            Self::Certificate => "login without certificate check",
+        };
+        (host, url.port_or_known_default().unwrap_or_default(), how)
+    }
+
+    fn agreed(self, vault: &Vault, url: &Url) -> AppResult<bool> {
+        let (host, port, how) = self.entry(url);
+        Ok(vault.known_host(&host, port)?.as_deref() == Some(how))
+    }
+
+    fn agree(self, vault: &Vault, url: &Url) -> AppResult<()> {
+        let (host, port, how) = self.entry(url);
+        Ok(vault.trust_host(&host, port, how)?)
+    }
+}
+
+/// What a web tab does about the login of its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "exposed", rename_all = "camelCase")]
+pub enum PageLogin {
+    /// The person types it.
+    ByHand,
+    /// It is filled in; the tab shows if somebody could read it.
+    Filled(Option<Exposed>),
+    /// Somebody could read it, and nobody has agreed to that yet: the tab asks.
+    Ask(Exposed),
+}
+
+impl PageLogin {
+    fn decide(auto_login: bool, exposed: Option<Exposed>, agreed: bool) -> Self {
+        match exposed {
+            _ if !auto_login => Self::ByHand,
+            Some(exposed) if !agreed => Self::Ask(exposed),
+            exposed => Self::Filled(exposed),
+        }
+    }
+}
+
+/// An embedded web tab, see [`web_embed_open`].
+#[derive(Debug, Serialize)]
+pub struct WebTab {
+    label: String,
+    login: PageLogin,
 }
 
 /// Decide how to open a web connection; launches external Chrome directly.
@@ -290,29 +364,36 @@ pub struct Bounds {
 /// the UI: the auto-login script is built here and evaluated only on pages of
 /// the connection's own origin. With auto-login on, the device password list may
 /// need a choice (`device_choice`), which comes back in `login`.
+///
+/// Where somebody on the way could read the login, it is filled in only if that
+/// was turned on for this host or its folder, or if the person has agreed for this
+/// address before or does now (`agree`).
 #[tauri::command]
 pub async fn web_embed_open(
     target: TargetDto,
     bounds: Bounds,
     login: Option<TypedLogin>,
+    agree: bool,
     app: AppHandle,
     state: State<'_, AppState>,
-) -> AppResult<String> {
+) -> AppResult<WebTab> {
     let owner = match &target {
         TargetDto::Node { id, management } if *management => Some(format!("{id}/management")),
         TargetDto::Node { id, .. } => Some(id.clone()),
         TargetDto::Adhoc { .. } => None,
     };
-    let ep = with_vault(state.vault_slot(), move |vault| {
+    let (ep, page_login) = with_vault(state.vault_slot(), move |vault| {
         // Without auto-login the page asks, not the app.
-        if crate::target::resolve(vault, target.clone())?.web_auto_login {
-            crate::target::resolve_with(vault, target, login)
+        let ep = if crate::target::resolve(vault, target.clone())?.web_auto_login {
+            crate::target::resolve_with(vault, target, login)?
         } else {
-            crate::target::resolve(vault, target)
-        }
+            crate::target::resolve(vault, target)?
+        };
+        let ep = check_web(ep)?;
+        let page_login = page_login(vault, &ep, agree)?;
+        Ok((ep, page_login))
     })
-    .await
-    .and_then(check_web)?;
+    .await?;
     let mut tabs = state.web_tabs().lock().await;
     for old in tabs.take_owner(owner.as_deref()) {
         close_and_wait(&app, &old).await;
@@ -320,10 +401,13 @@ pub async fn web_embed_open(
     let mut attempt = 0;
     loop {
         let label = WebTabs::new_label();
-        match add_webview(&app, &label, &ep, bounds) {
+        match add_webview(&app, &label, &ep, page_login, bounds) {
             Ok(()) => {
                 tabs.open.insert(label.clone(), owner);
-                return Ok(label);
+                return Ok(WebTab {
+                    label,
+                    login: page_login,
+                });
             }
             Err(AddError::Webview(err)) if is_busy(&err) && attempt < OPEN_RETRIES => {
                 attempt += 1;
@@ -338,6 +422,23 @@ pub async fn web_embed_open(
             }
         }
     }
+}
+
+fn page_login(vault: &Vault, ep: &Endpoint, agree: bool) -> AppResult<PageLogin> {
+    let url = web_url(&ep.host, ep.port)?;
+    // Only WebView2 is told to accept every certificate.
+    let exposed = Exposed::of(&url, ep.web_ignore_cert_errors && cfg!(windows));
+    let auto_login = ep.web_auto_login && !ep.no_username() && !ep.no_password();
+    let agreed = match exposed {
+        Some(exposed) if auto_login && !ep.web_login_chosen => {
+            if agree {
+                exposed.agree(vault, &url)?;
+            }
+            exposed.agreed(vault, &url)?
+        }
+        _ => true,
+    };
+    Ok(PageLogin::decide(auto_login, exposed, agreed))
 }
 
 enum AddError {
@@ -364,6 +465,7 @@ fn add_webview(
     app: &AppHandle,
     label: &str,
     ep: &Endpoint,
+    login: PageLogin,
     bounds: Bounds,
 ) -> Result<(), AddError> {
     let url = web_url(&ep.host, ep.port)?;
@@ -386,7 +488,7 @@ fn add_webview(
         // The page would show what is in its password field.
         builder = builder.devtools(false);
     }
-    if ep.web_auto_login {
+    if matches!(login, PageLogin::Filled(_)) {
         if let Some(script) = auto_login_script(
             &url,
             ep.username.as_deref(),
@@ -565,7 +667,11 @@ const AUTO_LOGIN_JS: &str = include_str!("web_login.js");
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_login_script, profile_dir, profile_name, web_url, WebTabs, EMBED_PREFIX};
+    use super::{
+        auto_login_script, profile_dir, profile_name, web_url, Exposed, PageLogin, WebTabs,
+        EMBED_PREFIX,
+    };
+    use rustremote_storage::Vault;
     use std::path::Path;
 
     #[test]
@@ -580,6 +686,46 @@ mod tests {
         assert!(
             script.ends_with(r#")("https://10.0.0.1:8443","ad\"min","p\"); alert(1); //",true);"#)
         );
+    }
+
+    #[test]
+    fn a_login_somebody_could_read_waits_for_the_person() {
+        let of = |url: &str, ignore_cert| Exposed::of(&web_url(url, 443).unwrap(), ignore_cert);
+        assert_eq!(of("http://192.0.2.7", false), Some(Exposed::Http));
+        assert_eq!(of("http://192.0.2.7", true), Some(Exposed::Http));
+        assert_eq!(of("https://192.0.2.7", true), Some(Exposed::Certificate));
+        assert_eq!(of("https://192.0.2.7", false), None);
+        // A port forwarded through SSH.
+        assert_eq!(of("http://127.0.0.1:8080", true), None);
+        assert_eq!(of("http://[::1]:8080", false), None);
+
+        for exposed in [Exposed::Http, Exposed::Certificate] {
+            let decide = |auto, agreed| PageLogin::decide(auto, Some(exposed), agreed);
+            assert_eq!(decide(true, false), PageLogin::Ask(exposed));
+            assert_eq!(decide(true, true), PageLogin::Filled(Some(exposed)));
+            assert_eq!(decide(false, true), PageLogin::ByHand);
+        }
+        assert_eq!(
+            PageLogin::decide(true, None, false),
+            PageLogin::Filled(None)
+        );
+    }
+
+    #[test]
+    fn agreeing_counts_for_one_address_and_one_reason() {
+        let vault = Vault::open_in_memory().unwrap();
+        let url = |text: &str| web_url(text, 443).unwrap();
+        let page = url("http://192.0.2.7/login");
+        assert!(!Exposed::Http.agreed(&vault, &page).unwrap());
+        Exposed::Http.agree(&vault, &page).unwrap();
+        assert!(Exposed::Http.agreed(&vault, &page).unwrap());
+        assert!(Exposed::Http
+            .agreed(&vault, &url("http://192.0.2.7/other"))
+            .unwrap());
+        for other in ["http://192.0.2.7:8080", "http://192.0.2.8"] {
+            assert!(!Exposed::Http.agreed(&vault, &url(other)).unwrap());
+        }
+        assert!(!Exposed::Certificate.agreed(&vault, &page).unwrap());
     }
 
     #[test]

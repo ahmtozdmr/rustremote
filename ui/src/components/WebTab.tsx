@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, missingLogin, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
+import { api, errorText, missingLogin, type MissingLogin, type Target, type Tree, type TypedLogin, type WebTabOpened } from "../api";
 import { menuAreas } from "../nativeRdp";
 import PasswordPrompt from "./PasswordPrompt";
 import type { TabStatus } from "./TerminalView";
@@ -34,6 +34,9 @@ export default function WebTab({ target, visible, menuOpen, onStatus, onReconnec
   const [askLogin, setAskLogin] = useState<MissingLogin | null>(null);
   const login = useRef<TypedLogin | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** What happened to the login of the page. */
+  const [pageLogin, setPageLogin] = useState<WebTabOpened["login"] | null>(null);
+  const agree = useRef(false);
 
   const bounds = () => {
     const r = hostRef.current?.getBoundingClientRect();
@@ -52,13 +55,14 @@ export default function WebTab({ target, visible, menuOpen, onStatus, onReconnec
     };
     onStatus("connecting");
     api
-      .webEmbedOpen(target, bounds(), login.current)
-      .then(async (label) => {
+      .webEmbedOpen(target, bounds(), login.current, agree.current)
+      .then(async ({ label, login: done }) => {
         if (disposed) {
           await api.webEmbedClose(label);
           return;
         }
         labelRef.current = label;
+        setPageLogin(done);
         if (!visibleRef.current) await api.webEmbedVisible(label, false);
         sync();
         onStatus("connected");
@@ -132,6 +136,27 @@ export default function WebTab({ target, visible, menuOpen, onStatus, onReconnec
         >
           ⟳ {t("web.reload")}
         </button>
+        {pageLogin && pageLogin.kind !== "byHand" && pageLogin.exposed && (
+          <span className="flex min-w-0 items-center gap-2 text-amber-400" data-login-exposed={pageLogin.kind}>
+            <span className="truncate" title={t(`web.exposed_${pageLogin.exposed}_hint`)}>
+              {t(`web.exposed_${pageLogin.exposed}`)}
+            </span>
+            {pageLogin.kind === "ask" && (
+              <button
+                type="button"
+                className="shrink-0 rounded border border-amber-700 px-1.5 hover:bg-amber-950"
+                title={t("web.exposed_login_hint")}
+                onClick={() => {
+                  agree.current = true;
+                  setPageLogin(null);
+                  setAttempt((a) => a + 1);
+                }}
+              >
+                {t("web.exposed_login")}
+              </button>
+            )}
+          </span>
+        )}
       </div>
       <div ref={hostRef} className="flex min-h-0 flex-1 items-center justify-center">
         {askLogin && (

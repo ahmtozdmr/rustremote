@@ -967,6 +967,14 @@ export interface ImportReport {
   settings: "not_asked" | "not_in_backup" | "restored" | "backups_off";
 }
 
+/** `http`: not encrypted; `certificate`: any certificate is accepted. */
+export type LoginExposed = "http" | "certificate";
+
+export interface WebTabOpened {
+  label: string;
+  login: { kind: "byHand" } | { kind: "filled"; exposed: LoginExposed | null } | { kind: "ask"; exposed: LoginExposed };
+}
+
 export interface WebBounds {
   x: number;
   y: number;
@@ -1952,7 +1960,8 @@ export const api = {
     invoke<{ mode: "external"; program: string } | { mode: "embedded" }>("web_open", { target }),
   /** Open a web connection in Chrome/Edge, whatever its engine setting says. */
   webOpenExternal: (target: Target) => invoke<string>("web_open_external", { target }),
-  webEmbedOpen: (target: Target, bounds: WebBounds, login: TypedLogin | null) => invoke<string>("web_embed_open", { target, bounds, login }),
+  /** `agree`: the person lets the login be filled in although somebody could read it; remembered for the address. */
+  webEmbedOpen: (target: Target, bounds: WebBounds, login: TypedLogin | null, agree: boolean) => invoke<WebTabOpened>("web_embed_open", { target, bounds, login, agree }),
   webEmbedBounds: (label: string, bounds: WebBounds) => invoke<void>("web_embed_bounds", { label, bounds }),
   /** Leave the areas of open menus to the page (Windows only). */
   webEmbedHoles: (label: string, bounds: WebBounds, holes: WebBounds[], scale: number) => invoke<void>("web_embed_holes", { label, bounds, holes, scale }),

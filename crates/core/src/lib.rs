@@ -3,6 +3,7 @@
 //!
 //! This crate intentionally has zero I/O, database, GUI, or protocol dependencies.
 
+pub mod address;
 pub mod app_settings;
 pub mod bulk;
 pub mod colors;
