@@ -4,16 +4,29 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 
 ## 0.3.6
 
-### New
-- **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
+### Before you update
+- **0.3.5 and older cannot open an encrypted vault.** The app asks before it encrypts the host list of an existing vault. Save a backup before you agree, if you may want to go back. Until then the vault stays as it is.
+
+### New: more protection for your data
+- **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags, folder bookmarks and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
+- **Updates need the developer's signature.** Updates inside the app are accepted only with the developer's signature, from the version after this one.
 - **Deleted hosts and folders can be restored.** After deleting, press Undo in the bar at the top. For 30 days they are also under main menu > Recently deleted and go back to their folder with their password and settings; there you can also delete them for good.
+
+### New: SFTP queue that survives a lost connection
+- Transfers wait in a queue and can be paused, retried and limited in speed. After a lost connection they continue where they stopped as soon as the tab is connected again.
+- The SFTP panel opens in the folder the terminal is in (Linux servers), and folders can be bookmarked for one server or for all.
+- Right-click a file or folder > **Permissions and owner** changes who may read, write and run it, with `sudo` if your login may not.
+- With two panes open, **≠** shows what is only on one side or different. It copies and deletes nothing by itself.
+
+### New: SSH port forwarding
+- Open a web page or database that only an SSH server can reach. Right-click an SSH host > Tools > Forward a port, type the address and port as the server sees them, and use the copied address such as `127.0.0.1:15432` in your browser or database program. Only this computer can use the port. Locking the vault closes it.
+
+### New: Docker containers
+- Right-click an SSH host and choose Tools > Docker: a window lists its containers, those with a problem first. Their log and a shell open in tabs, restart asks first. Works as root, in the docker group and through sudo; nothing is installed on the server.
 
 ### New: shared clipboard in VNC tabs
 - Copy and paste text between this computer and a VNC server, in both directions. Turkish and other characters outside Latin-1 arrive as they are if the server knows the extended clipboard, as TigerVNC does. To an older server they go as the nearest letter (`ş` as `s`), and the tab says so.
 - The rules are those of IronRDP: a server hears of what you copy only while its tab is in front, and of copied passwords only when you press Ctrl+V. VNC connections are not encrypted, so the texts are not either. Turn it off under Settings > RDP & VNC, or for one host or folder. Files and pictures are not copied.
-
-### Before you update
-- **0.3.5 and older cannot open an encrypted vault.** Save a backup before you agree, if you may want to go back. Until then the vault stays as it is.
 
 ## 0.3.5
 
