@@ -13,6 +13,9 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - **Deleted hosts and folders can be restored.** After deleting, press Undo in the bar at the top. For 30 days they are also under main menu > Recently deleted and go back to their folder with their password and settings; there you can also delete them for good.
 - Windows libraries are loaded only from the system folder, not from the folder of the program.
 - An mRemoteNG file with more than 64 folders inside each other is refused.
+- If the NLA login of an RDP server fails, IronRDP no longer goes on without NLA by itself. **Try without NLA** in the tab does it, and can remember it for the host.
+- On an `http:` page, or while any certificate is accepted, a web tab says so. If automatic login is only on in general, it asks once per address before it fills in the password there.
+- The status bar shows that a VNC connection is not encrypted.
 
 ### New: SFTP queue that survives a lost connection
 - Transfers wait in a queue and can be paused, retried and limited in speed. After a lost connection they continue where they stopped as soon as the tab is connected again.
