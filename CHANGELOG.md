@@ -11,6 +11,8 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags, folder bookmarks and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
 - **Updates need the developer's signature.** Updates inside the app are accepted only with the developer's signature, from the version after this one.
 - **Deleted hosts and folders can be restored.** After deleting, press Undo in the bar at the top. For 30 days they are also under main menu > Recently deleted and go back to their folder with their password and settings; there you can also delete them for good.
+- Windows libraries are loaded only from the system folder, not from the folder of the program.
+- An mRemoteNG file with more than 64 folders inside each other is refused.
 
 ### New: SFTP queue that survives a lost connection
 - Transfers wait in a queue and can be paused, retried and limited in speed. After a lost connection they continue where they stopped as soon as the tab is connected again.
