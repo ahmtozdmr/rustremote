@@ -891,6 +891,8 @@ const dict: Dict = {
   "terminal.weak_crypto": "Chiffrement obsolète, le serveur ne propose rien de plus récent : {algorithms}",
   "status.weak_crypto": "Chiffrement obsolète",
   "status.weak_crypto_hint": "Le serveur ne propose rien de plus récent que : {algorithms}",
+  "status.unencrypted": "Connexion non chiffrée",
+  "status.unencrypted_hint": "Avec VNC, l'écran et ce que vous tapez sont lisibles sur le réseau. Sur un réseau non fiable, utilisez un VPN, ou redirigez le port par SSH et connectez-vous à 127.0.0.1.",
   "tabs.log_on": "Journalisation dans {path}. Faites un clic droit sur l'onglet pour l'arrêter.",
   "serial.line": "Ligne série",
   "serial.baud": "Vitesse (bauds)",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { findMaker, hostsAt, macForms, macNote, readAddress } from "../src/address.ts";
+import { findMaker, hostsAt, isThisComputer, macForms, macNote, readAddress } from "../src/address.ts";
 
 test("a MAC address is read in every way of writing", () => {
   for (const text of ["aa:bb:cc:dd:ee:ff", "AA-BB-CC-DD-EE-FF", "aabb.ccdd.eeff", "aabb-ccdd-eeff", "aabb:ccdd:eeff", "aabbccddeeff", "aabbcc-ddeeff", " aabb-ccdd-eeff, ", "a:b:c:d:e:f"]) {
@@ -58,4 +58,9 @@ test("hosts of the list with this address", () => {
   const nodes = [node("a", "10.20.4.17"), node("b", "10.20.4.170"), node("c", "https://10.20.4.17:8443/ui"), node("d", null, true), node("e", "2001:DB8:0::17")];
   assert.deepEqual(hostsAt(nodes, "10.20.4.17").map((n) => n.id), ["a", "c"]);
   assert.deepEqual(hostsAt(nodes, "2001:db8::17").map((n) => n.id), ["e"]);
+});
+
+test("this computer and the network are told apart", () => {
+  for (const here of ["127.0.0.1", "127.8.0.1", "localhost", "LOCALHOST", "::1", "[::1]", " 127.0.0.1 "]) assert.ok(isThisComputer(here), here);
+  for (const away of ["192.0.2.5", "10.0.0.1", "0.0.0.0", "fe80::1", "srv", "localhost.example.org", "127.0.0.1.example.org", ""]) assert.ok(!isThisComputer(away), away);
 });

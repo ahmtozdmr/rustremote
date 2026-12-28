@@ -891,6 +891,8 @@ const dict: Dict = {
   "terminal.weak_crypto": "Outdated encryption, the server offers nothing newer: {algorithms}",
   "status.weak_crypto": "Outdated encryption",
   "status.weak_crypto_hint": "The server offers nothing newer than: {algorithms}",
+  "status.unencrypted": "Unencrypted connection",
+  "status.unencrypted_hint": "With VNC, the screen and what you type can be read on the network. On a network you do not trust, use a VPN, or forward the port through SSH and connect to 127.0.0.1.",
   "tabs.log_on": "Logging to {path}. Right-click the tab to stop.",
   "serial.line": "Serial line",
   "serial.baud": "Speed (baud)",

@@ -891,6 +891,8 @@ const dict: Dict = {
   "terminal.weak_crypto": "Eski şifreleme, sunucu daha yenisini sunmuyor: {algorithms}",
   "status.weak_crypto": "Eski şifreleme",
   "status.weak_crypto_hint": "Sunucunun sunduğu en yeni algoritmalar: {algorithms}",
+  "status.unencrypted": "Şifresiz bağlantı",
+  "status.unencrypted_hint": "VNC'de ekran ve yazdıklarınız ağda okunabilir. Güvenmediğiniz bir ağda VPN kullanın veya SSH ile port açıp 127.0.0.1 adresine bağlanın.",
   "tabs.log_on": "Oturum kaydediliyor: {path}. Durdurmak için sekmeye sağ tıklayın.",
   "serial.line": "Seri hat ayarı",
   "serial.baud": "Hız (baud)",

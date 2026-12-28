@@ -12,6 +12,7 @@ import { useMonitor } from "../monitorStore";
 import { useFileServer } from "../tftpStore";
 import { useTunnels } from "../tunnelStore";
 import { onNetwork, protocolTag } from "../serial";
+import { isThisComputer } from "../address";
 import { ageText } from "./TeamDialog";
 import { addToTrace, tracePath, type Traces } from "../latencyTrace";
 import { useLook } from "../useLook";
@@ -297,6 +298,11 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
           >
             <ChromeIcon name="lock" size={11} />
             {t(tab.keyExchange.postQuantum ? "status.post_quantum" : "status.classic")}
+          </span>
+        )}
+        {tab?.protocol === "vnc" && tab.status === "connected" && !isThisComputer(tab.host) && (
+          <span className="text-amber-400" data-unencrypted title={t("status.unencrypted_hint")}>
+            {t("status.unencrypted")}
           </span>
         )}
         {ssh && tab?.status === "connected" && tab.sftp === false && <span className="text-slate-500">{t("status.sftp_no")}</span>}

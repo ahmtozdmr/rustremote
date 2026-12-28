@@ -891,6 +891,8 @@ const dict: Dict = {
   "terminal.weak_crypto": "Veraltete Verschlüsselung, der Server bietet nichts Neueres: {algorithms}",
   "status.weak_crypto": "Veraltete Verschlüsselung",
   "status.weak_crypto_hint": "Der Server bietet nichts Neueres als: {algorithms}",
+  "status.unencrypted": "Unverschlüsselte Verbindung",
+  "status.unencrypted_hint": "Bei VNC sind der Bildschirm und Ihre Eingaben im Netzwerk lesbar. Nutzen Sie in einem fremden Netzwerk ein VPN, oder leiten Sie den Port über SSH weiter und verbinden Sie sich mit 127.0.0.1.",
   "tabs.log_on": "Protokoll wird nach {path} geschrieben. Zum Beenden mit rechts auf den Tab klicken.",
   "serial.line": "Serielle Leitung",
   "serial.baud": "Geschwindigkeit (Baud)",

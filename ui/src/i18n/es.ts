@@ -891,6 +891,8 @@ const dict: Dict = {
   "terminal.weak_crypto": "Cifrado obsoleto, el servidor no ofrece nada más nuevo: {algorithms}",
   "status.weak_crypto": "Cifrado obsoleto",
   "status.weak_crypto_hint": "El servidor no ofrece nada más nuevo que: {algorithms}",
+  "status.unencrypted": "Conexión sin cifrar",
+  "status.unencrypted_hint": "Con VNC, la pantalla y lo que escribe se pueden leer en la red. En una red que no sea de confianza, use una VPN o reenvíe el puerto por SSH y conéctese a 127.0.0.1.",
   "tabs.log_on": "Registrando en {path}. Haga clic derecho en la pestaña para detenerlo.",
   "serial.line": "Línea serie",
   "serial.baud": "Velocidad (baudios)",

@@ -77,3 +77,10 @@ export function hostsAt(nodes: TreeNode[], ip: string): TreeNode[] {
     return (ip.includes(":") ? parseIpv6(bare) : parseIpv4(bare)) === wanted && wanted !== null;
   });
 }
+
+/** This computer itself, such as a port forwarded through SSH: nothing crosses a network. */
+export function isThisComputer(host: string): boolean {
+  const name = host.trim().replace(/^\[(.*)\]$/, "$1").toLowerCase();
+  const v4 = parseIpv4(name);
+  return name === "localhost" || (v4 !== null && Number(v4) >>> 24 === 127) || parseIpv6(name) === 1n;
+}
