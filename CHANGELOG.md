@@ -2,6 +2,14 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.6
+
+### New
+- **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
+
+### Before you update
+- **0.3.5 and older cannot open an encrypted vault.** Save a backup before you agree, if you may want to go back. Until then the vault stays as it is.
+
 ## 0.3.5
 
 ### Security first

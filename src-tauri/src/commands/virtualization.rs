@@ -8,6 +8,7 @@ use rustremote_core::device_passwords::{Address, LoginProtocol};
 use rustremote_core::{DeviceLogin, NodeId, NodeKind, Protocol};
 use rustremote_crypto::SecretString;
 use rustremote_proto_ssh::ProtoSshError;
+use rustremote_storage::vault::MACHINE_LINKS_KV;
 use rustremote_storage::Vault;
 use rustremote_virtualization::{
     apply, apply_all, compare, compare_all, datacenter_id, read, split_address, suggested_folder,
@@ -25,11 +26,8 @@ use crate::error::{AppError, AppResult};
 use crate::login::{node_login, page_login};
 use crate::state::{with_vault, AppState};
 
-/// `app_kv` key of [`Links`], of all systems. The name is that of the first one.
-const LINKS_KEY: &str = "proxmox_links";
-
 fn load_links(vault: &Vault) -> AppResult<Links> {
-    let text = vault.get_value(LINKS_KEY)?;
+    let text = vault.private_value(MACHINE_LINKS_KV)?;
     // Unreadable: hosts are recognised by name and address again.
     Ok(text
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -562,7 +560,7 @@ pub async fn virtual_apply(
         };
         let text = serde_json::to_string(&links).map_err(|_| AppError::Join)?;
         vault.save_tree(&tree)?;
-        vault.set_value(LINKS_KEY, &text)?;
+        vault.set_private_value(MACHINE_LINKS_KV, &text)?;
         Ok(Imported {
             tree: TreeDto::from_tree(&tree),
             added: done.added,

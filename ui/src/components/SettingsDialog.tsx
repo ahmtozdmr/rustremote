@@ -183,6 +183,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [hasRecovery, setHasRecovery] = useState(false);
   const [passwordless, setPasswordless] = useState(false);
+  /** `null` until it is known. */
+  const [hostsEncrypted, setHostsEncrypted] = useState<boolean | null>(null);
+  const [encryptError, setEncryptError] = useState<string | null>(null);
   const [removePw, setRemovePw] = useState("");
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   /** The key is from a version up to 0.3.4 and should be renewed. */
@@ -213,6 +216,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
         setHasRecovery(st.recovery);
         setOldRecovery(st.recoveryOld);
         setPasswordless(st.passwordless);
+        setHostsEncrypted(st.hostsEncrypted);
       })
       .catch(() => undefined);
   }, []);
@@ -365,6 +369,19 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
     }
   }
 
+  async function encryptHosts() {
+    setEncryptError(null);
+    const sure = await ask(`${t("encrypt_hosts.info")}\n\n${t("encrypt_hosts.warning")}`, { title: t("encrypt_hosts.title"), kind: "warning", okLabel: t("encrypt_hosts.now"), cancelLabel: t("common.cancel") });
+    if (!sure) return;
+    try {
+      const st = await api.vaultEncryptHosts();
+      setHostsEncrypted(st.hostsEncrypted);
+      onVault(st);
+    } catch (err) {
+      setEncryptError(errorText(err));
+    }
+  }
+
   async function removePassword() {
     setPwMsg(null);
     const sure = await ask(
@@ -374,6 +391,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
     if (!sure) return;
     try {
       const st = await api.vaultRemovePassword(removePw);
+      setHostsEncrypted(st.hostsEncrypted);
       setRemovePw("");
       setPasswordless(st.passwordless);
       onVault(st);
@@ -391,6 +409,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
     if (pw.next !== pw.again) return setPwMsg({ ok: false, text: t("settings.pw.mismatch") });
     try {
       const st = await api.vaultSetPassword(pw.next);
+      setHostsEncrypted(st.hostsEncrypted);
       onVault(st);
       setPw({ old: "", next: "", again: "" });
       setPasswordless(st.passwordless);
@@ -863,6 +882,17 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   </button>
                   {pwMsg && <p className={pwMsg.ok ? "text-emerald-400" : "text-red-400"}>{pwMsg.text}</p>}
                 </div>
+                {hostsEncrypted !== null && <h3 className="mt-5 mb-1 font-semibold">{t("encrypt_hosts.section")}</h3>}
+                {hostsEncrypted && <p className="max-w-md text-xs text-emerald-400">{t("encrypt_hosts.done")}</p>}
+                {hostsEncrypted === false && (
+                  <>
+                    <p className="mb-2 max-w-md text-xs text-amber-400">{t("encrypt_hosts.missing")}</p>
+                    <button type="button" data-encrypt-now className="rounded-md bg-sky-700 px-3 py-1.5 text-white hover:bg-sky-600" onClick={() => void encryptHosts()}>
+                      {t("encrypt_hosts.now")}
+                    </button>
+                    {encryptError && <p className="mt-2 text-red-400">{encryptError}</p>}
+                  </>
+                )}
                 <h3 className="mt-5 mb-1 font-semibold">{t("settings.passwordless.section")}</h3>
                 <p className="mb-2 max-w-md text-xs text-slate-500">
                   {t("settings.passwordless.info")}

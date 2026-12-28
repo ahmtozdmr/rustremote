@@ -24,6 +24,9 @@ pub struct VaultStatus {
     pub recovery_old: bool,
     /// The vault opens without a master password.
     pub passwordless: bool,
+    /// Host names and addresses are encrypted in the file, see
+    /// [`vault_encrypt_hosts`].
+    pub hosts_encrypted: bool,
     /// Whether Windows Hello can open the vault now.
     pub hello: HelloState,
     /// When Windows Hello may open it; `None` when it is off.
@@ -62,6 +65,7 @@ pub(super) fn status_of(vault: &Vault) -> AppResult<VaultStatus> {
         recovery: vault.has_recovery_key()?,
         recovery_old: vault.recovery_key_is_old()?,
         passwordless: vault.is_passwordless()?,
+        hosts_encrypted: vault.hosts_encrypted()?,
         changes: changes_of(vault),
     })
 }
@@ -132,6 +136,17 @@ pub async fn vault_unlock(password: String, state: State<'_, AppState>) -> AppRe
 pub async fn vault_accept_changes(state: State<'_, AppState>) -> AppResult<VaultStatus> {
     crate::state::with_vault(state.vault_slot(), |vault| {
         vault.accept_changes()?;
+        status_of(vault)
+    })
+    .await
+}
+
+/// Encrypt names and addresses of hosts in a vault made by a version up to 0.3.5.
+/// Older versions cannot open it afterwards: the person has agreed to that.
+#[tauri::command]
+pub async fn vault_encrypt_hosts(state: State<'_, AppState>) -> AppResult<VaultStatus> {
+    crate::state::with_vault(state.vault_slot(), |vault| {
+        vault.encrypt_hosts()?;
         status_of(vault)
     })
     .await

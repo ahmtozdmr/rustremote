@@ -139,6 +139,8 @@ export interface VaultStatus {
   /** Made by a version whose keys outlive a change of the master password. */
   recoveryOld: boolean;
   passwordless: boolean;
+  /** Host names and addresses are encrypted in the vault file. */
+  hostsEncrypted: boolean;
   hello: HelloState;
   helloLevel: HelloLevel | null;
   /** The password was right, but the vault stays locked until somebody accepts these. */
@@ -1465,6 +1467,7 @@ export const api = {
   /** Somebody works in the app, also in an embedded Windows RDP session or web page. */
   appInUse: () => invoke<boolean>("app_in_use"),
   vaultAcceptChanges: () => invoke<VaultStatus>("vault_accept_changes"),
+  vaultEncryptHosts: () => invoke<VaultStatus>("vault_encrypt_hosts"),
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
   vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),

@@ -18,7 +18,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. H
 - Sekmelerde açtığınız web sayfalarının çerezlerini tutan tarayıcı profilleri ve uzak masaüstü oturumlarının geçici dosyaları.
 - Yalnızca siz açarsanız SSH oturum günlükleri ve yedekler.
 
-Parolalar AES-256-GCM ile şifrelenir, anahtar ana parolanızdan türetilir. Uygulamayı ana parola olmadan kullanmayı seçerseniz anahtar uygulamanın içindedir ve parolalar, dosyayı ele geçiren birine karşı korunmaz. Bağlantıların adları, adresleri ve kullanıcı adları dosyada şifreli değildir. Ayrıntılar [güvenlik bölümündedir](README.tr.md#güvenlik).
+Parolalar AES-256-GCM ile şifrelenir, anahtar ana parolanızdan türetilir. Uygulamayı ana parola olmadan kullanmayı seçerseniz anahtar uygulamanın içindedir ve parolalar, dosyayı ele geçiren birine karşı korunmaz. Ana parola varsa bağlantıların adları, adresleri ve kullanıcı adları da şifrelenir; 0.3.5 veya daha eski bir sürümün kasası siz onayladıktan sonra dönüştürülür. Ayrıntılar [güvenlik bölümündedir](README.tr.md#güvenlik).
 
 ## Uygulamanın gönderdikleri
 

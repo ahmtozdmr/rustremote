@@ -7,6 +7,7 @@ use aes_gcm::{
     aead::{consts::U12, Aead, AeadCore, KeyInit, OsRng, Payload},
     Aes256Gcm, Nonce,
 };
+use hmac::{Hmac, KeyInit as _, Mac};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -136,6 +137,20 @@ fn sealed_mark(key: &MasterKey) -> [u8; NONCE_LEN] {
     let mut mark = [0; NONCE_LEN];
     mark.copy_from_slice(&hash.finalize()[..NONCE_LEN]);
     mark
+}
+
+/// A name to find an encrypted entry by without storing what it is called. The
+/// same `text` always gives the same name; without the key nothing can be learned
+/// from it, not even by trying addresses.
+pub fn blind_index(key: &MasterKey, text: &[u8]) -> [u8; 32] {
+    let mac = |key: &[u8], text: &[u8]| -> [u8; 32] {
+        let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key");
+        mac.update(text);
+        mac.finalize().into_bytes().into()
+    };
+    // Not the key that encrypts.
+    let own = Zeroizing::new(mac(key.as_bytes(), b"rustremote:index:v1"));
+    mac(own.as_slice(), text)
 }
 
 /// Return `true` iff `verifier` decrypts under `key` to the expected sentinel.

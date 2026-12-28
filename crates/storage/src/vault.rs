@@ -25,6 +25,7 @@ use rustremote_crypto::{decrypt, encrypt};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::cover::{self, Cover, KnownHost, Stored};
 use crate::error::{Result, StorageError};
 use crate::hello::HELLO_KV;
 use crate::locked_key::LockedKey;
@@ -32,8 +33,8 @@ use crate::migrations::migrate;
 use crate::seal::{self, Change, Part};
 use crate::stored;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct FolderData {
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct FolderData {
     settings: Settings,
     expanded: bool,
 }
@@ -49,12 +50,16 @@ pub(crate) const DOMAIN_CREDENTIALS_KV: &str = "domain_credentials";
 /// `app_kv` key of the tags by node id. They are not a column of `nodes`: this
 /// needs no new schema version, and a version that knows no tags leaves them
 /// alone when it saves the tree.
-const NODE_TAGS_KV: &str = "node_tags";
+pub(crate) const NODE_TAGS_KV: &str = "node_tags";
 
 /// `app_kv` key of the smart folders.
-const SMART_FOLDERS_KV: &str = "smart_folders";
+pub(crate) const SMART_FOLDERS_KV: &str = "smart_folders";
 /// `app_kv` key of the workspaces.
-const WORKSPACES_KV: &str = "workspaces";
+pub(crate) const WORKSPACES_KV: &str = "workspaces";
+
+/// `app_kv` key of the links between hosts and the virtual machines they were
+/// imported from. The name is that of the first system.
+pub const MACHINE_LINKS_KV: &str = "proxmox_links";
 
 /// Credential holding the password of a domain login.
 pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
@@ -132,9 +137,10 @@ fn new_verifier(key: &MasterKey, sealed: bool) -> Result<Vec<u8>> {
 /// Persistent SQLite repository with an optional unlocked [`MasterKey`].
 ///
 /// Credential secret blobs, the whole device password list and the device
-/// configurations are encrypted at rest; node metadata (names, hosts, settings)
-/// is stored as structured JSON/text in SQLite. A seal ([`crate::seal`]) shows
-/// whether somebody without the master password changed that text.
+/// configurations are encrypted at rest. So are names, hosts and settings of the
+/// tree (`cover`), except in a vault without a master password and in one of a
+/// version up to 0.3.5 until [`Vault::encrypt_hosts`]. A seal ([`crate::seal`])
+/// shows whether somebody without the master password changed them.
 pub struct Vault {
     pub(crate) conn: Connection,
     key: Option<LockedKey>,
@@ -214,13 +220,16 @@ impl Vault {
         let params_json = serde_json::to_string(&params)?;
         let created_at = unix_timestamp_secs();
 
+        // Undone when dropped before the commit.
+        let tx = self.conn.unchecked_transaction()?;
         self.conn.execute(
             "INSERT INTO vault_meta (id, kdf_params, key_verifier, created_at) VALUES (1, ?1, ?2, ?3)",
             params![params_json, verifier, created_at],
         )?;
         if sealed {
-            seal::write_all(&self.conn, &key)?;
+            self.write_covered(&key, true)?;
         }
+        tx.commit()?;
         self.key = Some(LockedKey::new(key));
         self.password_typed = true;
         Ok(())
@@ -271,6 +280,10 @@ impl Vault {
                 tracing::warn!("vault: not sealed: {err}");
             }
         }
+        if changes.is_empty() && cover::is_mixed(&self.conn)? {
+            // Somebody took off the mark, so that new hosts would be written plain.
+            self.atomically(|| self.write_covered(&key, true))?;
+        }
         self.admit(key, changes);
         Ok(())
     }
@@ -290,6 +303,65 @@ impl Vault {
     fn seal_changes(&self, key: &MasterKey) -> Result<Vec<Change>> {
         let (_, verifier) = self.load_meta()?.ok_or(StorageError::NotInitialized)?;
         seal::changes(&self.conn, key, is_sealed_verifier(key, &verifier))
+    }
+
+    /// Write hosts and everything like them again, encrypted or not, and seal it.
+    pub(crate) fn write_covered(&self, key: &MasterKey, on: bool) -> Result<()> {
+        let now = Cover::of(&self.conn, Some(key))?;
+        cover::rewrite(&self.conn, now, Cover::new(on, Some(key)))?;
+        seal::write_all(&self.conn, key)
+    }
+
+    /// Whether names, addresses and settings of hosts are encrypted in the file.
+    /// Works while locked.
+    pub fn hosts_encrypted(&self) -> Result<bool> {
+        cover::is_on(&self.conn)
+    }
+
+    /// Encrypt names, addresses and settings of hosts, trusted server keys, domain
+    /// logins and tags in a vault of a version up to 0.3.5. All or nothing. Older
+    /// versions of the app cannot open the vault any more.
+    pub fn encrypt_hosts(&mut self) -> Result<()> {
+        if self.is_passwordless()? {
+            return Err(StorageError::MasterPasswordRequired);
+        }
+        let key = self.key()?;
+        if self.hosts_encrypted()? {
+            return Ok(());
+        }
+        self.atomically(|| self.write_covered(key, true))?;
+        self.forget_old_pages();
+        Ok(())
+    }
+
+    /// Plain text or copies made with an old key may be left in free pages and in
+    /// the write-ahead log. What matters is done already, so a failure here is no
+    /// error.
+    fn forget_old_pages(&self) {
+        let done = self
+            .conn
+            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        if let Err(err) = done {
+            tracing::warn!("vault: old pages not cleared: {err}");
+        }
+    }
+
+    fn cover(&self) -> Result<Cover<'_>> {
+        Cover::of(&self.conn, self.key.as_deref())
+    }
+
+    /// An app value that names hosts, people or addresses, see [`Vault::get_value`].
+    /// Encrypted together with the hosts; then it needs an unlocked vault. `name`
+    /// must be one the vault knows as private.
+    pub fn private_value(&self, name: &str) -> Result<Option<String>> {
+        debug_assert!(cover::PRIVATE_KV.contains(&name));
+        self.cover()?.private_value(&self.conn, name)
+    }
+
+    /// Store a [`Vault::private_value`].
+    pub fn set_private_value(&self, name: &str, value: &str) -> Result<()> {
+        debug_assert!(cover::PRIVATE_KV.contains(&name));
+        self.cover()?.set_private_value(&self.conn, name, value)
     }
 
     /// Seal everything as it is now, and say so in the verifier.
@@ -314,7 +386,12 @@ impl Vault {
     /// Seal everything as it is now and open the vault.
     pub fn accept_changes(&mut self) -> Result<()> {
         let (key, changes) = self.waiting.take().ok_or(StorageError::Locked)?;
-        let sealed = self.seal_all(&key);
+        let sealed = self.atomically(|| {
+            // Replaces what cannot be read.
+            let on = cover::is_on(&self.conn)? || cover::is_mixed(&self.conn)?;
+            self.write_covered(&key, on)?;
+            self.seal_all(&key)
+        });
         if let Err(err) = sealed {
             self.waiting = Some((key, changes));
             return Err(err);
@@ -379,6 +456,8 @@ impl Vault {
             None => self.seal_changes(old_key)?,
         };
         let sealed = !is_passwordless_secret(new);
+        // A plain vault of an older version stays one until somebody has agreed.
+        let covered = sealed && (self.hosts_encrypted()? || self.is_passwordless()?);
         let new_key = derive_master_key(new, &params)?;
         let new_verifier = new_verifier(&new_key, sealed)?;
         let new_params_json = serde_json::to_string(&params)?;
@@ -409,6 +488,8 @@ impl Vault {
         }
         crate::device_configs::change_key(&tx, &new_key)?;
         crate::device_readings::change_key(&tx, &new_key)?;
+        let now = Cover::of(&tx, Some(old_key))?;
+        cover::rewrite(&tx, now, Cover::new(covered, Some(&new_key)))?;
         if !sealed {
             seal::remove(&tx)?;
         } else if changes.is_empty() {
@@ -427,12 +508,8 @@ impl Vault {
         tx.commit()?;
         self.admit(new_key, changes);
         self.password_typed = true;
-        // Copies encrypted with the old key may be left in free pages and in the
-        // write-ahead log; that key is well known when it was the passwordless
-        // one. The new key is in place already, so a failure here is no error.
-        let _ = self
-            .conn
-            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        // The old key is well known when it was the passwordless one.
+        self.forget_old_pages();
         Ok(())
     }
 
@@ -588,6 +665,7 @@ impl Vault {
              DELETE FROM app_kv WHERE key NOT IN ('settings', 'hello.key'); \
              DELETE FROM vault_meta;",
         )?;
+        cover::mark(&tx, false)?;
         tx.commit()?;
         self.lock();
         Ok(())
@@ -762,6 +840,9 @@ impl Vault {
     /// Open or close these folders, without writing the whole tree. Unknown
     /// ids and connections are left alone.
     pub fn set_expanded(&mut self, folders: &[NodeId], expanded: bool) -> Result<()> {
+        if self.hosts_encrypted()? {
+            return self.set_expanded_covered(folders, expanded);
+        }
         let tx = self.conn.transaction()?;
         {
             let mut update = tx.prepare(
@@ -776,6 +857,30 @@ impl Vault {
         Ok(())
     }
 
+    fn set_expanded_covered(&self, folders: &[NodeId], expanded: bool) -> Result<()> {
+        let cover = self.cover()?;
+        self.atomically(|| {
+            let mut read = self
+                .conn
+                .prepare("SELECT data FROM nodes WHERE id = ?1 AND kind = 'folder'")?;
+            let mut write = self
+                .conn
+                .prepare("UPDATE nodes SET data = ?2 WHERE id = ?1")?;
+            for id in folders {
+                let id = id.to_string();
+                let stored: Option<Stored> =
+                    read.query_row(params![id], |row| row.get(0)).optional()?;
+                let Some(stored) = stored else { continue };
+                let place = cover::data_place(&id);
+                let text = cover.get(&place, &stored)?;
+                let mut data: serde_json::Value = serde_json::from_str(&text)?;
+                data["expanded"] = expanded.into();
+                write.execute(params![id, cover.put(&place, &data.to_string())?])?;
+            }
+            Ok(())
+        })
+    }
+
     /// Persist the tree together with new or changed credentials, all or nothing.
     /// Credentials require an unlocked vault.
     pub fn save_tree_with_credentials(
@@ -784,6 +889,7 @@ impl Vault {
         credentials: &[(CredentialRef, SecretString)],
     ) -> Result<()> {
         let defaults_json = stored::to_string(tree.defaults())?;
+        let cover = self.cover()?;
         // Undone when dropped before the commit.
         let tx = self.conn.unchecked_transaction()?;
         for (cref, secret) in credentials {
@@ -793,7 +899,7 @@ impl Vault {
         tx.execute(
             "INSERT INTO tree_defaults (id, data) VALUES (1, ?1) \
              ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-            params![defaults_json],
+            params![cover.put(cover::DEFAULTS_PLACE, &defaults_json)?],
         )?;
 
         // Walk parents before children so the foreign-key constraint is satisfied.
@@ -821,17 +927,20 @@ impl Vault {
                 NodeKind::Connection(connection) => ("connection", stored::to_string(connection)?),
             };
 
+            let id = node.id.0.to_string();
+            let icon = node.icon.as_deref();
+            let icon = icon.map(|icon| cover.put(&cover::icon_place(&id), icon));
             tx.execute(
                 "INSERT INTO nodes (id, parent_id, position, name, kind, data, icon, is_favorite) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
-                    node.id.0.to_string(),
+                    id,
                     parent_id.map(|p| p.0.to_string()),
                     position as i64,
-                    node.name,
+                    cover.put(&cover::name_place(&id), &node.name)?,
                     kind_str,
-                    data_json,
-                    node.icon,
+                    cover.put(&cover::data_place(&id), &data_json)?,
+                    icon.transpose()?,
                     node.is_favorite,
                 ],
             )?;
@@ -847,7 +956,7 @@ impl Vault {
             .filter(|node| !node.tags.is_empty())
             .map(|node| (node.id, &node.tags))
             .collect();
-        self.set_value(NODE_TAGS_KV, &serde_json::to_string(&tags)?)?;
+        self.set_private_value(NODE_TAGS_KV, &serde_json::to_string(&tags)?)?;
         // Deleted hosts leave the recent list.
         tx.execute(
             "DELETE FROM recent_connections WHERE node_id NOT IN (SELECT id FROM nodes)",
@@ -861,14 +970,15 @@ impl Vault {
 
     /// Load and validate the stored connection tree and defaults.
     pub fn load_tree(&self) -> Result<ConnectionTree> {
+        let cover = self.cover()?;
         let defaults: Settings = match self
             .conn
             .query_row("SELECT data FROM tree_defaults WHERE id = 1", [], |row| {
-                row.get::<_, String>(0)
+                row.get::<_, Stored>(0)
             })
             .optional()?
         {
-            Some(json) => stored::from_str(&json)?,
+            Some(stored) => stored::from_str(&cover.get(cover::DEFAULTS_PLACE, &stored)?)?,
             None => Settings::default(),
         };
 
@@ -879,15 +989,15 @@ impl Vault {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
+                row.get::<_, Stored>(2)?,
                 row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Stored>(4)?,
+                row.get::<_, Option<Stored>>(5)?,
                 row.get::<_, bool>(6)?,
             ))
         })?;
 
-        let mut tags: BTreeMap<NodeId, Vec<String>> = match self.get_value(NODE_TAGS_KV)? {
+        let mut tags: BTreeMap<NodeId, Vec<String>> = match self.private_value(NODE_TAGS_KV)? {
             Some(json) => serde_json::from_str(&json)?,
             None => BTreeMap::new(),
         };
@@ -895,7 +1005,12 @@ impl Vault {
         let mut child_order: BTreeMap<Option<NodeId>, Vec<NodeId>> = BTreeMap::new();
 
         for row in rows {
-            let (id_str, parent_str, name, kind_str, data_json, icon, is_favorite) = row?;
+            let (id_str, parent_str, name, kind_str, data, icon, is_favorite) = row?;
+            let name = cover.get(&cover::name_place(&id_str), &name)?;
+            let data_json = cover.get(&cover::data_place(&id_str), &data)?;
+            let icon = icon
+                .map(|icon| cover.get(&cover::icon_place(&id_str), &icon))
+                .transpose()?;
             let id = parse_node_id(&id_str)?;
             let parent = match parent_str {
                 Some(ref s) => Some(parse_node_id(s)?),
@@ -1023,7 +1138,7 @@ impl Vault {
 
     /// Smart folders in alphabetical order.
     pub fn smart_folders(&self) -> Result<Vec<SmartFolder>> {
-        Ok(match self.get_value(SMART_FOLDERS_KV)? {
+        Ok(match self.private_value(SMART_FOLDERS_KV)? {
             Some(json) => serde_json::from_str(&json)?,
             None => Vec::new(),
         })
@@ -1032,12 +1147,12 @@ impl Vault {
     /// Store the whole list of smart folders.
     pub fn set_smart_folders(&self, mut list: Vec<SmartFolder>) -> Result<()> {
         list.sort_by_cached_key(|folder| (tag_key(&folder.name), folder.id));
-        self.set_value(SMART_FOLDERS_KV, &serde_json::to_string(&list)?)
+        self.set_private_value(SMART_FOLDERS_KV, &serde_json::to_string(&list)?)
     }
 
     /// Workspaces in alphabetical order.
     pub fn workspaces(&self) -> Result<Vec<Workspace>> {
-        Ok(match self.get_value(WORKSPACES_KV)? {
+        Ok(match self.private_value(WORKSPACES_KV)? {
             Some(json) => serde_json::from_str(&json)?,
             None => Vec::new(),
         })
@@ -1046,7 +1161,7 @@ impl Vault {
     /// Store the whole list of workspaces.
     pub fn set_workspaces(&self, mut list: Vec<Workspace>) -> Result<()> {
         list.sort_by_cached_key(|workspace| (tag_key(&workspace.name), workspace.id));
-        self.set_value(WORKSPACES_KV, &serde_json::to_string(&list)?)
+        self.set_private_value(WORKSPACES_KV, &serde_json::to_string(&list)?)
     }
 
     /// External tools in alphabetical order (requires unlocked vault).
@@ -1096,7 +1211,7 @@ impl Vault {
 
     /// Domain logins in the order they were added, without their passwords.
     pub fn domain_credentials(&self) -> Result<Vec<DomainCredential>> {
-        match self.get_value(DOMAIN_CREDENTIALS_KV)? {
+        match self.private_value(DOMAIN_CREDENTIALS_KV)? {
             Some(json) => Ok(serde_json::from_str(&json)?),
             None => Ok(Vec::new()),
         }
@@ -1129,7 +1244,7 @@ impl Vault {
     fn set_domain_credentials(&self, list: &[DomainCredential], id: Uuid) -> Result<()> {
         let json = serde_json::to_string(list)?;
         self.atomically(|| {
-            self.set_value(DOMAIN_CREDENTIALS_KV, &json)?;
+            self.set_private_value(DOMAIN_CREDENTIALS_KV, &json)?;
             self.reseal_only(Part::Rest, &seal::login_item(&id.to_string()))
         })
     }
@@ -1284,24 +1399,28 @@ impl Vault {
         }
         tx.execute("DELETE FROM snippets", [])?;
         tx.commit()?;
-        // The plain text may still be in the write-ahead log.
-        let _ = self
-            .conn
-            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        self.forget_old_pages();
         Ok(old.len())
     }
 
     /// Pinned SSH host key fingerprint (SHA-256) for `host:port`, if trusted before.
     pub fn known_host(&self, host: &str, port: u16) -> Result<Option<String>> {
-        let fingerprint = self
+        let cover = self.cover()?;
+        let (host, port) = cover.known_host_row(&host.to_ascii_lowercase(), port.into())?;
+        let stored: Option<Stored> = self
             .conn
             .query_row(
                 "SELECT fingerprint FROM known_hosts WHERE host = ?1 AND port = ?2",
-                params![host.to_ascii_lowercase(), port],
-                |row| row.get::<_, String>(0),
+                params![host, port],
+                |row| row.get(0),
             )
             .optional()?;
-        Ok(fingerprint)
+        stored
+            .map(|stored| {
+                let known = cover.get_known_host(host, port, &stored)?;
+                Ok(known.fingerprint)
+            })
+            .transpose()
     }
 
     /// Trust (or replace) the SSH host key fingerprint for `host:port`.
@@ -1312,13 +1431,18 @@ impl Vault {
             ));
         }
         let host = host.to_ascii_lowercase();
+        let (row_host, row_port, value) = self.cover()?.put_known_host(&KnownHost {
+            host: host.clone(),
+            port: port.into(),
+            fingerprint: fingerprint.to_owned(),
+        })?;
         self.atomically(|| {
             self.conn.execute(
                 "INSERT INTO known_hosts (host, port, fingerprint, added_at) \
                  VALUES (?1, ?2, ?3, ?4) \
                  ON CONFLICT(host, port) DO UPDATE SET fingerprint = excluded.fingerprint, \
                  added_at = excluded.added_at",
-                params![host, port, fingerprint, unix_timestamp_secs()],
+                params![row_host, row_port, value, unix_timestamp_secs()],
             )?;
             self.reseal_only(Part::KnownHosts, &seal::known_host_item(&host, port.into()))
         })
@@ -1365,10 +1489,11 @@ impl Vault {
     /// Forget the pinned host key for `host:port`; returns `true` if one existed.
     pub fn forget_host(&self, host: &str, port: u16) -> Result<bool> {
         let host = host.to_ascii_lowercase();
+        let (row_host, row_port) = self.cover()?.known_host_row(&host, port.into())?;
         self.atomically(|| {
             let affected = self.conn.execute(
                 "DELETE FROM known_hosts WHERE host = ?1 AND port = ?2",
-                params![host, port],
+                params![row_host, row_port],
             )?;
             self.reseal_only(Part::KnownHosts, &seal::known_host_item(&host, port.into()))?;
             Ok(affected > 0)
@@ -1483,6 +1608,15 @@ mod tests {
         vault
             .initialize_with_params(&SecretString::new("master-pw"), test_kdf_params())
             .expect("init");
+        vault
+    }
+
+    /// One of 0.3.5 or older, whose hosts are plain text.
+    fn old_test_vault() -> Vault {
+        let vault = unlocked_test_vault();
+        vault
+            .write_covered(vault.master_key().unwrap(), false)
+            .expect("plain");
         vault
     }
 
@@ -1718,7 +1852,7 @@ mod tests {
 
     #[test]
     fn tags_are_stored_beside_the_nodes() {
-        let mut vault = unlocked_test_vault();
+        let mut vault = old_test_vault();
         let mut tree = ConnectionTree::new();
         let folder = tree.add_folder(None, "site").expect("folder");
         let host = tree
@@ -1748,7 +1882,7 @@ mod tests {
         );
         loaded.set_tags(host, [""; 0]).expect("clear");
         vault.save_tree(&loaded).expect("save");
-        let stored = vault.get_value(super::NODE_TAGS_KV).expect("kv");
+        let stored = vault.private_value(super::NODE_TAGS_KV).expect("kv");
         assert_eq!(stored, Some(format!("{{\"{folder}\":[\"Ankara\"]}}")));
     }
 
@@ -2091,8 +2225,9 @@ mod tests {
             let mut vault = Vault::open(&base).expect("reopen file vault");
             assert!(vault.is_initialized().expect("init check"));
             assert!(!vault.is_unlocked());
-            assert_eq!(vault.load_tree().expect("load tree"), tree);
+            assert!(matches!(vault.load_tree(), Err(StorageError::Locked)));
             vault.unlock(&pw).expect("unlock");
+            assert_eq!(vault.load_tree().expect("load tree"), tree);
             assert_eq!(
                 vault
                     .get_credential(&cref)
@@ -2186,8 +2321,7 @@ mod tests {
     /// Telnet was removed from the app; vaults written before still hold it.
     #[test]
     fn old_telnet_record_still_loads_and_can_be_changed() {
-        let mut vault = Vault::open_in_memory().unwrap();
-        vault.initialize(&SecretString::new("master")).unwrap();
+        let mut vault = old_test_vault();
         let mut tree = vault.load_tree().unwrap();
         let id = tree
             .add_connection(None, "old", rustremote_core::Connection::default())
@@ -2219,7 +2353,7 @@ mod tests {
     #[test]
     fn a_serial_host_survives_and_does_not_lock_out_older_versions() {
         use rustremote_core::{Inheritable, Protocol, Settings};
-        let mut vault = unlocked_test_vault();
+        let mut vault = old_test_vault();
         let mut tree = vault.load_tree().unwrap();
         let folder = tree.add_folder(None, "Consoles").unwrap();
         let settings = Settings {
@@ -2257,7 +2391,7 @@ mod tests {
             .save_domain_credential(entry(id, "svc"), Some(&secret))
             .expect("add");
         let stored = vault
-            .get_value(DOMAIN_CREDENTIALS_KV)
+            .private_value(DOMAIN_CREDENTIALS_KV)
             .expect("read")
             .expect("list");
         assert!(stored.contains("FIRMA") && !stored.contains("d0main-pw"));

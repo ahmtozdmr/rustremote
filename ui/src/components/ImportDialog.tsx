@@ -14,6 +14,8 @@ interface Props {
   tree: Tree;
   /** Folder to export: opens on the export tab. */
   folder?: string | null;
+  /** Opens on the export tab. */
+  toExport?: boolean;
   onClose: () => void;
   onImported: (tree: Tree, report: ImportReport) => void;
 }
@@ -37,8 +39,8 @@ function Warnings({ items }: { items: ImportWarning[] }) {
   );
 }
 
-export default function ImportDialog({ tree, folder: chosen = null, onClose, onImported }: Props) {
-  const [source, setSource] = useState<Source>(chosen ? "export" : "mremoteng");
+export default function ImportDialog({ tree, folder: chosen = null, toExport = false, onClose, onImported }: Props) {
+  const [source, setSource] = useState<Source>(chosen || toExport ? "export" : "mremoteng");
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");

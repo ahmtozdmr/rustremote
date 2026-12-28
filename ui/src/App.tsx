@@ -92,6 +92,7 @@ import VirtualImport from "./components/VirtualImport";
 import IpScan, { type ScanStart } from "./components/IpScan";
 import { subnetOf } from "./ipScan";
 import DuplicateHosts from "./components/DuplicateHosts";
+import EncryptHosts, { isOldVault, wasAsked } from "./components/EncryptHosts";
 import { sourceOfPage, startAddress } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
 import ConfigTemplates, { forgetTemplateTable } from "./components/ConfigTemplates";
@@ -329,6 +330,7 @@ function isTyping(): boolean {
 export default function App() {
   useLang();
   const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [askEncrypt, setAskEncrypt] = useState(() => !wasAsked());
   /** The vault has not been open since the app was started. */
   const justStarted = useRef(true);
   if (status?.unlocked) justStarted.current = false;
@@ -361,6 +363,7 @@ export default function App() {
   const [overlay, setOverlay] = useState<Overlay>(null);
   /** Folder the import / export dialog opens for. */
   const [exportFolder, setExportFolder] = useState<string | null>(null);
+  const [exportFirst, setExportFirst] = useState(false);
   const [library, setLibrary] = useState<CommandLibrary>(NO_COMMANDS);
   /** Connected terminals by tab. */
   const terminals = useRef(new Map<string, TerminalHandle>());
@@ -2552,8 +2555,9 @@ export default function App() {
   }
 
   /** The import / export dialog; with a folder, on its export. */
-  function openImport(folder: string | null) {
+  function openImport(folder: string | null, toExport = folder !== null) {
     setExportFolder(folder);
+    setExportFirst(toExport);
     setOverlay("import");
   }
 
@@ -3833,7 +3837,17 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} onClose={() => setOverlay(null)} onImported={(next, report) => {
+      {askEncrypt && !overlay && isOldVault(status) && (
+        <EncryptHosts
+          onBackup={() => openImport(null, true)}
+          onDone={(st) => {
+            setStatus(st);
+            setNotice(t("encrypt_hosts.done"));
+          }}
+          onLater={() => setAskEncrypt(false)}
+        />
+      )}
+      {overlay === "import" && <ImportDialog tree={ownTree} folder={exportFolder} toExport={exportFirst} onClose={() => setOverlay(null)} onImported={(next, report) => {
         setTree(next);
         if (report.settings === "restored" || report.settings === "backups_off") api.getSettings().then(setSettings).catch((err) => setError(errorText(err)));
         // A backup brings its smart folders and workspaces.

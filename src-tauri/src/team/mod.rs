@@ -989,7 +989,8 @@ mod tests {
         let payload = serde_json::to_string(&f.vault.backup_payload().unwrap()).unwrap();
         assert!(!payload.contains("10.0.0.1"));
         f.vault.lock();
-        assert!(full_tree(&f.vault).unwrap().is_empty());
+        // The host list is encrypted, so there is none while locked.
+        assert!(full_tree(&f.vault).is_err());
         assert!(identity(&f.vault).unwrap().is_none());
     }
 

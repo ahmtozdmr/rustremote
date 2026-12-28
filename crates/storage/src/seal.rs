@@ -1,7 +1,8 @@
-//! A seal over the parts of the vault that are not encrypted.
+//! A seal over hosts, trusted server keys and the settings that protect them.
 //!
-//! Hosts, trusted server keys and a few settings are plain text in the file.
-//! Somebody who can write to it, but does not know the master password, could
+//! Up to 0.3.5 they were plain text in the file, and a few settings still are.
+//! Since then `cover` keeps others from reading and writing them, but not from
+//! deleting them or putting back an older value of the same place. Somebody who can write to it, but does not know the master password, could
 //! point a host to another server and mark that one as trusted. So the vault
 //! keeps a list of what this app wrote, encrypted with the master key, and
 //! compares it when it is opened.
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+use crate::cover::{self, Cover, Stored};
 use crate::error::Result;
 use crate::vault::{credential_aad, unix_timestamp_secs, DOMAIN_CREDENTIALS_KV};
 
@@ -122,6 +124,16 @@ impl Item {
             hash: STANDARD_NO_PAD.encode(hash.finalize()),
         }
     }
+
+    /// Something in an encrypted vault that this app did not write.
+    fn unreadable(kind: ChangeKind) -> Self {
+        Self {
+            kind,
+            name: String::new(),
+            shown: None,
+            hash: String::new(),
+        }
+    }
 }
 
 /// Hash JSON independent of the order of its fields and of its spaces. Every
@@ -195,27 +207,40 @@ fn value_of(conn: &Connection, key: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
-fn read_tree(conn: &Connection) -> Result<Items> {
+fn read_tree(conn: &Connection, cover: Cover<'_>) -> Result<Items> {
     let mut items = Items::new();
-    let defaults: Option<String> = conn
+    let defaults: Option<Stored> = conn
         .query_row("SELECT data FROM tree_defaults WHERE id = 1", [], |row| {
             row.get(0)
         })
         .optional()?;
     if let Some(data) = defaults {
-        let mut data = json(data);
-        drop_unset(&mut data);
-        items.insert(
-            "defaults".into(),
-            Item::new(ChangeKind::Defaults, String::new(), None, &data),
-        );
+        let item = match cover.get(cover::DEFAULTS_PLACE, &data) {
+            Ok(data) => {
+                let mut data = json(data);
+                drop_unset(&mut data);
+                Item::new(ChangeKind::Defaults, String::new(), None, &data)
+            }
+            Err(_) => Item::unreadable(ChangeKind::Defaults),
+        };
+        items.insert("defaults".into(), item);
     }
     let mut stmt = conn.prepare("SELECT id, parent_id, name, kind, data FROM nodes")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        let (id, parent, name): (String, Option<String>, String) =
-            (row.get(0)?, row.get(1)?, row.get(2)?);
-        let (kind, data): (String, String) = (row.get(3)?, row.get(4)?);
+        let (id, parent, kind): (String, Option<String>, String) =
+            (row.get(0)?, row.get(1)?, row.get(3)?);
+        let what = if kind == "folder" {
+            ChangeKind::Folder
+        } else {
+            ChangeKind::Host
+        };
+        let name = cover.get(&cover::name_place(&id), &row.get(2)?);
+        let data = cover.get(&cover::data_place(&id), &row.get(4)?);
+        let (Ok(name), Ok(data)) = (name, data) else {
+            items.insert(id, Item::unreadable(what));
+            continue;
+        };
         let mut data = json(data);
         if let Some(object) = data.as_object_mut() {
             // Opening a folder in the list is no change.
@@ -226,11 +251,6 @@ fn read_tree(conn: &Connection) -> Result<Items> {
             }
         }
         let host = data.get("host").and_then(Value::as_str).map(str::to_owned);
-        let what = if kind == "folder" {
-            ChangeKind::Folder
-        } else {
-            ChangeKind::Host
-        };
         let content = serde_json::json!([parent, name, kind, data]);
         items.insert(id, Item::new(what, name, host, &content));
     }
@@ -243,26 +263,29 @@ pub(crate) fn known_host_item(host: &str, port: i64) -> String {
     format!("{host}:{port}/")
 }
 
-fn read_known_hosts(conn: &Connection) -> Result<Items> {
+fn read_known_hosts(conn: &Connection, cover: Cover<'_>) -> Result<Items> {
+    let mut items = Items::new();
     let mut stmt = conn.prepare("SELECT host, port, fingerprint FROM known_hosts")?;
-    let rows = stmt.query_map([], |row| {
-        let (host, port): (String, i64) = (row.get(0)?, row.get(1)?);
-        let name = known_host_item(&host, port);
-        let fingerprint = Value::String(row.get(2)?);
-        Ok((
-            name,
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        // One that cannot be read is missing under its address.
+        let Ok(known) = cover.get_known_host(row.get(0)?, row.get(1)?, &row.get(2)?) else {
+            continue;
+        };
+        items.insert(
+            known_host_item(&known.host, known.port),
             Item::new(
                 ChangeKind::KnownHost,
-                format!("{host}:{port}"),
+                format!("{}:{}", known.host, known.port),
                 None,
-                &fingerprint,
+                &Value::String(known.fingerprint),
             ),
-        ))
-    })?;
-    Ok(rows.collect::<std::result::Result<_, _>>()?)
+        );
+    }
+    Ok(items)
 }
 
-fn read_rest(conn: &Connection) -> Result<Items> {
+fn read_rest(conn: &Connection, cover: Cover<'_>) -> Result<Items> {
     let mut items = Items::new();
     let stored = value_of(conn, "settings")?;
     // Unreadable settings do not open the vault either way; the app says so.
@@ -278,7 +301,8 @@ fn read_rest(conn: &Connection) -> Result<Items> {
     }
     // Not read as `DomainCredential`: a field that a later version adds must not
     // look like a change.
-    let logins: Vec<Value> = value_of(conn, DOMAIN_CREDENTIALS_KV)?
+    let logins: Vec<Value> = cover
+        .private_value(conn, DOMAIN_CREDENTIALS_KV)?
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
     for login in logins {
@@ -300,11 +324,12 @@ pub(crate) fn login_item(id: &str) -> String {
 /// Start of the names of the settings.
 pub(crate) const SETTINGS: &str = "setting:";
 
-fn read(conn: &Connection, part: Part) -> Result<Items> {
+fn read(conn: &Connection, key: &MasterKey, part: Part) -> Result<Items> {
+    let cover = Cover::of(conn, Some(key))?;
     match part {
-        Part::Tree => read_tree(conn),
-        Part::KnownHosts => read_known_hosts(conn),
-        Part::Rest => read_rest(conn),
+        Part::Tree => read_tree(conn, cover),
+        Part::KnownHosts => read_known_hosts(conn, cover),
+        Part::Rest => read_rest(conn, cover),
     }
 }
 
@@ -329,7 +354,7 @@ pub(crate) fn remove(conn: &Connection) -> Result<()> {
 
 /// Seal `part` as it is in the file now.
 pub(crate) fn write(conn: &Connection, key: &MasterKey, part: Part) -> Result<()> {
-    store(conn, key, part, &read(conn, part)?)
+    store(conn, key, part, &read(conn, key, part)?)
 }
 
 /// Seal only the entries of `part` whose name starts with `touched` again. What
@@ -342,7 +367,7 @@ pub(crate) fn update(conn: &Connection, key: &MasterKey, part: Part, touched: &s
     };
     items.retain(|name, _| !name.starts_with(touched));
     items.extend(
-        read(conn, part)?
+        read(conn, key, part)?
             .into_iter()
             .filter(|(name, _)| name.starts_with(touched)),
     );
@@ -385,7 +410,7 @@ pub(crate) fn changes(conn: &Connection, key: &MasterKey, expected: bool) -> Res
     let expected = expected || exists(conn)?;
     for part in PARTS {
         match load(conn, key, part)? {
-            Some(sealed) => compare(&sealed, read(conn, part)?, &mut found),
+            Some(sealed) => compare(&sealed, read(conn, key, part)?, &mut found),
             None if expected => found.push(Change {
                 kind: ChangeKind::Seal,
                 how: ChangeHow::Removed,
@@ -428,7 +453,11 @@ fn compare(sealed: &Items, now: Items, found: &mut Vec<Change>) {
             } else {
                 ChangeHow::Added
             },
-            name: new.name,
+            name: if new.hash.is_empty() {
+                old.map_or_else(|| "?".into(), |old| old.name.clone())
+            } else {
+                new.name
+            },
             was: old.filter(|_| moved).and_then(|old| old.shown.clone()),
             now: new.shown.filter(|_| moved),
         });
@@ -466,7 +495,14 @@ mod tests {
         }
     }
 
-    /// A vault in a file, and a second connection to it: somebody without the key.
+    /// A vault with encrypted hosts.
+    fn covered() -> Fixture {
+        let mut f = fixture();
+        f.vault.encrypt_hosts().unwrap();
+        f
+    }
+
+    /// A vault of 0.3.5 in a file, and a second connection to it: somebody without the key.
     struct Fixture {
         dir: PathBuf,
         vault: Vault,
@@ -488,6 +524,9 @@ mod tests {
         let mut vault = Vault::open(&file).unwrap();
         vault
             .initialize_with_params(&secret(PASSWORD), kdf(1))
+            .unwrap();
+        vault
+            .write_covered(vault.master_key().unwrap(), false)
             .unwrap();
         let mut tree = ConnectionTree::new();
         let folder = tree.add_folder(None, "Office").unwrap();
@@ -681,7 +720,12 @@ mod tests {
 
     #[test]
     fn normal_use_never_raises_the_alarm() {
-        let mut f = fixture();
+        normal_use(fixture(), false);
+        normal_use(covered(), true);
+    }
+
+    fn normal_use(mut f: Fixture, on: bool) {
+        assert_eq!(f.vault.hosts_encrypted().unwrap(), on);
         let mut tree = f.vault.load_tree().unwrap();
         let folder = tree.add_folder(None, "New").unwrap();
         tree.defaults_mut().username = Inheritable::Value(Some("root".into()));
@@ -711,8 +755,15 @@ mod tests {
             f.vault.trust_host("a", 22, "SHA256:a"),
             Err(StorageError::Locked)
         ));
-        assert_eq!(f.vault.known_host("a", 22).unwrap(), None);
+        assert_eq!(f.vault.known_host("a", 22).is_err(), on);
         assert_eq!(f.reopened(), []);
+        let of = |port| f.vault.known_host("srv", port).unwrap();
+        assert_eq!((of(22), of(2222)), (Some("SHA256:three".into()), None));
+        assert_eq!(
+            f.vault.load_tree().unwrap().roots().len(),
+            tree.roots().len()
+        );
+        assert_eq!(f.vault.hosts_encrypted().unwrap(), on);
     }
 
     #[test]

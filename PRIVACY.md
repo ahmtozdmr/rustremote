@@ -18,7 +18,7 @@ RustRemote is an open source remote connection manager for Windows. It has no ac
 - Browser profiles with the cookies of web pages you open in tabs, and temporary files of remote desktop sessions.
 - SSH session logs and backups, only if you turn them on.
 
-Passwords are encrypted with AES-256-GCM; the key is derived from your master password. If you choose to use the app without a master password, the key is part of the app and the passwords are not protected from someone who has the file. Names, addresses and user names of connections are not encrypted in the file. The details are in the [security section](README.md#security).
+Passwords are encrypted with AES-256-GCM; the key is derived from your master password. If you choose to use the app without a master password, the key is part of the app and the passwords are not protected from someone who has the file. With a master password, names, addresses and user names of connections are encrypted as well; a vault made by version 0.3.5 or older is converted after you agree. The details are in the [security section](README.md#security).
 
 ## What the app sends, and to whom
 

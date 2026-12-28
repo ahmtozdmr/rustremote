@@ -104,13 +104,16 @@ CREATE TABLE IF NOT EXISTS device_readings (
 );
 "#;
 
-/// Latest schema version supported by this build.
+/// Tables as they are, with encrypted values in them, see `cover`.
+pub(crate) const COVERED_VERSION: i64 = SCHEMA_VERSION + 1;
+
+/// Schema version of a vault whose hosts are plain text.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// Apply all pending schema migrations transactionally.
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if current > SCHEMA_VERSION {
+    if current > COVERED_VERSION {
         return Err(StorageError::UnsupportedSchema(current));
     }
 

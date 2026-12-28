@@ -138,6 +138,7 @@ pub fn run() {
             commands::vault::vault_create_passwordless,
             commands::vault::vault_unlock,
             commands::vault::vault_accept_changes,
+            commands::vault::vault_encrypt_hosts,
             commands::vault::vault_lock,
             commands::vault::vault_unlock_passwordless,
             commands::vault::vault_remove_password,
