@@ -2,3 +2,8 @@
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# The dictionaries hold only translated texts, no code, so they stay out of the
+# language statistics on GitHub. The code that loads them (index.ts) counts.
+ui/src/i18n/*.ts linguist-detectable=false
+ui/src/i18n/index.ts linguist-detectable
