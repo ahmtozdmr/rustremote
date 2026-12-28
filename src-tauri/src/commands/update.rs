@@ -17,12 +17,15 @@ use crate::error::{AppError, AppResult};
 use crate::self_update::InApp;
 use crate::state::{with_vault, AppState};
 
+/// The newest stable release: GitHub leaves out drafts and pre-releases here.
 const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/ahmtozdmr/rustremote/releases/latest";
+/// The newest releases, betas among them.
+const RELEASES_URL: &str = "https://api.github.com/repos/ahmtozdmr/rustremote/releases?per_page=10";
 /// Limit for the whole request.
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Longest accepted answer.
-const MAX_BODY_BYTES: usize = 1024 * 1024;
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// Longest release notes passed to the UI.
 const MAX_NOTES_CHARS: usize = 20_000;
 
@@ -32,6 +35,19 @@ const LAST_CHECKED_KEY: &str = "update.last_checked_at";
 const DISMISSED_KEY: &str = "update.dismissed_version";
 /// Newest release seen, so that the notice survives a restart between checks.
 const LATEST_KEY: &str = "update.latest_release";
+
+/// `true` when the last check asked for betas too.
+const CHECKED_BETA_KEY: &str = "update.checked_beta";
+
+/// Which releases are offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Releases {
+    /// Only stable ones.
+    #[default]
+    Stable,
+    /// Stable ones and betas, whichever is newer.
+    WithBetas,
+}
 
 /// The fields used from GitHub's release object.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +62,15 @@ pub(super) struct Release {
     body: Option<String>,
     #[serde(default)]
     pub(super) assets: Vec<Asset>,
+}
+
+impl Release {
+    /// Its version, if it is published. A beta must be marked as a pre-release
+    /// on GitHub and nothing else may be, or it is offered to nobody.
+    pub(super) fn version(&self) -> Option<Version> {
+        let version = Version::parse(&self.tag_name)?;
+        (!self.draft && self.prerelease == version.is_beta()).then_some(version)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +96,8 @@ pub struct UpdateInfo {
     notes: String,
     release_url: String,
     portable: bool,
+    /// Not a stable version.
+    beta: bool,
     /// Comes from the Microsoft Store: the app downloads and installs it.
     store: bool,
     /// Whether the app can download and install it by itself.
@@ -129,14 +156,24 @@ pub enum CheckResult {
 #[derive(Debug, Default)]
 struct Memory {
     enabled: bool,
+    releases: Releases,
+    /// What the last check asked for.
+    checked: Releases,
     last_checked: Option<i64>,
     dismissed: Option<String>,
     latest: Option<Release>,
 }
 
 fn load_memory(vault: &Vault) -> AppResult<Memory> {
+    let general = vault.load_app_settings()?.general;
+    let releases = |betas| match betas {
+        true => Releases::WithBetas,
+        false => Releases::Stable,
+    };
     Ok(Memory {
-        enabled: vault.load_app_settings()?.general.check_updates_on_startup,
+        enabled: general.check_updates_on_startup,
+        releases: releases(general.beta_updates),
+        checked: releases(vault.get_value(CHECKED_BETA_KEY)?.as_deref() == Some("true")),
         last_checked: vault
             .get_value(LAST_CHECKED_KEY)?
             .and_then(|v| v.parse().ok()),
@@ -150,15 +187,17 @@ fn load_memory(vault: &Vault) -> AppResult<Memory> {
 /// The update to offer, `None` when the release is not newer.
 fn evaluate(
     release: &Release,
+    wanted: Releases,
     current: &str,
     portable: bool,
     place: InApp,
     dismissed: Option<&str>,
 ) -> Result<Option<UpdateInfo>, CheckError> {
-    if release.draft || release.prerelease {
-        return Err(CheckError::NoRelease);
-    }
-    let latest = Version::parse(&release.tag_name).ok_or(CheckError::BadAnswer)?;
+    let tag = Version::parse(&release.tag_name).ok_or(CheckError::BadAnswer)?;
+    let latest = release
+        .version()
+        .filter(|_| wanted == Releases::WithBetas || !tag.is_beta())
+        .ok_or(CheckError::NoRelease)?;
     let running = Version::parse(current).ok_or(CheckError::BadAnswer)?;
     if !is_repository_url(&release.html_url) {
         return Err(CheckError::BadAnswer);
@@ -185,6 +224,7 @@ fn evaluate(
             .collect(),
         release_url: release.html_url.clone(),
         portable,
+        beta: latest.is_beta(),
         packages: release
             .assets
             .iter()
@@ -212,6 +252,7 @@ fn from_store(current: String, version: Option<String>, dismissed: Option<&str>)
         notes: String::new(),
         release_url: String::new(),
         portable: false,
+        beta: false,
         store: true,
         in_app: InApp::Manual,
         packages: Vec::new(),
@@ -220,8 +261,47 @@ fn from_store(current: String, version: Option<String>, dismissed: Option<&str>)
     }
 }
 
-/// Map GitHub's answer to a release.
-pub(super) fn parse_answer(status: u16, body: &[u8]) -> Result<Release, CheckError> {
+/// Map GitHub's answer to the newest release it holds.
+pub(super) fn parse_answer(
+    releases: Releases,
+    status: u16,
+    body: &[u8],
+) -> Result<Release, CheckError> {
+    match releases {
+        Releases::Stable => read_answer(status, body),
+        // In the order of their dates, which need not be that of the versions.
+        Releases::WithBetas => read_answer::<Vec<Release>>(status, body)?
+            .into_iter()
+            .filter(|release| release.version().is_some())
+            .max_by_key(Release::version)
+            .ok_or(CheckError::NoRelease),
+    }
+}
+
+/// The release `wanted` in GitHub's answer; `None` if it is not there any more.
+pub(super) fn find_release(
+    wanted: Version,
+    status: u16,
+    body: &[u8],
+) -> Result<Option<Release>, CheckError> {
+    let releases = match listed_with(wanted) {
+        Releases::Stable => vec![read_answer(status, body)?],
+        Releases::WithBetas => read_answer(status, body)?,
+    };
+    let mut releases = releases.into_iter();
+    Ok(releases.find(|release: &Release| release.version() == Some(wanted)))
+}
+
+/// The answer of GitHub that names this version.
+pub(super) fn listed_with(version: Version) -> Releases {
+    if version.is_beta() {
+        Releases::WithBetas
+    } else {
+        Releases::Stable
+    }
+}
+
+fn read_answer<T: serde::de::DeserializeOwned>(status: u16, body: &[u8]) -> Result<T, CheckError> {
     match status {
         200 => serde_json::from_slice(body).map_err(|_| CheckError::BadAnswer),
         404 => Err(CheckError::NoRelease),
@@ -247,8 +327,15 @@ pub(super) fn client(version: &str) -> reqwest::ClientBuilder {
         .https_only(true)
 }
 
-/// Status code and body of the latest-release request.
-pub(super) async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqwest::Error> {
+/// Status code and body of GitHub's answer about the newest releases.
+pub(super) async fn request_releases(
+    version: &str,
+    releases: Releases,
+) -> Result<(u16, Vec<u8>), reqwest::Error> {
+    let url = match releases {
+        Releases::Stable => LATEST_RELEASE_URL,
+        Releases::WithBetas => RELEASES_URL,
+    };
     let client = client(version)
         .timeout(TIMEOUT)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -261,7 +348,7 @@ pub(super) async fn request_latest(version: &str) -> Result<(u16, Vec<u8>), reqw
         }))
         .build()?;
     let mut answer = client
-        .get(LATEST_RELEASE_URL)
+        .get(url)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
         .await?;
@@ -301,14 +388,17 @@ pub async fn check_for_updates(
         }
     };
     let dismissed = memory.dismissed.as_deref();
+    let releases = memory.releases;
     let now = chrono::Utc::now().timestamp();
     if !manual {
         if !memory.enabled {
             return Ok(CheckResult::Skipped);
         }
-        if !store && !check_due(memory.last_checked, now) {
+        // What was asked before says nothing about the other kind of releases.
+        let asked = memory.checked == releases;
+        if !store && asked && !check_due(memory.last_checked, now) {
             let known = memory.latest.and_then(|r| {
-                evaluate(&r, &current, portable, place, dismissed)
+                evaluate(&r, releases, &current, portable, place, dismissed)
                     .ok()
                     .flatten()
             });
@@ -332,18 +422,18 @@ pub async fn check_for_updates(
         });
     }
 
-    let (status, body) = match request_latest(&current).await {
+    let (status, body) = match request_releases(&current, releases).await {
         Ok(answer) => answer,
         Err(err) => {
             tracing::debug!("update check failed: {err}");
             return Ok(failed(manual, CheckError::Unreachable));
         }
     };
-    let release = parse_answer(status, &body);
+    let release = parse_answer(releases, status, &body);
     let outcome = release
         .as_ref()
         .map_err(|reason| *reason)
-        .and_then(|r| evaluate(r, &current, portable, place, dismissed));
+        .and_then(|r| evaluate(r, releases, &current, portable, place, dismissed));
     // Only a usable, newer release is worth remembering.
     let latest = match (&release, &outcome) {
         (Ok(release), Ok(Some(_))) => serde_json::to_string(release).unwrap_or_default(),
@@ -352,6 +442,8 @@ pub async fn check_for_updates(
     let saved = with_vault(state.vault_slot(), move |vault| {
         vault.set_value(LAST_CHECKED_KEY, &now.to_string())?;
         vault.set_value(LATEST_KEY, &latest)?;
+        let betas = releases == Releases::WithBetas;
+        vault.set_value(CHECKED_BETA_KEY, &betas.to_string())?;
         Ok(())
     })
     .await;
@@ -429,13 +521,13 @@ mod tests {
     }
 
     fn release(json: &serde_json::Value) -> Release {
-        parse_answer(200, json.to_string().as_bytes()).unwrap()
+        parse_answer(Releases::Stable, 200, json.to_string().as_bytes()).unwrap()
     }
 
     #[test]
     fn newer_release_offers_the_files_for_this_copy() {
         let r = release(&answer("v0.2.1"));
-        let update = evaluate(&r, "0.2.0", true, InApp::Ready, None)
+        let update = evaluate(&r, Releases::Stable, "0.2.0", true, InApp::Ready, None)
             .unwrap()
             .unwrap();
         assert_eq!(update.latest_version.as_deref(), Some("0.2.1"));
@@ -445,24 +537,45 @@ mod tests {
             assert!(update.packages[0].name.ends_with(".zip"));
         }
         assert!(!update.dismissed);
-        let installed = evaluate(&r, "0.2.0", false, InApp::Ready, Some("0.2.1"))
-            .unwrap()
-            .unwrap();
+        let installed = evaluate(
+            &r,
+            Releases::Stable,
+            "0.2.0",
+            false,
+            InApp::Ready,
+            Some("0.2.1"),
+        )
+        .unwrap()
+        .unwrap();
         let expected = if cfg!(windows) { 2 } else { 1 };
         assert_eq!(installed.packages.len(), expected);
         assert!(installed.dismissed);
         // A skipped older version does not hide this one.
-        let next = evaluate(&r, "0.2.0", false, InApp::Ready, Some("0.2.0"))
-            .unwrap()
-            .unwrap();
+        let next = evaluate(
+            &r,
+            Releases::Stable,
+            "0.2.0",
+            false,
+            InApp::Ready,
+            Some("0.2.0"),
+        )
+        .unwrap()
+        .unwrap();
         assert!(!next.dismissed);
         assert_eq!(update.in_app, InApp::Ready);
-        let read_only = evaluate(&r, "0.2.0", true, InApp::ReadOnly, None);
+        let read_only = evaluate(&r, Releases::Stable, "0.2.0", true, InApp::ReadOnly, None);
         assert_eq!(read_only.unwrap().unwrap().in_app, InApp::ReadOnly);
         // Without the file the app knows, only the release page is left.
         let mut json = answer("v0.2.1");
         json["assets"][2]["name"] = "RustRemote_0.2.1_arm64-setup.exe".into();
-        let other = evaluate(&release(&json), "0.2.0", false, InApp::Ready, None);
+        let other = evaluate(
+            &release(&json),
+            Releases::Stable,
+            "0.2.0",
+            false,
+            InApp::Ready,
+            None,
+        );
         assert_eq!(other.unwrap().unwrap().in_app, InApp::Manual);
     }
 
@@ -472,6 +585,7 @@ mod tests {
             assert_eq!(
                 evaluate(
                     &release(&answer("v0.2.1")),
+                    Releases::Stable,
                     current,
                     true,
                     InApp::Ready,
@@ -488,13 +602,21 @@ mod tests {
             let mut json = answer("v0.2.1");
             json[field] = true.into();
             assert_eq!(
-                evaluate(&release(&json), "0.2.0", true, InApp::Ready, None),
+                evaluate(
+                    &release(&json),
+                    Releases::Stable,
+                    "0.2.0",
+                    true,
+                    InApp::Ready,
+                    None
+                ),
                 Err(CheckError::NoRelease)
             );
         }
         assert_eq!(
             evaluate(
                 &release(&answer("nightly")),
+                Releases::Stable,
                 "0.2.0",
                 true,
                 InApp::Ready,
@@ -504,28 +626,139 @@ mod tests {
         );
     }
 
+    fn beta(tag: &str) -> serde_json::Value {
+        let mut json = answer(tag);
+        json["prerelease"] = true.into();
+        json
+    }
+
+    /// The version offered to a copy that asks for `wanted`.
+    fn offered(wanted: Releases, list: &[serde_json::Value], current: &str) -> Option<String> {
+        let body = serde_json::Value::from(list.to_vec()).to_string();
+        let release = parse_answer(Releases::WithBetas, 200, body.as_bytes()).unwrap();
+        let update = evaluate(&release, wanted, current, true, InApp::Ready, None);
+        update.ok().flatten()?.latest_version
+    }
+
+    #[test]
+    fn a_beta_is_offered_only_to_those_who_want_betas() {
+        let list = [beta("0.3.7-beta.2"), beta("0.3.7-beta.1"), answer("0.3.6")];
+        let next = |wanted, current| offered(wanted, &list, current);
+        assert_eq!(
+            next(Releases::WithBetas, "0.3.6").as_deref(),
+            Some("0.3.7-beta.2")
+        );
+        assert_eq!(next(Releases::WithBetas, "0.3.7-beta.2"), None);
+        // For example one found before the switch was turned off.
+        assert_eq!(next(Releases::Stable, "0.3.6"), None);
+        let body = beta("0.3.7-beta.2").to_string();
+        let one = parse_answer(Releases::Stable, 200, body.as_bytes()).unwrap();
+        assert_eq!(
+            evaluate(&one, Releases::Stable, "0.3.6", true, InApp::Ready, None),
+            Err(CheckError::NoRelease)
+        );
+    }
+
+    #[test]
+    fn whoever_uses_a_beta_gets_the_stable_version_after_it() {
+        // Published later, but an older version.
+        let list = [answer("0.3.6"), beta("0.3.7-beta.2"), answer("0.3.7")];
+        assert_eq!(
+            offered(Releases::WithBetas, &list, "0.3.7-beta.2").as_deref(),
+            Some("0.3.7")
+        );
+        // With the switch off again: no way back to 0.3.6, on with 0.3.7.
+        let stable = |tag| {
+            evaluate(
+                &release(&answer(tag)),
+                Releases::Stable,
+                "0.3.7-beta.2",
+                true,
+                InApp::Ready,
+                None,
+            )
+            .unwrap()
+        };
+        assert_eq!(stable("0.3.6"), None);
+        let update = stable("0.3.7").unwrap();
+        assert_eq!(update.current_version, "0.3.7-beta.2");
+        assert!(!update.beta);
+    }
+
+    #[test]
+    fn a_release_marked_the_wrong_way_is_offered_to_nobody() {
+        let list = [
+            answer("0.3.8-beta.1"), // a beta, but not marked
+            beta("0.3.8"),
+            beta("nightly"),
+            beta("0.3.7-beta.1"),
+        ];
+        assert_eq!(
+            offered(Releases::WithBetas, &list, "0.3.6").as_deref(),
+            Some("0.3.7-beta.1")
+        );
+        let unmarked = release(&answer("0.3.8-beta.1"));
+        for wanted in [Releases::Stable, Releases::WithBetas] {
+            let result = evaluate(&unmarked, wanted, "0.3.6", true, InApp::Ready, None);
+            assert_eq!(result, Err(CheckError::NoRelease));
+        }
+        assert_eq!(
+            parse_answer(Releases::WithBetas, 200, b"[]").unwrap_err(),
+            CheckError::NoRelease
+        );
+    }
+
+    #[test]
+    fn the_offered_release_is_found_again() {
+        let version = |text| Version::parse(text).unwrap();
+        let list = serde_json::json!([beta("0.3.7-beta.2"), beta("0.3.7-beta.1")]).to_string();
+        let find = |text| find_release(version(text), 200, list.as_bytes()).unwrap();
+        // The offered one, although a newer one came in the meantime.
+        assert_eq!(find("0.3.7-beta.1").unwrap().tag_name, "0.3.7-beta.1");
+        assert!(find("0.3.7-beta.3").is_none());
+        let latest = answer("0.3.6").to_string();
+        let find = |text| find_release(version(text), 200, latest.as_bytes()).unwrap();
+        assert!(find("0.3.6").is_some() && find("0.3.5").is_none());
+    }
+
     #[test]
     fn foreign_links_are_refused() {
         let mut json = answer("v0.2.1");
         json["html_url"] = "https://example.com/releases/tag/v0.2.1".into();
         assert_eq!(
-            evaluate(&release(&json), "0.2.0", true, InApp::Ready, None),
+            evaluate(
+                &release(&json),
+                Releases::Stable,
+                "0.2.0",
+                true,
+                InApp::Ready,
+                None
+            ),
             Err(CheckError::BadAnswer)
         );
         let mut json = answer("v0.2.1");
         for asset in json["assets"].as_array_mut().unwrap() {
             asset["browser_download_url"] = "https://example.com/x.zip".into();
         }
-        let update = evaluate(&release(&json), "0.2.0", true, InApp::Ready, None)
-            .unwrap()
-            .unwrap();
+        let update = evaluate(
+            &release(&json),
+            Releases::Stable,
+            "0.2.0",
+            true,
+            InApp::Ready,
+            None,
+        )
+        .unwrap()
+        .unwrap();
         assert!(update.packages.is_empty());
         assert!(update_open_link("https://example.com/x.zip".into()).is_err());
     }
 
     #[test]
     fn answers_without_a_release_have_a_reason() {
-        let reason = |status, body: &str| parse_answer(status, body.as_bytes()).unwrap_err();
+        let reason = |status, body: &str| {
+            parse_answer(Releases::Stable, status, body.as_bytes()).unwrap_err()
+        };
         assert_eq!(reason(404, "{}"), CheckError::NoRelease);
         assert_eq!(reason(403, "{}"), CheckError::Refused);
         assert_eq!(reason(429, "{}"), CheckError::Refused);
@@ -536,11 +769,18 @@ mod tests {
         let mut json = answer("v0.2.1");
         json["body"] = serde_json::Value::Null;
         json["published_at"] = serde_json::Value::Null;
-        assert!(evaluate(&release(&json), "0.2.0", true, InApp::Ready, None)
-            .unwrap()
-            .unwrap()
-            .notes
-            .is_empty());
+        assert!(evaluate(
+            &release(&json),
+            Releases::Stable,
+            "0.2.0",
+            true,
+            InApp::Ready,
+            None
+        )
+        .unwrap()
+        .unwrap()
+        .notes
+        .is_empty());
     }
 
     #[test]
@@ -555,12 +795,20 @@ mod tests {
     fn check_state_is_kept_in_the_vault() {
         let vault = Vault::open_in_memory().unwrap();
         let memory = load_memory(&vault).unwrap();
+        assert_eq!(memory.releases, Releases::Stable);
+        assert_eq!(memory.checked, Releases::Stable);
         assert!(memory.enabled && memory.last_checked.is_none() && memory.latest.is_none());
         vault.set_value(LAST_CHECKED_KEY, "1800000000").unwrap();
         vault.set_value(DISMISSED_KEY, "0.2.1").unwrap();
+        vault.set_value(CHECKED_BETA_KEY, "true").unwrap();
+        let mut settings = vault.load_app_settings().unwrap();
+        settings.general.beta_updates = true;
+        vault.save_app_settings(settings).unwrap();
         let stored = serde_json::to_string(&release(&answer("v0.2.1"))).unwrap();
         vault.set_value(LATEST_KEY, &stored).unwrap();
         let memory = load_memory(&vault).unwrap();
+        assert_eq!(memory.releases, Releases::WithBetas);
+        assert_eq!(memory.checked, Releases::WithBetas);
         assert_eq!(memory.last_checked, Some(1_800_000_000));
         assert_eq!(memory.dismissed.as_deref(), Some("0.2.1"));
         assert_eq!(memory.latest.unwrap().tag_name, "v0.2.1");

@@ -3236,6 +3236,16 @@ const dict: Dict = {
   "error.unknown_group": "Sunucuda böyle bir grup yok.",
   "error.system_folder": "Bu, sistemin kendi klasörü. İçindeki her şeyi değiştirmek sunucuyu kullanılamaz hale getirebilir, bu yüzden yapılmaz.",
   "error.too_many_files": "İçinde 100.000'den fazla dosya var. Daha küçük bir klasör seçin.",
+  "settings.beta_updates": "Beta sürümlerini de al",
+  "settings.beta_updates.hint": "Yeni özellikler önce betada denenir, hata çıkabilir. Bir betanın ilk açılışında kasanızın kopyası alınır.",
+  "settings.beta_updates.leaving": "Şu an beta kullanıyorsunuz ({version}). Bir sonraki kararlı sürüm çıkana kadar bu sürümde kalırsınız.",
+  "update.beta": "Beta",
+  "update.beta_note": "Beta sürüm: yeni özellikler burada denenir, hata çıkabilir. İlk açılışta kasanızın kopyası alınır.",
+  "beta.title": "Beta sürüm {version}",
+  "beta.info": "Bu sürümde yeni özellikler deneniyor, hata çıkabilir.",
+  "beta.copied": "Kasanız bu sürümde açılmadan önce kopyalandı:",
+  "beta.go_back": "Kararlı sürüme dönmek istediğinizde o sürüm kasayı açamazsa: uygulamayı kapatın, kararlı sürümü kurun, aynı klasördeki rustremote.db, rustremote.db-wal ve rustremote.db-shm dosyalarını başka bir yere taşıyın, sonra bu dosyanın adını rustremote.db yapın. Betada yaptığınız değişiklikler kopyada yoktur. Son iki kopya, en fazla 30 gün saklanır.",
+  "beta.copy_failed": "Kasanızın kopyası alınamadı, nedeni uygulama günlüğünde yazıyor. Kararlı sürüme dönmek isteyebilecekseniz şimdi yedek alın. Sonraki açılışta yeniden denenir.",
 };
 
 export default dict;

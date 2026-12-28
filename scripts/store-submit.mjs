@@ -80,6 +80,7 @@ function textFor(texts, listing) {
 }
 
 if (!["check", "draft", "submit"].includes(mode)) fail("the first argument must be check, draft or submit");
+if (/-beta\./.test(version)) fail(`${version} is a beta; the Store gets stable versions only`);
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${tag}" is not a version (expected X.Y.Z or vX.Y.Z)`);
 const texts = whatsNew();
 if (mode === "check") {

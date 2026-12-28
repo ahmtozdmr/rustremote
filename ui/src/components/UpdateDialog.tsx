@@ -64,8 +64,10 @@ export default function UpdateDialog({ update, phase, sessions, onStart, onDismi
             <span className="tabular-nums">v{update.currentVersion}</span>
             {" → "}
             <span className="font-semibold tabular-nums text-sky-400">v{update.latestVersion}</span>
+            {update.beta && <span className="ml-2 rounded border border-amber-500/60 px-1.5 text-xs text-amber-400">{t("update.beta")}</span>}
             {date && <span className="text-slate-500"> · {date}</span>}
           </p>
+          {update.beta && <p className="mt-1 text-xs text-amber-400">{t("update.beta_note")}</p>}
         </header>
         <div className="min-h-0 flex-1 select-text space-y-1 overflow-y-auto px-5 py-4">
           <div className="mb-2 flex items-baseline gap-3">

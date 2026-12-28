@@ -797,6 +797,8 @@ export interface AppSettings {
     language: string | null;
     /** Look for a newer release after the start, at most once a day. */
     check_updates_on_startup: boolean;
+    /** Offer betas too; without effect in the Microsoft Store copy. */
+    beta_updates: boolean;
     /** A second start brings the open window to the front. Read by Rust at startup. */
     single_instance: boolean;
     /** Neon sign while the app starts. */
@@ -848,6 +850,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     host_status_interval_secs: 60,
     language: null,
     check_updates_on_startup: true,
+    beta_updates: false,
     single_instance: true,
     startup_animation: true,
     startup_sound: true,
@@ -910,6 +913,8 @@ export interface UpdateInfo {
   notes: string;
   releaseUrl: string;
   portable: boolean;
+  /** Not a stable version. */
+  beta: boolean;
   /** Downloaded and installed by the app through the Microsoft Store. */
   store: boolean;
   /** Whether a copy from GitHub can download and install it by itself; `manual`: only on the download page. */
@@ -917,6 +922,13 @@ export interface UpdateInfo {
   packages: { name: string; url: string; size: number }[];
   /** The user chose to skip this version. */
   dismissed: boolean;
+}
+
+/** What the first start of a beta has to tell. */
+export interface BetaNotice {
+  version: string;
+  /** Path of the copy of the vault; null: it could not be made. */
+  copy: string | null;
 }
 
 /** How a download or an installation by the Microsoft Store ended. */
@@ -1587,6 +1599,8 @@ export const api = {
   /** Somebody works in the app, also in an embedded Windows RDP session or web page. */
   appInUse: () => invoke<boolean>("app_in_use"),
   vaultAcceptChanges: () => invoke<VaultStatus>("vault_accept_changes"),
+  betaNotice: () => invoke<BetaNotice | null>("beta_notice"),
+  betaNoticeSeen: () => invoke<void>("beta_notice_seen"),
   vaultEncryptHosts: () => invoke<VaultStatus>("vault_encrypt_hosts"),
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
   vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),

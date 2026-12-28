@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use rustremote_core::update::Version;
+use rustremote_core::update::{Stage, Version};
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::AppHandle;
@@ -47,6 +47,8 @@ fn app_version(major: u16, minor: u16, build: u16) -> Option<Version> {
         major: u64::from(major.checked_sub(1)?),
         minor: u64::from(minor),
         patch: u64::from(build),
+        // Betas do not go to the Store.
+        stage: Stage::Stable,
     })
 }
 

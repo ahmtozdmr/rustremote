@@ -217,6 +217,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 - One copy at a time: starting RustRemote while it is open brings the open window to the front. Installed, portable and Microsoft Store copies keep separate data and do not affect each other. Can be turned off under Settings > General.
 - A neon sign with a quiet lamp sound greets you at startup. Any key or click skips it; the sign and the sound can be turned off under Settings > General.
 - Update check: shows a new version in the status bar. The installed and the portable copy ask GitHub Releases at startup, at most once a day; the Microsoft Store copy asks the Store. Once you agree, the app downloads the new version while you keep working, checks it, and installs it after a second question. A portable copy in a write-protected or network folder shows the download page instead. No personal data is sent. It can be turned off under Settings > General.
+- Beta versions, if you want them: Settings > General > Get beta versions too. Off by default, not in the Microsoft Store copy. A beta copies your vault before it opens it for the first time; if you turn the switch off again, you stay on the beta until the next stable version comes out.
 
 </details>
 

@@ -3236,6 +3236,16 @@ const dict: Dict = {
   "error.unknown_group": "Le serveur ne connaît pas ce groupe.",
   "error.system_folder": "C'est un dossier du système lui-même. Modifier tout son contenu peut rendre le serveur inutilisable, ce n'est donc pas fait.",
   "error.too_many_files": "Il contient plus de 100 000 fichiers. Choisissez un dossier plus petit.",
+  "settings.beta_updates": "Recevoir aussi les versions bêta",
+  "settings.beta_updates.hint": "Les nouveautés sont d'abord essayées dans les bêtas, des erreurs sont possibles. Au premier démarrage d'une bêta, votre coffre est copié.",
+  "settings.beta_updates.leaving": "Vous utilisez une bêta ({version}). Vous la gardez jusqu'à la sortie de la prochaine version stable.",
+  "update.beta": "Bêta",
+  "update.beta_note": "Une version bêta : les nouveautés y sont essayées, des erreurs sont possibles. Au premier démarrage, votre coffre est copié.",
+  "beta.title": "Version bêta {version}",
+  "beta.info": "Des nouveautés sont essayées dans cette version, des erreurs sont possibles.",
+  "beta.copied": "Votre coffre a été copié avant que cette version ne l'ouvre :",
+  "beta.go_back": "Si vous voulez revenir à la version stable et qu'elle ne peut pas ouvrir le coffre : fermez l'application, installez la version stable, déplacez rustremote.db, rustremote.db-wal et rustremote.db-shm du même dossier vers un autre endroit et renommez ce fichier en rustremote.db. Ce que vous changez dans la bêta n'est pas dans la copie. Les deux dernières copies sont conservées, 30 jours au maximum.",
+  "beta.copy_failed": "Votre coffre n'a pas pu être copié ; le journal de l'application indique pourquoi. Enregistrez une sauvegarde maintenant si vous pensez revenir à la version stable. Un nouvel essai aura lieu au prochain démarrage.",
 };
 
 export default dict;

@@ -14,7 +14,7 @@ export const resolveAdvanced = (stored: boolean | null, usedBefore: boolean): bo
  * of them was changed, all of them are shown in basic mode too.
  */
 const ADVANCED_SETTINGS: { [S in keyof AppSettings]?: (keyof AppSettings[S])[][] } = {
-  general: [["tab_show_protocol"], ["single_instance"], ["host_check_auto", "host_status_interval_secs"]],
+  general: [["tab_show_protocol"], ["single_instance"], ["beta_updates"], ["host_check_auto", "host_status_interval_secs"]],
   terminal: [["scrollback"], ["paste_confirm"], ["unsaved_warning"], ["highlight"]],
   logging: [
     ["strip_ansi", "timestamps"],

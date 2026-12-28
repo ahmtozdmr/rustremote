@@ -40,7 +40,7 @@ if (command === "new-key") {
   const key = createPrivateKey(pem);
   if (!known().includes(publicPart(key))) fail(`this key is not in ${list}; the app would refuse the files`);
   const files = readdirSync(folder).filter((file) => /^RustRemote.*\.(exe|zip|deb|msi)$/.test(file)).sort();
-  const versions = new Set(files.map((file) => /[_-](\d+\.\d+\.\d+)[_-]/.exec(file)?.[1]));
+  const versions = new Set(files.map((file) => /[_-](\d+\.\d+\.\d+(?:-beta\.\d+)?)[_-]/.exec(file)?.[1]));
   const [version] = versions;
   if (versions.size !== 1 || !version) fail(`${folder} must hold the files of exactly one version`);
   for (const needed of [`RustRemote_${version}_x64-setup.exe`, `RustRemote-Portable-${version}-x64.zip`]) {

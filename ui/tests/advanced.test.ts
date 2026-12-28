@@ -13,7 +13,7 @@ test("an update keeps showing everything, a new installation starts in basic mod
 });
 
 const defaults = {
-  general: { tab_show_protocol: false, single_instance: true, host_check_auto: false, host_status_interval_secs: 60 },
+  general: { tab_show_protocol: false, single_instance: true, beta_updates: false, host_check_auto: false, host_status_interval_secs: 60 },
   terminal: { scrollback: 5000, paste_confirm: "always", unsaved_warning: true, highlight: true, font_size: 14 },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
   smb: { enabled: true, require_encryption: false },

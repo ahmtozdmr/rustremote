@@ -3236,6 +3236,16 @@ const dict: Dict = {
   "error.unknown_group": "The server does not know this group.",
   "error.system_folder": "This is a folder of the system itself. Changing everything in it can make the server unusable, so it is not done.",
   "error.too_many_files": "There are more than 100,000 files in it. Choose a smaller folder.",
+  "settings.beta_updates": "Get beta versions too",
+  "settings.beta_updates.hint": "New features are tried in betas first, and there may be faults. At the first start of a beta your vault is copied.",
+  "settings.beta_updates.leaving": "You are using a beta now ({version}). You stay on it until the next stable version comes out.",
+  "update.beta": "Beta",
+  "update.beta_note": "A beta version: new features are tried here, and there may be faults. At its first start your vault is copied.",
+  "beta.title": "Beta version {version}",
+  "beta.info": "New features are being tried in this version, and there may be faults.",
+  "beta.copied": "Your vault was copied before this version opened it:",
+  "beta.go_back": "If you want to go back to the stable version and it cannot open the vault: close the app, install the stable version, move rustremote.db, rustremote.db-wal and rustremote.db-shm out of the same folder and rename this file to rustremote.db. What you change in the beta is not in the copy. The last two copies are kept, for 30 days at most.",
+  "beta.copy_failed": "Your vault could not be copied; the app log says why. Save a backup now if you may want to go back to the stable version. The app tries again at the next start.",
 };
 
 export default dict;

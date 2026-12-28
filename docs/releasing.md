@@ -19,7 +19,7 @@
 
 The app installs updates by itself, so these things must stay as they are:
 
-- The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `X.Y.Z` or `vX.Y.Z`.
+- The file names `RustRemote_X.Y.Z_x64-setup.exe` and `RustRemote-Portable-X.Y.Z-x64.zip`, and the tag `X.Y.Z` or `vX.Y.Z` (for a beta `X.Y.Z-beta.N`).
 - The contents of the portable zip: one folder with `rustremote.exe`, `portable.flag`, `README.txt` and `data\.keep`. With any other file in it, older versions show the download page instead.
 - The trial start (`answer_trial` in `src-tauri/src/self_update.rs`): older versions start the new program once with it before they install it.
 - The name and lines of `RustRemote_X.Y.Z_signatures.txt`, and the text that is signed (`signed_text` in `crates/core/src/update.rs`).
@@ -34,6 +34,25 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 **If something fails:** no draft is created. Fix it, then delete the tag (`git push origin :vX.Y.Z` and `git tag -d vX.Y.Z`) and tag the new commit. Do this only while the version is not published.
 
 `npm run build` still raises the version by itself. Do not use it between steps 2 and 3.
+
+## Betas
+
+A beta has the version `X.Y.Z-beta.N` (`0.3.7-beta.1`) and is a **pre-release** on GitHub. Only copies with **Settings > General > Get beta versions too** are told about it. This switch is off by default and exists from 0.3.6 on; older versions never see a pre-release.
+
+It is made like any release: a section `## X.Y.Z-beta.N` in [CHANGELOG.md](../CHANGELOG.md) and one with `### tr-tr` in [whats-new.md](../packaging/msix/whats-new.md), `node scripts/bump-version.mjs X.Y.Z-beta.N`, then a commit and the tag. Then:
+
+- The workflow marks the draft as a pre-release. Leave **Set as a pre-release** ticked when you publish it. Without it the app offers the beta to nobody, and until it is ticked again nobody can find the stable version through **Check for updates** either.
+- [Sign the packages](#signature-for-the-update-inside-the-app) as always.
+- The Microsoft Store gets nothing: the workflow builds no MSIX, and `store.yml` and `store-submit.mjs` refuse a beta.
+- For the stable version, write the text for people who come from the last stable one and remove the sections of its betas.
+
+What the app does:
+
+- `0.3.7-beta.1` < `0.3.7-beta.2` < `0.3.7`. Whoever uses a beta gets the stable version after it, also with the switch off. The app never goes back to an older version by itself.
+- Before a beta opens a vault for the first time, it copies the vault file to `rustremote-before-X.Y.Z-beta.N.db` beside it and says so. The last two copies are kept, for 30 days at most (`src-tauri/src/beta.rs`). To go back to it by hand, `rustremote.db-wal` and `rustremote.db-shm` must go together with `rustremote.db`, or their contents are read into the copy.
+- In the `.deb` the version is `X.Y.Z~beta.N`, or apt would take the beta for newer than the stable version (`scripts/beta-deb.sh`).
+
+If a beta changes how the vault is stored so that the stable version cannot open it, write that at the top of its text.
 
 ## Signature for the update inside the app
 

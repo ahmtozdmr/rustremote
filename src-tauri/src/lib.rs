@@ -13,6 +13,7 @@ mod app_log;
 mod auto_backup;
 mod auto_logs;
 mod backup_file;
+mod beta;
 mod clipboard_access;
 mod clipboard_files;
 mod commands;
@@ -128,6 +129,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             activity::app_in_use,
             commands::vault::vault_status,
+            commands::vault::beta_notice,
+            commands::vault::beta_notice_seen,
             commands::update::check_for_updates,
             commands::update::update_dismiss,
             commands::update::update_open_link,

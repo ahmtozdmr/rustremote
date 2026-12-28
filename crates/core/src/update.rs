@@ -12,7 +12,17 @@ pub const WEBSITE_URL: &str = "https://rustremote.app/";
 /// Seconds between two automatic checks.
 pub const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
 
-/// A `major.minor.patch` version. Pre-release and build suffixes are not accepted.
+/// How far a version is. A beta comes before the version it is a beta of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    /// `-beta.N`, offered only to people who asked for betas.
+    Beta(u64),
+    /// For everybody.
+    Stable,
+}
+
+/// A version `major.minor.patch`, or a beta of one: `major.minor.patch-beta.N`.
+/// Other suffixes are not accepted. The order of the fields is that of versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     /// Major number.
@@ -21,25 +31,44 @@ pub struct Version {
     pub minor: u64,
     /// Patch number.
     pub patch: u64,
+    /// Beta or not.
+    pub stage: Stage,
 }
 
 impl Version {
-    /// Parse `1.2.3`, `v1.2.3` or `V1.2.3`; anything else is `None`.
+    /// Parse `1.2.3`, `v1.2.3`, `V1.2.3` or `1.2.3-beta.4`; anything else is `None`.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
-        let mut parts = text.split('.').map(number);
+        let (numbers, stage) = match text.split_once('-') {
+            None => (text, Stage::Stable),
+            Some((numbers, suffix)) => {
+                let count = number(suffix.strip_prefix("beta.")?)?;
+                (numbers, Stage::Beta(count))
+            }
+        };
+        let mut parts = numbers.split('.').map(number);
         let version = Self {
             major: parts.next()??,
             minor: parts.next()??,
             patch: parts.next()??,
+            stage,
         };
         parts.next().is_none().then_some(version)
+    }
+
+    /// Whether this is a beta.
+    pub fn is_beta(self) -> bool {
+        self.stage != Stage::Stable
     }
 }
 
 impl std::fmt::Display for Version {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        match self.stage {
+            Stage::Beta(count) => write!(f, "-beta.{count}"),
+            Stage::Stable => Ok(()),
+        }
     }
 }
 
@@ -163,6 +192,31 @@ mod tests {
     }
 
     #[test]
+    fn a_beta_comes_before_its_version() {
+        let order = [
+            "0.3.6",
+            "0.3.7-beta.1",
+            "0.3.7-beta.2",
+            "0.3.7-beta.10",
+            "0.3.7",
+            "0.3.8-beta.1",
+        ];
+        for pair in order.windows(2) {
+            assert!(newer(pair[1], pair[0]), "{pair:?}");
+            assert!(!newer(pair[0], pair[1]), "{pair:?}");
+        }
+        for text in order {
+            let version = Version::parse(text).unwrap();
+            assert_eq!(version.to_string(), text);
+            assert_eq!(version.is_beta(), text.contains("beta"));
+        }
+        assert_eq!(
+            Version::parse("v0.3.7-beta.2"),
+            Version::parse("0.3.7-beta.2")
+        );
+    }
+
+    #[test]
     fn invalid_tags_are_refused() {
         for tag in [
             "",
@@ -171,7 +225,17 @@ mod tests {
             "0.2",
             "0.2.0.1",
             "0.2.x",
-            "0.2.0-beta.1",
+            "0.2.0-beta",
+            "0.2.0-beta.",
+            "0.2.0-beta.01",
+            "0.2.0-beta.1.2",
+            "0.2.0-beta.x",
+            "0.2.0-Beta.1",
+            "0.2.0-beta-1",
+            "0.2.0-rc.1",
+            "0.2.0-",
+            "0.2-beta.1",
+            "0.2.0-beta.1+5",
             "0.2.0+5",
             "vv0.2.0",
             " 0.2.0",
@@ -274,6 +338,11 @@ mod tests {
         assert_eq!(zip, "RustRemote-Portable-0.3.1-x64.zip");
         assert_eq!(setup, "RustRemote_0.3.1_x64-setup.exe");
         assert!(is_matching_package(&zip, true, true) && is_matching_package(&setup, false, true));
+        let beta = self_update_file(Version::parse("0.3.7-beta.1").unwrap(), false);
+        assert_eq!(beta, "RustRemote_0.3.7-beta.1_x64-setup.exe");
+        assert!(is_repository_url(&format!(
+            "{REPOSITORY_URL}releases/download/0.3.7-beta.1/{beta}"
+        )));
     }
 
     #[test]

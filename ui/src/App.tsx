@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type Restored, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BetaNotice, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type Restored, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { sumLines } from "./components/TreeView";
 import NewKeys, { useNewKeys } from "./components/NewKeys";
@@ -95,6 +95,7 @@ import DeletedHosts from "./components/DeletedHosts";
 import DockerWindow, { type DockerStart } from "./components/DockerWindow";
 import { dockerHosts } from "./docker";
 import DuplicateHosts from "./components/DuplicateHosts";
+import BetaStart from "./components/BetaStart";
 import EncryptHosts, { isOldVault, wasAsked } from "./components/EncryptHosts";
 import { sourceOfPage, startAddress } from "./virtualImport";
 import ExternalTools from "./components/ExternalTools";
@@ -518,9 +519,17 @@ export default function App() {
     takeUpdate(found);
     setUpdateOpen(true);
   }, [takeUpdate]);
-  // Quiet update check once per start, after the window has settled.
+  const wantsBetas = settings.general.beta_updates;
+  // Quiet update check once per start, after the window has settled, and again
+  // when betas are switched on or off.
   useEffect(() => {
     if (!settingsLoaded) return;
+    if (!wantsBetas && updateRef.current?.beta && !working(storePhaseRef.current)) {
+      updateRef.current = null;
+      setUpdate(null);
+      setUpdateOpen(false);
+      moveStorePhase({ step: "offered" });
+    }
     const timer = window.setTimeout(() => {
       if (!settingsRef.current.general.check_updates_on_startup) return;
       api
@@ -531,12 +540,22 @@ export default function App() {
         .catch(() => undefined);
     }, UPDATE_CHECK_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [settingsLoaded, takeUpdate]);
+  }, [settingsLoaded, wantsBetas, takeUpdate, moveStorePhase]);
   // UI language: the saved choice, else a suggestion from the OS language.
   const language = settings.general.language ?? null;
   useEffect(() => {
     void setLang(language ?? detectLang());
   }, [language]);
+  /** The first start of a beta has something to tell. */
+  const [betaNotice, setBetaNotice] = useState<BetaNotice | null>(null);
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    void api.betaNotice().then(setBetaNotice).catch(() => undefined);
+  }, [settingsLoaded]);
+  function closeBetaNotice() {
+    setBetaNotice(null);
+    void api.betaNoticeSeen().catch(() => undefined);
+  }
   const saveLanguage = useCallback(async (lang: string) => {
     void setLang(lang);
     const prev = settingsRef.current;
@@ -2896,7 +2915,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || docker || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(newKeys || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || docker || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -3991,7 +4010,17 @@ export default function App() {
         />
       )}
       {reveal && status?.unlocked && <PasswordReveal {...reveal} onClose={closeReveal} />}
-      {askEncrypt && !overlay && isOldVault(status) && (
+      {betaNotice && !overlay && status?.unlocked && (
+        <BetaStart
+          notice={betaNotice}
+          onBackup={() => {
+            closeBetaNotice();
+            openImport(null, true);
+          }}
+          onClose={closeBetaNotice}
+        />
+      )}
+      {askEncrypt && !betaNotice && !overlay && isOldVault(status) && (
         <EncryptHosts
           onBackup={() => openImport(null, true)}
           onDone={(st) => {

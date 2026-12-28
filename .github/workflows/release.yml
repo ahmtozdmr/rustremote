@@ -4,13 +4,15 @@
 # Started by hand (Actions > Release > Run workflow) it only tests and builds;
 # the packages are then attached to the run and no release is created.
 #
+# A tag X.Y.Z-beta.N makes a pre-release, without a package for the Microsoft Store.
+#
 # A tag that was created by publishing a release by hand has its release already:
 # then everything after `gate` is skipped.
 name: Release
 
 on:
   push:
-    tags: ["v?[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v?[0-9]+.[0-9]+.[0-9]+", "v?[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"]
   workflow_dispatch:
 
 permissions:
@@ -59,7 +61,7 @@ jobs:
         if: github.event_name == 'push'
         run: node scripts/release-notes.mjs "$env:GITHUB_REF_NAME"
       - name: Check the Store text
-        if: github.event_name == 'push' && vars.MSSTORE_MODE != ''
+        if: github.event_name == 'push' && vars.MSSTORE_MODE != '' && !contains(github.ref_name, '-beta.')
         run: node scripts/store-submit.mjs check "$env:GITHUB_REF_NAME"
       - name: Install Rust
         run: |
@@ -109,7 +111,16 @@ jobs:
       - name: Portable package
         shell: powershell
         run: scripts\build-portable.ps1 -SkipBuild
+      # The Store gets stable versions only.
+      - id: version
+        name: Stable or beta
+        shell: bash
+        run: |
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          case "$version" in *-*) stable=false ;; *) stable=true ;; esac
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
       - name: Microsoft Store package
+        if: steps.version.outputs.stable == 'true'
         shell: powershell
         run: scripts\build-msix.ps1 -SkipBuild
       - name: Collect the packages
@@ -121,7 +132,8 @@ jobs:
           path: packages
           if-no-files-found: error
       # For store.yml and Partner Center only; the Store signs it.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: steps.version.outputs.stable == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: microsoft-store
           path: target/release/bundle/msix/*.msix
@@ -172,6 +184,8 @@ jobs:
           npm --prefix ui ci
       - name: Package
         run: npm run tauri build -- --bundles deb -- --locked
+      - name: Let the stable version replace a beta
+        run: bash scripts/beta-deb.sh
       - name: Install the package and start it once
         run: bash scripts/check-deb.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -272,8 +286,11 @@ jobs:
             echo "$GITHUB_REF_NAME was released by hand in the meantime; the packages are attached to this run." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # The app offers a beta only if it is marked as a pre-release.
+          kind=()
+          case "$GITHUB_REF_NAME" in *-beta.*) kind=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" packages/* \
-            --draft --verify-tag \
+            --draft --verify-tag "${kind[@]}" \
             --title "RustRemote ${GITHUB_REF_NAME#v}" \
             --notes-file release-notes.md
           echo "Draft release created: https://github.com/$GH_REPO/releases" >> "$GITHUB_STEP_SUMMARY"

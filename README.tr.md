@@ -217,6 +217,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 - Aynı anda tek kopya: RustRemote açıkken yeniden başlatılırsa açık pencere öne gelir. Kurulu, portable ve Microsoft Store sürümlerinin verileri ayrıdır, birbirlerini etkilemezler. Ayarlar > Genel'den kapatılabilir.
 - Açılışta kısık lamba sesiyle yanan bir neon tabela sizi karşılar. Herhangi bir tuş veya tıklama geçer; tabela ve ses Ayarlar > Genel'den kapatılabilir.
 - Güncelleme denetimi: yeni sürüm varsa durum çubuğunda görünür. Kurulu ve portable sürüm açılışta günde en fazla bir kez GitHub Releases'a, Microsoft Store sürümü Store'a sorar. Onay verirseniz uygulama yeni sürümü siz çalışırken indirir, denetler ve ikinci bir sorudan sonra kurar. Yazmaya kapalı klasördeki veya ağ klasöründeki portable sürüm bunun yerine indirme sayfasını gösterir. Kişisel veri gönderilmez; Ayarlar > Genel'den kapatılabilir.
+- İsterseniz beta sürümler: Ayarlar > Genel > Beta sürümlerini de al. Varsayılanı kapalıdır, Microsoft Store sürümünde yoktur. Beta, kasanızı ilk kez açmadan önce kopyasını alır. Anahtarı kapatırsanız bir sonraki kararlı sürüm çıkana kadar o betada kalırsınız.
 
 </details>
 

@@ -7,6 +7,7 @@ use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::beta::{self, BetaNotice};
 use crate::error::{AppError, AppResult};
 use crate::state::{lock_vault, AppState};
 
@@ -77,12 +78,19 @@ pub async fn vault_status(app: AppHandle, state: State<'_, AppState>) -> AppResu
         .path()
         .app_data_dir()
         .map_err(|err| AppError::Io(err.to_string()))?;
+    let version = app.package_info().version.to_string();
     let slot = state.vault_slot();
     tokio::task::spawn_blocking(move || {
         let mut guard = lock_vault(&slot);
         if guard.is_none() {
             std::fs::create_dir_all(&dir).map_err(|err| AppError::Io(err.to_string()))?;
-            let mut vault = Vault::open(dir.join("rustremote.db"))?;
+            let database = dir.join("rustremote.db");
+            let notice = beta::before_open(&dir, &database, &version);
+            let mut vault = Vault::open(&database)?;
+            // A vault that cannot be written to can still be read.
+            if let Err(err) = beta::after_open(&vault, &version, notice.as_ref()) {
+                tracing::warn!("version not noted in the vault: {err}");
+            }
             // Passwordless mode: open straight away at application start.
             vault.unlock_passwordless()?;
             *guard = Some(vault);
@@ -91,6 +99,25 @@ pub async fn vault_status(app: AppHandle, state: State<'_, AppState>) -> AppResu
         status_of(vault)
     })
     .await?
+}
+
+/// What the first start of a beta has to tell, until it was seen.
+#[tauri::command]
+pub async fn beta_notice(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Option<BetaNotice>> {
+    let version = app.package_info().version.to_string();
+    crate::state::with_vault(state.vault_slot(), move |vault| {
+        beta::notice(vault, &version)
+    })
+    .await
+}
+
+/// The person has read [`beta_notice`].
+#[tauri::command]
+pub async fn beta_notice_seen(state: State<'_, AppState>) -> AppResult<()> {
+    crate::state::with_vault(state.vault_slot(), |vault| beta::notice_seen(vault)).await
 }
 
 /// Initialize a new vault with a master password (also unlocks it).

@@ -3232,5 +3232,15 @@
   "error.unknown_user": "c65c83eb",
   "error.unknown_group": "6eb678a7",
   "error.system_folder": "6cf764ef",
-  "error.too_many_files": "e4060b9d"
+  "error.too_many_files": "e4060b9d",
+  "settings.beta_updates": "bd6814c7",
+  "settings.beta_updates.hint": "13dc9ba5",
+  "settings.beta_updates.leaving": "fee33fd9",
+  "update.beta": "70339031",
+  "update.beta_note": "131124b6",
+  "beta.title": "631a1d5a",
+  "beta.info": "e4272ad0",
+  "beta.copied": "b8e77245",
+  "beta.go_back": "dffb4a57",
+  "beta.copy_failed": "fb8db201"
 }

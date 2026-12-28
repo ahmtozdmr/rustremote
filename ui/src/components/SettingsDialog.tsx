@@ -6,7 +6,7 @@ import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { colourFor, type Kind } from "../highlight";
 import { LOCALES, localeTitle, t, useLang } from "../i18n";
-import { runMode } from "../runMode";
+import { isBeta, runMode } from "../runMode";
 import { THEMES, resolveTerminalTheme, resolveTheme, themeName } from "../themes";
 import { useLook } from "../useLook";
 import CopyButton from "./CopyButton";
@@ -530,6 +530,14 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 <Row label={t("settings.check_updates")} hint={t(info?.store ? "settings.check_updates.store_hint" : "settings.check_updates.hint")}>
                   <Check checked={draft.general.check_updates_on_startup} onChange={(v) => patch("general", { check_updates_on_startup: v })} />
                 </Row>
+                {info && !info.store && (show("general.beta_updates") || isBeta(info.version)) && (
+                  <Row
+                    label={t("settings.beta_updates")}
+                    hint={isBeta(info.version) && !draft.general.beta_updates ? t("settings.beta_updates.leaving", { version: info.version }) : t("settings.beta_updates.hint")}
+                  >
+                    <Check checked={draft.general.beta_updates} onChange={(v) => patch("general", { beta_updates: v })} />
+                  </Row>
+                )}
                 {info && (
                   <p className="mt-4 border-t border-slate-800 pt-3 text-xs text-slate-500">
                     {t("settings.run_mode")} <span className="text-slate-300">{runMode(info)}</span>

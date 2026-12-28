@@ -678,7 +678,7 @@ impl Vault {
              DELETE FROM snippets; DELETE FROM known_hosts; \
              DELETE FROM device_configs; DELETE FROM device_checks; \
              DELETE FROM device_readings; DELETE FROM deleted_nodes; \
-             DELETE FROM app_kv WHERE key NOT IN ('settings', 'hello.key'); \
+             DELETE FROM app_kv WHERE key NOT IN ('settings', 'hello.key', 'app.last_version'); \
              DELETE FROM vault_meta;",
         )?;
         cover::mark(&tx, false)?;
@@ -804,6 +804,31 @@ impl Vault {
         }
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Self::locked(conn).load_app_settings()
+    }
+
+    /// A plaintext application value of the vault file at `path`, read like
+    /// [`Self::peek_app_settings`]. `None` as well in a file without that table.
+    pub fn peek_value(path: &Path, key: &str) -> Result<Option<String>> {
+        if !path.exists() {
+            return Ok(None);
+        }
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let table = "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'app_kv')";
+        if !conn.query_row(table, [], |row| row.get(0))? {
+            return Ok(None);
+        }
+        Self::locked(conn).get_value(key)
+    }
+
+    /// Copy the vault file at `path` as it is, with what is only in its
+    /// write-ahead log, to `copy`: a new or an empty file. Migrates nothing.
+    pub fn copy_file(path: &Path, copy: &Path) -> Result<()> {
+        let target = copy
+            .to_str()
+            .ok_or_else(|| StorageError::InvalidData("copy path is not UTF-8".into()))?;
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.execute("VACUUM INTO ?1", params![target])?;
+        Ok(())
     }
 
     /// Persist application preferences (normalized first); returns what was stored.

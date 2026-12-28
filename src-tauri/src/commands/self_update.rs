@@ -59,7 +59,7 @@ pub fn place(portable: bool) -> InApp {
 
 /// The file to download, if the release still is `wanted`.
 fn choose(release: &Release, wanted: Version, portable: bool) -> Result<(&str, u64, Sha), Outcome> {
-    if release.draft || release.prerelease || Version::parse(&release.tag_name) != Some(wanted) {
+    if release.version() != Some(wanted) {
         return Err(Outcome::Changed);
     }
     let name = self_update_file(wanted, portable);
@@ -146,10 +146,12 @@ async fn download(
     }
     let portable = crate::portable::active_dir().is_some();
     // Asked again: the checksum must be the one GitHub gives now.
-    let (status, body) = update::request_latest(&current)
+    let (status, body) = update::request_releases(&current, update::listed_with(wanted))
         .await
         .map_err(unreachable)?;
-    let release = update::parse_answer(status, &body).map_err(|_| Outcome::Unreachable)?;
+    let release = update::find_release(wanted, status, &body)
+        .map_err(|_| Outcome::Unreachable)?
+        .ok_or(Outcome::Changed)?;
     let (url, size, digest) = choose(&release, wanted, portable)?;
     let signed = match Signers::known()? {
         Some(signers) => {
@@ -308,6 +310,19 @@ mod tests {
             .unwrap()
             .0
             .ends_with("-setup.exe"));
+    }
+
+    #[test]
+    fn a_beta_is_downloaded_only_when_it_is_marked_as_one() {
+        let digest = format!("sha256:{}", "ab".repeat(32));
+        let mut release = release("0.3.2-beta.1", Some(&digest));
+        release.assets[1].name = "RustRemote_0.3.2-beta.1_x64-setup.exe".into();
+        let wanted = Version::parse("0.3.2-beta.1").unwrap();
+        assert_eq!(choose(&release, wanted, false), Err(Outcome::Changed));
+        release.prerelease = true;
+        assert!(choose(&release, wanted, false).is_ok());
+        let stable = Version::parse("0.3.2").unwrap();
+        assert_eq!(choose(&release, stable, false), Err(Outcome::Changed));
     }
 
     #[test]

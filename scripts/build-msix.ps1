@@ -96,7 +96,9 @@ if (-not $SkipBuild) {
 
 $exe = Join-Path $root 'target\release\rustremote.exe'
 if (-not (Test-Path $exe)) { throw "Bulunamadı: $exe (önce derleyin veya -SkipBuild olmadan çalıştırın)" }
-$app = [version](Read-Utf8 (Join-Path $root 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
+$number = (Read-Utf8 (Join-Path $root 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
+if ($number -like '*-*') { throw "$number bir beta. Microsoft Store'a yalnızca kararlı sürümler gider." }
+$app = [version]$number
 $version = "$($app.Major + 1).$($app.Minor).$($app.Build).0"
 Write-Host "==> Uygulama $app, paket $version"
 

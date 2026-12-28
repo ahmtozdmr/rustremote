@@ -1,5 +1,5 @@
 # Sends the package of a published release to the Microsoft Store.
-# Off until the repository variable MSSTORE_MODE is set. See docs/microsoft-store.md.
+# Betas never go there. Off until the repository variable MSSTORE_MODE is set. See docs/microsoft-store.md.
 #
 #   MSSTORE_MODE = draft    the submission stays a draft in Partner Center
 #   MSSTORE_MODE = submit   it is also handed in for certification
@@ -35,7 +35,8 @@ jobs:
   store:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (vars.MSSTORE_MODE != '' && !github.event.release.prerelease)
+      (vars.MSSTORE_MODE != '' && !github.event.release.prerelease &&
+      !contains(github.event.release.tag_name, '-'))
     # Windows, because msstore keeps the sign-in in the credential store of the system.
     runs-on: windows-latest
     timeout-minutes: 60

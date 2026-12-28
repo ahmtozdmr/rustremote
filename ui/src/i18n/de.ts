@@ -3236,6 +3236,16 @@ const dict: Dict = {
   "error.unknown_group": "Der Server kennt diese Gruppe nicht.",
   "error.system_folder": "Das ist ein Ordner des Systems selbst. Alles darin zu ändern kann den Server unbrauchbar machen, deshalb wird es nicht getan.",
   "error.too_many_files": "Darin sind mehr als 100.000 Dateien. Wählen Sie einen kleineren Ordner.",
+  "settings.beta_updates": "Auch Beta-Versionen erhalten",
+  "settings.beta_updates.hint": "Neue Funktionen werden zuerst in Betas erprobt, Fehler sind möglich. Beim ersten Start einer Beta wird Ihr Tresor kopiert.",
+  "settings.beta_updates.leaving": "Sie verwenden gerade eine Beta ({version}). Sie bleiben dabei, bis die nächste stabile Version erscheint.",
+  "update.beta": "Beta",
+  "update.beta_note": "Eine Beta-Version: Hier werden neue Funktionen erprobt, Fehler sind möglich. Beim ersten Start wird Ihr Tresor kopiert.",
+  "beta.title": "Beta-Version {version}",
+  "beta.info": "In dieser Version werden neue Funktionen erprobt, Fehler sind möglich.",
+  "beta.copied": "Ihr Tresor wurde kopiert, bevor diese Version ihn geöffnet hat:",
+  "beta.go_back": "Wenn Sie zur stabilen Version zurückkehren möchten und diese den Tresor nicht öffnen kann: Schließen Sie die App, installieren Sie die stabile Version, verschieben Sie rustremote.db, rustremote.db-wal und rustremote.db-shm aus demselben Ordner an einen anderen Ort und benennen Sie diese Datei in rustremote.db um. Was Sie in der Beta ändern, ist nicht in der Kopie. Die letzten zwei Kopien werden aufbewahrt, höchstens 30 Tage.",
+  "beta.copy_failed": "Ihr Tresor konnte nicht kopiert werden; der Grund steht im App-Protokoll. Speichern Sie jetzt eine Sicherung, falls Sie zur stabilen Version zurückkehren möchten. Beim nächsten Start wird es erneut versucht.",
 };
 
 export default dict;

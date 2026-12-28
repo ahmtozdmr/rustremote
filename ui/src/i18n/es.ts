@@ -3236,6 +3236,16 @@ const dict: Dict = {
   "error.unknown_group": "El servidor no conoce este grupo.",
   "error.system_folder": "Es una carpeta del propio sistema. Cambiar todo su contenido puede dejar el servidor inservible, por eso no se hace.",
   "error.too_many_files": "Contiene más de 100.000 archivos. Elija una carpeta más pequeña.",
+  "settings.beta_updates": "Recibir también versiones beta",
+  "settings.beta_updates.hint": "Las novedades se prueban primero en las betas y puede haber fallos. Al iniciar una beta por primera vez se copia su bóveda.",
+  "settings.beta_updates.leaving": "Ahora usa una beta ({version}). Seguirá en ella hasta que salga la próxima versión estable.",
+  "update.beta": "Beta",
+  "update.beta_note": "Una versión beta: aquí se prueban las novedades y puede haber fallos. En el primer inicio se copia su bóveda.",
+  "beta.title": "Versión beta {version}",
+  "beta.info": "En esta versión se prueban novedades y puede haber fallos.",
+  "beta.copied": "Su bóveda se copió antes de que esta versión la abriera:",
+  "beta.go_back": "Si quiere volver a la versión estable y esta no puede abrir la bóveda: cierre la aplicación, instale la versión estable, mueva rustremote.db, rustremote.db-wal y rustremote.db-shm de la misma carpeta a otro lugar y cambie el nombre de este archivo a rustremote.db. Lo que cambie en la beta no está en la copia. Se guardan las dos últimas copias, 30 días como máximo.",
+  "beta.copy_failed": "No se pudo copiar su bóveda; el registro de la aplicación indica el motivo. Guarde ahora una copia de seguridad si es posible que quiera volver a la versión estable. Se intentará de nuevo en el próximo inicio.",
 };
 
 export default dict;

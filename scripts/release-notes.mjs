@@ -20,7 +20,8 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${tag}" is not a version (expected X.Y.Z or vX.Y.Z)`);
+const beta = /^\d+\.\d+\.\d+-beta\.[1-9]\d*$/.test(version);
+if (!beta && !/^\d+\.\d+\.\d+$/.test(version)) fail(`"${tag}" is not a version (expected X.Y.Z, vX.Y.Z or X.Y.Z-beta.N)`);
 
 const config = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
 const app = config.version;
@@ -53,9 +54,15 @@ const installer = msi
 const turkishInstaller = msi
   ? `RustRemote_${version}_x64_tr-TR.msi`
   : `RustRemote_${version}_x64-setup.exe (dili sorar)`;
+const warning = beta
+  ? "**This is a beta.** New features are tried here, and there may be faults. The app copies your vault at the first start. If you want a version for daily work, take the [latest stable one](https://github.com/ahmtozdmr/rustremote/releases/latest).\n\n"
+  : "";
+const turkishWarning = beta
+  ? "**Bu bir beta sürümdür.** Yeni özellikler burada denenir, hata çıkabilir. Uygulama ilk açılışta kasanızın kopyasını alır. Günlük iş için [son kararlı sürümü](https://github.com/ahmtozdmr/rustremote/releases/latest) kullanın.\n\n"
+  : "";
 const notes = `Türkçe özet aşağıda.
 
-${text}
+${warning}${text}
 
 ## Which file should I download?
 - Installer: ${installer}
@@ -64,7 +71,7 @@ ${text}
 
 # Türkçe
 
-${turkish}
+${turkishWarning}${turkish}
 
 ## Hangi dosyayı indirmeliyim?
 - Kurulum: ${turkishInstaller}

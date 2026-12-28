@@ -6,3 +6,6 @@ export function runMode(info: AppInfo): string {
   if (info.store) return t("settings.store");
   return info.portable ? t("settings.portable") : t("settings.installed");
 }
+
+/** Whether a version is a beta (`0.3.7-beta.1`). */
+export const isBeta = (version: string): boolean => version.includes("-beta.");
