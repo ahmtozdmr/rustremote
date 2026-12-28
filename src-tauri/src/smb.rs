@@ -248,7 +248,7 @@ fn split_from_explorer() -> bool {
 }
 
 /// Closed when dropped.
-struct Handle(HANDLE);
+pub struct Handle(pub HANDLE);
 
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -295,10 +295,11 @@ fn process_token(pid: u32) -> windows::core::Result<Handle> {
 }
 
 /// Ends the impersonation of this thread, also after a panic.
-struct Impersonation;
+pub struct Impersonation;
 
 impl Impersonation {
-    fn start(token: &Handle) -> windows::core::Result<Self> {
+    /// Act as the user of `token` from now on.
+    pub fn start(token: &Handle) -> windows::core::Result<Self> {
         // SAFETY: the token is open.
         unsafe { ImpersonateLoggedOnUser(token.0)? };
         Ok(Self)
@@ -309,7 +310,7 @@ impl Drop for Impersonation {
     fn drop(&mut self) {
         // SAFETY: no arguments.
         if let Err(err) = unsafe { RevertToSelf() } {
-            tracing::error!("smb: the thread keeps the token of File Explorer: {err}");
+            tracing::error!("the thread keeps the token of another login: {err}");
         }
     }
 }

@@ -50,4 +50,5 @@ pub mod update;
 pub mod vault;
 pub mod virtualization;
 pub mod web;
+pub mod windows_server;
 pub mod workspace;

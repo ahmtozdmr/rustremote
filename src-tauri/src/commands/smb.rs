@@ -83,7 +83,7 @@ pub struct SmbDisconnected {
 
 /// Who to log in to the server as.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(super) enum SmbLogin {
+pub enum SmbLogin {
     /// The user signed in to Windows.
     WindowsSession,
     /// This user.
@@ -95,7 +95,7 @@ pub(super) enum SmbLogin {
 }
 
 impl SmbLogin {
-    fn typed(creds: SmbCredentials) -> Option<Self> {
+    pub(super) fn typed(creds: SmbCredentials) -> Option<Self> {
         let password = Zeroizing::new(creds.password);
         if creds.windows_session {
             return Some(Self::WindowsSession);
@@ -108,7 +108,7 @@ impl SmbLogin {
     }
 
     /// The login of the connection, or what is known of it.
-    fn stored(ep: Endpoint) -> Result<Self, SmbOpened> {
+    pub(super) fn stored(ep: Endpoint) -> Result<Self, SmbOpened> {
         // With a key file, the stored secret is the passphrase of the key: it
         // must not be sent to a server.
         let passphrase = matches!(ep.protocol, Protocol::Ssh | Protocol::Sftp)
@@ -183,23 +183,7 @@ impl Asked {
             quick_connect,
         } = self;
         let typed = one_time_creds.and_then(SmbLogin::typed);
-        let target = match node_id {
-            Some(id) => TargetDto::node(id),
-            None => {
-                let (protocol, username, password) = quick_connect
-                    .map_or((Protocol::Ssh, None, None), |q| {
-                        (q.protocol, q.username, q.password)
-                    });
-                TargetDto::Adhoc {
-                    protocol,
-                    host: host_override.clone().unwrap_or_default(),
-                    port: None,
-                    username,
-                    password,
-                    serial_line: None,
-                }
-            }
-        };
+        let target = target_of(node_id, host_override.as_deref(), quick_connect);
         let (endpoint, settings) = with_vault(state.vault_slot(), move |vault| {
             if !vault.is_unlocked() {
                 return Err(AppError::VaultClosed);
@@ -219,6 +203,28 @@ impl Asked {
         check_port(&host, SMB_PORT, PORT_TIMEOUT).await?;
         let login = typed.map_or_else(|| SmbLogin::stored(endpoint), Ok);
         Ok((host, login, settings))
+    }
+}
+
+/// The saved connection `node_id`, else the host of a Quick Connect tab.
+pub(super) fn target_of(
+    node_id: Option<String>,
+    host: Option<&str>,
+    quick_connect: Option<QuickLogin>,
+) -> TargetDto {
+    if let Some(id) = node_id {
+        return TargetDto::node(id);
+    }
+    let (protocol, username, password) = quick_connect.map_or((Protocol::Ssh, None, None), |q| {
+        (q.protocol, q.username, q.password)
+    });
+    TargetDto::Adhoc {
+        protocol,
+        host: host.unwrap_or_default().to_owned(),
+        port: None,
+        username,
+        password,
+        serial_line: None,
     }
 }
 

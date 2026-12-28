@@ -146,6 +146,8 @@ export const pageKind = (id: string | null | undefined): string | null => PAGE[i
 const NO_DOCKER = ["esxi", "idrac", "windows"];
 /** Whether Docker may run on such a host; unknown hosts count. */
 export const mayHaveDocker = (id: string | null | undefined): boolean => !id || !(isNetwork(id) || NO_DOCKER.includes(id));
+/** Whether a host may be a Windows server: it is known, or a remote desktop nothing else is known of. */
+export const mayBeWindows = (id: string | null | undefined, protocol: string): boolean => id === "windows" || (!id && protocol === "rdp");
 /** The kind behind the one a tool uses. */
 export const fromNetKind = (id: NetKind): string => (id === "aruba" ? "procurve" : id);
 

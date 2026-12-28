@@ -4,8 +4,10 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use rustremote_core::bulk::BulkUndo;
+use rustremote_core::windows_services::ServerError;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_serial::SerialTerminal;
 use rustremote_proto_ssh::transfer::Gate;
@@ -27,12 +29,16 @@ use crate::commands::tab_window::TabWindows;
 use crate::commands::terminal::TerminalPrompt;
 use crate::commands::virtualization::Kept;
 use crate::commands::web::{Proxies, WebTabs};
+use crate::commands::windows_server::WindowsServer;
 use crate::error::{AppError, AppResult};
 use crate::jump::Jumps;
 use crate::rdp_files::SharedFiles;
 use crate::session_log::TerminalLog;
 use crate::terminal_output::TerminalOutput;
 use crate::vnc_clipboard::VncClipboard;
+
+/// Longest wait at the end of the program for a service that is being restarted.
+const SERVICE_LIMIT: Duration = Duration::from_secs(90);
 
 /// Graphical remote desktop backend of a tab.
 #[derive(Clone)]
@@ -152,6 +158,9 @@ pub struct AppState {
     native_tabs: AsyncMutex<NativeTabs>,
     rdp_files: SharedFiles,
     smb_hosts: Mutex<OpenHosts>,
+    windows_servers: Mutex<HashMap<Uuid, Arc<WindowsServer>>>,
+    /// Held to read while a service is started or stopped.
+    services_at_work: Arc<tokio::sync::RwLock<()>>,
     tab_windows: Mutex<TabWindows>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
     sftp_jobs: Mutex<HashMap<String, SftpJob>>,
@@ -641,12 +650,13 @@ impl AppState {
     }
 
     /// Close and drop every session, port forwardings and the connections of the
-    /// Docker windows included.
+    /// Docker and Windows server windows included.
     pub async fn close_all(&self) {
         for stop in self.lock_tunnels().values() {
             stop.send_replace(true);
         }
         self.close_docker_hosts().await;
+        self.forget_windows_servers();
         // Together: ending a shell in a container can take seconds.
         let mut closing = tokio::task::JoinSet::new();
         for (_, entry) in self.sessions.lock().await.drain() {
@@ -733,6 +743,51 @@ impl AppState {
         if let Some(host) = self.docker_hosts().get_mut(&id) {
             host.access = access;
         }
+    }
+
+    fn windows_servers(&self) -> MutexGuard<'_, HashMap<Uuid, Arc<WindowsServer>>> {
+        self.windows_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The server behind the window `id`.
+    pub fn windows_server(&self, id: Uuid) -> AppResult<Arc<WindowsServer>> {
+        let server = self.windows_servers().get(&id).cloned();
+        server.ok_or_else(|| ServerError::Closed.into())
+    }
+
+    /// Note the server of a window, unless the vault was locked meanwhile.
+    pub async fn add_windows_server(&self, id: Uuid, server: WindowsServer) -> AppResult<()> {
+        self.windows_servers().insert(id, Arc::new(server));
+        // Noted first: whoever locks after this question finds it.
+        if with_vault(self.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
+            return Ok(());
+        }
+        self.take_windows_server(id);
+        Err(AppError::VaultClosed)
+    }
+
+    /// Forget the server of a window.
+    pub fn take_windows_server(&self, id: Uuid) {
+        self.windows_servers().remove(&id);
+    }
+
+    /// The vault locks: the windows are gone, and their logins go too.
+    pub fn forget_windows_servers(&self) {
+        self.windows_servers().clear();
+    }
+
+    /// To be held while a service is started or stopped.
+    pub fn service_at_work(&self) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
+        // Fails only when the program ends.
+        self.services_at_work.clone().try_read_owned().ok()
+    }
+
+    /// The program ends: a service that was stopped for a restart is started
+    /// first, else it would stay down.
+    pub async fn finish_services(&self) {
+        let _ = tokio::time::timeout(SERVICE_LIMIT, self.services_at_work.write()).await;
     }
 
     /// The program ends: end the shells in containers, which would stay.

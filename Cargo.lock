@@ -5208,6 +5208,7 @@ dependencies = [
 name = "rustremote-core"
 version = "0.3.7-beta.2"
 dependencies = [
+ "roxmltree",
  "serde",
  "serde_json",
  "similar",

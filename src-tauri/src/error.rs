@@ -8,6 +8,7 @@ use rustremote_core::policy_lookup::FirewallError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::subnet::SubnetError;
 use rustremote_core::tunnel::TunnelError;
+use rustremote_core::windows_services::{ServerError, ServerFailure};
 use rustremote_core::{CoreError, DeviceLogin};
 use rustremote_proto_serial::SerialError;
 use rustremote_proto_tftp::TftpError;
@@ -226,6 +227,9 @@ pub enum AppError {
     /// A Windows share could not be opened.
     #[error(transparent)]
     Smb(#[from] SmbError),
+    /// The services or events of a Windows server could not be read or changed.
+    #[error(transparent)]
+    WindowsServer(#[from] ServerError),
     /// A host name could not be resolved.
     #[error("host not found: {0}")]
     HostNotFound(String),
@@ -304,6 +308,27 @@ fn docker_code(err: &rustremote_proto_ssh::DockerError) -> &'static str {
         E::NoLog => "docker_no_log",
         E::NoShell => "docker_no_shell",
         E::Other(_) => "docker_failed",
+    }
+}
+
+fn server_code(err: &ServerError) -> &'static str {
+    match err {
+        ServerError::NoPort { .. } => "win_no_port",
+        ServerError::JumpServer => "win_jump",
+        ServerError::Slow { .. } => "win_slow",
+        ServerError::Dependents(_) => "win_dependents",
+        ServerError::Closed => "win_closed",
+        ServerError::Failed { failure, .. } => match failure {
+            ServerFailure::Logon => "win_logon",
+            ServerFailure::Account => "win_account",
+            ServerFailure::Denied => "win_denied",
+            ServerFailure::Blocked => "win_blocked",
+            ServerFailure::Disabled => "win_disabled",
+            ServerFailure::Gone => "win_gone",
+            ServerFailure::Refused => "win_refused",
+            ServerFailure::StartFailed => "win_start_failed",
+            ServerFailure::Other => "win_other",
+        },
     }
 }
 
@@ -538,6 +563,7 @@ impl AppError {
                 SmbFailure::Smb1 => "smb_smb1",
                 SmbFailure::Other => "smb_other",
             },
+            Self::WindowsServer(err) => server_code(err),
             Self::HostNotFound(_) => "host_not_found",
             Self::BadIp => "bad_ip",
             Self::BackupUnreadable(_) => "backup_unreadable",

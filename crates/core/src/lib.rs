@@ -39,6 +39,8 @@ pub mod tags;
 pub mod tree;
 pub mod tunnel;
 pub mod update;
+pub mod windows_events;
+pub mod windows_services;
 pub mod workspace;
 
 pub use app_settings::{AppSettings, FolderBookmark};

@@ -1,5 +1,6 @@
 import type { LogFile, LogLine, LogSearch, LogUsage } from "./sessionLogs";
 import type { Container, DockerTab } from "./docker";
+import type { EventPage, EventQuery, ServerPorts, ServiceAction, ServiceDetail, ServiceStart, WindowsService } from "./windowsServer";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "./fileList";
@@ -1954,6 +1955,18 @@ export const api = {
   /** Test TCP ports of a host; `ports` as typed ("22, 80"). */
   portTest: (host: string, ports: string) => invoke<PortResult[]>("port_test", { host, ports }),
   /** Open a share ("" = all shares) of a host in File Explorer, with its stored login or `creds`. */
+  /** Look which ports of a Windows server answer, and keep its login for the window `id`. */
+  windowsServerOpen: (id: string, target: Target, creds: SmbCredentials | null) => invoke<ServerPorts | SmbOpened>("windows_server_open", { id, ...smbTarget(target), oneTimeCreds: creds }),
+  windowsServerClose: (id: string) => invoke<void>("windows_server_close", { id }),
+  windowsServices: (id: string) => invoke<WindowsService[]>("windows_services", { id }),
+  windowsServiceStarts: (id: string, names: string[]) => invoke<ServiceStart[]>("windows_service_starts", { id, names }),
+  windowsServiceDetail: (id: string, name: string) => invoke<ServiceDetail>("windows_service_detail", { id, name }),
+  /** `agreed`: other services that may be stopped with it. Returns those that did not start again. */
+  windowsServiceAct: (id: string, name: string, action: ServiceAction, agreed: string[]) => invoke<string[]>("windows_service_act", { id, name, action, agreed }),
+  windowsEvents: (id: string, query: EventQuery) => invoke<EventPage>("windows_events", { id, query }),
+  windowsEventsMore: (id: string) => invoke<EventPage>("windows_events_more", { id }),
+  /** Texts of `count` events of the last query, from the one at `from` on. */
+  windowsEventTexts: (id: string, from: number, count: number) => invoke<(string | null)[]>("windows_event_texts", { id, from, count }),
   smbOpenShare: (target: Target, share: string, creds: SmbCredentials | null) =>
     invoke<SmbOpened>("smb_open_share", { ...smbTarget(target), share, oneTimeCreds: creds }),
   /** Sign in to a host for the copy between two servers; `path` of the answer is `\\\\host`. */
@@ -2283,6 +2296,20 @@ const ERROR_TEXT: Record<string, string> = {
   docker_no_log: "error.docker_no_log",
   docker_no_shell: "error.docker_no_shell",
   docker_failed: "error.docker_failed",
+  win_no_port: "error.win_no_port",
+  win_jump: "error.win_jump",
+  win_logon: "error.win_logon",
+  win_account: "error.win_account",
+  win_denied: "error.win_denied",
+  win_blocked: "error.win_blocked",
+  win_disabled: "error.win_disabled",
+  win_gone: "error.win_gone",
+  win_refused: "error.win_refused",
+  win_start_failed: "error.win_start_failed",
+  win_other: "error.win_other",
+  win_slow: "error.win_slow",
+  win_dependents: "error.win_dependents",
+  win_closed: "error.win_closed",
   smb_bad_host: "error.smb_bad_host",
   smb_bad_share: "error.smb_bad_share",
   smb_off: "error.smb_off",
@@ -2374,7 +2401,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|serial_failed|copy_read|copy_write|unknown_(user|group)|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^win_(?!no_port|jump|closed|disabled)|^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|serial_failed|copy_read|copy_write|unknown_(user|group)|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

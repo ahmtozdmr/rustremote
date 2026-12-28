@@ -52,6 +52,12 @@ mod vnc_clipboard;
 mod web_popup;
 mod window_access;
 mod windows_lock;
+#[cfg(windows)]
+mod windows_server;
+#[cfg(not(windows))]
+#[path = "no_windows_server.rs"]
+mod windows_server;
+mod worker;
 
 use state::AppState;
 use tauri::Manager as _;
@@ -129,6 +135,7 @@ pub fn run() {
                 secret_clipboard::clear_now();
                 let state = tauri::Manager::state::<AppState>(window);
                 tauri::async_runtime::block_on(state.end_docker_shells());
+                tauri::async_runtime::block_on(state.finish_services());
                 rustremote_proto_rdp::forget_logins();
             } else {
                 commands::tab_window::destroyed(window.app_handle(), window.label());
@@ -410,6 +417,15 @@ pub fn run() {
             commands::ip_scan::scan_plan,
             commands::ip_scan::ip_scan,
             commands::ip_scan::scan_add,
+            commands::windows_server::windows_server_open,
+            commands::windows_server::windows_server_close,
+            commands::windows_server::windows_services,
+            commands::windows_server::windows_service_starts,
+            commands::windows_server::windows_service_detail,
+            commands::windows_server::windows_service_act,
+            commands::windows_server::windows_events,
+            commands::windows_server::windows_events_more,
+            commands::windows_server::windows_event_texts,
             commands::smb::smb_open_share,
             commands::smb::smb_disconnect_host,
             commands::smb_files::smb_files_open,
