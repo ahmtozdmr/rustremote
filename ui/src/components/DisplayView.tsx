@@ -6,6 +6,7 @@ import NativeRdp from "./NativeRdp";
 import PasswordPrompt from "./PasswordPrompt";
 import RdpFailure from "./RdpFailure";
 import { mayRetry, otherModeHelps, withoutNlaHelps } from "../rdpProblem";
+import { whenUnlocked } from "../lockState";
 import { useNativeRdp } from "../platform";
 import ServerIdentityPrompt, { asksForTrust } from "./ServerIdentityPrompt";
 import RdpTransferBar, { useRdpTransfers } from "./RdpTransfers";
@@ -95,6 +96,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     let established = false;
     let ended = false;
     let retryTimer: number | undefined;
+    let stopWaiting: (() => void) | undefined;
     callbacks.current.onStatus("connecting");
     setFailed(false);
     setLegacyTls(false);
@@ -109,7 +111,8 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
       const delay = 2000 * 2 ** (retries.current - 1);
       setMessage(t("display.reconnecting", { reason: why, n: retries.current, max: maxRetries.current }));
       callbacks.current.onStatus("connecting");
-      retryTimer = window.setTimeout(() => setAttempt((a) => a + 1), delay);
+      // Not while the vault is locked: it has the login.
+      retryTimer = window.setTimeout(() => (stopWaiting = whenUnlocked(() => setAttempt((a) => a + 1))), delay);
       return true;
     };
 
@@ -233,6 +236,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
       disposed = true;
       window.clearTimeout(openTimer);
       window.clearTimeout(retryTimer);
+      stopWaiting?.();
       if (sessionRef.current) void api.sessionClose(sessionRef.current);
       sessionRef.current = null;
     };

@@ -10,6 +10,7 @@ import { bareHandover, type Handover } from "../handover";
 import { setLang, t, useLang } from "../i18n";
 import { listenHere, onOrder, PROPS_EVENT, report, type TerminalReports, type WindowTab } from "../tabWindows";
 import type { PasteState } from "../safePaste";
+import { setLocked } from "../lockState";
 import { applyTheme } from "../themes";
 import { applyAdvanced } from "../useAdvanced";
 import { applyLook } from "../useLook";
@@ -146,6 +147,12 @@ export default function TabWindow() {
   useEffect(() => {
     if (lang) void setLang(lang);
   }, [lang]);
+  const locked = !!tab?.locked;
+  useLayoutEffect(() => {
+    setLocked(locked);
+    if (locked) (document.activeElement as HTMLElement | null)?.blur();
+    else focusTerminal();
+  }, [locked]);
   const target = useSame(tab?.target);
   const prefs = useSame(tab?.prefs);
 
@@ -179,7 +186,8 @@ export default function TabWindow() {
     else setNotice(t(result === "busy" ? "paste.busy" : result === "pager" ? "command.pager" : "rollback.no_session"));
   }
   return (
-    <div className="flex h-full flex-col">
+    <>
+    <div className="flex h-full flex-col" inert={locked} style={locked ? { visibility: "hidden" } : undefined}>
       <header className="relative flex h-9 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 pr-1.5 text-[13px]" style={fresh ? undefined : markTint(color)}>
         {/* In the new looks the title is the tab in front, as in the main window. */}
         <span data-on data-status={tab.status} className={`relative flex h-full min-w-0 items-center gap-2 pl-3 ${fresh ? "look-tab bg-slate-950 pr-3" : ""}`} style={fresh ? lineTone(color) : undefined}>
@@ -285,5 +293,15 @@ export default function TabWindow() {
         />
       )}
     </div>
+    {locked && (
+      <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center gap-4 p-6 text-center text-sm text-slate-400" data-lock-screen>
+        <ChromeIcon name="lock" size={36} />
+        <p>{t("window.locked")}</p>
+        <button type="button" className="rounded-md border border-slate-700 px-3 py-1.5 text-slate-300 hover:border-sky-600 hover:bg-slate-900" onClick={() => void api.mainWindowFocus().catch(() => undefined)}>
+          {t("window.locked_open")}
+        </button>
+      </div>
+    )}
+    </>
   );
 }

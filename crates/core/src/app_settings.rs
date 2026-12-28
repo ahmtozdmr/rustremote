@@ -238,6 +238,11 @@ pub struct SecuritySettings {
     /// trusted authority has issued has to be confirmed, and again if it changes.
     /// When off they connect without looking at it.
     pub check_rdp_certificates: bool,
+    /// A lock ends every session, as up to 0.3.5. When off they go on behind
+    /// the lock screen.
+    pub lock_closes_sessions: bool,
+    /// Lock together with Windows (Win+L, screen saver).
+    pub lock_with_windows: bool,
 }
 
 impl Default for SecuritySettings {
@@ -246,6 +251,8 @@ impl Default for SecuritySettings {
             auto_lock_minutes: 0,
             ask_new_host_keys: true,
             check_rdp_certificates: true,
+            lock_closes_sessions: false,
+            lock_with_windows: false,
         }
     }
 }

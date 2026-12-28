@@ -37,6 +37,8 @@ export interface WindowTab {
   /** Title bar; null follows the system. */
   windowTheme: "dark" | "light" | null;
   prefs: TerminalPrefs;
+  /** The vault is locked: the window shows nothing of the session. */
+  locked: boolean;
 }
 
 /** What a terminal tells the app, wherever it is drawn. */

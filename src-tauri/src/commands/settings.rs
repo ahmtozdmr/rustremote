@@ -113,6 +113,14 @@ pub(crate) fn less_safe(here: &SecuritySettings, saved: &SecuritySettings) -> Ve
             here.check_rdp_certificates && !saved.check_rdp_certificates,
         ),
         ("auto_lock_minutes", minutes(saved) > minutes(here)),
+        (
+            "lock_closes_sessions",
+            here.lock_closes_sessions && !saved.lock_closes_sessions,
+        ),
+        (
+            "lock_with_windows",
+            here.lock_with_windows && !saved.lock_with_windows,
+        ),
     ];
     let lost = checks.into_iter().filter(|(_, less)| *less);
     lost.map(|(key, _)| key).collect()
@@ -136,6 +144,8 @@ pub(crate) fn restore_settings(
             match key {
                 "ask_new_host_keys" => next.security.ask_new_host_keys = true,
                 "check_rdp_certificates" => next.security.check_rdp_certificates = true,
+                "lock_closes_sessions" => next.security.lock_closes_sessions = true,
+                "lock_with_windows" => next.security.lock_with_windows = true,
                 _ => next.security.auto_lock_minutes = here.security.auto_lock_minutes,
             }
         }
@@ -327,13 +337,18 @@ mod tests {
         let vault = Vault::open_in_memory().unwrap();
         let mut here = AppSettings::default();
         here.security.auto_lock_minutes = 10;
+        here.security.lock_closes_sessions = true;
         vault.save_app_settings(here.clone()).unwrap();
         let mut saved = AppSettings::default();
         saved.security.check_rdp_certificates = false;
         saved.security.auto_lock_minutes = 0;
         assert_eq!(
             less_safe(&here.security, &saved.security),
-            ["check_rdp_certificates", "auto_lock_minutes"]
+            [
+                "check_rdp_certificates",
+                "auto_lock_minutes",
+                "lock_closes_sessions"
+            ]
         );
         // Sooner is safer, and what is off here cannot get worse.
         assert!(less_safe(&saved.security, &here.security).is_empty());

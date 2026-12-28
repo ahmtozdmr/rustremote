@@ -232,27 +232,50 @@ pub async fn vault_set_password(
     .await
 }
 
-/// Lock the vault and close every active session.
+/// Lock the vault: its key leaves the memory. With `keep_sessions` what is
+/// connected goes on behind the lock screen, else every session is closed.
+/// Either way nothing new can be connected until the vault is open again.
 #[tauri::command]
-pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult<VaultStatus> {
-    // First: nothing of a session stays on another monitor.
-    super::tab_window::close_all(&app);
+pub async fn vault_lock(
+    keep_sessions: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<VaultStatus> {
+    // First: nothing of a session stays on another monitor. The windows of tabs
+    // are covered by their own pages.
+    if keep_sessions {
+        crate::web_popup::set_covered(&app, true);
+    } else {
+        super::tab_window::close_all(&app);
+    }
+    // These need a password for every host.
     state.stop_bulk_run();
     state.stop_daily_run();
     state.stop_firewall_run();
     state.capture().take();
-    state.close_all().await;
+    if keep_sessions {
+        state.close_docker_hosts().await;
+    } else {
+        state.close_all().await;
+    }
     state.set_bulk_undo(None);
     state.set_inventory(None);
-    crate::commands::native_rdp::close_all(&app, &state).await;
+    if !keep_sessions {
+        crate::commands::native_rdp::close_all(&app, &state).await;
+    }
     let locked = crate::state::with_vault(state.vault_slot(), |vault| {
         vault.lock();
         status_of(vault)
     })
     .await;
-    // What came up between the two: from here on nothing new is let in.
-    state.close_all().await;
-    crate::commands::native_rdp::close_all(&app, &state).await;
+    if locked.is_err() {
+        crate::web_popup::set_covered(&app, false);
+    }
+    if !keep_sessions {
+        // What came up between the two: from here on nothing new is let in.
+        state.close_all().await;
+        crate::commands::native_rdp::close_all(&app, &state).await;
+    }
     // `mstsc.exe` stays open, but Windows need not keep its login.
     let _ = tokio::task::spawn_blocking(|| {
         crate::secret_clipboard::clear_now();
@@ -260,6 +283,15 @@ pub async fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> AppResult
     })
     .await;
     locked
+}
+
+/// The lock screen is gone: windows that pages have opened can be seen again.
+#[tauri::command]
+pub async fn vault_uncover(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    if crate::state::with_vault(state.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
+        crate::web_popup::set_covered(&app, false);
+    }
+    Ok(())
 }
 
 /// Generate or replace the recovery key (vault must be unlocked). The code
@@ -329,6 +361,10 @@ pub async fn vault_reset(
         .path()
         .app_data_dir()
         .map_err(|err| AppError::Io(err.to_string()))?;
+    // They can be open behind the lock screen.
+    super::tab_window::close_all(&app);
+    crate::web_popup::close_all(&app);
+    crate::web_popup::set_covered(&app, false);
     state.close_all().await;
     crate::commands::native_rdp::close_all(&app, &state).await;
     let done = crate::state::with_vault(state.vault_slot(), move |vault| {

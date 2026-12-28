@@ -2,7 +2,8 @@
 //!
 //! The UI only names a stored tunnel: where it leads is what the vault has. A
 //! tunnel has an SSH connection of its own, so closing a tab does not close it.
-//! It listens on `127.0.0.1` only and closes with the vault.
+//! It listens on `127.0.0.1` only and closes with the vault if a lock closes the
+//! sessions.
 
 use std::collections::HashMap;
 

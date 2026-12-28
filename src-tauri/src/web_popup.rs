@@ -5,6 +5,8 @@
 //! A popup shares its tab's browser session (cookies, certificate setting), gets
 //! no saved credentials and is closed together with the tab.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 use uuid::Uuid;
@@ -24,6 +26,25 @@ const CLOSE_SCHEME: &str = "rustremote-close";
 const CLOSE_JS: &str = r#"if (window === window.top) {
   window.close = function () { window.location.href = "rustremote-close:"; };
 }"#;
+
+/// The lock screen is shown. Popups are windows of their own, so they are
+/// hidden instead of covered.
+static COVERED: AtomicBool = AtomicBool::new(false);
+
+/// Hide every popup, or show them again.
+pub fn set_covered(app: &AppHandle, covered: bool) {
+    COVERED.store(covered, Ordering::SeqCst);
+    for window in popups(app, POPUP_PREFIX) {
+        let done = if covered {
+            window.hide()
+        } else {
+            window.show()
+        };
+        if let Err(err) = done {
+            tracing::warn!("window of a web page: {err}");
+        }
+    }
+}
 
 /// Label prefix shared by the popups of the tab `tab_label`.
 fn popup_prefix(tab_label: &str) -> String {
@@ -107,7 +128,8 @@ fn open(
     let blank = WebviewUrl::External(Url::parse("about:blank").map_err(tauri::Error::InvalidUrl)?);
     let saved_host = host.to_owned();
     let closing = (app.clone(), label.clone());
-    WebviewWindowBuilder::new(app, &label, blank)
+    let popup = WebviewWindowBuilder::new(app, &label, blank)
+        .visible(!COVERED.load(Ordering::SeqCst))
         // Also shares the tab's browser environment.
         .window_features(features)
         .title(host)
@@ -137,7 +159,12 @@ fn open(
             let _ = window.set_title(&popup_title(&title, host));
         })
         .on_new_window(handler(app.clone(), tab_label.to_owned(), host.to_owned()))
-        .build()
+        .build()?;
+    // Locked or opened while it was being built.
+    if COVERED.load(Ordering::SeqCst) {
+        let _ = popup.hide();
+    }
+    Ok(popup)
 }
 
 fn close(window: &WebviewWindow) {

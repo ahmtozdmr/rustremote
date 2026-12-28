@@ -366,6 +366,16 @@ pub fn tab_window_focus(key: String, app: AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+/// Bring the main window to the front: the vault is unlocked there.
+#[tauri::command]
+pub fn main_window_focus(app: AppHandle) -> AppResult<()> {
+    if let Some(window) = app.get_window("main") {
+        window.unminimize().map_err(window_error)?;
+        window.set_focus().map_err(window_error)?;
+    }
+    Ok(())
+}
+
 /// Close the window of a tab. `back`: the main window shows the terminal now.
 #[tauri::command]
 pub fn tab_window_close(

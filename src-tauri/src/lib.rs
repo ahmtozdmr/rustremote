@@ -48,6 +48,7 @@ mod terminal_output;
 mod trust;
 mod vnc_clipboard;
 mod web_popup;
+mod windows_lock;
 
 use state::AppState;
 use tauri::Manager as _;
@@ -108,6 +109,7 @@ pub fn run() {
             // A crash leaves them behind.
             std::thread::spawn(rustremote_proto_rdp::remove_left_logins);
             single_instance::listen(app.handle().clone());
+            windows_lock::listen(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -146,6 +148,7 @@ pub fn run() {
             commands::vault::vault_accept_changes,
             commands::vault::vault_encrypt_hosts,
             commands::vault::vault_lock,
+            commands::vault::vault_uncover,
             commands::vault::vault_unlock_passwordless,
             commands::vault::vault_remove_password,
             commands::vault::vault_set_password,
@@ -252,6 +255,7 @@ pub fn run() {
             commands::tab_window::tab_window_return,
             commands::tab_window::tab_window_take,
             commands::tab_window::tab_window_focus,
+            commands::tab_window::main_window_focus,
             commands::tab_window::tab_window_close,
             commands::display::display_open,
             commands::display::rdp_trust_certificate,

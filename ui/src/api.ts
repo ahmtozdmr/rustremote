@@ -273,7 +273,7 @@ export interface BackupNotes {
   /** Programs that would be added to the menu of the hosts. */
   tools: ExternalTool[];
   /** Security settings that would be less safe than now. */
-  lessSafe: ("ask_new_host_keys" | "check_rdp_certificates" | "auto_lock_minutes")[];
+  lessSafe: ("ask_new_host_keys" | "check_rdp_certificates" | "auto_lock_minutes" | "lock_closes_sessions" | "lock_with_windows")[];
 }
 
 /** What to change on every selected host; `null` leaves it as it is. */
@@ -818,6 +818,10 @@ export interface AppSettings {
     ask_new_host_keys: boolean;
     /** Off: embedded RDP connects without looking at the server's certificate. */
     check_rdp_certificates: boolean;
+    /** Off: sessions go on behind the lock screen. */
+    lock_closes_sessions: boolean;
+    /** Lock when Windows locks its screen. */
+    lock_with_windows: boolean;
   };
   /** SSH session logging (terminal output only). */
   logging: {
@@ -859,7 +863,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask", speed_limit_kb: 0, bookmarks: null },
   smb: { enabled: true, require_encryption: false },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
-  security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true },
+  security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true, lock_closes_sessions: false, lock_with_windows: false },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
   backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
   commands: { packs: {} },
@@ -1602,7 +1606,10 @@ export const api = {
   betaNotice: () => invoke<BetaNotice | null>("beta_notice"),
   betaNoticeSeen: () => invoke<void>("beta_notice_seen"),
   vaultEncryptHosts: () => invoke<VaultStatus>("vault_encrypt_hosts"),
-  vaultLock: () => invoke<VaultStatus>("vault_lock"),
+  /** `keepSessions`: they go on behind the lock screen, else they are closed. */
+  vaultLock: (keepSessions: boolean) => invoke<VaultStatus>("vault_lock", { keepSessions }),
+  /** The vault is open again: show the windows that web pages have opened. */
+  vaultUncover: () => invoke<void>("vault_uncover"),
   vaultCreatePasswordless: () => invoke<VaultStatus>("vault_create_passwordless"),
   vaultUnlockPasswordless: () => invoke<VaultStatus>("vault_unlock_passwordless"),
   vaultRemovePassword: (password: string) => invoke<VaultStatus>("vault_remove_password", { password }),
@@ -2040,6 +2047,7 @@ export const api = {
   /** From the window of a tab: what to show. */
   tabWindowStart: () => invoke<{ key: string; props: WindowTab; handover: Handover | null }>("tab_window_start"),
   /** From the window of a tab: the terminal is drawn, show the window. */
+  mainWindowFocus: () => invoke<void>("main_window_focus"),
   tabWindowReady: () => invoke<void>("tab_window_ready"),
   /** From the window of a tab: the main window goes on with the terminal. */
   tabWindowReturn: (handover: Handover | null) => invoke<void>("tab_window_return", { handover }),

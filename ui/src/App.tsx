@@ -69,6 +69,7 @@ import { ChromeIcon, IconButton } from "./chromeIcons";
 import { installEscape, useEscape } from "./escape";
 import { ESC } from "./escapeStack";
 import { canRun } from "./bulkRun";
+import AutoLockOffer, { autoLockAsked } from "./components/AutoLockOffer";
 import { bulkRunning, dropHeld } from "./bulkRunStore";
 import { checkDaily, configRunning, forgetConfigList, loadConfigList } from "./configListStore";
 import { readRunning } from "./deviceReadStore";
@@ -106,6 +107,7 @@ import LiveMonitor from "./components/LiveMonitor";
 import RouteTrace from "./components/RouteTrace";
 import type { MonitorTarget } from "./monitor";
 import { monitorNow, monitorRecord, onMonitorNews, startMonitor } from "./monitorStore";
+import { NEW_VAULT_AUTO_LOCK, setLocked } from "./lockState";
 import { closeFileServer, fileServerOpen, fileServerSending } from "./tftpStore";
 import { forgetTunnels, loadTunnels, tunnelsInUse, tunnelsMoved, useTunnels } from "./tunnelStore";
 import { hasTag, knownTags } from "./tags";
@@ -487,6 +489,13 @@ export default function App() {
   /** The vault was opened although its file was changed: connect to nothing by itself. */
   const changedRef = useRef(false);
   const lastActivity = useRef(Date.now());
+  /** Locked with the sessions going on: this page stays, hidden behind the lock screen. */
+  const [kept, setKept] = useState(false);
+  const keptRef = useRef(false);
+  const locked = kept && !status?.unlocked;
+  useLayoutEffect(() => setLocked(locked), [locked]);
+  /** Asked once whether a vault that never locks itself should. */
+  const [askAutoLock, setAskAutoLock] = useState(() => !autoLockAsked());
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -817,7 +826,9 @@ export default function App() {
         api.recentList().then(setRecent).catch(() => undefined);
         const changed = changedRef.current;
         changedRef.current = false;
-        if (!changed && settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
+        const was = keptRef.current;
+        keptRef.current = false;
+        if (!changed && !was && settingsRef.current.general.restore_sessions && tabsRef.current.length === 0) {
           await openLayout(await api.lastSessionGet(), new Map(loaded.nodes.map((n) => [n.id, n])), 0);
         }
       })
@@ -866,6 +877,10 @@ export default function App() {
     api.lastSessionSet(JSON.parse(layoutText) as Layout).catch(() => undefined);
   }, [layoutText, dragging, status?.unlocked]);
 
+  /** What needs the vault until it is done: every lock ends it. */
+  const stoppedByLock = () => bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || transfers.kinds([SMB_COPY]).length > 0;
+  /** What a lock ends only when it closes the sessions. */
+  const cutByLock = () => tunnelsMoved() || transfers.any() || tabsRef.current.some((tb) => tb.paste?.phase === "waiting" && Date.now() - tb.paste.sentAt < PASTE_WAIT_MS);
   // Auto-lock after the configured idle time.
   useEffect(() => {
     const mark = () => {
@@ -883,8 +898,7 @@ export default function App() {
     lastActivity.current = Date.now();
     const timer = window.setInterval(() => {
       // Locking would stop a command half way through its hosts; the time starts when it is done.
-      const pasting = tabsRef.current.some((tb) => tb.paste?.phase === "waiting" && Date.now() - tb.paste.sentAt < PASTE_WAIT_MS);
-      if (bulkRunning() || configRunning() || captureRunning() || readRunning() || netRunning() || fileServerSending() || tunnelsMoved() || transfers.any() || pasting) lastActivity.current = Date.now();
+      if (stoppedByLock() || (settingsRef.current.security.lock_closes_sessions && cutByLock())) lastActivity.current = Date.now();
       if (Date.now() - lastActivity.current >= minutes * 60_000) return lock();
       // Embedded Windows RDP and web pages lie above this page, which does not see the input there.
       api.appInUse().then((used) => {
@@ -895,6 +909,40 @@ export default function App() {
     // lock only touches setters and the API.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.unlocked, settings.security.auto_lock_minutes]);
+
+  // Windows has locked its screen. A command on several hosts is finished first; whoever is back by then goes on.
+  useEffect(() => {
+    if (!status?.unlocked || !settings.security.lock_with_windows) return;
+    let timer: number | undefined;
+    const watch = listenHere("windows-locked", () => {
+      window.clearInterval(timer);
+      const since = Date.now();
+      const tryLock = () => {
+        if (lastActivity.current > since) return window.clearInterval(timer);
+        if (stoppedByLock() || (settingsRef.current.security.lock_closes_sessions && cutByLock())) return;
+        window.clearInterval(timer);
+        lock();
+      };
+      timer = window.setInterval(tryLock, 5000);
+      tryLock();
+    });
+    return () => {
+      watch.stop();
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.unlocked, settings.security.lock_with_windows]);
+  // Behind the lock screen: the keyboard leaves the session, and gets it back afterwards.
+  const wasLocked = useRef(false);
+  useEffect(() => {
+    if (locked) (document.activeElement as HTMLElement | null)?.closest("[data-app]") && (document.activeElement as HTMLElement).blur();
+    else if (wasLocked.current && status?.unlocked) {
+      void api.vaultUncover().catch(() => undefined);
+      if (activeTab && !covered) focusPane(activeTab);
+    }
+    wasLocked.current = locked;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked]);
 
   // The daily backup of device configurations: not in the first minute, and never beside a run of the
   // person. It does not count as activity, a lock only leaves the rest for the next time.
@@ -1810,6 +1858,7 @@ export default function App() {
       advanced,
       windowTheme,
       prefs: termPrefs,
+      locked,
     };
   }
 
@@ -1903,6 +1952,8 @@ export default function App() {
   function fromTab(message: FromTab) {
     const { key } = message;
     if (message.type === "sent") return answered(message.id, message.result);
+    // The host's login is in the vault.
+    if (locked && message.type === "reconnect") return;
     if (message.type === "active") {
       lastActivity.current = Date.now();
       return;
@@ -2856,17 +2907,19 @@ export default function App() {
     return items;
   }
 
+  /** Tabs, splits, tunnels and the file editor stay as they are unless `closing`; windows with data of the vault close in both cases. */
   function lock() {
+    const closing = settingsRef.current.security.lock_closes_sessions;
     restoredRef.current = false;
     layoutRun.current++;
-    // Unsaved edits come back after unlocking; their session is closed by then.
-    const draft = editedDraft.current?.() ?? null;
-    setEdited((now) => (now && draft ? { ...now, draft } : null));
-    setTabs([]);
-    setSplits([]);
+    keptRef.current = !closing;
+    setKept(!closing);
+    if (closing) {
+      endSessions();
+      setTeam(null);
+    }
     setOverlay(null);
     setReveal(null);
-    setTeam(null);
     setTeamUnread(false);
     setTeamOpen(null);
     setTeamEditor(null);
@@ -2900,14 +2953,27 @@ export default function App() {
     forgetTemplateTable();
     // Nobody watches the open port any more; a file on its way still arrives.
     closeFileServer(false);
-    forgetTunnels();
     setPageOf(null);
     setImportAt(null);
     setDuplicates(false);
     setDeletedOpen(false);
     setDocker(null);
     void api.probeStop();
-    api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
+    api.vaultLock(!closing).then(setStatus).catch((err) => {
+      // Still open.
+      setKept(false);
+      restoredRef.current = true;
+      setError(errorText(err));
+    });
+  }
+
+  function endSessions() {
+    // Unsaved edits come back after unlocking; their session is closed by then.
+    const draft = editedDraft.current?.() ?? null;
+    setEdited((now) => (now && draft ? { ...now, draft } : null));
+    setTabs([]);
+    setSplits([]);
+    forgetTunnels();
   }
 
   // Native tab content (embedded web pages, the Windows RDP control) is drawn above the page,
@@ -2915,7 +2981,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || docker || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(locked || newKeys || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || docker || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -3128,23 +3194,38 @@ export default function App() {
   if (!status) {
     return <div className="flex h-full items-center justify-center text-slate-500">{error ?? t("app.loading")}</div>;
   }
-  if (!status.unlocked)
-    return (
-      <UnlockScreen
-        status={status}
-        justStarted={settingsLoaded && justStarted.current}
-        language={language}
-        onLanguage={saveLanguage}
-        onStatus={setStatus}
-        onUnlocked={(st) => {
-          changedRef.current = !!status.changes;
-          setStatus(st);
-          if (st.hello === "broken") setNotice(t("hello.turn_on_again"));
-          // Opened with the recovery key, which is used up now.
-          if (status.recovery && !st.recovery && st.initialized) setNotice(t("unlock.recovery_used"));
-        }}
-      />
-    );
+  const lockScreen = !status.unlocked && (
+    <UnlockScreen
+      status={status}
+      justStarted={settingsLoaded && justStarted.current}
+      keepSessions={kept}
+      language={language}
+      onLanguage={saveLanguage}
+      onStatus={setStatus}
+      onUnlocked={async (st) => {
+        changedRef.current = !!status.changes;
+        if (kept && !st.initialized) {
+          // The vault was reset, which closed the sessions. This page stays below, so that the screen keeps its message.
+          endSessions();
+          setEdited(null);
+          setEditor(null);
+          setTeam(null);
+        }
+        if (!status.initialized && st.initialized && !st.passwordless) {
+          const stored = settingsRef.current;
+          await api
+            .updateSettings({ ...stored, security: { ...stored.security, auto_lock_minutes: NEW_VAULT_AUTO_LOCK } })
+            .then(setSettings)
+            .catch((err) => setError(errorText(err)));
+        }
+        setStatus(st);
+        if (st.hello === "broken") setNotice(t("hello.turn_on_again"));
+        // Opened with the recovery key, which is used up now.
+        if (status.recovery && !st.recovery && st.initialized) setNotice(t("unlock.recovery_used"));
+      }}
+    />
+  );
+  if (lockScreen && !kept) return lockScreen;
 
   /** Width the command vault or the ports take from every terminal. */
   const vaultWidth = commandsOpen || portsShown ? commandsWidth : 0;
@@ -3173,7 +3254,8 @@ export default function App() {
     </>
   );
   return (
-    <div className="flex h-full flex-col">
+    <>
+    <div className="flex h-full flex-col" data-app inert={locked} style={locked ? { visibility: "hidden" } : undefined}>
       <div className="app-frame flex min-h-0 flex-1">
       {cabin && (
         <Rail
@@ -3503,6 +3585,15 @@ export default function App() {
             </button>
             <button title={t("common.close")} aria-label={t("common.close")} onClick={() => setLooksNew(false)}>×</button>
           </div>
+        )}
+        {askAutoLock && settingsLoaded && settings.security.auto_lock_minutes === 0 && !status.passwordless && !(askEncrypt && isOldVault(status)) && (
+          <AutoLockOffer
+            onTurnOn={() => {
+              const next = { ...settings, security: { ...settings.security, auto_lock_minutes: NEW_VAULT_AUTO_LOCK } };
+              api.updateSettings(next).then(setSettings).catch((err) => setError(errorText(err)));
+            }}
+            onClose={() => setAskAutoLock(false)}
+          />
         )}
         {bulkDone && (
           <div className="flex items-center gap-3 bg-sky-950 px-3 py-1.5 text-sm text-sky-200">
@@ -4039,5 +4130,7 @@ export default function App() {
       }} />}
       {overlay === "palette" && <CommandPalette items={paletteItems} typed={typedItems} hostStatus={hostStatus} onClose={() => setOverlay(null)} />}
     </div>
+    {lockScreen && <div className="fixed inset-0 z-[1000]" data-lock-screen>{lockScreen}</div>}
+    </>
   );
 }

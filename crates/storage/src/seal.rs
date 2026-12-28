@@ -181,9 +181,9 @@ fn drop_unset(settings: &mut Value) {
 
 /// Settings whose change could send a password to the wrong server or leave the
 /// vault open, by the names the UI has for them.
-pub(crate) fn settings(settings: &AppSettings) -> [(&'static str, String); 4] {
+pub(crate) fn settings(settings: &AppSettings) -> Vec<(&'static str, String)> {
     let security = &settings.security;
-    [
+    let mut all = vec![
         ("ask_new_host_keys", security.ask_new_host_keys.to_string()),
         (
             "check_rdp_certificates",
@@ -194,7 +194,18 @@ pub(crate) fn settings(settings: &AppSettings) -> [(&'static str, String); 4] {
             "smb_require_encryption",
             settings.smb.require_encryption.to_string(),
         ),
-    ]
+    ];
+    // Only when on, which is what somebody could take away. An older version
+    // that opens the vault does not know them and would report a change.
+    for (name, on) in [
+        ("lock_closes_sessions", security.lock_closes_sessions),
+        ("lock_with_windows", security.lock_with_windows),
+    ] {
+        if on {
+            all.push((name, on.to_string()));
+        }
+    }
+    all
 }
 
 fn value_of(conn: &Connection, key: &str) -> Result<Option<String>> {
@@ -680,6 +691,32 @@ mod tests {
         for (sql, expected) in cases {
             assert_eq!(fixture().tampered(sql), expected, "{sql}");
         }
+    }
+
+    #[test]
+    fn what_the_lock_does_is_only_sealed_when_it_is_on() {
+        let names = |settings: &AppSettings| -> Vec<_> {
+            super::settings(settings)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        let mut settings = AppSettings::default();
+        assert!(!names(&settings)
+            .iter()
+            .any(|name| name.starts_with("lock_")));
+        settings.security.lock_closes_sessions = true;
+        assert!(names(&settings).contains(&"lock_closes_sessions"));
+
+        // Taking it away is noticed, the person's own change is not.
+        let mut f = fixture();
+        f.vault.save_app_settings(settings).unwrap();
+        assert_eq!(f.reopened(), []);
+        let sql = "UPDATE app_kv SET value = replace(value, '\"lock_closes_sessions\":true', '\"lock_closes_sessions\":false')";
+        assert_eq!(f.tampered(sql)[0].name, "lock_closes_sessions");
+        let mut f = fixture();
+        f.vault.save_app_settings(AppSettings::default()).unwrap();
+        assert_eq!(f.reopened(), []);
     }
 
     #[test]

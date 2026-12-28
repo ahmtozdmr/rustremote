@@ -133,7 +133,7 @@ export function leaveTunnels() {
   for (const [id, live] of Object.entries(now.live)) if (live.ask || live.state === "lost" || live.state === "failed") closeTunnel(id);
 }
 
-/** The vault is locked, which closes them. */
+/** The vault is locked and closes them. */
 export function forgetTunnels() {
   turn++;
   typed.clear();

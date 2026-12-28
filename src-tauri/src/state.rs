@@ -616,7 +616,8 @@ impl AppState {
     /// it is closed: nobody would see it any more.
     pub async fn add_session(&self, id: Uuid, entry: SessionEntry) -> AppResult<()> {
         let mut sessions = self.sessions.lock().await;
-        // Asked while `sessions` is held: `vault_lock` empties it after locking.
+        // Asked while `sessions` is held: a `vault_lock` that closes the sessions empties
+        // it after locking.
         if with_vault(self.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
             sessions.insert(id, entry);
             return Ok(());
@@ -632,17 +633,23 @@ impl AppState {
         for stop in self.lock_tunnels().values() {
             stop.send_replace(true);
         }
-        let hosts: Vec<_> = self.docker_hosts().drain().map(|(_, h)| h).collect();
-        for host in hosts {
-            let _ = host.ssh.disconnect().await;
-        }
-        self.docker_tickets().clear();
+        self.close_docker_hosts().await;
         // Together: ending a shell in a container can take seconds.
         let mut closing = tokio::task::JoinSet::new();
         for (_, entry) in self.sessions.lock().await.drain() {
             closing.spawn(entry.shutdown());
         }
         while closing.join_next().await.is_some() {}
+    }
+
+    /// Close the connections of the Docker windows and forget what their tabs
+    /// were to be opened with; tabs that are open have connections of their own.
+    pub async fn close_docker_hosts(&self) {
+        let hosts: Vec<_> = self.docker_hosts().drain().map(|(_, h)| h).collect();
+        for host in hosts {
+            let _ = host.ssh.disconnect().await;
+        }
+        self.docker_tickets().clear();
     }
 
     fn docker_tickets(&self) -> MutexGuard<'_, HashMap<Uuid, Zeroizing<String>>> {

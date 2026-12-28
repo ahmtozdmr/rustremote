@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ITheme } from "@xterm/xterm";
+import { useNativeRdp } from "../platform";
 import { hiddenSettings } from "../advanced";
 import { useConfigList } from "../configListStore";
 import { useLayer } from "../escape";
@@ -140,6 +141,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
   const terminalTheme = resolveTerminalTheme(draft.terminal.theme, resolveTheme(draft.general.theme, systemLight));
   /** Not answered yet = everything, as for whoever used the app before. */
+  const nativeRdp = useNativeRdp();
   const advanced = draft.general.advanced ?? true;
   // By the stored settings and, for logs, by what is being switched on: a row does not vanish under the mouse when it gets its default back.
   const { ssh_auto_log } = draft.logging;
@@ -857,6 +859,17 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   />
                   <span className="text-slate-500">{t("settings.minutes")}</span>
                 </Row>
+                {(["lock_closes_sessions", ...(nativeRdp ? (["lock_with_windows"] as const) : [])] as const).map((key) => (
+                  <label key={key} className="flex max-w-xl items-start gap-3 py-2">
+                    <span className="pt-0.5">
+                      <Check checked={draft.security[key]} onChange={(v) => patch("security", { [key]: v })} />
+                    </span>
+                    <span>
+                      <span className="block">{t(`settings.${key}`)}</span>
+                      <span className="block text-xs text-slate-500">{t(`settings.${key}.hint`)}</span>
+                    </span>
+                  </label>
+                ))}
                 <h3 className="mt-5 mb-1 font-semibold">{t("settings.servers.title")}</h3>
                 {(["ask_new_host_keys", "check_rdp_certificates"] as const).map((key) => (
                   <label key={key} className="flex max-w-xl items-start gap-3 py-2">

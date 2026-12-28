@@ -17,6 +17,8 @@ const SETTINGS: Record<string, string> = {
   ask_new_host_keys: "settings.ask_new_host_keys",
   check_rdp_certificates: "settings.check_rdp_certificates",
   auto_lock_minutes: "settings.auto_lock",
+  lock_closes_sessions: "settings.lock_closes_sessions",
+  lock_with_windows: "settings.lock_with_windows",
   smb_require_encryption: "settings.smb.encryption",
 };
 

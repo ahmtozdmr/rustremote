@@ -11,6 +11,8 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags, folder bookmarks and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
 - **Updates need the developer's signature.** Updates inside the app are accepted only with the developer's signature, from the version after this one.
 - **Deleted hosts and folders can be restored.** After deleting, press Undo in the bar at the top. For 30 days they are also under main menu > Recently deleted and go back to their folder with their password and settings; there you can also delete them for good.
+- **Locking keeps your sessions.** The lock screen covers the app while SSH, RDP, VNC, web tabs, port forwarding and transfers go on behind it; after unlocking you are where you left off. A session that drops meanwhile reconnects only after unlocking. To end everything as before, turn on **Close the sessions when locking** under Settings > Security. There you can also lock together with Windows (Win+L).
+- A new vault with a master password locks itself after 15 idle minutes. Existing vaults keep their setting; if it is off, the app offers it once.
 - Windows libraries are loaded only from the system folder, not from the folder of the program.
 - An mRemoteNG file with more than 64 folders inside each other is refused.
 - If the NLA login of an RDP server fails, IronRDP no longer goes on without NLA by itself. **Try without NLA** in the tab does it, and can remember it for the host.
@@ -24,7 +26,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - With two panes open, **≠** shows what is only on one side or different. It copies and deletes nothing by itself.
 
 ### New: SSH port forwarding
-- Open a web page or database that only an SSH server can reach. Right-click an SSH host > Tools > Forward a port, type the address and port as the server sees them, and use the copied address such as `127.0.0.1:15432` in your browser or database program. Only this computer can use the port. Locking the vault closes it.
+- Open a web page or database that only an SSH server can reach. Right-click an SSH host > Tools > Forward a port, type the address and port as the server sees them, and use the copied address such as `127.0.0.1:15432` in your browser or database program. Only this computer can use the port.
 
 ### New: Docker containers
 - Right-click an SSH host and choose Tools > Docker: a window lists its containers, those with a problem first. Their log and a shell open in tabs, restart asks first. Works as root, in the docker group and through sudo; nothing is installed on the server.

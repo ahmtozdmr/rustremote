@@ -14,11 +14,13 @@ interface Props {
   language: string | null;
   /** Persist the language chosen on this screen. */
   onLanguage: (lang: string) => Promise<void>;
-  onUnlocked: (status: VaultStatus) => void;
+  onUnlocked: (status: VaultStatus) => void | Promise<void>;
   /** Something else than the lock changed. */
   onStatus: (status: VaultStatus) => void;
   /** The settings are loaded, and the vault has not been open since the app was started. */
   justStarted: boolean;
+  /** Sessions go on behind this screen. */
+  keepSessions: boolean;
 }
 
 type Mode = "unlock" | "forgot" | "recover" | "reset";
@@ -27,14 +29,14 @@ const field = "w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 
 const primary = "w-full rounded-md bg-sky-600 py-2 font-medium text-white hover:bg-sky-500 disabled:opacity-50";
 const link = "text-xs text-slate-400 underline-offset-2 hover:text-sky-400 hover:underline";
 
-export default function UnlockScreen({ status, language, onLanguage, onUnlocked: done, onStatus, justStarted }: Props) {
+export default function UnlockScreen({ status, language, onLanguage, onUnlocked: done, onStatus, justStarted, keepSessions }: Props) {
   useLang();
   const creating = !status.initialized;
   const [lang, setLangChoice] = useState(() => language ?? detectLang());
   // First run: the chosen language is saved once the vault opens.
   const onUnlocked = async (next: VaultStatus) => {
     if (language === null) await onLanguage(lang);
-    done(next);
+    await done(next);
   };
   const [mode, setMode] = useState<Mode>("unlock");
   const [password, setPassword] = useState("");
@@ -162,7 +164,7 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
         busy={busy}
         error={error}
         onAccept={() => void run(async () => onUnlocked(await api.vaultAcceptChanges()))}
-        onLock={() => void run(async () => onStatus(await api.vaultLock()))}
+        onLock={() => void run(async () => onStatus(await api.vaultLock(keepSessions)))}
       />
     );
 
@@ -216,6 +218,7 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
           <>
             <p className="text-sm text-slate-400">
               {creating ? t("unlock.create_intro") : t("unlock.intro")}
+              {keepSessions && ` ${t("unlock.sessions_go_on")}`}
             </p>
             <input type="password" autoFocus className={field} placeholder={t("unlock.password")} value={password} onChange={(e) => setPassword(e.target.value)} />
             {creating && (
@@ -308,6 +311,7 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
           <>
             <p className="text-sm text-slate-400">
               {t("unlock.reset_info")}
+              {keepSessions && ` ${t("unlock.reset_sessions")}`}
             </p>
             <p className="text-sm text-slate-300">
               {t("unlock.reset_type", { word: "SIFIRLA" })}

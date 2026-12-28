@@ -16,7 +16,7 @@ export default function WindowedPane({ tabKey, tab, onBack }: Props) {
   const text = JSON.stringify(tab);
   useEffect(() => {
     const now = JSON.parse(text) as WindowTab;
-    void api.tabWindowUpdate(tabKey, windowTitle(now.title), now).catch(() => undefined);
+    void api.tabWindowUpdate(tabKey, now.locked ? "RustRemote" : windowTitle(now.title), now).catch(() => undefined);
   }, [tabKey, text]);
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center text-slate-500">

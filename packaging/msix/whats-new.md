@@ -11,6 +11,7 @@ as plain text, so no links or bold.
 Before you update: 0.3.5 and older cannot open a vault with an encrypted host list. The app asks before it encrypts yours; save a backup first.
 
 - The host list is encrypted with your master password: names, addresses, user names and known server keys can no longer be read from the vault file.
+- Locking keeps your sessions: SSH, RDP and the others go on behind the lock screen. A setting closes them as before.
 - Deleted hosts and folders can be restored for 30 days: Undo in the bar at the top, or main menu > Recently deleted.
 - SFTP queue: pause, retry and limit transfers. After a lost connection they continue where they stopped once the tab is connected again. Also new: folder bookmarks, permissions and owner, comparing two folders.
 - SSH port forwarding: open a web page or database that only an SSH server can reach. Right-click a host > Tools > Forward a port.
@@ -22,6 +23,7 @@ Before you update: 0.3.5 and older cannot open a vault with an encrypted host li
 Güncellemeden önce: 0.3.5 ve öncesi, host listesi şifreli bir kasayı açamaz. Uygulama sizinkini şifrelemeden önce sorar; önce yedek alın.
 
 - Host listesi ana şifrenizle şifrelenir: adlar, adresler, kullanıcı adları ve tanınan sunucu anahtarları artık kasa dosyasından okunamaz.
+- Kilitlemek oturumları kapatmaz: SSH, RDP ve diğerleri kilit ekranının arkasında sürer. İstenirse ayarlardan eskisi gibi kapanır.
 - Silinen host ve klasörler 30 gün boyunca geri alınabilir: üstteki çubukta Geri al veya ana menü > Silinenler.
 - SFTP kuyruğu: aktarımlar duraklatılır, yeniden denenir, hızı sınırlanır. Bağlantı koparsa sekme yeniden bağlanınca kaldığı yerden devam eder. Ayrıca klasör yer imleri, izinler ve sahip, iki klasörü karşılaştırma.
 - SSH port yönlendirme: yalnızca bir SSH sunucusunun ulaştığı web sayfasını veya veritabanını açar. Hosta sağ tık > Araçlar > Port yönlendir.
