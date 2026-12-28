@@ -2,7 +2,7 @@
 
 ## With GitHub Actions
 
-1. Write the text of the new version at the top of [CHANGELOG.md](../CHANGELOG.md), under `## X.Y.Z`, and the shorter text for the Microsoft Store in [whats-new.md](../packaging/msix/whats-new.md).
+1. Write the text of the new version at the top of [CHANGELOG.md](../CHANGELOG.md), under `## X.Y.Z`, and the shorter text for the Microsoft Store in [whats-new.md](../packaging/msix/whats-new.md). The Turkish text there is also added below the English one on the release page.
 2. Set the version, commit, tag and push:
 
    ```powershell
