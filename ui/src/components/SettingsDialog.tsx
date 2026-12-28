@@ -175,6 +175,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
   /** What the last save stored; the note about it goes with the next change. */
   const [savedForm, setSavedForm] = useState<string | null>(null);
   const [saves, setSaves] = useState(0);
+  const [shareVnc, setShareVnc] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Hosts that store the old default login; asked about before anything is saved. */
@@ -256,13 +257,14 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
         setShareClipboard(!inhValue(d.rdp_no_clipboard ?? "inherit", false));
         setWebCert(inhValue(d.web_ignore_cert_errors, false));
         setWebLogin(inhValue(d.web_auto_login, false));
+        setShareVnc(!inhValue(d.vnc_no_clipboard ?? "inherit", false));
       })
       .catch((err) => setError(errorText(err)));
   }, []);
 
   useLayer(ESC.dialog, onClose);
 
-  const form = JSON.stringify([draft, rdpMode, resolution, shareClipboard, webCert, webLogin, defUser.trim(), defDomain.trim(), defPwTyped]);
+  const form = JSON.stringify([draft, rdpMode, resolution, shareClipboard, shareVnc, webCert, webLogin, defUser.trim(), defDomain.trim(), defPwTyped]);
   /** Something here is not stored yet. */
   const changed =
     JSON.stringify(draft) !== JSON.stringify(settings) ||
@@ -278,6 +280,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       inhValue(d.rdp_mode, "embedded") !== rdpMode ||
       JSON.stringify(inhValue(d.rdp_resolution, "fit_to_window")) !== JSON.stringify(resolution) ||
       inhValue(d.rdp_no_clipboard ?? "inherit", false) === shareClipboard ||
+      inhValue(d.vnc_no_clipboard ?? "inherit", false) === shareVnc ||
       inhValue(d.web_ignore_cert_errors, false) !== webCert ||
       inhValue(d.web_auto_login, false) !== webLogin
     );
@@ -321,6 +324,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
             rdp_mode: { value: rdpMode },
             rdp_resolution: { value: resolution },
             rdp_no_clipboard: { value: !shareClipboard },
+            vnc_no_clipboard: { value: !shareVnc },
             web_ignore_cert_errors: { value: webCert },
             web_auto_login: { value: webLogin },
             username: { value: defUser.trim() || null },
@@ -338,7 +342,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
       setDefPwStored(inhValue(next.credential, null) !== null);
       setDefPwTyped(false);
       setSaves((n) => n + 1);
-      setSavedForm(JSON.stringify([stored, rdpMode, resolution, shareClipboard, webCert, webLogin, defUser.trim(), defDomain.trim(), false]));
+      setSavedForm(JSON.stringify([stored, rdpMode, resolution, shareClipboard, shareVnc, webCert, webLogin, defUser.trim(), defDomain.trim(), false]));
     } catch (err) {
       setCarriers(null);
       setError(errorText(err));
@@ -802,6 +806,9 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                 </Row>
                 <Row label={t("editor.rdp_clipboard")} hint={t("settings.rdp_clipboard.hint")}>
                   <Check checked={shareClipboard} disabled={!defaults} onChange={setShareClipboard} />
+                </Row>
+                <Row label={t("editor.vnc_clipboard")} hint={t("settings.vnc_clipboard.hint")}>
+                  <Check checked={shareVnc} disabled={!defaults} onChange={setShareVnc} />
                 </Row>
                 <Row label={t("settings.reconnect")} hint={t("settings.reconnect.hint")}>
                   <Check checked={draft.display.auto_reconnect} onChange={(v) => patch("display", { auto_reconnect: v })} />

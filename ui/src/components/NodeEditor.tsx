@@ -616,6 +616,11 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                 {(v, setV) => <Toggle value={v} onChange={setV} text={t("editor.view_only")} />}
               </Field>
             )}
+            {show("vnc") && used("vnc_no_clipboard") && (
+              <Field label={t("editor.vnc_clipboard")} value={s.vnc_no_clipboard ?? "inherit"} inherited={inh.vnc_no_clipboard ?? false} fallback={false} onChange={set("vnc_no_clipboard")}>
+                {(v, setV) => <Toggle value={!v} onChange={(on) => setV(!on)} text={t("editor.rdp_clipboard_toggle")} />}
+              </Field>
+            )}
 
             {show("web") && (
               <>

@@ -4,13 +4,16 @@ use std::fmt;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use vnc::{
     ClientKeyEvent, ClientMouseEvent, PixelFormat, VncClient, VncConnector, VncEncoding, VncError,
     VncEvent, X11Event,
 };
+use zeroize::Zeroizing;
 
+use crate::clipboard::{Clipboard, ClipboardNews, ClipboardStream};
 use crate::config::VncConnectConfig;
 use crate::error::{ProtoVncError, Result};
 use crate::login::{Asked, LoginStream};
@@ -18,8 +21,9 @@ use crate::login::{Asked, LoginStream};
 /// How often an incremental framebuffer update is requested (~30 fps).
 const REFRESH_INTERVAL: Duration = Duration::from_millis(33);
 
-/// Pause while the server sends nothing; without it one processor core is busy.
-const IDLE_WAIT: Duration = Duration::from_millis(4);
+trait Io: AsyncRead + AsyncWrite + Unpin + Send + Sync {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync> Io for T {}
+type Stream = Box<dyn Io>;
 
 /// Next event, or `None` after a short wait. `recv_event` would wait longer but
 /// keep the client locked meanwhile, and with it every input.
@@ -30,6 +34,17 @@ async fn next_event(client: &VncClient) -> std::result::Result<Option<VncEvent>,
     }
     event
 }
+
+/// Next news of the clipboard, never without one.
+async fn news(clipboard: Option<&Clipboard>) -> ClipboardNews {
+    match clipboard {
+        Some(clipboard) => clipboard.news().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Pause while the server sends nothing; without it one processor core is busy.
+const IDLE_WAIT: Duration = Duration::from_millis(4);
 
 /// Rectangular pixel region reported by VNC framebuffer updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,8 +87,13 @@ pub enum VncClientEvent {
     },
     /// Remote server emitted a bell notification.
     Bell,
-    /// Remote clipboard text updated (Latin-1 per RFC 6143).
-    ClipboardText(String),
+    /// Text was copied on the server; lines end with `\n`.
+    ClipboardText(Zeroizing<String>),
+    /// The server may only take Latin-1: `ş`, `ğ`, `ı` and others were replaced
+    /// in the text it was sent.
+    ClipboardSimplified,
+    /// The text copied here is too long and was not sent.
+    ClipboardTooLong,
     /// Session closed or encountered a fatal error.
     Disconnected {
         /// Human-readable reason.
@@ -82,8 +102,7 @@ pub enum VncClientEvent {
 }
 
 /// Input actions sent from the UI to an active [`VncSession`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, PartialEq, Eq)]
 pub enum VncInput {
     /// X11 keysym press or release.
     Key {
@@ -101,12 +120,24 @@ pub enum VncInput {
         /// RFB mouse button bitmask.
         buttons: u8,
     },
-    /// Update the remote server clipboard text.
-    ClipboardText(String),
+    /// Text copied on this computer, for the clipboard of the server.
+    ClipboardText(Zeroizing<String>),
     /// Request an incremental framebuffer refresh.
     Refresh,
     /// Gracefully disconnect the VNC session.
     Disconnect,
+}
+
+impl fmt::Debug for VncInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Key { .. } => "Key",
+            Self::Pointer { .. } => "Pointer",
+            Self::ClipboardText(_) => "ClipboardText",
+            Self::Refresh => "Refresh",
+            Self::Disconnect => "Disconnect",
+        })
+    }
 }
 
 /// Handle for driving an active embedded VNC session.
@@ -139,7 +170,14 @@ impl VncSession {
 
         let password = config.password.clone().unwrap_or_default();
         let asked = Asked::default();
-        let vnc_client = VncConnector::new(LoginStream::new(tcp, asked.clone()))
+        let clipboard = config.clipboard.then(Clipboard::default);
+        let stream = LoginStream::new(tcp, asked.clone());
+        // Without a clipboard nothing looks into what the server sends.
+        let stream: Stream = match &clipboard {
+            Some(clipboard) => Box::new(ClipboardStream::new(stream, clipboard.clone())),
+            None => Box::new(stream),
+        };
+        let vnc_client = VncConnector::new(stream)
             .set_auth_method(async move {
                 // The stream answers; the library never sees the password.
                 asked.answer_with(password);
@@ -209,7 +247,6 @@ impl VncSession {
                                         },
                                     }),
                                     VncEvent::Bell => Some(VncClientEvent::Bell),
-                                    VncEvent::Text(text) => Some(VncClientEvent::ClipboardText(text)),
                                     VncEvent::Error(msg) => break msg,
                                     _ => None,
                                 };
@@ -221,6 +258,16 @@ impl VncSession {
                             }
                             Ok(None) => {}
                             Err(err) => break err.to_string(),
+                        }
+                    }
+                    news = news(clipboard.as_ref()) => {
+                        let event = match news {
+                            ClipboardNews::Text(text) => VncClientEvent::ClipboardText(text),
+                            ClipboardNews::Simplified => VncClientEvent::ClipboardSimplified,
+                            ClipboardNews::TooLong => VncClientEvent::ClipboardTooLong,
+                        };
+                        if event_tx.send(event).await.is_err() {
+                            break "ui receiver closed".into();
                         }
                     }
                     input = input_rx.recv() => {
@@ -238,8 +285,8 @@ impl VncSession {
                                 }
                             }
                             Some(VncInput::ClipboardText(text)) => {
-                                if let Err(err) = vnc_client.input(X11Event::CopyText(text)).await {
-                                    break err.to_string();
+                                if let Some(clipboard) = &clipboard {
+                                    clipboard.offer(&text);
                                 }
                             }
                             Some(VncInput::Refresh) => {
@@ -334,7 +381,9 @@ mod tests {
         ));
         assert!(matches!(
             session
-                .send_input(VncInput::ClipboardText("hello".into()))
+                .send_input(VncInput::ClipboardText(zeroize::Zeroizing::new(
+                    "hello".into()
+                )))
                 .await,
             Err(ProtoVncError::ViewOnly)
         ));

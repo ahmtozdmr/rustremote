@@ -45,6 +45,7 @@ mod target;
 mod team;
 mod terminal_output;
 mod trust;
+mod vnc_clipboard;
 mod web_popup;
 
 use state::AppState;

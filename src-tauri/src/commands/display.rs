@@ -11,8 +11,9 @@
 //! | `4` closed | `end`, UTF-8 reason; `end`: 0 lost, 1 ended by the server, 2 signed out |
 //! | `5` bell | — |
 //! | `6` file copy | JSON [`TransferEvent`] |
+//! | `7` clipboard | 1 letters replaced for the server, 2 too long to send |
 //!
-//! RDP clipboard text never crosses the IPC bridge: remote text is written to
+//! Clipboard text never crosses the IPC bridge: remote text is written to
 //! the OS clipboard here, and local text is read here. The server hears of it only while its
 //! tab is on the screen, and of a password only when the person pastes.
 
@@ -43,6 +44,7 @@ use crate::rdp_files::SharedFiles;
 use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 use crate::trust::Identity;
+use crate::vnc_clipboard::VncClipboard;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// How often the local clipboard is checked while an embedded RDP session runs.
@@ -56,6 +58,7 @@ const KIND_COPY: u8 = 3;
 const KIND_CLOSED: u8 = 4;
 const KIND_BELL: u8 = 5;
 const KIND_TRANSFER: u8 = 6;
+const KIND_CLIPBOARD: u8 = 7;
 
 /// Shortest time between two progress reports of one file copy.
 const TRANSFER_INTERVAL: Duration = Duration::from_millis(100);
@@ -190,6 +193,7 @@ fn plan_for(ep: Endpoint, vault: &Vault) -> AppResult<Plan> {
             port: ep.port,
             password: ep.password,
             view_only: ep.vnc_view_only,
+            clipboard: !ep.vnc_no_clipboard,
             allow_shared: true,
             connect_timeout: CONNECT_TIMEOUT,
         })),
@@ -504,6 +508,17 @@ async fn start_mstsc(config: RdpConnectConfig) -> AppResult<String> {
     Ok(program)
 }
 
+/// Ends a task together with the one that holds this.
+struct StopOnDrop(Option<tauri::async_runtime::JoinHandle<()>>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        if let Some(task) = &self.0 {
+            task.abort();
+        }
+    }
+}
+
 /// Connect a display plan. `Ok(Err(program))` means an external client was launched.
 async fn connect(
     session_id: Uuid,
@@ -535,8 +550,16 @@ async fn connect(
             }
         },
         Plan::Vnc(config) => {
+            let clipboard = config.clipboard.then(VncClipboard::default);
             let (session, mut events) = boxed_send(VncSession::connect(config)).await?;
+            // A session that is only watched sends nothing, so nothing is read for it.
+            let watch = clipboard
+                .clone()
+                .filter(|_| !session.is_view_only())
+                .map(|clipboard| tauri::async_runtime::spawn(clipboard.watch(session.clone())));
+            let local = clipboard.clone();
             tauri::async_runtime::spawn(async move {
+                let _stop = StopOnDrop(watch);
                 while let Some(event) = events.recv().await {
                     let msg = match event {
                         VncClientEvent::Resolution { width, height } => {
@@ -551,7 +574,14 @@ async fn connect(
                             &[],
                         ),
                         VncClientEvent::Bell => message(KIND_BELL, &[], &[]),
-                        VncClientEvent::ClipboardText(_) => continue,
+                        VncClientEvent::ClipboardText(text) => {
+                            if let Some(clipboard) = &local {
+                                clipboard.write(text).await;
+                            }
+                            continue;
+                        }
+                        VncClientEvent::ClipboardSimplified => message(KIND_CLIPBOARD, &[1], &[]),
+                        VncClientEvent::ClipboardTooLong => message(KIND_CLIPBOARD, &[2], &[]),
                         VncClientEvent::Disconnected { reason } => {
                             let _ = on_frame.send(message(KIND_CLOSED, &[0], reason.as_bytes()));
                             return;
@@ -563,7 +593,7 @@ async fn connect(
                 }
                 let _ = on_frame.send(message(KIND_CLOSED, &[0], b"closed"));
             });
-            DisplayHandle::Vnc(session)
+            DisplayHandle::Vnc { session, clipboard }
         }
     };
     Ok(Ok(handle))
@@ -959,7 +989,10 @@ pub async fn display_input(
                 rdp.send_input(input).await?;
             }
         }
-        DisplayHandle::Vnc(vnc) => {
+        DisplayHandle::Vnc {
+            session: vnc,
+            clipboard,
+        } => {
             if vnc.is_view_only() {
                 return Ok(());
             }
@@ -985,9 +1018,19 @@ pub async fn display_input(
                 DisplayInputDto::Key {
                     keysym, pressed, ..
                 } if keysym != 0 => vec![VncInput::Key { keysym, pressed }],
-                DisplayInputDto::Key { .. }
-                | DisplayInputDto::ClipboardSync { .. }
-                | DisplayInputDto::Shown { .. } => Vec::new(),
+                DisplayInputDto::Key { .. } => Vec::new(),
+                DisplayInputDto::ClipboardSync { paste } => {
+                    if let Some(clipboard) = clipboard {
+                        clipboard.sync(&vnc, paste).await;
+                    }
+                    Vec::new()
+                }
+                DisplayInputDto::Shown { shown } => {
+                    if let Some(clipboard) = clipboard {
+                        clipboard.set_shown(shown);
+                    }
+                    Vec::new()
+                }
             };
             for input in inputs {
                 vnc.send_input(input).await?;

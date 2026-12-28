@@ -74,6 +74,8 @@ pub struct Settings {
     pub rdp_no_clipboard: Inheritable<bool>,
     /// Whether VNC sessions connect in view-only mode.
     pub vnc_view_only: Inheritable<bool>,
+    /// Do not share the clipboard with VNC servers.
+    pub vnc_no_clipboard: Inheritable<bool>,
     /// Hosting engine for Web connections.
     pub web_engine: Inheritable<WebEngine>,
     /// Allow self-signed / invalid TLS certificates for WebView2 tabs.
@@ -127,6 +129,8 @@ pub struct ResolvedSettings {
     pub rdp_no_clipboard: bool,
     /// Effective VNC view-only flag.
     pub vnc_view_only: bool,
+    /// Effective "clipboard off" flag of VNC (default: shared).
+    pub vnc_no_clipboard: bool,
     /// Effective Web hosting engine.
     pub web_engine: WebEngine,
     /// Effective per-tab self-signed SSL bypass flag.
@@ -165,6 +169,7 @@ impl ResolvedSettings {
         layer.rdp_no_sound.apply_to(&mut self.rdp_no_sound);
         layer.rdp_no_clipboard.apply_to(&mut self.rdp_no_clipboard);
         layer.vnc_view_only.apply_to(&mut self.vnc_view_only);
+        layer.vnc_no_clipboard.apply_to(&mut self.vnc_no_clipboard);
         layer.web_engine.apply_to(&mut self.web_engine);
         layer
             .web_ignore_cert_errors

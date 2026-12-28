@@ -35,6 +35,7 @@ pub enum BulkField {
     RdpNoSound,
     RdpNoClipboard,
     VncViewOnly,
+    VncNoClipboard,
     WebEngine,
     WebIgnoreCertErrors,
     WebAutoLogin,
@@ -62,7 +63,7 @@ impl BulkField {
                 matches!(protocol, Ssh | Sftp)
             }
             Self::SftpAccess => protocol == Ssh,
-            Self::VncViewOnly => protocol == Vnc,
+            Self::VncViewOnly | Self::VncNoClipboard => protocol == Vnc,
             Self::WebEngine | Self::WebIgnoreCertErrors | Self::WebAutoLogin => protocol == Web,
         }
     }
@@ -91,6 +92,7 @@ impl BulkField {
             Self::RdpNoSound => set(&from.rdp_no_sound, &mut to.rdp_no_sound),
             Self::RdpNoClipboard => set(&from.rdp_no_clipboard, &mut to.rdp_no_clipboard),
             Self::VncViewOnly => set(&from.vnc_view_only, &mut to.vnc_view_only),
+            Self::VncNoClipboard => set(&from.vnc_no_clipboard, &mut to.vnc_no_clipboard),
             Self::WebEngine => set(&from.web_engine, &mut to.web_engine),
             Self::WebIgnoreCertErrors => {
                 set(&from.web_ignore_cert_errors, &mut to.web_ignore_cert_errors)

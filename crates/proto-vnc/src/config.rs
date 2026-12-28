@@ -18,6 +18,8 @@ pub struct VncConnectConfig {
     pub password: Option<Zeroizing<String>>,
     /// Block outgoing keyboard, pointer, and clipboard events when `true`.
     pub view_only: bool,
+    /// Share the clipboard. View-only sessions receive texts but send none.
+    pub clipboard: bool,
     /// Allow sharing the desktop with other concurrent VNC clients.
     pub allow_shared: bool,
     /// TCP connection timeout.
@@ -31,6 +33,7 @@ impl fmt::Debug for VncConnectConfig {
             .field("port", &self.port)
             .field("password", &self.password.as_ref().map(|_| "***"))
             .field("view_only", &self.view_only)
+            .field("clipboard", &self.clipboard)
             .field("allow_shared", &self.allow_shared)
             .field("connect_timeout", &self.connect_timeout)
             .finish()
@@ -63,6 +66,7 @@ mod tests {
             port: 5900,
             password: Some(Zeroizing::new("vnc-secret-pw".into())),
             view_only: false,
+            clipboard: true,
             allow_shared: true,
             connect_timeout: Duration::from_secs(10),
         };

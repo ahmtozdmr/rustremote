@@ -97,6 +97,8 @@ pub struct Endpoint {
     pub rdp_no_sound: bool,
     /// Embedded RDP without a shared clipboard.
     pub rdp_no_clipboard: bool,
+    /// VNC without a shared clipboard.
+    pub vnc_no_clipboard: bool,
     /// VNC view-only.
     pub vnc_view_only: bool,
     /// Web engine.
@@ -193,6 +195,7 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         rdp_no_nla: resolved.rdp_no_nla,
         rdp_no_sound: resolved.rdp_no_sound,
         rdp_no_clipboard: resolved.rdp_no_clipboard,
+        vnc_no_clipboard: resolved.vnc_no_clipboard,
         vnc_view_only: resolved.vnc_view_only,
         web_engine: resolved.web_engine,
         web_ignore_cert_errors: resolved.web_ignore_cert_errors,

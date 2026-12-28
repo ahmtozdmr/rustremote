@@ -1117,6 +1117,7 @@ export interface Settings {
   rdp_no_sound?: Inh<boolean>;
   rdp_no_clipboard?: Inh<boolean>;
   vnc_view_only: Inh<boolean>;
+  vnc_no_clipboard?: Inh<boolean>;
   web_engine: Inh<WebEngine>;
   web_ignore_cert_errors: Inh<boolean>;
   web_auto_login: Inh<boolean>;
@@ -1145,6 +1146,7 @@ export interface ResolvedSettings {
   rdp_no_sound?: boolean;
   rdp_no_clipboard?: boolean;
   vnc_view_only: boolean;
+  vnc_no_clipboard?: boolean;
   web_engine: WebEngine;
   web_ignore_cert_errors: boolean;
   web_auto_login: boolean;

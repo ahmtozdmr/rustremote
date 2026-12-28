@@ -69,6 +69,8 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   const nativeAvailable = useNativeRdp();
   /** `native` was picked on the error screen, and no connection has come up yet. */
   const nativeChosen = useRef(false);
+  /** Something about the shared clipboard of VNC, for a few seconds. */
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
   const oneTimeLogin = useRef<TypedLogin | null>(null);
   const onScreen = useRef(visible);
   const maxRetries = useRef(reconnectAttempts);
@@ -127,6 +129,8 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         ctx.drawImage(cv, sx, sy, w, h, dx, dy, w, h);
       } else if (kind === 6) {
         onTransfer(JSON.parse(new TextDecoder().decode(new Uint8Array(data, 1))) as RdpFileTransfer | RdpFilesGone);
+      } else if (kind === 7) {
+        setNotice({ text: t(u16(0) === 1 ? "display.clipboard_simplified" : "display.clipboard_too_long") });
       } else if (kind === 4) {
         // Nothing may be sent to it any more: it would only fail.
         ended = true;
@@ -218,6 +222,12 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     send({ type: "shown", shown: visible });
     if (visible) canvas.current?.focus();
   }, [visible]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   function loginGiven(oneTime: TypedLogin | null) {
     oneTimeLogin.current = oneTime;
@@ -339,6 +349,11 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         onKeyUp={(e) => onKey(e, false)}
       />
       <RdpTransferBar items={copies} onCancel={cancelCopy} />
+      {notice && (
+        <p role="status" className="pointer-events-none absolute bottom-3 max-w-[90%] rounded-md border border-amber-700 bg-slate-900 px-3 py-2 text-xs text-amber-300">
+          {notice.text}
+        </p>
+      )}
       {message && (
         <div role={failed ? "alert" : "status"} className={`absolute max-w-[90%] text-sm text-slate-400 ${legacyTls ? "w-[34rem] rounded-lg border border-slate-700 bg-slate-900 p-4" : ""}`}>
           <div className="flex items-start gap-2">

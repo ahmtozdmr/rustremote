@@ -35,10 +35,11 @@ const FIELDS: Record<string, string> = {
   rdp_no_sound: "editor.rdp_sound",
   rdp_no_clipboard: "editor.rdp_clipboard",
   vnc_view_only: "editor.vnc",
+  vnc_no_clipboard: "editor.vnc_clipboard",
   serial_line: "serial.line",
 };
 /** Stored the other way round than the label says. */
-const NEGATED = new Set(["rdp_no_nla", "rdp_no_sound", "rdp_no_clipboard"]);
+const NEGATED = new Set(["rdp_no_nla", "rdp_no_sound", "rdp_no_clipboard", "vnc_no_clipboard"]);
 
 export function loginText(login: TeamLogin | null | undefined, logins: SharedLogin[]): string {
   if (!login) return t("team.login_folder");

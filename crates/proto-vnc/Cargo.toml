@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 des = { version = "0.9", features = ["zeroize"] }
+flate2 = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

@@ -26,6 +26,7 @@ use crate::error::{AppError, AppResult};
 use crate::rdp_files::SharedFiles;
 use crate::session_log::TerminalLog;
 use crate::terminal_output::TerminalOutput;
+use crate::vnc_clipboard::VncClipboard;
 
 /// Graphical remote desktop backend of a tab.
 #[derive(Clone)]
@@ -39,7 +40,12 @@ pub enum DisplayHandle {
         shown: Option<Arc<AtomicBool>>,
     },
     /// Embedded VNC session.
-    Vnc(VncSession),
+    Vnc {
+        /// The connection.
+        session: VncSession,
+        /// `None` = no shared clipboard.
+        clipboard: Option<VncClipboard>,
+    },
 }
 
 /// What a terminal tab types into.
@@ -112,7 +118,7 @@ impl SessionEntry {
             Some(DisplayHandle::Rdp { session: rdp, .. }) => {
                 let _ = rdp.disconnect().await;
             }
-            Some(DisplayHandle::Vnc(vnc)) => {
+            Some(DisplayHandle::Vnc { session: vnc, .. }) => {
                 let _ = vnc.disconnect().await;
             }
             None => {}

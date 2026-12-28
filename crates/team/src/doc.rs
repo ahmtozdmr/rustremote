@@ -560,6 +560,7 @@ fn flatten(layers: &[&Settings]) -> Settings {
         rdp_no_sound,
         rdp_no_clipboard,
         vnc_view_only,
+        vnc_no_clipboard,
         web_engine,
         web_ignore_cert_errors,
         web_auto_login,
