@@ -39,7 +39,7 @@ Publishing also starts the update in the Microsoft Store, once that is set up: [
 
 GitHub's checksum shows that a download is the file on the release page, not who put it there. With a signature, somebody who gets into the GitHub account still cannot send an update to the installed copies. This is not [code signing](#code-signing): Windows does not know this signature.
 
-**Status: prepared, not active.** Until [update-keys.txt](../packaging/signing/update-keys.txt) holds a key, the app checks the checksum only.
+**Status: active from 0.3.6 on.** 0.3.6 is built with the key in [update-keys.txt](../packaging/signing/update-keys.txt) and installs only signed versions. So 0.3.7 and **every** version after it must be signed; signing 0.3.6 as well is a good rehearsal, 0.3.5 does not ask for it.
 
 Switch it on, once:
 

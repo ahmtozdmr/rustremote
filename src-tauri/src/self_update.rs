@@ -167,7 +167,7 @@ fn on_network(path: &Path) -> bool {
     )
 }
 
-/// Public keys of the developer. None yet: then only the checksum counts.
+/// Public keys of the developer. With none, only the checksum would count.
 const UPDATE_KEYS: &str = include_str!("../../packaging/signing/update-keys.txt");
 
 /// Who may sign an update.
@@ -619,7 +619,8 @@ qeg0kV18agDsC/P5eH40bVIEKgIw6bXcZOADNyEnh3UkBYwTGZ/ItlBRxqGzI36fi+ET3pcCWrIAZIt0
 
     #[test]
     fn the_list_of_keys_is_complete_or_refused() {
-        assert!(Signers::known().is_ok());
+        // Without a key the check would be off, unnoticed.
+        assert!(Signers::known().unwrap().is_some());
         assert_eq!(Signers::parse("# nothing\n\n"), Ok(None));
         for broken in ["abc", &KEY[1..], &format!("{KEY}\nabc")] {
             assert_eq!(Signers::parse(broken), Err(Outcome::Unsigned), "{broken}");

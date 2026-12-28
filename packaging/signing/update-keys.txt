@@ -3,3 +3,4 @@
 # From the first version with a key on, it installs only files signed with one
 # of them. Made with: node scripts/update-signature.mjs new-key
 # See docs/releasing.md. The private key never belongs into the repository.
+/lLYo0bm51gUP5Rxgme5MQs+qJGlKg6KDoPjlRxYGdE=
