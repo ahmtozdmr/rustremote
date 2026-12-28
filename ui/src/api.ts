@@ -806,7 +806,7 @@ export interface AppSettings {
   };
   terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean; paste_confirm: "always" | "devices" | "never"; unsaved_warning: boolean };
   /** `speed_limit_kb`: KB per second for all transfers together, 0 = no limit. */
-  sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy; speed_limit_kb: number; bookmarks: FolderBookmark[] };
+  sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy; speed_limit_kb: number; /** null: none, or the vault is locked */ bookmarks: FolderBookmark[] | null };
   /** Windows shares; `require_encryption`: only over an encrypted connection. */
   smb: { enabled: boolean; require_encryption: boolean };
   display: { auto_reconnect: boolean; reconnect_attempts: number };
@@ -853,7 +853,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     startup_sound: true,
   },
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true, paste_confirm: "always", unsaved_warning: true },
-  sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask", speed_limit_kb: 0, bookmarks: [] },
+  sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask", speed_limit_kb: 0, bookmarks: null },
   smb: { enabled: true, require_encryption: false },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true },

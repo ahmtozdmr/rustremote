@@ -649,7 +649,7 @@ export default function App() {
       showHidden: settings.sftp.show_hidden,
       overwrite: settings.sftp.overwrite,
       speedLimit: settings.sftp.speed_limit_kb,
-      bookmarks: settings.sftp.bookmarks,
+      bookmarks: settings.sftp.bookmarks ?? [],
     }),
     [settings.sftp],
   );
@@ -1270,6 +1270,13 @@ export default function App() {
   useEffect(() => {
     if (unlocked && settingsLoaded && language === null) void saveLanguage(detectLang());
   }, [unlocked, settingsLoaded, language, saveLanguage]);
+  // The bookmarks are kept with the hosts: unreadable while the vault is locked.
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const put = (bookmarks: AppSettings["sftp"]["bookmarks"]) => setSettings((prev) => ({ ...prev, sftp: { ...prev.sftp, bookmarks } }));
+    if (unlocked) api.getSettings().then((stored) => put(stored.sftp.bookmarks)).catch((err) => setError(errorText(err)));
+    else put(null);
+  }, [unlocked, settingsLoaded]);
   const autoProbeMs =
     settings.general.host_check_auto && settings.general.host_status_interval_secs > 0
       ? settings.general.host_status_interval_secs * 1000

@@ -39,7 +39,7 @@ pub mod tunnel;
 pub mod update;
 pub mod workspace;
 
-pub use app_settings::AppSettings;
+pub use app_settings::{AppSettings, FolderBookmark};
 pub use command::{CommandGroup, CommandLibrary, SavedCommand};
 pub use command_file::CommandFile;
 pub use config_template::ConfigTemplate;

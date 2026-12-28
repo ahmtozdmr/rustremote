@@ -11,8 +11,8 @@ use rustremote_core::config_search::AuditRules;
 use rustremote_core::settings::{CredentialRef, Settings};
 use rustremote_core::tags::tag_key;
 use rustremote_core::{
-    AppSettings, ConfigTemplate, DeviceLogin, DomainCredential, ExternalTool, SmartFolder, Tunnel,
-    Workspace,
+    AppSettings, ConfigTemplate, DeviceLogin, DomainCredential, ExternalTool, FolderBookmark,
+    SmartFolder, Tunnel, Workspace,
 };
 use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
 use rustremote_core::{Connection as ConnData, ConnectionTree, Folder, Node, NodeId, NodeKind};
@@ -56,6 +56,8 @@ pub(crate) const NODE_TAGS_KV: &str = "node_tags";
 pub(crate) const SMART_FOLDERS_KV: &str = "smart_folders";
 /// `app_kv` key of the workspaces.
 pub(crate) const WORKSPACES_KV: &str = "workspaces";
+/// Bookmarks of folders on servers.
+pub(crate) const BOOKMARKS_KV: &str = "folder_bookmarks";
 
 /// `app_kv` key of the links between hosts and the virtual machines they were
 /// imported from. The name is that of the first system.
@@ -773,10 +775,25 @@ impl Vault {
 
     /// Load application preferences (defaults if never saved). Works while locked.
     pub fn load_app_settings(&self) -> Result<AppSettings> {
-        Ok(match self.get_value("settings")? {
-            Some(json) => serde_json::from_str::<AppSettings>(&json)?.normalized(),
+        let mut settings = match self.get_value("settings")? {
+            Some(json) => serde_json::from_str::<AppSettings>(&json)?,
             None => AppSettings::default(),
-        })
+        };
+        settings.sftp.bookmarks = self.bookmarks()?;
+        Ok(settings.normalized())
+    }
+
+    /// `None`: there are none, or the vault is locked.
+    fn bookmarks(&self) -> Result<Option<Vec<FolderBookmark>>> {
+        let stored = match self.private_value(BOOKMARKS_KV) {
+            Err(StorageError::Locked) => None,
+            stored => stored?,
+        };
+        let list: Vec<FolderBookmark> = match stored {
+            Some(json) => serde_json::from_str(&json)?,
+            None => Vec::new(),
+        };
+        Ok(Some(list).filter(|list| !list.is_empty()))
     }
 
     /// Application preferences of the vault file at `path`, read without
@@ -792,7 +809,9 @@ impl Vault {
     /// Persist application preferences (normalized first); returns what was stored.
     /// Works while locked, unless one that protects the connections changes.
     pub fn save_app_settings(&self, settings: AppSettings) -> Result<AppSettings> {
-        let settings = settings.normalized();
+        let mut settings = settings.normalized();
+        // They name folders of hosts, so they are stored like the hosts.
+        let bookmarks = settings.sftp.bookmarks.take();
         let json = serde_json::to_string(&settings)?;
         // Unreadable ones count as changed.
         let same = self
@@ -800,11 +819,15 @@ impl Vault {
             .is_ok_and(|old| seal::settings(&old) == seal::settings(&settings));
         self.atomically(|| {
             self.set_value("settings", &json)?;
+            if let Some(list) = bookmarks.filter(|_| self.is_unlocked()) {
+                self.set_private_value(BOOKMARKS_KV, &serde_json::to_string(&list)?)?;
+            }
             if same {
                 return Ok(());
             }
             self.reseal_only(Part::Rest, seal::SETTINGS)
         })?;
+        settings.sftp.bookmarks = self.bookmarks()?;
         Ok(settings)
     }
 
@@ -1628,7 +1651,7 @@ mod tests {
     use rustremote_core::inherit::Inheritable;
     use rustremote_core::protocol::Protocol;
     use rustremote_core::settings::CredentialRef;
-    use rustremote_core::{CommandGroup, CommandLibrary, SavedCommand};
+    use rustremote_core::{CommandGroup, CommandLibrary, FolderBookmark, SavedCommand};
     use rustremote_core::{
         Connection as ConnData, ConnectionTree, DeviceLogin, DomainCredential, NodeKind,
     };
@@ -2363,6 +2386,49 @@ mod tests {
         let loaded = vault.load_app_settings().unwrap();
         assert_eq!(loaded.general.theme, "light");
         assert_eq!(loaded.terminal.scrollback, 5000);
+    }
+
+    #[test]
+    fn bookmarks_are_stored_like_the_hosts() {
+        let mut vault = unlocked_test_vault();
+        let mark = |path: &str| FolderBookmark {
+            host: None,
+            path: path.into(),
+        };
+        let mut settings = vault.load_app_settings().unwrap();
+        settings.sftp.bookmarks = Some(vec![mark("/srv/secret")]);
+        let stored = vault.save_app_settings(settings).unwrap();
+        assert_eq!(stored.sftp.bookmarks, Some(vec![mark("/srv/secret")]));
+        assert_eq!(vault.load_app_settings().unwrap(), stored);
+        let plain: i64 = vault
+            .conn
+            .query_row(
+                "SELECT count(*) FROM app_kv WHERE instr(value, 'secret') > 0",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(plain, 0);
+
+        // The lock screen saves settings without knowing them.
+        vault.lock();
+        let mut locked = vault.load_app_settings().unwrap();
+        assert_eq!(locked.sftp.bookmarks, None);
+        locked.sftp.show_hidden = true;
+        vault.save_app_settings(locked.clone()).unwrap();
+        vault.unlock(&SecretString::new("master-pw")).unwrap();
+        assert_eq!(
+            vault.load_app_settings().unwrap().sftp.bookmarks,
+            stored.sftp.bookmarks
+        );
+        // Settings read before unlocking do not delete them either.
+        let saved = vault.save_app_settings(locked.clone()).unwrap();
+        assert_eq!(saved.sftp.bookmarks, stored.sftp.bookmarks);
+        locked.sftp.bookmarks = Some(Vec::new());
+        assert_eq!(
+            vault.save_app_settings(locked).unwrap().sftp.bookmarks,
+            None
+        );
     }
 
     #[test]

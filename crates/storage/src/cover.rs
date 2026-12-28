@@ -22,11 +22,12 @@ use crate::error::{Result, StorageError};
 use crate::migrations::{COVERED_VERSION, SCHEMA_VERSION};
 use crate::stored;
 use crate::vault::{
-    FolderData, DOMAIN_CREDENTIALS_KV, NODE_TAGS_KV, SMART_FOLDERS_KV, WORKSPACES_KV,
+    FolderData, BOOKMARKS_KV, DOMAIN_CREDENTIALS_KV, NODE_TAGS_KV, SMART_FOLDERS_KV, WORKSPACES_KV,
 };
 
 /// `app_kv` values that name hosts, people or addresses.
-pub(crate) const PRIVATE_KV: [&str; 5] = [
+pub(crate) const PRIVATE_KV: [&str; 6] = [
+    BOOKMARKS_KV,
     DOMAIN_CREDENTIALS_KV,
     NODE_TAGS_KV,
     SMART_FOLDERS_KV,

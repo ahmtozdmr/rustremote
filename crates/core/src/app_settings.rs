@@ -162,8 +162,10 @@ pub struct SftpSettings {
     pub overwrite: OverwritePolicy,
     /// KB per second for all transfers together (`0` = no limit).
     pub speed_limit_kb: u32,
-    /// Folders on servers, for a quick way back to them.
-    pub bookmarks: Vec<FolderBookmark>,
+    /// Folders on servers, for a quick way back to them. The vault keeps them with
+    /// the hosts, not with the other settings. `None`: there are none, or the vault
+    /// is locked; saving `None` leaves them as they are.
+    pub bookmarks: Option<Vec<FolderBookmark>>,
 }
 
 /// A folder on a server.
@@ -425,11 +427,13 @@ impl AppSettings {
                 self.sftp.default_local_dir = None;
             }
         }
-        let mut seen = HashSet::new();
-        self.sftp.bookmarks.retain(|mark| {
-            mark.path.starts_with('/') && mark.path.len() <= 4096 && seen.insert(mark.clone())
-        });
-        self.sftp.bookmarks.truncate(MAX_BOOKMARKS);
+        if let Some(bookmarks) = &mut self.sftp.bookmarks {
+            let mut seen = HashSet::new();
+            bookmarks.retain(|mark| {
+                mark.path.starts_with('/') && mark.path.len() <= 4096 && seen.insert(mark.clone())
+            });
+            bookmarks.truncate(MAX_BOOKMARKS);
+        }
         self
     }
 }
@@ -514,7 +518,7 @@ mod tests {
             host: None,
             path: path.into(),
         };
-        s.sftp.bookmarks = vec![mark("/srv"), mark("srv"), mark("/srv")];
+        s.sftp.bookmarks = Some(vec![mark("/srv"), mark("srv"), mark("/srv")]);
         s.backup.keep = 0;
         s.backup.dir = Some(" ".into());
         let n = s.normalized();
@@ -523,7 +527,7 @@ mod tests {
         assert_eq!(n.terminal.scrollback, 100);
         assert!(!n.terminal.font_family.is_empty());
         assert_eq!(n.sftp.default_local_dir, None);
-        assert_eq!(n.sftp.bookmarks, [mark("/srv")]);
+        assert_eq!(n.sftp.bookmarks, Some(vec![mark("/srv")]));
         assert_eq!((n.backup.keep, n.backup.dir), (1, None));
     }
 
