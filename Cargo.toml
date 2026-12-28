@@ -73,7 +73,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 flate2 = "1"
 
 # Importer dependencies (Phase 3) — pinned to the RustCrypto generation used by aes-gcm 0.10 (cipher 0.4 / digest 0.10)
-roxmltree = "0.20"
+roxmltree = "0.21"
 base64 = "0.22"
 aes = "0.8"
 cbc = "0.1"

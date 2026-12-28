@@ -15,6 +15,10 @@ use crate::error::ImportError;
 use crate::legacy_crypto::{decrypt_string, CipherScheme, DEFAULT_PASSWORD};
 use crate::warning::ImportWarning;
 
+/// Folders inside each other that a file may have. A file with more was not
+/// written by mRemoteNG; following it to the end would use up the stack.
+const MAX_DEPTH: usize = 64;
+
 /// Decrypted credential extracted from an imported mRemoteNG node.
 pub struct ImportedCredential {
     /// Reference stored in the corresponding node's [`Settings::credential`].
@@ -87,13 +91,23 @@ pub fn import_confcons(
             &inner_doc.root_element(),
             None,
             None,
+            0,
             &scheme,
             pass,
             &mut by_port,
             &mut result,
         )?;
     } else {
-        walk_children(&root, None, None, &scheme, pass, &mut by_port, &mut result)?;
+        walk_children(
+            &root,
+            None,
+            None,
+            0,
+            &scheme,
+            pass,
+            &mut by_port,
+            &mut result,
+        )?;
     }
     result.by_port = by_port.finish();
 
@@ -173,10 +187,13 @@ fn verify_protected_attr(
     }
 }
 
+/// `depth`: how many folders are around these children.
+#[allow(clippy::too_many_arguments)]
 fn walk_children<'x>(
     parent_xml: &XmlNode<'x, '_>,
     parent_id: Option<NodeId>,
     above: Option<Effective<'x>>,
+    depth: usize,
     scheme: &CipherScheme,
     password: &str,
     by_port: &mut ByPort<'_>,
@@ -190,6 +207,9 @@ fn walk_children<'x>(
         let effective = Effective::of(&child, above);
         match child.attribute("Type") {
             Some("Container") => {
+                if depth == MAX_DEPTH {
+                    return Err(ImportError::TooDeep(MAX_DEPTH));
+                }
                 let (settings, pending_cred) =
                     map_settings(&child, &name, false, scheme, password, &mut result.warnings);
                 let folder_id = result.tree.add_folder(parent_id, name)?;
@@ -210,6 +230,7 @@ fn walk_children<'x>(
                     &child,
                     Some(folder_id),
                     Some(effective),
+                    depth + 1,
                     scheme,
                     password,
                     by_port,
@@ -442,6 +463,34 @@ mod tests {
   EncryptionEngine="AES" BlockCipherMode="GCM" KdfIterations="1000"
   FullFileEncryption="{full_file}" Protected="{protected}" ConfVersion="2.6">{body}</mrng:Connections>"#
         )
+    }
+
+    /// A host inside `depth` folders.
+    fn nested(depth: usize) -> String {
+        let host = r#"<Node Name="srv" Type="Connection" Protocol="SSH2" Hostname="10.0.0.1" />"#;
+        let body = format!(
+            "{}{host}{}",
+            r#"<Node Name="f" Type="Container">"#.repeat(depth),
+            "</Node>".repeat(depth)
+        );
+        format!(r#"<Connections Name="Connections" ConfVersion="2.6">{body}</Connections>"#)
+    }
+
+    #[test]
+    fn folders_may_be_nested_up_to_the_limit() {
+        let read = |depth| import_confcons(&nested(depth), None, &PortChoices::default());
+        let result = read(super::MAX_DEPTH).unwrap();
+        let hosts = result
+            .tree
+            .nodes()
+            .filter(|n| matches!(n.kind, NodeKind::Connection(_)));
+        assert_eq!(hosts.count(), 1);
+        for depth in [super::MAX_DEPTH + 1, 5_000, 100_000] {
+            assert!(
+                matches!(read(depth), Err(ImportError::TooDeep(_))),
+                "{depth}"
+            );
+        }
     }
 
     #[test]

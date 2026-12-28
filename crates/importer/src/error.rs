@@ -28,6 +28,10 @@ pub enum ImportError {
     #[error("failed to decrypt value")]
     Decrypt,
 
+    /// More folders inside each other than any real file has.
+    #[error("more than {0} folders inside each other")]
+    TooDeep(usize),
+
     /// CSV structure problem (missing column, broken quoting, empty file).
     #[error("csv error: {0}")]
     Csv(String),
