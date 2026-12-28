@@ -666,9 +666,12 @@ async fn agree_with_windows(
 /// is checked: one that no trusted authority vouches for fails with
 /// `rdp_certificate_unknown` or `rdp_certificate_changed` until it is accepted.
 ///
+/// `without_nla`: the person chose that for this tab after a failed NLA login.
+///
 /// Embedded sessions stream frames to `on_frame`; external RDP modes launch the
 /// native client window and return immediately.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // the fields of one message from the UI
 pub async fn display_open(
     target: TargetDto,
     width: u16,
@@ -676,6 +679,7 @@ pub async fn display_open(
     on_frame: Channel<Response>,
     login: Option<TypedLogin>,
     rdp_mode: Option<RdpMode>,
+    without_nla: bool,
     state: State<'_, AppState>,
 ) -> AppResult<DisplayOpened> {
     let mut plan = with_vault(state.vault_slot(), move |vault| {
@@ -691,6 +695,7 @@ pub async fn display_open(
         if let Some(mode) = rdp_mode {
             cfg.mode = mode;
         }
+        cfg.nla &= !without_nla;
         if matches!(cfg.mode, RdpMode::EmbeddedNative) {
             if crate::commands::native_rdp::AVAILABLE {
                 agree_with_windows(cfg, &state).await?;

@@ -15,6 +15,11 @@ export function otherModeHelps(problem: DisconnectKind): boolean {
   return problem === "login_unclear" || problem === "security" || problem === "closed_early";
 }
 
+/** NLA did not get through; without it the server may show its own sign-in screen. Not for a closed account. */
+export function withoutNlaHelps(problem: DisconnectKind): boolean {
+  return ["login_failed", "login_unclear", "no_domain_controller", "account_restricted", "password_expired", "clock_skew"].includes(problem);
+}
+
 export interface Explanation {
   /** What happened. */
   title: string;

@@ -1788,6 +1788,8 @@ export const api = {
   setFavorite: (id: string, favorite: boolean) => invoke<Tree>("node_set_favorite", { id, favorite }),
   /** `"inherit"` = the colour of the folder, `{ value: null }` = none. */
   /** Resolves to null when the host already opens that way. */
+  /** Null when NLA is off for this host already. */
+  setWithoutNla: (id: string) => invoke<Tree | null>("node_set_without_nla", { id }),
   setRdpMode: (id: string, mode: RdpMode) => invoke<Tree | null>("node_set_rdp_mode", { id, mode }),
   setDeviceKind: (id: string, kind: Inh<string | null>) => invoke<Tree>("node_set_device_kind", { id, kind }),
   setManagement: (id: string, management: Inh<string | null>) => invoke<Tree>("node_set_management", { id, management }),
@@ -2464,10 +2466,11 @@ export interface RdpFilesGone {
 export const displayApi = {
   /** `login`: typed at the prompt, used once, not stored. */
   /** `rdpMode`: use this RDP mode for this tab instead of the host's saved one. */
-  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, login: TypedLogin | null, rdpMode?: RdpMode) => {
+  /** `withoutNla`: chosen by the person after NLA has failed. */
+  open: (target: Target, width: number, height: number, onFrame: (data: ArrayBuffer) => void, login: TypedLogin | null, rdpMode?: RdpMode, withoutNla = false) => {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = onFrame;
-    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, login, rdpMode: rdpMode ?? null });
+    return invoke<DisplayOpened>("display_open", { target, width, height, onFrame: channel, login, rdpMode: rdpMode ?? null, withoutNla });
   },
   /** Open an RDP target in mstsc.exe instead of a tab; returns the program name. */
   openMstsc: (target: Target) => invoke<string>("rdp_open_mstsc", { target }),

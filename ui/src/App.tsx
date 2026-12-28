@@ -1685,6 +1685,17 @@ export default function App() {
     }
   }
 
+  /** The person wants this host without NLA from now on, and that has just worked. */
+  async function rememberWithoutNla(tab: Tab) {
+    if (tab.target.kind !== "node") return;
+    try {
+      const next = await api.setWithoutNla(tab.target.id);
+      if (next) setTree(next);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   /**
    * Open an RDP host with a mode picked from its menu. Only this tab uses it; the saved
    * mode stays. Still one tab per host: an open tab connects again in the new mode.
@@ -3578,6 +3589,7 @@ export default function App() {
                     onTree={loginStored}
                     onOpenMstsc={tab.protocol === "rdp" && nativeRdp && !usesSharedLogin(tab) ? () => void openInMstsc(tab) : undefined}
                     onNativeWorked={() => void rememberNativeRdp(tab)}
+                    onKeepWithoutNla={tab.target.kind === "node" && !nodesById.get(tab.target.id)?.team ? () => void rememberWithoutNla(tab) : undefined}
                     onSize={(w, h) => patchTab(tab.key, { resolution: { w, h } })}
                     onSignedOut={() => {
                       closeTab(tab.key);

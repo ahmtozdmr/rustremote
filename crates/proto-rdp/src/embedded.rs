@@ -359,25 +359,8 @@ impl EmbeddedRdpSession {
                 Err(err) if is_standard_security_only(&err) => {
                     return Err(ProtoRdpError::StandardSecurityOnly(err.to_string()));
                 }
-                // Some (older or differently configured) servers fail CredSSP but
-                // still accept TLS security: retry once without NLA and keep the
-                // CredSSP error if that is refused too. Without NLA the server gets
-                // the password itself, so never when nobody looked at who it is:
-                // a false server could fail CredSSP on purpose.
-                Err(err)
-                    if config.nla
-                        && config.certificate != CertificateCheck::Off
-                        && is_credssp_error(&err) =>
-                {
-                    tracing::warn!("rdp: CredSSP failed ({err}), retrying with TLS security only");
-                    match Box::pin(establish(&config, width, height, false, clip_tx.clone())).await {
-                        Ok(done) => done,
-                        Err(retry) => {
-                            tracing::warn!("rdp: TLS-only retry failed too ({retry})");
-                            return Err(with_retry(err, &retry));
-                        }
-                    }
-                }
+                // No second try without NLA: the server would get the password
+                // itself. The person decides that, for this host.
                 Err(err) => return Err(err),
             };
 
@@ -844,29 +827,6 @@ fn is_standard_security_only(err: &ProtoRdpError) -> bool {
     matches!(err, ProtoRdpError::Connector { detail, .. } if detail.contains("Standard RDP Security"))
 }
 
-/// Whether a connect error came from the CredSSP / NLA stage.
-fn is_credssp_error(err: &ProtoRdpError) -> bool {
-    let ProtoRdpError::Connector { detail, .. } = err else {
-        return false;
-    };
-    let msg = detail.to_ascii_lowercase();
-    ["credssp", "sspi", "ntlm", "kerberos", "nla", "hybrid"]
-        .iter()
-        .any(|k| msg.contains(k))
-}
-
-/// Both attempts in one error. What the server said about the login counts, not
-/// that it refuses to go on without NLA afterwards.
-fn with_retry(err: ProtoRdpError, retry: &ProtoRdpError) -> ProtoRdpError {
-    match err {
-        ProtoRdpError::Connector { detail, problem } => ProtoRdpError::Connector {
-            detail: format!("NLA: {detail}; without NLA: {retry}"),
-            problem,
-        },
-        other => other,
-    }
-}
-
 /// Encode the channel PDUs for a clipboard signal into a frame for the server.
 fn clipboard_frame(
     stage: &mut ActiveStage,
@@ -970,9 +930,10 @@ fn translate_input(input: RdpInput) -> Operation {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    use super::{build_connector_config, extract_rgba_region, with_retry};
+    use super::{build_connector_config, extract_rgba_region};
     use crate::config::{CertificateCheck, RdpConnectConfig};
     use crate::error::ProtoRdpError;
     use crate::problem::DisconnectKind;
@@ -1075,28 +1036,11 @@ mod tests {
             "[negotiation failure] negotiation failure: server only supports Standard RDP Security",
         );
         assert!(is_standard_security_only(&refused));
-        assert!(!super::is_credssp_error(&refused));
         let other = connector_error("[negotiation failure] HYBRID_REQUIRED_BY_SERVER");
         assert!(!is_standard_security_only(&other));
         assert!(!is_standard_security_only(&ProtoRdpError::Tls(
             "Standard RDP Security".into()
         )));
-    }
-
-    #[test]
-    fn a_retry_without_nla_does_not_hide_why_the_login_failed() {
-        let login = ProtoRdpError::Connector {
-            detail: "[CredSSP] CredSSP, caused by: x".into(),
-            problem: Some(DisconnectKind::PasswordExpired),
-        };
-        let retry = ProtoRdpError::Connector {
-            detail: "HYBRID_REQUIRED_BY_SERVER".into(),
-            problem: Some(DisconnectKind::NlaRequired),
-        };
-        let both = with_retry(login, &retry);
-        assert_eq!(both.problem(), Some(DisconnectKind::PasswordExpired));
-        let msg = both.to_string();
-        assert!(msg.contains("caused by: x") && msg.contains("without NLA:"));
     }
 
     #[tokio::test]
@@ -1228,9 +1172,9 @@ mod tests {
     }
 
     /// A server that insists on NLA and answers every login with `status`. Its
-    /// port and the fingerprint of its certificate.
+    /// port, the fingerprint of its certificate and how many connections came.
     #[allow(deprecated)]
-    async fn nla_server(status: u32) -> (u16, String) {
+    async fn nla_server(status: u32) -> (u16, String, Arc<AtomicUsize>) {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
         use tokio_rustls::rustls::{self, crypto::ring, pki_types::PrivatePkcs8KeyDer};
 
@@ -1246,8 +1190,11 @@ mod tests {
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&connections);
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
+                counter.fetch_add(1, Ordering::SeqCst);
                 let mut buf = [0u8; 4096];
                 let n = socket.read(&mut buf).await.unwrap();
                 // requestedProtocols, the last field: is PROTOCOL_HYBRID among them?
@@ -1276,7 +1223,7 @@ mod tests {
                 let _ = tls.shutdown().await;
             }
         });
-        (port, fingerprint)
+        (port, fingerprint, connections)
     }
 
     #[tokio::test]
@@ -1287,13 +1234,27 @@ mod tests {
             (0xC000_0224, DisconnectKind::PasswordExpired),
             (0xC000_0234, DisconnectKind::AccountLocked),
         ] {
-            let (port, fingerprint) = nla_server(status).await;
+            let (port, fingerprint, _) = nla_server(status).await;
             let known = accepting(Some(&fingerprint));
             let err = connect_to("127.0.0.1", port, true, known).await;
             assert_eq!(err.problem(), Some(problem), "{err}");
-            // The attempt without NLA was made and refused too.
-            assert!(err.to_string().contains("without NLA:"), "{err}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_failed_nla_login_is_not_tried_again_without_nla() {
+        // STATUS_NOT_SUPPORTED: the server gives no reason we know.
+        let (port, fingerprint, connections) = nla_server(0xC000_00BB).await;
+        for check in [accepting(Some(&fingerprint)), CertificateCheck::Off] {
+            connections.store(0, Ordering::SeqCst);
+            let err = connect_to("127.0.0.1", port, true, check).await;
+            assert_eq!(err.problem(), Some(DisconnectKind::LoginUnclear), "{err}");
+            assert_eq!(connections.load(Ordering::SeqCst), 1);
+        }
+        // Only when it was asked for.
+        let known = accepting(Some(&fingerprint));
+        let err = connect_to("127.0.0.1", port, false, known).await;
+        assert_eq!(err.problem(), Some(DisconnectKind::NlaRequired), "{err}");
     }
 
     fn accepting(accepted: Option<&str>) -> CertificateCheck {

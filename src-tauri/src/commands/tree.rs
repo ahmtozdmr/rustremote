@@ -373,6 +373,30 @@ fn set_rdp_mode(vault: &mut Vault, id: NodeId, mode: RdpMode) -> AppResult<Optio
     Ok(Some(TreeDto::from_tree(&tree)))
 }
 
+/// Turn NLA off for this host only, after the person has connected without it and
+/// wants to keep that. Returns `None` when it is off already.
+#[tauri::command]
+pub async fn node_set_without_nla(
+    id: String,
+    state: State<'_, AppState>,
+) -> AppResult<Option<TreeDto>> {
+    let id = parse_id(&id)?;
+    with_vault(state.vault_slot(), move |vault| set_without_nla(vault, id)).await
+}
+
+fn set_without_nla(vault: &mut Vault, id: NodeId) -> AppResult<Option<TreeDto>> {
+    let mut tree = vault.load_tree()?;
+    if tree.resolve_settings(id)?.rdp_no_nla {
+        return Ok(None);
+    }
+    let node = tree
+        .get_mut(id)
+        .ok_or_else(|| AppError::Invalid(format!("unknown node `{id}`")))?;
+    node.settings_mut().rdp_no_nla = Inheritable::Value(true);
+    vault.save_tree(&tree)?;
+    Ok(Some(TreeDto::from_tree(&tree)))
+}
+
 /// One entry of the recent-connections list.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -781,6 +805,30 @@ mod tests {
         tree.get_mut(folder).unwrap().settings_mut().rdp_mode = Inheritable::Value(native);
         vault.save_tree(&tree).unwrap();
         assert!(set_rdp_mode(&mut vault, b, native).unwrap().is_none());
+    }
+
+    #[test]
+    fn nla_is_turned_off_for_one_host_only() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        vault.initialize(&SecretString::new("master")).unwrap();
+        let mut tree = ConnectionTree::new();
+        let folder = tree.add_folder(None, "Old").unwrap();
+        let mut host = |name: &str| {
+            let conn = Connection {
+                host: name.into(),
+                ..Connection::default()
+            };
+            tree.add_connection(Some(folder), name, conn).unwrap()
+        };
+        let (a, b) = (host("a"), host("b"));
+        vault.save_tree(&tree).unwrap();
+
+        assert!(set_without_nla(&mut vault, a).unwrap().is_some());
+        assert!(set_without_nla(&mut vault, a).unwrap().is_none());
+        let tree = vault.load_tree().unwrap();
+        let off = |id| tree.resolve_settings(id).unwrap().rdp_no_nla;
+        assert_eq!((off(a), off(b)), (true, false));
+        assert!(tree.get(folder).unwrap().settings().rdp_no_nla.is_inherit());
     }
 
     #[test]

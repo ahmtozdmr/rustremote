@@ -385,6 +385,7 @@ pub fn run() {
             commands::tree::node_set_color,
             commands::tree::node_set_tags,
             commands::tree::node_set_rdp_mode,
+            commands::tree::node_set_without_nla,
             commands::tree::recent_list,
             commands::tree::recent_record,
             commands::tree::probe_nodes_batch,

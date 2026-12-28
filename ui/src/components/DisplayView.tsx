@@ -5,7 +5,7 @@ import CopyButton from "./CopyButton";
 import NativeRdp from "./NativeRdp";
 import PasswordPrompt from "./PasswordPrompt";
 import RdpFailure from "./RdpFailure";
-import { mayRetry, otherModeHelps } from "../rdpProblem";
+import { mayRetry, otherModeHelps, withoutNlaHelps } from "../rdpProblem";
 import { useNativeRdp } from "../platform";
 import ServerIdentityPrompt, { asksForTrust } from "./ServerIdentityPrompt";
 import RdpTransferBar, { useRdpTransfers } from "./RdpTransfers";
@@ -32,6 +32,8 @@ interface Props {
   onOpenMstsc?: () => void;
   /** The Windows RDP control connected after the built-in client could not talk to the server. */
   onNativeWorked?: () => void;
+  /** The session came up without NLA, and the person wants to keep that. Missing: the host cannot be changed. */
+  onKeepWithoutNla?: () => void;
   /** Remote desktop size, on connect and whenever the server changes it. */
   onSize?: (w: number, h: number) => void;
   /** Tree after a password typed at the prompt was saved to the vault. */
@@ -40,21 +42,21 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onSignedOut, onOpenMstsc, onNativeWorked, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onSignedOut, onOpenMstsc, onNativeWorked, onKeepWithoutNla, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
   const lastMove = useRef(0);
   const { items: copies, onTransfer, reset: resetCopies, cancel: cancelCopy } = useRdpTransfers(tabKey);
-  const callbacks = useRef({ onStatus, onExternal, onSignedOut, onSize });
-  callbacks.current = { onStatus, onExternal, onSignedOut, onSize };
+  const callbacks = useRef({ onStatus, onExternal, onSignedOut, onSize, onKeepWithoutNla });
+  callbacks.current = { onStatus, onExternal, onSignedOut, onSize, onKeepWithoutNla };
   const [message, setMessage] = useState<string | null>(() => t("terminal.connecting"));
   /** `message` is a failure (shown with a copy button), not progress. */
   const [failed, setFailed] = useState(false);
   /** The built-in client cannot talk to this server: offer Windows' own RDP. */
   const [legacyTls, setLegacyTls] = useState(false);
   /** Why the connection failed, with an explanation of its own; replaces `message`. */
-  const [problem, setProblem] = useState<{ kind: DisconnectKind; detail: string } | null>(null);
+  const [problem, setProblem] = useState<{ kind: DisconnectKind; detail: string; /** Without NLA it did not work either. */ final?: boolean } | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retries = useRef(0);
@@ -69,6 +71,11 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   const nativeAvailable = useNativeRdp();
   /** `native` was picked on the error screen, and no connection has come up yet. */
   const nativeChosen = useRef(false);
+  /** NLA has failed and the person connects without it; `why` is what NLA had said. */
+  const withoutNla = useRef<{ why: { kind: DisconnectKind; detail: string } } | null>(null);
+  const [keepWithoutNla, setKeepWithoutNla] = useState(false);
+  const keep = useRef(false);
+  keep.current = keepWithoutNla;
   /** Something about the shared clipboard of VNC, for a few seconds. */
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const oneTimeLogin = useRef<TypedLogin | null>(null);
@@ -118,6 +125,10 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         callbacks.current.onSize?.(cv.width, cv.height);
         setMessage(null);
         callbacks.current.onStatus("connected");
+        if (withoutNla.current && keep.current) {
+          setKeepWithoutNla(false);
+          callbacks.current.onKeepWithoutNla?.();
+        }
       } else if (kind === 2) {
         const [x, y, w, h] = [u16(0), u16(1), u16(2), u16(3)];
         if (w === 0 || h === 0) return;
@@ -155,7 +166,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
       const login = oneTimeLogin.current;
       oneTimeLogin.current = null;
       displayApi
-        .open(target, Math.floor(rect.width), Math.floor(rect.height), onFrame, login, rdpMode)
+        .open(target, Math.floor(rect.width), Math.floor(rect.height), onFrame, login, rdpMode, withoutNla.current !== null)
         .then((opened) => {
           if (opened.kind === "external") {
             callbacks.current.onExternal(opened.program);
@@ -193,8 +204,11 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
           const kind = isAppError(err) ? err.rdpProblem : null;
           if (mayRetry(kind) && maybeReconnect(kind ? t(`rdperr.${kind}.title`) : t("terminal.failed", { error: errorText(err) }))) return;
           if (kind) {
+            const first = withoutNla.current?.why;
+            withoutNla.current = null;
             setMessage(null);
-            setProblem({ kind, detail: errorText(err) });
+            // It insists on NLA: what NLA had said is still the problem.
+            setProblem(first && kind === "nla_required" ? { kind: first.kind, detail: `${first.detail}\n${errorText(err)}`, final: true } : { kind, detail: errorText(err) });
             callbacks.current.onStatus("error");
             return;
           }
@@ -382,6 +396,32 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
           >
             {t("tabmenu.reconnect")}
           </button>
+          {withoutNlaHelps(problem.kind) && !problem.final && (
+            <>
+              <button
+                type="button"
+                data-without-nla
+                className="rounded-md bg-slate-700 px-4 py-1.5 font-medium text-white hover:bg-slate-600"
+                onClick={() => {
+                  withoutNla.current = { why: problem };
+                  setProblem(null);
+                  setMessage(t("terminal.connecting"));
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                {t("display.without_nla")}
+              </button>
+              <div className="w-full space-y-1 text-xs text-slate-400">
+                <p>{t("display.without_nla_hint")}</p>
+                {onKeepWithoutNla && (
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={keepWithoutNla} onChange={(e) => setKeepWithoutNla(e.target.checked)} />
+                    {t("display.without_nla_keep")}
+                  </label>
+                )}
+              </div>
+            </>
+          )}
         </RdpFailure>
       )}
       {certificate && <ServerIdentityPrompt error={certificate} problem={trustProblem} onTrust={() => void trust()} onCancel={refuse} />}
