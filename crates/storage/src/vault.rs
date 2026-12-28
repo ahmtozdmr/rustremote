@@ -61,6 +61,9 @@ pub(crate) const WORKSPACES_KV: &str = "workspaces";
 /// imported from. The name is that of the first system.
 pub const MACHINE_LINKS_KV: &str = "proxmox_links";
 
+/// Prefix of the credentials that belong to one host or folder.
+pub const OWN_CREDENTIAL_PREFIX: &str = "conn:";
+
 /// Credential holding the password of a domain login.
 pub(crate) fn domain_credential_ref(id: Uuid) -> CredentialRef {
     CredentialRef(format!("domain:{id}"))
@@ -293,6 +296,10 @@ impl Vault {
         if changes.is_empty() {
             self.waiting = None;
             self.key = Some(key);
+            // Nobody is kept from the vault because of it.
+            if let Err(err) = self.purge_deleted(unix_timestamp_secs()) {
+                tracing::warn!("vault: old deleted hosts are still there: {err}");
+            }
         } else {
             tracing::warn!(changes = changes.len(), "vault: the seal does not fit");
             self.key = None;
@@ -418,7 +425,7 @@ impl Vault {
     }
 
     /// Do all of it or nothing, also inside a transaction that is open already.
-    fn atomically<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(crate) fn atomically<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
         if !self.conn.is_autocommit() {
             return work();
         }
@@ -488,6 +495,7 @@ impl Vault {
         }
         crate::device_configs::change_key(&tx, &new_key)?;
         crate::device_readings::change_key(&tx, &new_key)?;
+        crate::deleted_nodes::change_key(&tx, &new_key)?;
         let now = Cover::of(&tx, Some(old_key))?;
         cover::rewrite(&tx, now, Cover::new(covered, Some(&new_key)))?;
         if !sealed {
@@ -661,7 +669,7 @@ impl Vault {
             "DELETE FROM credentials; DELETE FROM nodes; DELETE FROM tree_defaults; \
              DELETE FROM snippets; DELETE FROM known_hosts; \
              DELETE FROM device_configs; DELETE FROM device_checks; \
-             DELETE FROM device_readings; \
+             DELETE FROM device_readings; DELETE FROM deleted_nodes; \
              DELETE FROM app_kv WHERE key NOT IN ('settings', 'hello.key'); \
              DELETE FROM vault_meta;",
         )?;
@@ -888,15 +896,23 @@ impl Vault {
         tree: &ConnectionTree,
         credentials: &[(CredentialRef, SecretString)],
     ) -> Result<()> {
+        self.atomically(|| self.write_tree(tree, credentials))
+    }
+
+    /// [`Self::save_tree_with_credentials`] in a transaction that is open.
+    pub(crate) fn write_tree(
+        &self,
+        tree: &ConnectionTree,
+        credentials: &[(CredentialRef, SecretString)],
+    ) -> Result<()> {
         let defaults_json = stored::to_string(tree.defaults())?;
         let cover = self.cover()?;
-        // Undone when dropped before the commit.
-        let tx = self.conn.unchecked_transaction()?;
+        let conn = &self.conn;
         for (cref, secret) in credentials {
             self.put_credential(cref, secret)?;
         }
-        tx.execute("DELETE FROM nodes", [])?;
-        tx.execute(
+        conn.execute("DELETE FROM nodes", [])?;
+        conn.execute(
             "INSERT INTO tree_defaults (id, data) VALUES (1, ?1) \
              ON CONFLICT(id) DO UPDATE SET data = excluded.data",
             params![cover.put(cover::DEFAULTS_PLACE, &defaults_json)?],
@@ -930,7 +946,7 @@ impl Vault {
             let id = node.id.0.to_string();
             let icon = node.icon.as_deref();
             let icon = icon.map(|icon| cover.put(&cover::icon_place(&id), icon));
-            tx.execute(
+            conn.execute(
                 "INSERT INTO nodes (id, parent_id, position, name, kind, data, icon, is_favorite) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
@@ -958,14 +974,11 @@ impl Vault {
             .collect();
         self.set_private_value(NODE_TAGS_KV, &serde_json::to_string(&tags)?)?;
         // Deleted hosts leave the recent list.
-        tx.execute(
+        conn.execute(
             "DELETE FROM recent_connections WHERE node_id NOT IN (SELECT id FROM nodes)",
             [],
         )?;
-        self.reseal(Part::Tree)?;
-
-        tx.commit()?;
-        Ok(())
+        self.reseal(Part::Tree)
     }
 
     /// Load and validate the stored connection tree and defaults.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, confirmDelete, errorText, type Tree } from "../api";
+import { api, confirmDelete, errorText, type Tree, type TreeNode } from "../api";
 import { filterDuplicates, findDuplicates, hasLastPassword, type DuplicateGroup, type DuplicateHost } from "../duplicates";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
@@ -13,7 +13,7 @@ interface Props {
   tree: Tree;
   onReveal: (id: string) => void;
   /** The personal tree without the host. */
-  onDeleted: (tree: Tree, id: string) => void;
+  onDeleted: (after: { tree: Tree; deleted: string }, node: TreeNode) => void;
   onClose: () => void;
 }
 
@@ -52,7 +52,7 @@ export default function DuplicateHosts({ tree, onReveal, onDeleted, onClose }: P
     setError(null);
     try {
       const question = t("dup.confirm", { name: node.name, folder: folder || t("app.root_option") });
-      if (await confirmDelete(hasLastPassword(group, node) ? `${question}\n\n${t("dup.confirm_password")}` : question)) onDeleted(await api.remove(node.id), node.id);
+      if (await confirmDelete(hasLastPassword(group, node) ? `${question}\n\n${t("dup.confirm_password")}` : question)) onDeleted(await api.remove(node.id), node);
     } catch (err) {
       setError(errorText(err));
     } finally {

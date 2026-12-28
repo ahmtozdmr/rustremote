@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS device_readings (
 );
 "#;
 
+/// Deleted hosts and folders, see `deleted_nodes`. As above.
+const DELETED_NODES: &str = r#"
+CREATE TABLE IF NOT EXISTS deleted_nodes (
+    id TEXT PRIMARY KEY,
+    deleted_at INTEGER NOT NULL,
+    data BLOB NOT NULL
+);
+"#;
+
 /// Tables as they are, with encrypted values in them, see `cover`.
 pub(crate) const COVERED_VERSION: i64 = SCHEMA_VERSION + 1;
 
@@ -126,6 +135,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     conn.execute_batch(DEVICE_CONFIGS)?;
     conn.execute_batch(DEVICE_READINGS)?;
+    conn.execute_batch(DELETED_NODES)?;
 
     Ok(())
 }

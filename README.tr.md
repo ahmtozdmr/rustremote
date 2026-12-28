@@ -148,6 +148,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 - Cihaz şifreleri: `IP, host adı, kullanıcı, şifre` satırlarını Excel veya CSV'den içe aktarın. Kendi şifresi olmayan host, adresi birebir aynı olan satırı kullanır; birden çok kullanıcı varsa siz seçersiniz, şifreler sırayla denenmez. Adres ve kullanıcılar dahil listenin tamamı şifrelidir ve ana şifre gerektirir.
 - Varsayılan giriş: kendi bilgisi olmayan bütün hostlar için tek giriş. Şifresi yalnızca kendi kullanıcı adıyla gönderilir; başka kullanıcı adı olan host şifre sorar. Değiştirdiğinizde uygulama, eski şifreyi kendi üzerinde saklayan host ve klasörleri listeler ve işaretlediklerinizi günceller.
 - Yinelenen hostlar (ana menü > Araçlar): adresi, protokolü ve portu aynı olan kayıtlar klasörü, kullanıcı adı ve kendi şifresi olup olmadığıyla yan yana görünür. Kendiliğinden hiçbir şey silinmez.
+- Silinenler (ana menü): silinen host ve klasörler 30 gün boyunca eski klasörüne, şifresi ve ayarlarıyla geri alınabilir. Kasada şifreli saklanır, yedek dosyasına girmezler.
 - Eksik kullanıcı adı veya şifre: SSH ve RDP sekmeleri kayıtlı olmayanı sorar, isterseniz kasaya kaydeder.
 - Durum çubuğu: TCP gecikmesi, bağlantı süresi, RDP çözünürlüğü ve SFTP düğmesi.
 - Kaydetmeden bağlanma (`Ctrl+Shift+Q`): `kullanici@sunucu:port`, `ssh://`, `rdp://`, `vnc://`, `https://`, `COM3`.

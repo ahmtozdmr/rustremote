@@ -1436,6 +1436,35 @@ export interface ScanHost {
 
 export type ScanNews = { kind: "progress"; percent: number } | ({ kind: "host" } & ScanHost) | { kind: "name"; address: string; name: string };
 
+/** A deleted host or folder that can still be restored. */
+export interface DeletedNode {
+  id: string;
+  name: string;
+  isFolder: boolean;
+  /** Address of a host. */
+  host: string;
+  /** Name and address of the hosts in a folder. */
+  hosts: [string, string][];
+  /** Folders it was in, from the top. */
+  folders: string[];
+  /** In milliseconds. */
+  deletedAt: number;
+  /** When it goes for good. */
+  endsAt: number;
+  /** Its folder is still there. */
+  hasPlace: boolean;
+  /** The entry its folder was deleted with. */
+  folderEntry: string | null;
+}
+
+export interface Restored {
+  tree: Tree;
+  /** Of the host or folder in it. */
+  id: string;
+  /** It is in the folder it was in. */
+  inPlace: boolean;
+}
+
 export const api = {
   scanPlan: (range: string, ports: string) => invoke<ScanPlan>("scan_plan", { range, ports }),
   /** False when it was stopped. */
@@ -1663,7 +1692,12 @@ export const api = {
   rename: (id: string, name: string) => invoke<Tree>("tree_rename", { id, name }),
   move: (id: string, parent: string | null, index: number | null) =>
     invoke<Tree>("tree_move", { id, parent, index }),
-  remove: (id: string) => invoke<Tree>("tree_remove", { id }),
+  /** `deleted` is the entry for `deletedRestore`. */
+  remove: (id: string) => invoke<{ tree: Tree; deleted: string }>("tree_remove", { id }),
+  deletedList: () => invoke<DeletedNode[]>("deleted_list"),
+  deletedRestore: (id: string) => invoke<Restored>("deleted_restore", { id }),
+  /** Delete for good. */
+  deletedForget: (ids: string[]) => invoke<void>("deleted_forget", { ids }),
   duplicate: (id: string) => invoke<{ tree: Tree; id: string }>("tree_duplicate", { id }),
   setExpanded: (ids: string[], expanded: boolean) => invoke<void>("tree_set_expanded", { ids, expanded }),
   /** Store what was typed at the connect prompt as the node's own login. */

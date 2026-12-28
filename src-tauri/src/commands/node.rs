@@ -23,8 +23,7 @@ use crate::state::{with_vault, AppState};
 use crate::target::TypedLogin;
 use crate::team::{self, full_tree, own_login};
 
-/// Prefix of credential refs owned by a single node (deleted with it).
-pub const OWN_CREDENTIAL_PREFIX: &str = "conn:";
+pub use rustremote_storage::vault::OWN_CREDENTIAL_PREFIX;
 
 /// Editable view of a node.
 #[derive(Debug, Clone, Serialize)]

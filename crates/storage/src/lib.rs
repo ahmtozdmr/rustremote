@@ -6,6 +6,7 @@
 
 pub mod backup;
 mod cover;
+pub mod deleted_nodes;
 pub mod device_configs;
 pub mod device_readings;
 pub mod error;

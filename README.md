@@ -148,6 +148,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 - Device passwords: import `IP, host name, user, password` rows from Excel or CSV. A host without a password of its own uses the row with exactly its address; if there are several users you choose, passwords are never tried one after another. The whole list is encrypted, including addresses and users, and needs a master password.
 - Default login: one login for every host without one of its own. Its password goes only with its own user name; a host with another user name asks for a password. When you change it, the app lists the hosts and folders that store the old password themselves and updates those you tick.
 - Duplicate hosts (main menu > Tools): entries with the same address, protocol and port side by side, with their folder, user name and whether they have a password of their own. Nothing is deleted by itself.
+- Recently deleted (main menu): deleted hosts and folders can be restored for 30 days, to their folder and with their password and settings. They are kept encrypted in the vault and are not part of a backup.
 - Missing user name or password: SSH and RDP tabs ask for what is not stored and can save it to the vault.
 - Status bar: TCP latency, connection time, RDP resolution and the SFTP button.
 - Connecting without saving (`Ctrl+Shift+Q`): `user@server:port`, `ssh://`, `rdp://`, `vnc://`, `https://`, `COM3`.

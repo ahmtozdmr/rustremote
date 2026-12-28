@@ -7,6 +7,8 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 ### New
 - **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
 
+- **Deleted hosts and folders can be restored.** After deleting, press Undo in the bar at the top. For 30 days they are also under main menu > Recently deleted and go back to their folder with their password and settings; there you can also delete them for good.
+
 ### Before you update
 - **0.3.5 and older cannot open an encrypted vault.** Save a backup before you agree, if you may want to go back. Until then the vault stays as it is.
 

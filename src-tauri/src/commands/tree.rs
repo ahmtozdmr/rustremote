@@ -11,6 +11,7 @@ use rustremote_core::settings::CredentialRef;
 use rustremote_core::{Inheritable, NodeId, NodeKind, Protocol};
 use rustremote_proto_ssh::networks::{networks_of, Admission, Network, Networks};
 use rustremote_proto_ssh::{check_host, Reach};
+use rustremote_storage::deleted_nodes::KEEP_DAYS;
 use rustremote_storage::vault::MAX_RECENT;
 use rustremote_storage::Vault;
 use tauri::ipc::Channel;
@@ -109,25 +110,108 @@ pub async fn tree_move(
     .await
 }
 
-/// Remove a node (and its subtree), deleting owned credentials.
+/// Result of [`tree_remove`].
+#[derive(Debug, serde::Serialize)]
+pub struct Removed {
+    /// Refreshed tree.
+    pub tree: TreeDto,
+    /// Entry in the list of deleted hosts, to undo it.
+    pub deleted: Uuid,
+}
+
+/// Remove a node with its subtree and own passwords. It can be restored for
+/// some time, see [`deleted_list`].
 #[tauri::command]
-pub async fn tree_remove(id: String, state: State<'_, AppState>) -> AppResult<TreeDto> {
+pub async fn tree_remove(id: String, state: State<'_, AppState>) -> AppResult<Removed> {
     let id = parse_id(&id)?;
     with_vault(state.vault_slot(), move |vault| {
-        let mut tree = vault.load_tree()?;
-        let removed = tree.remove(id)?;
-        vault.save_tree(&tree)?;
-        for node in removed {
-            if let Inheritable::Value(Some(cref)) = &node.settings().credential {
-                if cref
-                    .0
-                    .starts_with(crate::commands::node::OWN_CREDENTIAL_PREFIX)
-                {
-                    vault.delete_credential(cref)?;
-                }
-            }
-        }
-        Ok(TreeDto::from_tree(&tree))
+        let deleted = vault.delete_node(id)?;
+        Ok(Removed {
+            tree: TreeDto::from_tree(&vault.load_tree()?),
+            deleted,
+        })
+    })
+    .await
+}
+
+/// A deleted host or folder for the UI.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedDto {
+    id: Uuid,
+    name: String,
+    is_folder: bool,
+    /// Address of a host.
+    host: String,
+    /// Name and address of the hosts in a folder.
+    hosts: Vec<(String, String)>,
+    /// Folders it was in, from the top.
+    folders: Vec<String>,
+    /// Unix time in milliseconds.
+    deleted_at: i64,
+    /// When it goes for good, in the same way.
+    ends_at: i64,
+    /// Its folder is still there.
+    has_place: bool,
+    /// The entry its folder was deleted with.
+    folder_entry: Option<Uuid>,
+}
+
+/// Deleted hosts and folders that can still be restored, the newest first.
+#[tauri::command]
+pub async fn deleted_list(state: State<'_, AppState>) -> AppResult<Vec<DeletedDto>> {
+    with_vault(state.vault_slot(), |vault| {
+        let list = vault.deleted_nodes()?.into_iter().map(|one| DeletedDto {
+            id: one.id,
+            is_folder: one.node.is_folder(),
+            host: match one.node.kind {
+                NodeKind::Connection(host) => host.host,
+                NodeKind::Folder(_) => String::new(),
+            },
+            name: one.node.name,
+            hosts: one.hosts,
+            folders: one.folders,
+            deleted_at: one.deleted_at * 1000,
+            ends_at: (one.deleted_at + KEEP_DAYS * 24 * 60 * 60) * 1000,
+            has_place: one.has_place,
+            folder_entry: one.folder_entry,
+        });
+        Ok(list.collect())
+    })
+    .await
+}
+
+/// Result of [`deleted_restore`].
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Restored {
+    /// Refreshed tree.
+    pub tree: TreeDto,
+    /// Id of the host or folder in it.
+    pub id: String,
+    /// It is in the folder it was in.
+    pub in_place: bool,
+}
+
+/// Put a deleted host or folder back.
+#[tauri::command]
+pub async fn deleted_restore(id: Uuid, state: State<'_, AppState>) -> AppResult<Restored> {
+    with_vault(state.vault_slot(), move |vault| {
+        let back = vault.restore_node(id)?;
+        Ok(Restored {
+            tree: TreeDto::from_tree(&vault.load_tree()?),
+            id: back.node.to_string(),
+            in_place: back.in_place,
+        })
+    })
+    .await
+}
+
+/// Delete these entries for good.
+#[tauri::command]
+pub async fn deleted_forget(ids: Vec<Uuid>, state: State<'_, AppState>) -> AppResult<()> {
+    with_vault(state.vault_slot(), move |vault| {
+        Ok(vault.forget_deleted(&ids)?)
     })
     .await
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
+import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type Restored, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { sumLines } from "./components/TreeView";
 import NewKeys, { useNewKeys } from "./components/NewKeys";
@@ -91,6 +91,7 @@ import ManagementDialog from "./components/ManagementDialog";
 import VirtualImport from "./components/VirtualImport";
 import IpScan, { type ScanStart } from "./components/IpScan";
 import { subnetOf } from "./ipScan";
+import DeletedHosts from "./components/DeletedHosts";
 import DuplicateHosts from "./components/DuplicateHosts";
 import EncryptHosts, { isOldVault, wasAsked } from "./components/EncryptHosts";
 import { sourceOfPage, startAddress } from "./virtualImport";
@@ -408,6 +409,11 @@ export default function App() {
   /** The import from Proxmox, VMware or Nutanix is open, with this address to start with. */
   const [ipScan, setIpScan] = useState<ScanStart | null>(null);
   const [duplicates, setDuplicates] = useState(false);
+  const [deletedOpen, setDeletedOpen] = useState(false);
+  /** The host or folder deleted last, to undo it. */
+  const [justDeleted, setJustDeleted] = useState<{ entry: string; name: string } | null>(null);
+  /** A restored node, shown as soon as the tree has it. */
+  const [toReveal, setToReveal] = useState<string | null>(null);
   const [importAt, setImportAt] = useState<{ source: VirtualSource; address: string } | null>(null);
   const [tools, setTools] = useState<ExternalTool[]>([]);
   /** Window with the list of external tools. */
@@ -901,8 +907,36 @@ export default function App() {
   async function removeNode(node: TreeNode) {
     const msg = node.isFolder ? t("app.delete_folder_confirm", { name: node.name }) : t("app.delete_confirm", { name: node.name });
     if (!(await confirmDelete(msg))) return;
-    void run(() => api.remove(node.id));
+    try {
+      nodeDeleted(await api.remove(node.id), node);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
     setSelected(null);
+  }
+
+  function nodeDeleted(after: { tree: Tree; deleted: string }, node: TreeNode) {
+    setTree(after.tree);
+    setJustDeleted({ entry: after.deleted, name: node.name });
+  }
+
+  function nodeRestored(back: Restored, name: string) {
+    setTree(back.tree);
+    setToReveal(back.id);
+    const parent = back.tree.nodes.find((n) => n.id === back.id)?.parent;
+    const folder = back.tree.nodes.find((n) => n.id === parent)?.name ?? t("app.root_option");
+    setNotice(t(back.inPlace ? "deleted.restored" : "deleted.restored_elsewhere", { name, folder }));
+  }
+
+  async function undoDelete({ entry, name }: { entry: string; name: string }) {
+    setJustDeleted(null);
+    try {
+      nodeRestored(await api.deletedRestore(entry), name);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
   }
 
   async function showPassword(node: TreeNode) {
@@ -1193,6 +1227,11 @@ export default function App() {
     },
     [tree, selectNode, expandFolders],
   );
+  useEffect(() => {
+    if (!toReveal || !tree.nodes.some((n) => n.id === toReveal)) return;
+    setToReveal(null);
+    revealInTree(toReveal);
+  }, [toReveal, tree, revealInTree]);
 
   const unlocked = !!status?.unlocked;
   // Opened without the lock screen (passwordless) before a language was chosen:
@@ -2761,6 +2800,7 @@ export default function App() {
     setSessionLogs(null);
     dropHeld();
     setBulkDone(null);
+    setJustDeleted(null);
     setPortTest(null);
     setShareName(null);
     setShareLogin(null);
@@ -2778,6 +2818,7 @@ export default function App() {
     setPageOf(null);
     setImportAt(null);
     setDuplicates(false);
+    setDeletedOpen(false);
     void api.probeStop();
     api.vaultLock().then(setStatus).catch((err) => setError(errorText(err)));
   }
@@ -2787,7 +2828,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(newKeys || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -2917,6 +2958,7 @@ export default function App() {
       ["logs", t("logs.title"), () => setSessionLogs({ owner: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
       ["duplicates", t("dup.title"), () => setDuplicates(true)],
+      ["deleted", t("deleted.title"), () => setDeletedOpen(true)],
       ...netTools.map(({ id, run }): [string, string, () => void] => [`net-${id}`, t(`nettools.${id}`), run]),
       ["import", t("palette.import"), () => openImport(null)],
       ["virtual", t("virtual.title"), openVirtualImport],
@@ -2965,6 +3007,7 @@ export default function App() {
             { label: t("dup.menu"), run: () => setDuplicates(true) },
             { label: t("tools.menu"), advanced: tools.length === 0, run: () => setToolsOpen(true) },
           ]),
+          { label: t("deleted.menu"), run: () => setDeletedOpen(true) },
           ...(offerTeam ? [{ label: t("team.menu"), run: () => setTeamOpen({ start: null }) }] : []),
           "separator",
           { label: t("mode.menu"), checked: advanced, run: () => void saveGeneral({ advanced: !advanced }) },
@@ -3367,6 +3410,13 @@ export default function App() {
             <span>{bulkDone}</span>
             <button className="mr-auto rounded border border-sky-700 px-2 py-0.5 text-xs hover:bg-sky-900" onClick={() => void undoBulk()}>{t("bulk.undo")}</button>
             <button title={t("common.close")} aria-label={t("common.close")} onClick={() => setBulkDone(null)}>×</button>
+          </div>
+        )}
+        {justDeleted && (
+          <div className="flex items-center gap-3 bg-sky-950 px-3 py-1.5 text-sm text-sky-200" data-just-deleted>
+            <span className="min-w-0 truncate">{t("deleted.done", { name: justDeleted.name })}</span>
+            <button className="mr-auto shrink-0 rounded border border-sky-700 px-2 py-0.5 text-xs hover:bg-sky-900" onClick={() => void undoDelete(justDeleted)}>{t("bulk.undo")}</button>
+            <button title={t("common.close")} aria-label={t("common.close")} onClick={() => setJustDeleted(null)}>×</button>
           </div>
         )}
         <div className="relative min-h-0 flex-1 overflow-hidden bg-slate-950">
@@ -3784,11 +3834,18 @@ export default function App() {
         <DuplicateHosts
           tree={tree}
           onReveal={revealInTree}
-          onDeleted={(next, id) => {
-            setTree(next);
-            if (selected === id || picked.has(id)) setSelected(null);
+          onDeleted={(after, node) => {
+            nodeDeleted(after, node);
+            if (selected === node.id || picked.has(node.id)) setSelected(null);
           }}
           onClose={() => setDuplicates(false)}
+        />
+      )}
+      {deletedOpen && (
+        <DeletedHosts
+          onRestored={(back, entry) => nodeRestored(back, entry.name)}
+          onGone={(ids) => setJustDeleted((last) => (last && ids.includes(last.entry) ? null : last))}
+          onClose={() => setDeletedOpen(false)}
         />
       )}
       {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}

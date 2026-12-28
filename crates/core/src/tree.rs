@@ -285,6 +285,80 @@ impl ConnectionTree {
         Ok(removed)
     }
 
+    /// [`ConnectionTree::remove`], keeping what was removed as a tree of its own
+    /// with `id` as its only root.
+    pub fn take(&mut self, id: NodeId) -> Result<Self> {
+        let mut nodes: BTreeMap<NodeId, Node> = self
+            .remove(id)?
+            .into_iter()
+            .map(|node| (node.id, node))
+            .collect();
+        if let Some(top) = nodes.get_mut(&id) {
+            top.parent = None;
+        }
+        Ok(Self {
+            nodes,
+            roots: vec![id],
+            defaults: Settings::default(),
+        })
+    }
+
+    /// Put all of `branch` under `parent`, starting at the gap `index`; its
+    /// defaults are ignored. Ids stay as they are, unless one of them is taken:
+    /// then all get new ones. Returns the ids of the roots of `branch` here.
+    pub fn graft(
+        &mut self,
+        branch: Self,
+        parent: Option<NodeId>,
+        index: usize,
+    ) -> Result<Vec<NodeId>> {
+        self.children(parent)?;
+        // Nothing may be lost or left hanging if it does not fit together.
+        let mut branch = Self::from_parts(
+            Settings::default(),
+            branch.roots,
+            branch.nodes.into_values().collect(),
+        )?;
+        if branch.nodes.keys().any(|id| self.nodes.contains_key(id)) {
+            branch = branch.with_new_ids();
+        }
+        for root in &branch.roots {
+            if let Some(node) = branch.nodes.get_mut(root) {
+                node.parent = parent;
+            }
+        }
+        let list = match parent.and_then(|id| self.nodes.get_mut(&id)) {
+            Some(Node {
+                kind: NodeKind::Folder(folder),
+                ..
+            }) => &mut folder.children,
+            _ => &mut self.roots,
+        };
+        let at = index.min(list.len());
+        list.splice(at..at, branch.roots.iter().copied());
+        self.nodes.append(&mut branch.nodes);
+        Ok(branch.roots)
+    }
+
+    fn with_new_ids(self) -> Self {
+        let ids: BTreeMap<NodeId, NodeId> =
+            self.nodes.keys().map(|id| (*id, NodeId::new())).collect();
+        let new = |id: &NodeId| ids.get(id).copied().unwrap_or(*id);
+        let nodes = self.nodes.into_values().map(|mut node| {
+            node.id = new(&node.id);
+            node.parent = node.parent.as_ref().map(new);
+            if let NodeKind::Folder(folder) = &mut node.kind {
+                folder.children = folder.children.iter().map(new).collect();
+            }
+            (node.id, node)
+        });
+        Self {
+            nodes: nodes.collect(),
+            roots: self.roots.iter().map(new).collect(),
+            defaults: self.defaults,
+        }
+    }
+
     /// Move `id` under `new_parent` (or to the root if `None`). `index` is the gap
     /// before the node currently at that position in the target list; `None` appends.
     pub fn move_node(
@@ -870,6 +944,53 @@ mod tests {
         assert_eq!(removed.len(), 4);
         assert!(tree.is_empty());
         assert!(tree.roots().is_empty());
+    }
+
+    #[test]
+    fn a_taken_branch_goes_back_as_it_was() {
+        let mut tree = ConnectionTree::new();
+        let root = tree.add_folder(None, "root").unwrap();
+        let first = tree
+            .add_connection(Some(root), "first", Connection::default())
+            .unwrap();
+        let sub = tree.add_folder(Some(root), "sub").unwrap();
+        let host = tree
+            .add_connection(Some(sub), "host", Connection::default())
+            .unwrap();
+        tree.add_connection(Some(root), "last", Connection::default())
+            .unwrap();
+        tree.set_tags(host, ["tag"]).unwrap();
+        let before = tree.clone();
+
+        let branch = tree.take(sub).unwrap();
+        assert_eq!((branch.len(), branch.roots()), (2, &[sub][..]));
+        assert_eq!(tree.len(), 3);
+        assert_eq!(tree.graft(branch.clone(), Some(root), 1).unwrap(), [sub]);
+        assert_eq!(tree, before);
+
+        // The ids are taken: a second one beside it, complete.
+        let again = tree.graft(branch.clone(), None, 99).unwrap()[0];
+        assert_ne!(again, sub);
+        let copy = tree.children(Some(again)).unwrap()[0];
+        assert_eq!(tree.get(copy).unwrap().name, "host");
+        assert_eq!(tree.get(copy).unwrap().parent, Some(again));
+        assert_eq!(tree.get(copy).unwrap().tags, ["tag"]);
+        let nodes = tree.nodes().cloned().collect();
+        let checked =
+            ConnectionTree::from_parts(tree.defaults().clone(), tree.roots().to_vec(), nodes);
+        assert_eq!(checked.unwrap(), tree);
+
+        let before = tree.clone();
+        assert_eq!(
+            tree.graft(branch.clone(), Some(first), 0),
+            Err(CoreError::NotAFolder(first))
+        );
+        let gone = NodeId::new();
+        assert_eq!(
+            tree.graft(branch, Some(gone), 0),
+            Err(CoreError::NodeNotFound(gone))
+        );
+        assert_eq!(tree, before);
     }
 
     #[test]
