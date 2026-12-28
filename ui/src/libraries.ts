@@ -61,7 +61,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "keyring", version: "3.6.3", license: DUAL },
       { name: "memsafe", version: "1.1.0", license: "MIT" },
       { name: "calamine", version: "0.40.0", license: "MIT" },
-      { name: "roxmltree", version: "0.20.0", license: DUAL },
+      { name: "roxmltree", version: "0.21.3", license: DUAL },
       { name: "base64", version: "0.22.1", license: DUAL },
       { name: "aes", version: "0.8.4", license: DUAL },
       { name: "cbc", version: "0.1.2", license: DUAL },
