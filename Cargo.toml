@@ -14,6 +14,8 @@ members = [
     "crates/team",
     "src-tauri",
 ]
+# Needs nightly Rust, see fuzz/README.md.
+exclude = ["fuzz"]
 # Exclude src-tauri by default so headless WSL Debian 13 builds/tests target core crates only.
 # On Windows, use `--workspace` or `cargo tauri dev/build` to include the Tauri shell.
 default-members = [

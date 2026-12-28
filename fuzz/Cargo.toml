@@ -1,0 +1,52 @@
+# Feeds the readers of files and device answers with broken input, see README.md.
+# A workspace of its own: it needs nightly Rust and is no part of the app.
+[package]
+name = "rustremote-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rustremote-core = { path = "../crates/core" }
+rustremote-importer = { path = "../crates/importer" }
+
+[[bin]]
+name = "csv"
+path = "targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mremoteng"
+path = "targets/mremoteng.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "excel"
+path = "targets/excel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tables"
+path = "targets/tables.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "devices"
+path = "targets/devices.rs"
+test = false
+doc = false
+bench = false
