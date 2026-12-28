@@ -8,7 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rustremote_core::bulk::BulkUndo;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_serial::SerialTerminal;
-use rustremote_proto_ssh::{CancelFlag, DockerAccess, SftpClient, SshSession, SshTerminal};
+use rustremote_proto_ssh::transfer::Gate;
+use rustremote_proto_ssh::{
+    CancelFlag, DockerAccess, Partial, SftpClient, SpeedLimit, SshSession, SshTerminal,
+    TransferControl,
+};
 use rustremote_proto_tftp::Stop;
 use rustremote_proto_vnc::VncSession;
 use rustremote_storage::Vault;
@@ -149,6 +153,8 @@ pub struct AppState {
     smb_hosts: Mutex<OpenHosts>,
     tab_windows: Mutex<TabWindows>,
     transfers: Mutex<HashMap<String, CancelFlag>>,
+    sftp_jobs: Mutex<HashMap<String, SftpJob>>,
+    sftp_speed: SpeedLimit,
     questions: Mutex<HashMap<Uuid, AnswerSender>>,
     new_keys: Mutex<HashMap<Uuid, oneshot::Sender<bool>>>,
     bulk_undo: Mutex<Option<BulkUndo>>,
@@ -164,6 +170,15 @@ pub struct AppState {
     trace: Mutex<Option<tokio::task::AbortHandle>>,
     tftp: Mutex<Option<watch::Sender<Stop>>>,
     tunnels: Mutex<HashMap<Uuid, watch::Sender<bool>>>,
+}
+
+/// A transfer in the queue of the UI. It outlives the connections it needs and
+/// may consist of many files.
+#[derive(Default)]
+struct SftpJob {
+    gate: Gate,
+    /// What files that lost their connection have left, by the UI's name for them.
+    partials: HashMap<String, Partial>,
 }
 
 /// Why the last look at the store of a team list failed.
@@ -484,6 +499,62 @@ impl AppState {
         }
     }
 
+    fn sftp_jobs(&self) -> MutexGuard<'_, HashMap<String, SftpJob>> {
+        self.sftp_jobs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What acts on a file of `job`, and what an earlier attempt has left of it.
+    pub fn sftp_control(
+        &self,
+        job: &str,
+        part: &str,
+        cancel: &CancelFlag,
+    ) -> (TransferControl, Option<Partial>) {
+        let mut jobs = self.sftp_jobs();
+        let job = jobs.entry(job.to_owned()).or_default();
+        let control = TransferControl {
+            cancel: cancel.clone(),
+            gate: job.gate.clone(),
+            limit: self.sftp_speed.clone(),
+        };
+        (control, job.partials.remove(part))
+    }
+
+    /// Keep what is left of a file of `job` for the next attempt. Returns it if the
+    /// job was given up in the meantime.
+    pub fn keep_partial(&self, job: &str, part: String, partial: Partial) -> Option<Partial> {
+        match self.sftp_jobs().get_mut(job) {
+            Some(job) => {
+                job.partials.insert(part, partial);
+                None
+            }
+            None => Some(partial),
+        }
+    }
+
+    /// Hold back a transfer or let it go on.
+    pub fn pause_sftp_job(&self, job: String, paused: bool) {
+        self.sftp_jobs()
+            .entry(job)
+            .or_default()
+            .gate
+            .set_paused(paused);
+    }
+
+    /// Forget a transfer. Returns what is left of its files.
+    pub fn end_sftp_job(&self, job: &str) -> Vec<Partial> {
+        let job = self.sftp_jobs().remove(job);
+        job.map(|job| job.partials.into_values().collect())
+            .unwrap_or_default()
+    }
+
+    /// Speed of all SFTP transfers together.
+    pub fn sftp_speed(&self) -> &SpeedLimit {
+        &self.sftp_speed
+    }
+
     /// Hosts whose shares are open for copying.
     pub fn smb_hosts(&self) -> MutexGuard<'_, OpenHosts> {
         self.smb_hosts
@@ -681,6 +752,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use rustremote_proto_ssh::{CancelFlag, Partial};
+
     use super::AppState;
 
     #[test]
@@ -715,6 +788,22 @@ mod tests {
         assert!(!*again.borrow());
         state.close_all().await;
         assert!(*again.borrow() && *second.borrow());
+    }
+
+    #[test]
+    fn what_a_transfer_leaves_belongs_to_its_job() {
+        let state = AppState::default();
+        let cancel = CancelFlag::default();
+        assert!(state.sftp_control("job", "a", &cancel).1.is_none());
+        let left = || Partial::of_chunks("/a", 1);
+        assert!(state.keep_partial("job", "a".into(), left()).is_none());
+        assert!(state.sftp_control("job", "a", &cancel).1.is_some());
+        assert!(state.sftp_control("job", "a", &cancel).1.is_none());
+        assert!(state.keep_partial("job", "b".into(), left()).is_none());
+        assert_eq!(state.end_sftp_job("job").len(), 1);
+        // Given up: the caller has to delete it.
+        assert!(state.keep_partial("job", "b".into(), left()).is_some());
+        assert!(state.end_sftp_job("job").is_empty());
     }
 
     #[test]

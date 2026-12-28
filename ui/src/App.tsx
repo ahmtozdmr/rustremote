@@ -113,6 +113,7 @@ import { folderChoices, hostsOf, pick, single, type Selection } from "./selectio
 import { openAction } from "./sessions";
 import { DEFAULT_LINE, lineText, onNetwork, protocolTag } from "./serial";
 import { hasTransfers, mayStop } from "./stopTransfers";
+import { sftpQueue } from "./sftpQueue";
 import { transfers } from "./transfers";
 import { bareHandover, type Handover } from "./handover";
 import { answered, BACK_EVENT, listenHere, onReport, order, sendToWindow, windowTitle, type FromTab, type TerminalCallbacks, type WindowTab } from "./tabWindows";
@@ -566,6 +567,18 @@ export default function App() {
       setError(errorText(err));
     }
   }, []);
+  /** Bookmarks and speed limit chosen in the SFTP panel. */
+  const saveSftp = useCallback(async (patch: Partial<AppSettings["sftp"]>) => {
+    const prev = settingsRef.current;
+    const draft = { ...prev, sftp: { ...prev.sftp, ...patch } };
+    setSettings(draft);
+    try {
+      setSettings(await api.updateSettings(draft));
+    } catch (err) {
+      setSettings(prev);
+      setError(errorText(err));
+    }
+  }, []);
   const saveGeneral = useCallback(
     async (patch: Partial<AppSettings["general"]>) => {
       const prev = settingsRef.current;
@@ -635,9 +648,16 @@ export default function App() {
       defaultLocalDir: settings.sftp.default_local_dir,
       showHidden: settings.sftp.show_hidden,
       overwrite: settings.sftp.overwrite,
+      speedLimit: settings.sftp.speed_limit_kb,
+      bookmarks: settings.sftp.bookmarks,
     }),
     [settings.sftp],
   );
+  useEffect(() => void api.sftpSpeedLimit(settings.sftp.speed_limit_kb).catch(() => undefined), [settings.sftp.speed_limit_kb]);
+  // Transfers wait while their tab has no connection.
+  useEffect(() => {
+    sftpQueue.connected(new Map(tabs.filter((tb) => SSH_PROTOCOLS.includes(tb.protocol)).map((tb) => [tb.key, tb.status === "connected" ? tb.sessionId : null])));
+  }, [tabs]);
   const reconnectAttempts = settings.display.auto_reconnect ? settings.display.reconnect_attempts : 0;
 
   // Hide the WebView's own menu (Reload/Inspect) outside text fields; the tree has its own.
@@ -2000,9 +2020,8 @@ export default function App() {
     window.addEventListener("pointerup", up);
   }
 
-  /** The SFTP panel of a tab; closing it stops its transfers, so it asks first. */
-  async function toggleSftp(tab: Tab) {
-    if (tab.sftpOpen && !(await mayStop([tab.key], "panel"))) return;
+  /** The SFTP panel of a tab; its transfers go on without it. */
+  function toggleSftp(tab: Tab) {
     patchTab(tab.key, { sftpOpen: !tab.sftpOpen });
   }
 
@@ -2509,7 +2528,7 @@ export default function App() {
         disabled: !hasSftp(tab),
         run: () => {
           setActiveTab(tab.key);
-          void toggleSftp(tab);
+          toggleSftp(tab);
         },
       });
     }
@@ -2920,7 +2939,7 @@ export default function App() {
         // Kept from the terminal in every case: as Ctrl+S it would freeze the remote screen (XOFF).
         e.preventDefault();
         e.stopPropagation();
-        if (!e.repeat && !covered && hasSftp(active)) void toggleSftp(active);
+        if (!e.repeat && !covered && hasSftp(active)) toggleSftp(active);
       } else if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "e" && activeSplit) {
         e.preventDefault();
         e.stopPropagation();
@@ -3597,9 +3616,12 @@ export default function App() {
                   servers={sftpServers.filter((s) => s.tabKey !== tab.key)}
                   sessionId={tab.sessionId}
                   prefs={sftpPrefs}
+                  hostId={tab.target.kind === "node" ? tab.target.id : null}
+                  onSpeedLimit={(kb) => void saveSftp({ speed_limit_kb: kb })}
+                  onBookmarks={(bookmarks) => void saveSftp({ bookmarks })}
                   savedFile={savedFile?.tabKey === tab.key ? savedFile : null}
                   onEdit={(path, file) => tab.sessionId && setEdited((now) => now ?? { sessionId: tab.sessionId!, tabKey: tab.key, title: tab.title, path, file, draft: null })}
-                  onClose={() => void toggleSftp(tab)}
+                  onClose={() => toggleSftp(tab)}
                 />
                 </div>
               )}
@@ -3655,7 +3677,7 @@ export default function App() {
         }}
         update={updateNotice(update, storePhase)}
         onUpdate={() => setUpdateOpen(true)}
-        onSftp={() => active && void toggleSftp(active)}
+        onSftp={() => active && toggleSftp(active)}
         onBreak={() => active && void sendBreak(active)}
         onBulkRun={() => setBulkCommand({ ids: [], results: true })}
         onCapture={() => setPacketCapture({ id: null })}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { TransferProgress } from "../api";
 import { t } from "../i18n";
 import { formatSize, percent, type Rate } from "../transferRate";
@@ -13,7 +14,9 @@ export interface Transfer {
   rate: Rate;
   done: boolean;
   /** Stops the transfer. */
-  stop: AbortController;
+  stop: Pick<AbortController, "abort">;
+  /** Why it does not run now. */
+  hold?: "queued" | "paused" | "lost" | null;
   stopping?: boolean;
   cancelled?: boolean;
   /** Files that were there already and stay as they are. */
@@ -39,12 +42,32 @@ function resultText(item: Transfer): string {
   return parts.join(" \u00b7 ");
 }
 
-/** Running and finished transfers of the panel. */
-export default function TransferList({ transfers, onDismiss }: { transfers: readonly Transfer[]; onDismiss: (id: number) => void }) {
+const HOLD_TEXT = { queued: "sftp.queued", paused: "sftp.paused", lost: "sftp.waits_connection" } as const;
+
+/** How far it is, and why it does not go on. */
+function heldText(item: Transfer, hold: keyof typeof HOLD_TEXT): string {
+  const { transferred, total } = item.progress;
+  return transferred > 0 ? `${t(HOLD_TEXT[hold])} \u00b7 ${transferText(transferred, total, { ...item.rate, speed: null })}` : t(HOLD_TEXT[hold]);
+}
+
+interface Props {
+  transfers: readonly Transfer[];
+  onDismiss: (id: number) => void;
+  /** Pause or go on, where that is possible. */
+  onHold?: (id: number, held: boolean) => void;
+  /** Once more after a failure. */
+  onRetry?: (id: number) => void;
+  /** Line above the list. */
+  header?: ReactNode;
+}
+
+/** Running, waiting and finished transfers of the panel. */
+export default function TransferList({ transfers, onDismiss, onHold, onRetry, header }: Props) {
   if (transfers.length === 0) return null;
   const button = "ml-2 shrink-0 rounded px-1 text-slate-500 hover:bg-slate-700 disabled:opacity-40";
   return (
     <div data-transfers className="max-h-[40%] shrink-0 space-y-1 overflow-y-auto border-t border-slate-800 p-2">
+      {header}
       {transfers.map((item) => {
         const pct = percent(item.progress.transferred, item.progress.total);
         return (
@@ -52,6 +75,16 @@ export default function TransferList({ transfers, onDismiss }: { transfers: read
             <div className="flex">
               <span className="mr-auto truncate">{item.label}</span>
               {item.done && <span className={`ml-2 shrink-0 ${item.error ? "text-red-400" : "text-slate-400"}`}>{resultText(item)}</span>}
+              {item.error && onRetry && (
+                <button type="button" className={`${button} hover:text-slate-200`} title={t("transfer.retry_hint")} onClick={() => onRetry(item.id)}>
+                  {t("transfer.retry")}
+                </button>
+              )}
+              {!item.done && !item.stopping && onHold && (
+                <button type="button" className={`${button} hover:text-slate-200`} onClick={() => onHold(item.id, item.hold !== "paused")}>
+                  {t(item.hold === "paused" ? "transfer.resume" : "transfer.pause")}
+                </button>
+              )}
               {item.error && (
                 <button type="button" className={`${button} hover:text-slate-200`} title={t("common.close")} aria-label={t("common.close")} onClick={() => onDismiss(item.id)}>
                   ×
@@ -63,10 +96,10 @@ export default function TransferList({ transfers, onDismiss }: { transfers: read
                 </button>
               )}
             </div>
-            {!item.done && <p className="truncate tabular-nums text-slate-400">{item.stopping ? t("sftp.stopping") : progressText(item)}</p>}
+            {!item.done && <p className={`truncate tabular-nums ${item.hold && item.hold !== "queued" ? "text-amber-400" : "text-slate-400"}`}>{item.stopping ? t("sftp.stopping") : item.hold ? heldText(item, item.hold) : progressText(item)}</p>}
             <div className="mt-0.5 h-1 rounded bg-slate-800">
               <div
-                className={`h-1 rounded ${item.error ? "bg-red-500" : item.cancelled ? "bg-slate-600" : "bg-teal-500"}`}
+                className={`h-1 rounded ${item.error ? "bg-red-500" : item.cancelled || item.hold === "queued" ? "bg-slate-600" : item.hold ? "bg-amber-500" : "bg-teal-500"}`}
                 style={{ width: `${item.done && !item.cancelled ? 100 : (pct ?? (item.progress.transferred > 0 ? 30 : 0))}%` }}
               />
             </div>

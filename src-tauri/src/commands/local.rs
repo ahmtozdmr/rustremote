@@ -3,10 +3,11 @@
 //! Only listing and creating folders: nothing here deletes or changes a file.
 
 use std::fs::{self, Metadata};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use rustremote_proto_ssh::sftp::sort_entries;
+use rustremote_proto_ssh::sftp::{sort_entries, CancelFlag};
 use rustremote_proto_ssh::{ProtoSshError, RemoteEntry, RemoteStat};
 use serde::Serialize;
 use tauri::Manager;
@@ -55,6 +56,25 @@ pub(super) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|_| AppError::Join)?
+}
+
+/// Read a file to its end, block by block.
+pub(super) fn read_all(
+    path: &Path,
+    cancel: &CancelFlag,
+    mut on_data: impl FnMut(&[u8]),
+) -> AppResult<()> {
+    let mut file = fs::File::open(path).map_err(io)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        match file.read(&mut buf).map_err(io)? {
+            0 => return Ok(()),
+            n => on_data(&buf[..n]),
+        }
+    }
 }
 
 #[cfg(unix)]

@@ -59,6 +59,10 @@ pub enum ProtoSshError {
     #[error("the file was not written completely: {0}")]
     FileIncomplete(String),
 
+    /// The partly sent file is not as it was left: it has to be sent from the start.
+    #[error("the partly sent file was changed on the server")]
+    PartChanged,
+
     /// Source and target of a copy between servers are one file.
     #[error("source and target are the same file")]
     CopySameFile,
@@ -86,6 +90,22 @@ pub enum ProtoSshError {
     /// A folder with something in it is never deleted.
     #[error("the folder is not empty")]
     FolderNotEmpty,
+
+    /// The server does not know a user of this name.
+    #[error("no such user: {0}")]
+    UnknownUser(String),
+
+    /// The server does not know a group of this name.
+    #[error("no such group: {0}")]
+    UnknownGroup(String),
+
+    /// The permissions of a system folder are never changed with all its content.
+    #[error("not for a system folder with everything in it")]
+    SystemFolder,
+
+    /// More files than one change is made for.
+    #[error("too many files")]
+    TooManyFiles,
 
     /// `sudo` asks for a password and none was given.
     #[error("sudo asks for a password")]

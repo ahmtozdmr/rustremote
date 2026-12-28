@@ -7,6 +7,8 @@ interface Running {
   owners: string[];
   kind: TransferKind;
   stop: AbortController;
+  /** False while it only waits, for a person or a connection. */
+  busy: () => boolean;
   /** Settles when the transfer has ended and cleaned up; never rejects. */
   ended: Promise<unknown>;
 }
@@ -18,9 +20,9 @@ export function createTransfers() {
 
   return {
     /** Run `work` as a transfer of tab `owner`, or of both tabs of a copy between servers. `work` ends itself when the signal is aborted. */
-    async run<T>(owner: string | string[], kind: TransferKind, stop: AbortController, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    async run<T>(owner: string | string[], kind: TransferKind, stop: AbortController, work: (signal: AbortSignal) => Promise<T>, busy: () => boolean = () => true): Promise<T> {
       const result = work(stop.signal);
-      const item: Running = { owners: [owner].flat(), kind, stop, ended: result.catch(() => undefined) };
+      const item: Running = { owners: [owner].flat(), kind, stop, busy, ended: result.catch(() => undefined) };
       running.add(item);
       try {
         return await result;
@@ -29,10 +31,10 @@ export function createTransfers() {
       }
     },
 
-    /** Whether a transfer runs in any tab. */
-    any: (): boolean => running.size > 0,
+    /** Whether a transfer is at work in any tab. */
+    any: (): boolean => [...running].some((item) => item.busy()),
 
-    /** Kinds of transfer running in these tabs. */
+    /** Kinds of transfer in these tabs that have not ended, waiting ones too. */
     kinds(owners: string[]): TransferKind[] {
       return [...new Set(matching(owners).map((item) => item.kind))];
     },

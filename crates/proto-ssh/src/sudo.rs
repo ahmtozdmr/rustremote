@@ -11,6 +11,7 @@ use russh::{Channel, ChannelMsg};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::access::AccessChange;
 use crate::error::{ProtoSshError, Result};
 use crate::sftp::SftpClient;
 use crate::ssh::SshSession;
@@ -41,6 +42,34 @@ const SCRIPT: &str = concat!(
     "elif [ -L \"$4\" ]; then n=; else n=$4; fi; ",
     "[ \"$n\" = \"$4\" ] || exit 95; true >>\"$o\" || exit 93; cat \"$t\" >\"$o\" || exit 94"
 );
+/// Runs as root: `$1` is the mark for "started", `$2` the owner (`user:group`)
+/// and `$3` the mode as `chmod` takes them, each empty for "leave it", `$4` is `1`
+/// for everything below too; then the real paths. The owner comes first: changing
+/// it takes setuid and setgid away. Links found on the way are not followed.
+/// As with [`SCRIPT`], someone may have put a link in the place of a path since it
+/// was shown. So a folder is entered and a file opened first, and what was reached
+/// must have that very path. No single quotes in here, it is quoted with them.
+const ACCESS_SCRIPT: &str = concat!(
+    "printf %s \"$1\"; o=$2; m=$3; r=$4; shift 4; e=0; ",
+    "one() { { [ -z \"$o\" ] || chown -- \"$o\" \"$1\"; } && ",
+    "{ [ -z \"$m\" ] || chmod -- \"$m\" \"$1\"; }; }; ",
+    "all() { { [ -z \"$o\" ] || chown -hR -- \"$o\" .; } && ",
+    "{ [ -z \"$m\" ] || chmod -R -- \"$m\" .; }; }; ",
+    "is() { [ \"$1\" = \"$p\" ] || { echo \"$p: leads to another file now, not changed\" >&2; false; }; }; ",
+    "for p do if [ -d \"$p\" ]; then ",
+    "cd -P -- \"$p\" && is \"$(pwd -P)\" && if [ \"$r\" = 1 ]; then all; else one .; fi || e=96; ",
+    "elif [ -f \"$p\" ]; then { ",
+    "if [ -e /proc/$$/fd/3 ]; then f=/proc/$$/fd/3; n=$(readlink \"$f\"); ",
+    "elif [ -L \"$p\" ]; then n=; else f=$p; n=$p; fi; ",
+    "is \"$n\" && one \"$f\"; } 3<\"$p\" || e=96; ",
+    "else echo \"$p: not a file or folder\" >&2; e=96; fi; done; exit $e"
+);
+/// Longest time for changing the access of a folder with everything in it.
+const ACCESS_LIMIT: Duration = Duration::from_secs(600);
+/// Paths for one command. Linux takes at most 128 KB as one argument, and this
+/// one is quoted once more on the way.
+const MAX_PATHS: usize = 48 * 1024;
+
 /// The script had started to replace the content when it failed.
 const EXIT_INCOMPLETE: u32 = 94;
 /// The path leads to another file than the one that was checked.
@@ -58,6 +87,46 @@ fn command(path: &str, real: &str, size: usize, ask: &str, go: &str) -> String {
         quote(path),
         quote(real),
     )
+}
+
+fn access_command(
+    ask: &str,
+    go: &str,
+    owner: &str,
+    mode: &str,
+    all: bool,
+    paths: &[&str],
+) -> String {
+    let mut command = format!(
+        "env LC_ALL=C sudo -S -p {ask} -- sh -c {} sh {go} {} {} {}",
+        quote(ACCESS_SCRIPT),
+        quote(owner),
+        quote(mode),
+        u8::from(all),
+    );
+    for path in paths {
+        command.push(' ');
+        command.push_str(&quote(path));
+    }
+    command
+}
+
+/// Paths in groups that are short enough for one command.
+fn groups<'a>(paths: &'a [&'a str]) -> Vec<&'a [&'a str]> {
+    let mut groups = Vec::new();
+    let (mut start, mut size) = (0, 0);
+    for (at, path) in paths.iter().enumerate() {
+        let len = quote(path).len() + 1;
+        if at > start && size + len > MAX_PATHS {
+            groups.push(&paths[start..at]);
+            (start, size) = (at, 0);
+        }
+        size += len;
+    }
+    if start < paths.len() {
+        groups.push(&paths[start..]);
+    }
+    groups
 }
 
 /// What to do after output of the server.
@@ -157,13 +226,13 @@ fn lost(err: russh::Error) -> ProtoSshError {
 /// Run the conversation on an open channel.
 async fn converse(
     channel: &mut Channel<russh::client::Msg>,
-    path: &str,
-    real: &str,
+    command: impl FnOnce(&Dialog) -> String,
     data: &[u8],
+    limit: Duration,
     password: Option<&str>,
 ) -> Result<()> {
     let mut dialog = Dialog::new(password.is_some());
-    let command = command(path, real, data.len(), &dialog.ask, &dialog.go);
+    let command = command(&dialog);
     channel.exec(true, command).await.map_err(lost)?;
     let mut deadline = Instant::now() + ANSWER_LIMIT;
     let mut status = None;
@@ -193,9 +262,11 @@ async fn converse(
                 channel.data(line.as_slice()).await.map_err(lost)?;
             }
             Step::SendText => {
-                deadline = Instant::now() + WRITE_LIMIT;
+                deadline = Instant::now() + limit;
                 let send = async {
-                    channel.data(data).await?;
+                    if !data.is_empty() {
+                        channel.data(data).await?;
+                    }
                     channel.eof().await
                 };
                 tokio::time::timeout_at(deadline, send)
@@ -208,6 +279,47 @@ async fn converse(
 }
 
 impl SshSession {
+    async fn sudo(
+        &self,
+        command: impl FnOnce(&Dialog) -> String,
+        data: &[u8],
+        limit: Duration,
+        password: Option<&str>,
+    ) -> Result<()> {
+        let mut channel = self.open_channel().await?;
+        let result = converse(&mut channel, command, data, limit, password).await;
+        let _ = tokio::time::timeout(Duration::from_secs(1), channel.close()).await;
+        result
+    }
+
+    /// Change owner and permissions as root through `sudo`.
+    pub async fn sudo_set_access(
+        &self,
+        paths: &[&str],
+        change: &AccessChange,
+        password: Option<&str>,
+    ) -> Result<()> {
+        change.check(paths)?;
+        if password.is_some_and(|p| p.contains(['\n', '\r'])) {
+            return Err(ProtoSshError::SudoWrongPassword);
+        }
+        let (owner, mode) = (change.owner_text(), change.mode_text());
+        for paths in groups(paths) {
+            let command = |dialog: &Dialog| {
+                access_command(
+                    &dialog.ask,
+                    &dialog.go,
+                    &owner,
+                    &mode,
+                    change.recursive,
+                    paths,
+                )
+            };
+            self.sudo(command, &[], ACCESS_LIMIT, password).await?;
+        }
+        Ok(())
+    }
+
     /// Replace the content of a file as root through `sudo`.
     ///
     /// Without a `password` this works only where `sudo` asks for none, else it
@@ -231,10 +343,8 @@ impl SshSession {
             return Err(ProtoSshError::InvalidFileName);
         }
         sftp.check_writable_target(&real, expected).await?;
-        let mut channel = self.open_channel().await?;
-        let result = converse(&mut channel, path, &real, &data, password).await;
-        let _ = tokio::time::timeout(Duration::from_secs(1), channel.close()).await;
-        result?;
+        let command = |dialog: &Dialog| command(path, &real, data.len(), &dialog.ask, &dialog.go);
+        self.sudo(command, &data, WRITE_LIMIT, password).await?;
         Ok(SavedText {
             size: data.len() as u64,
             version: text_file::version(&data),
@@ -360,6 +470,85 @@ mod tests {
         assert_eq!(std::fs::read(&other).unwrap(), b"secret");
         std::fs::remove_file(&file).unwrap();
         assert_eq!(run("4", b"new\n"), Some(93));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn long_lists_of_paths_become_several_commands() {
+        let long = format!("/{}", "x".repeat(20_000));
+        let paths = [long.as_str(); 5];
+        let sizes: Vec<_> = groups(&paths).iter().map(|group| group.len()).collect();
+        assert_eq!(sizes, [2, 2, 1]);
+        assert_eq!(groups(&["/a"]).len(), 1);
+        assert!(!ACCESS_SCRIPT.contains('\''));
+    }
+
+    /// The script itself, run by the local shell without `sudo`.
+    #[cfg(unix)]
+    #[test]
+    fn the_access_script_changes_a_folder_with_its_content() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = temp.join(format!("rustremote-access-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let top = dir.join("it's a folder");
+        std::fs::create_dir_all(top.join("sub")).unwrap();
+        std::fs::write(top.join("sub/plain"), "").unwrap();
+        std::fs::write(top.join("run"), "").unwrap();
+        std::fs::write(dir.join("outside"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), top.join("link")).unwrap();
+        let set = |path: &std::path::Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let mode = |path: &str| {
+            let meta = std::fs::metadata(dir.join(path)).unwrap();
+            meta.permissions().mode() & 0o7777
+        };
+        set(&top.join("sub/plain"), 0o600);
+        set(&top.join("run"), 0o700);
+        set(&dir.join("outside"), 0o600);
+        let run = |mode: &str, all: &str, path: &std::path::Path| {
+            Command::new("sh")
+                .args(["-c", ACCESS_SCRIPT, "sh", "GO", "", mode, all])
+                .arg(path)
+                .output()
+                .unwrap()
+        };
+        let done = run("u+rwX,g+rX,g-w,o+rX,o-w", "1", &top);
+        assert_eq!(
+            (done.stdout.as_slice(), done.status.code()),
+            (&b"GO"[..], Some(0))
+        );
+        assert_eq!(mode("it's a folder/sub"), 0o755);
+        assert_eq!(mode("it's a folder/sub/plain"), 0o644);
+        assert_eq!(mode("it's a folder/run"), 0o755);
+        assert_eq!(mode("outside"), 0o600);
+        let missing = run("u+r", "0", &dir.join("nothing"));
+        assert_eq!(missing.status.code(), Some(96));
+        // Someone puts a link in the place of the chosen file or folder.
+        let link = top.join("link");
+        for all in ["0", "1"] {
+            assert_eq!(run("u+x", all, &link).status.code(), Some(96));
+        }
+        assert_eq!(mode("outside"), 0o600);
+        std::os::unix::fs::symlink(&top, dir.join("folder link")).unwrap();
+        for all in ["0", "1"] {
+            let done = run("o+w", all, &dir.join("folder link"));
+            assert_eq!(done.status.code(), Some(96));
+            assert!(String::from_utf8_lossy(&done.stderr).contains("another file"));
+        }
+        assert_eq!(mode("it's a folder"), 0o755);
+        // One file, and the folder alone.
+        assert_eq!(
+            run("u+x", "1", &top.join("sub/plain")).status.code(),
+            Some(0)
+        );
+        assert_eq!(mode("it's a folder/sub/plain"), 0o744);
+        assert_eq!(run("o-x", "0", &top).status.code(), Some(0));
+        assert_eq!(mode("it's a folder"), 0o754);
+        assert_eq!(mode("it's a folder/sub"), 0o755);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

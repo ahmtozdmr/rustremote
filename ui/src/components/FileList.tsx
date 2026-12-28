@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { formatBytes } from "../api";
 import { all, click, move, NOTHING, only, type FileEntry, type Picked, type SortKey } from "../fileList";
+import type { Mark } from "../folderCompare";
 import { getLang, t } from "../i18n";
 
 export type Side = "remote" | "local" | "left" | "right";
@@ -32,7 +33,16 @@ interface Props {
   /** `entry` is null for the empty area. */
   onMenu: (x: number, y: number, entry: FileEntry | null) => void;
   onKey: (key: ListKey) => void;
+  /** What a comparison with the other side has found, by path. */
+  marks?: ReadonlyMap<string, Mark>;
 }
+
+const MARKS: Record<Mark, { sign: string; color: string; text: string }> = {
+  only: { sign: "+", color: "text-emerald-400", text: "compare.mark_only" },
+  different: { sign: "\u2260", color: "text-amber-400", text: "compare.mark_different" },
+  date: { sign: "\u2248", color: "text-sky-400", text: "compare.mark_date" },
+  same: { sign: "=", color: "text-slate-600", text: "compare.mark_same" },
+};
 
 const COLUMNS: [SortKey, string][] = [
   ["name", "sftp.col_name"],
@@ -45,7 +55,7 @@ const WIDTH: Record<SortKey, string> = { name: "min-w-0 flex-1 text-left", size:
  * Files of one folder, on the server or on this computer. The pane around it is
  * a `@container`: a narrow one shows no dates.
  */
-export default function FileList({ side, label, entries, sort, onSort, picked, onPicked, loading, wide, onOpen, onMenu, onKey }: Props) {
+export default function FileList({ side, label, entries, sort, onSort, picked, onPicked, loading, wide, onOpen, onMenu, onKey, marks }: Props) {
   const order = useMemo(() => entries.map((e) => e.path), [entries]);
   const focusRow = useRef<HTMLDivElement>(null);
   const date = useMemo(() => new Intl.DateTimeFormat(getLang(), { dateStyle: "short", timeStyle: "short" }), []);
@@ -110,10 +120,13 @@ export default function FileList({ side, label, entries, sort, onSort, picked, o
         {entries.map((entry) => {
           const on = picked.paths.has(entry.path);
           const focused = picked.focus === entry.path;
+          const found = marks?.get(entry.path);
+          const mark = found && MARKS[found];
           return (
             <div
               key={entry.path}
               data-entry
+              data-mark={found}
               role="option"
               aria-selected={on}
               ref={focused ? focusRow : undefined}
@@ -135,7 +148,8 @@ export default function FileList({ side, label, entries, sort, onSort, picked, o
               }`}
             >
               <span className="w-4 shrink-0">{entry.is_dir ? "\u{1f4c1}" : entry.is_symlink ? "\u{1f517}" : "\u{1f4c4}"}</span>
-              <span className="min-w-0 flex-1 truncate" title={wide ? entry.name : undefined}>{entry.name}</span>
+              {marks && <span className={`w-3 shrink-0 text-center font-bold ${mark?.color ?? ""}`} title={mark && t(mark.text)}>{mark?.sign}</span>}
+              <span className={`min-w-0 flex-1 truncate ${found && found !== "same" ? mark!.color : ""}`} title={wide ? entry.name : undefined}>{entry.name}</span>
               <span className={`${WIDTH.size} text-xs tabular-nums text-slate-500`}>{entry.is_dir ? "" : formatBytes(entry.size)}</span>
               {wide && <span className={`${WIDTH.date} truncate text-xs tabular-nums text-slate-500`}>{entry.modified_unix ? date.format(entry.modified_unix * 1000) : ""}</span>}
             </div>

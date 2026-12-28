@@ -1,8 +1,6 @@
 //! Multiplexed SFTP client backed by `russh-sftp` over an existing SSH channel.
 
 use std::fmt;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +8,7 @@ use russh_sftp::client::fs::File;
 use russh_sftp::client::{error::Error as SftpError, Config, SftpSession};
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
 
 use crate::error::{ProtoSshError, Result};
@@ -135,31 +133,8 @@ pub fn sort_entries(entries: &mut [RemoteEntry]) {
     });
 }
 
-/// Create a new, not yet existing `<name>.part` file next to `target`.
-async fn create_part(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
-    let mut n = 1u32;
-    loop {
-        let mut name = target.file_name().unwrap_or_default().to_owned();
-        name.push(".part");
-        if n > 1 {
-            name.push(n.to_string());
-        }
-        let path = target.with_file_name(name);
-        let opened = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .await;
-        match opened {
-            Ok(file) => return Ok((path, file)),
-            Err(err) if err.kind() == ErrorKind::AlreadyExists && n < 100 => n += 1,
-            Err(err) => return Err(err.into()),
-        }
-    }
-}
-
 /// Permission bits of a file mode, without the file type.
-const MODE_BITS: u32 = 0o7777;
+pub(crate) const MODE_BITS: u32 = 0o7777;
 
 /// Refuse folders, pipes and devices; opening a pipe would wait forever.
 pub(crate) fn check_regular(meta: &FileAttributes) -> Result<()> {
@@ -332,7 +307,7 @@ impl SftpClient {
     }
 
     /// The bytes of a regular file within the limit of the editor.
-    async fn read_small_file(&self, path: &str) -> Result<Vec<u8>> {
+    pub(crate) async fn read_small_file(&self, path: &str) -> Result<Vec<u8>> {
         let denied = ProtoSshError::FileReadDenied;
         let meta = match self.session.metadata(path).await {
             Ok(meta) => meta,
@@ -474,59 +449,6 @@ impl SftpClient {
         }
     }
 
-    /// Write one chunk of a file being uploaded piecewise (e.g. from a browser
-    /// `File`). The first chunk (`append == false`) creates/truncates the file;
-    /// later chunks are appended. Cancelling deletes what was uploaded so far.
-    pub async fn write_chunk(
-        &self,
-        remote_path: &str,
-        data: &[u8],
-        append: bool,
-        cancel: &CancelFlag,
-    ) -> Result<()> {
-        if cancel.is_cancelled() {
-            // Without `append` nothing was uploaded yet: a file there is not ours.
-            if append {
-                self.discard_upload(remote_path, None).await;
-            }
-            return Err(ProtoSshError::Cancelled);
-        }
-        let flags = if append {
-            OpenFlags::WRITE | OpenFlags::APPEND
-        } else {
-            OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
-        };
-        let mut remote = self
-            .session
-            .open_with_flags(remote_path, flags)
-            .await
-            .map_err(|err| ProtoSshError::Sftp(err.to_string()))?;
-        let written = cancel
-            .guard(async {
-                if append {
-                    // Some servers ignore APPEND; position at the current end explicitly.
-                    let len = remote
-                        .metadata()
-                        .await
-                        .map_err(|err| ProtoSshError::Sftp(err.to_string()))?
-                        .size
-                        .unwrap_or(0);
-                    remote.seek(std::io::SeekFrom::Start(len)).await?;
-                }
-                remote.write_all(data).await?;
-                remote.flush().await?;
-                Ok(())
-            })
-            .await;
-        if matches!(written, Err(ProtoSshError::Cancelled)) {
-            self.discard_upload(remote_path, Some(remote)).await;
-            return written;
-        }
-        written?;
-        let _ = remote.shutdown().await;
-        Ok(())
-    }
-
     /// Delete a partly uploaded file. Best effort: the connection may be gone.
     pub(crate) async fn discard_upload(&self, remote_path: &str, file: Option<File>) {
         let cleanup = async {
@@ -641,54 +563,6 @@ impl SftpClient {
         Ok(transferred)
     }
 
-    /// Upload a local file to `remote_path` with progress callbacks.
-    pub async fn upload_file<F>(
-        &self,
-        local_path: &Path,
-        remote_path: &str,
-        cancel: &CancelFlag,
-        on_progress: F,
-    ) -> Result<u64>
-    where
-        F: FnMut(TransferProgress),
-    {
-        let mut file = tokio::fs::File::open(local_path).await?;
-        let total_size = file.metadata().await.ok().map(|m| m.len());
-        self.upload_stream(remote_path, &mut file, total_size, cancel, on_progress)
-            .await
-    }
-
-    /// Download `remote_path` to a local file with progress callbacks.
-    ///
-    /// The data goes to a `.part` file next to `local_path` first, so a stopped
-    /// or failed download leaves neither a broken file nor a lost old one.
-    pub async fn download_file<F>(
-        &self,
-        remote_path: &str,
-        local_path: &Path,
-        cancel: &CancelFlag,
-        on_progress: F,
-    ) -> Result<u64>
-    where
-        F: FnMut(TransferProgress),
-    {
-        let (part, mut file) = create_part(local_path).await?;
-        let mut result = cancel
-            .guard(self.download_stream(remote_path, &mut file, on_progress))
-            .await;
-        // Waits for writes still running on the blocking pool, then closes the file.
-        drop(file.into_std().await);
-        if result.is_ok() {
-            if let Err(err) = tokio::fs::rename(&part, local_path).await {
-                result = Err(err.into());
-            }
-        }
-        if result.is_err() {
-            let _ = tokio::fs::remove_file(&part).await;
-        }
-        result
-    }
-
     /// Close the SFTP subsystem channel (does not disconnect the parent SSH session).
     pub async fn close(&self) -> Result<()> {
         self.session
@@ -699,12 +573,13 @@ impl SftpClient {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
         join_remote_path, sort_entries, validate_file_name, CancelFlag, RemoteEntry, SftpClient,
     };
     use crate::error::ProtoSshError;
     use crate::text_file::{LineEnding, MAX_TEXT_FILE_BYTES};
+    use crate::transfer::TransferControl;
     use russh_sftp::protocol::{
         Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, Status, StatusCode,
     };
@@ -714,7 +589,7 @@ mod tests {
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+    pub(crate) type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
     type Modes = Arc<Mutex<HashMap<String, u32>>>;
 
     /// In-memory SFTP server; a file handle is its path. Files without an entry
@@ -745,6 +620,7 @@ mod tests {
             } else {
                 data.len() as u64
             });
+            attrs.mtime = Some(1_700_000_000);
             attrs.permissions = self.1.lock().unwrap().get(name).copied();
             Ok(Attrs { id, attrs })
         }
@@ -926,7 +802,7 @@ mod tests {
         }
     }
 
-    async fn memory_client() -> (SftpClient, Files) {
+    pub(crate) async fn memory_client() -> (SftpClient, Files) {
         let (client, files, _) = memory_client_with_modes().await;
         (client, files)
     }
@@ -943,7 +819,41 @@ mod tests {
         (client, files, modes)
     }
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
+    /// A client whose connection breaks once `limit` bytes went over it, in
+    /// either direction.
+    pub(crate) async fn breaking_client(limit: usize) -> (SftpClient, Files) {
+        let files = Files::default();
+        let (ours, near) = tokio::io::duplex(256 * 1024);
+        let (far, theirs) = tokio::io::duplex(256 * 1024);
+        russh_sftp::server::run(
+            theirs,
+            MemoryServer(files.clone(), Modes::default(), HashSet::new()),
+        )
+        .await;
+        tokio::spawn(async move {
+            let (mut near_read, mut near_write) = tokio::io::split(near);
+            let (mut far_read, mut far_write) = tokio::io::split(far);
+            let mut left = limit;
+            let (mut up, mut down) = (vec![0u8; 16 * 1024], vec![0u8; 16 * 1024]);
+            while left > 0 {
+                let n = tokio::select! {
+                    Ok(n) = near_read.read(&mut up) => {
+                        far_write.write_all(&up[..n]).await.unwrap();
+                        n
+                    }
+                    Ok(n) = far_read.read(&mut down) => {
+                        near_write.write_all(&down[..n]).await.unwrap();
+                        n
+                    }
+                };
+                left = left.saturating_sub(n);
+            }
+            // Both ends are dropped here.
+        });
+        (SftpClient::from_stream(ours).await.unwrap(), files)
+    }
+
+    pub(crate) fn temp_dir(name: &str) -> std::path::PathBuf {
         let dir =
             std::env::temp_dir().join(format!("rustremote-sftp-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1201,21 +1111,21 @@ mod tests {
     async fn cancelled_chunk_upload_deletes_only_its_own_file() {
         let (client, files) = memory_client().await;
         files.lock().unwrap().insert("/old".into(), b"old".to_vec());
-        let cancel = CancelFlag::default();
+        let control = TransferControl::default();
         client
-            .write_chunk("/new", b"part 1, ", false, &cancel)
+            .write_chunk("/new", b"part 1, ", 0, &control)
             .await
             .unwrap();
         client
-            .write_chunk("/new", b"part 2", true, &cancel)
+            .write_chunk("/new", b"part 2", 8, &control)
             .await
             .unwrap();
         assert_eq!(files.lock().unwrap()["/new"], b"part 1, part 2");
-        cancel.cancel();
-        let next = client.write_chunk("/new", b"part 3", true, &cancel).await;
+        control.cancel.cancel();
+        let next = client.write_chunk("/new", b"part 3", 14, &control).await;
         assert!(matches!(next, Err(ProtoSshError::Cancelled)));
         // Stopped before its first chunk: the file with that name stays.
-        let first = client.write_chunk("/old", b"new", false, &cancel).await;
+        let first = client.write_chunk("/old", b"new", 0, &control).await;
         assert!(matches!(first, Err(ProtoSshError::Cancelled)));
         assert_eq!(files.lock().unwrap().len(), 1);
         assert_eq!(files.lock().unwrap()["/old"], b"old");
@@ -1224,11 +1134,11 @@ mod tests {
     #[tokio::test]
     async fn chunk_upload_can_be_cancelled_while_a_chunk_is_running() {
         let (client, files) = memory_client().await;
-        let cancel = CancelFlag::default();
-        let stop = cancel.clone();
+        let control = TransferControl::default();
+        let stop = control.cancel.clone();
         let chunk = vec![1u8; 8 * 1024 * 1024];
         let (result, ()) = tokio::join!(
-            client.write_chunk("/big.bin", &chunk, false, &cancel),
+            client.write_chunk("/big.bin", &chunk, 0, &control),
             async move {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 stop.cancel();
@@ -1250,10 +1160,10 @@ mod tests {
         let local = dir.join("big.bin");
         std::fs::write(&local, b"old").unwrap();
 
-        let cancel = CancelFlag::default();
-        let stop = cancel.clone();
+        let control = TransferControl::default();
+        let stop = control.cancel.clone();
         let result = client
-            .download_file("/big.bin", &local, &cancel, |p| {
+            .download_file("/big.bin", &local, &control, &mut None, |p| {
                 if p.transferred >= 256 * 1024 {
                     stop.cancel();
                 }
@@ -1264,7 +1174,13 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no .part left");
 
         let done = client
-            .download_file("/big.bin", &local, &CancelFlag::default(), |_| {})
+            .download_file(
+                "/big.bin",
+                &local,
+                &TransferControl::default(),
+                &mut None,
+                |_| {},
+            )
             .await;
         assert_eq!(done.unwrap(), content.len() as u64);
         assert_eq!(std::fs::read(&local).unwrap(), content);
@@ -1377,12 +1293,19 @@ mod tests {
     }
 
     async fn copy(from: &SftpClient, source: &str, to: &SftpClient, path: &str) -> TestCopy {
-        from.copy_file(source, to, path, &CancelFlag::default(), |_| {})
-            .await
+        from.copy_file(
+            source,
+            to,
+            path,
+            &TransferControl::default(),
+            &mut None,
+            |_| {},
+        )
+        .await
     }
     type TestCopy = crate::error::Result<u64>;
 
-    fn put(files: &Files, name: &str, data: &[u8]) {
+    pub(crate) fn put(files: &Files, name: &str, data: &[u8]) {
         files.lock().unwrap().insert(name.into(), data.to_vec());
     }
 
@@ -1398,9 +1321,16 @@ mod tests {
             .insert("/key".into(), 0o104_600);
         let mut last = None;
         let sent = from
-            .copy_file("/key", &to, "/new", &CancelFlag::default(), |p| {
-                last = Some(p);
-            })
+            .copy_file(
+                "/key",
+                &to,
+                "/new",
+                &TransferControl::default(),
+                &mut None,
+                |p| {
+                    last = Some(p);
+                },
+            )
             .await;
         assert_eq!(sent.unwrap(), 300_000);
         assert_eq!(last.unwrap().transferred, 300_000);
@@ -1453,10 +1383,10 @@ mod tests {
         assert!(matches!(denied, Err(ProtoSshError::CopyDenied)));
 
         put(&source, "/big", &vec![7; 4 * 1024 * 1024]);
-        let cancel = CancelFlag::default();
-        let stop = cancel.clone();
+        let control = TransferControl::default();
+        let stop = control.cancel.clone();
         let stopped = from
-            .copy_file("/big", &to, "/big", &cancel, |p| {
+            .copy_file("/big", &to, "/big", &control, &mut None, |p| {
                 if p.transferred >= 512 * 1024 {
                     stop.cancel();
                 }

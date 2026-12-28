@@ -1,29 +1,26 @@
 //! Copying a file from one server to another without storing it on this computer.
 
 use std::io;
-use std::time::Duration;
 
 use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use russh_sftp::protocol::{FileAttributes, StatusCode};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use uuid::Uuid;
 
 use crate::error::{ProtoSshError, Result};
 use crate::sftp::{
-    check_regular, join_remote_path, open_error, CancelFlag, SftpClient, TransferProgress,
-    TRANSFER_CHUNK_SIZE,
+    check_regular, join_remote_path, open_error, SftpClient, TransferProgress, TRANSFER_CHUNK_SIZE,
 };
+use crate::transfer::{Partial, TransferControl, Version, ALIVE_TIMEOUT};
 
 /// Read, write and execute for owner, group and others. The bits that lend the
 /// rights of the owner (setuid) are not carried to another server.
 const RWX_BITS: u32 = 0o777;
-/// Longest wait for a sign of life after an error.
-const ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A lost connection names the server it was lost to.
 fn lost(err: ProtoSshError, side: ProtoSshError) -> ProtoSshError {
     match err {
-        ProtoSshError::Disconnected => side,
+        ProtoSshError::Disconnected | ProtoSshError::Timeout => side,
         other => other,
     }
 }
@@ -42,13 +39,16 @@ impl SftpClient {
     ///
     /// An existing file is replaced in place and keeps its owner and mode; a new
     /// one gets the permissions of the source. A copy that does not get to its
-    /// end is deleted. A file is never copied onto itself, which would empty it.
+    /// end is deleted, unless a connection was lost: then `partial` tells the next
+    /// attempt where to go on. A file is never copied onto itself, which would
+    /// empty it.
     pub async fn copy_file<F>(
         &self,
         source: &str,
         target: &SftpClient,
         path: &str,
-        cancel: &CancelFlag,
+        control: &TransferControl,
+        partial: &mut Option<Partial>,
         mut on_progress: F,
     ) -> Result<u64>
     where
@@ -67,7 +67,9 @@ impl SftpClient {
             )
         };
 
-        let (meta, mut reader, existing) = cancel
+        let cancel = &control.cancel;
+        let before = partial.take();
+        let opened = cancel
             .guard(async {
                 let meta = self.session.metadata(source).await.map_err(read_error)?;
                 check_regular(&meta)?;
@@ -82,14 +84,34 @@ impl SftpClient {
                     }
                     Err(err) => return Err(write_error(err)),
                 };
-                Ok((meta, reader, existing))
+                let offset = target
+                    .resume_at(before.as_ref(), Version::of(&meta), path)
+                    .await
+                    .map_err(|err| lost(err, ProtoSshError::CopyTargetLost))?;
+                Ok((meta, reader, existing, offset))
             })
-            .await?;
+            .await;
+        let (meta, mut reader, existing, offset) = match opened {
+            Ok(opened) => opened,
+            Err(err) => {
+                match (&err, before) {
+                    // Nothing was changed: what an earlier attempt left is still there.
+                    (ProtoSshError::CopySourceLost | ProtoSshError::CopyTargetLost, before) => {
+                        *partial = before;
+                    }
+                    (_, Some(before)) => target.discard(before).await,
+                    _ => {}
+                }
+                return Err(err);
+            }
+        };
         if let Some(existing) = &existing {
             check_regular(existing)?;
-            if self
-                .is_same_file(source, &meta, target, path, existing)
-                .await?
+            // The part of an earlier attempt has been through this.
+            if offset == 0
+                && self
+                    .is_same_file(source, &meta, target, path, existing)
+                    .await?
             {
                 return Err(ProtoSshError::CopySameFile);
             }
@@ -98,14 +120,8 @@ impl SftpClient {
             return Err(ProtoSshError::Cancelled);
         }
 
-        let mut writer = target
-            .session
-            .open_with_flags(
-                path,
-                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
-            )
-            .await
-            .map_err(write_error)?;
+        let mut writer = target.open_at(path, offset).await.map_err(write_error)?;
+        let mut transferred = offset;
         let copied = cancel
             .guard(async {
                 if let (None, Some(mode)) = (&existing, meta.permissions) {
@@ -115,8 +131,9 @@ impl SftpClient {
                     attrs.permissions = Some(mode & RWX_BITS);
                     let _ = target.session.set_metadata(path, attrs).await;
                 }
+                // Only sets the position, nothing is sent.
+                reader.seek(io::SeekFrom::Start(offset)).await?;
                 let mut buf = vec![0u8; TRANSFER_CHUNK_SIZE];
-                let mut transferred: u64 = 0;
                 loop {
                     let n = match reader.read(&mut buf).await {
                         Ok(n) => n,
@@ -125,6 +142,7 @@ impl SftpClient {
                     if n == 0 {
                         break;
                     }
+                    control.pass(n).await;
                     if let Err(err) = writer.write_all(&buf[..n]).await {
                         return Err(target.write_failure(&err).await);
                     }
@@ -134,22 +152,32 @@ impl SftpClient {
                         total: meta.size,
                     });
                 }
-                Ok(transferred)
+                // An early end must come from the file, not from the connection.
+                if meta.size.is_some_and(|size| transferred < size) && !self.is_alive().await {
+                    return Err(ProtoSshError::CopySourceLost);
+                }
+                Ok(())
             })
             .await;
         // The close confirms every block that is still on its way.
-        let copied = match copied {
-            Ok(transferred) => match writer.shutdown().await {
+        let err = match copied {
+            Ok(()) => match writer.shutdown().await {
                 Ok(()) => return Ok(transferred),
-                Err(err) => Err(target.write_failure(&err).await),
+                Err(err) => target.write_failure(&err).await,
             },
-            failed => failed,
+            Err(err) => err,
         };
-        // Nothing can be deleted over a lost connection.
-        if !matches!(copied, Err(ProtoSshError::CopyTargetLost)) {
+        if matches!(
+            err,
+            ProtoSshError::CopySourceLost | ProtoSshError::CopyTargetLost
+        ) {
+            // Closed, so that a server that still answers has stored everything.
+            let _ = tokio::time::timeout(ALIVE_TIMEOUT, writer.shutdown()).await;
+            *partial = Some(Partial::remote(Some(Version::of(&meta)), path, transferred));
+        } else {
             target.discard_upload(path, Some(writer)).await;
         }
-        copied
+        Err(err)
     }
 
     async fn read_failure(&self, err: &io::Error) -> ProtoSshError {
@@ -166,14 +194,6 @@ impl SftpClient {
         } else {
             ProtoSshError::CopyTargetLost
         }
-    }
-
-    /// Whether the server still answers; a refusal is an answer too.
-    async fn is_alive(&self) -> bool {
-        matches!(
-            tokio::time::timeout(ALIVE_TIMEOUT, self.session.canonicalize(".")).await,
-            Ok(Ok(_) | Err(SftpError::Status(_)))
-        )
     }
 
     /// Whether both paths lead to one file: two sessions may be on the same

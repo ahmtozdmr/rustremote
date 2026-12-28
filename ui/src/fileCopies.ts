@@ -4,8 +4,9 @@ import { idleRate, startRate, updateRate, type Rate } from "./transferRate.ts";
 
 /**
  * `offered`: copied on a server, not read yet. `ready`: on this computer's clipboard.
+ * `queued`, `paused` and `lost` (no connection) go on later.
  */
-export type CopyState = "running" | "offered" | "ready" | "done" | "failed";
+export type CopyState = "running" | "queued" | "paused" | "lost" | "offered" | "ready" | "done" | "failed";
 
 export interface CopyInfo {
   /** The tab it belongs to. */
@@ -36,6 +37,7 @@ const SHOW_AFTER_MS = 400;
 /** How long a result stays; `offered` and `ready` stay until something else is copied. */
 const RESULT_MS = 15_000;
 
+const HOLDS: readonly CopyState[] = ["queued", "paused", "lost"];
 const over = (copy: Copy) => copy.state === "done" || copy.state === "failed";
 
 export function createCopies() {
@@ -61,9 +63,13 @@ export function createCopies() {
     start(id: string, info: CopyInfo, now: number) {
       put({ ...info, id, state: "running", partial: false, stopping: false, rate: { ...startRate(now), bytes: info.transferred }, startedAt: now, endedAt: null });
     },
-    /** News of a running copy; one that was forgotten stays forgotten. */
+    /** News of a running copy, or of the last block of a paused one; one that was forgotten stays forgotten. */
     progress(id: string, info: Partial<CopyInfo>, now: number) {
-      change(id, (copy) => (copy.state === "running" ? { ...copy, ...info, rate: updateRate(copy.rate, info.transferred ?? copy.transferred, now) } : copy));
+      change(id, (copy) => (copy.state === "running" || copy.state === "paused" ? { ...copy, ...info, rate: updateRate(copy.rate, info.transferred ?? copy.transferred, now) } : copy));
+    },
+    /** It waits, or with `running` goes on. */
+    hold(id: string, state: "running" | "queued" | "paused" | "lost", now: number) {
+      change(id, (copy) => (copy.state === state ? copy : { ...copy, state, rate: { ...startRate(now), bytes: copy.transferred } }));
     },
     stopping: (id: string) => change(id, (copy) => ({ ...copy, stopping: true })),
     end(id: string, state: "ready" | "done" | "failed", now: number, partial = false) {
@@ -100,13 +106,15 @@ export function createCopies() {
   };
 }
 
-/** The copy to show: a running one, else the latest news. `more`: others that run as well. */
+/** The copy to show: a running one, else one that is held up, else the latest news. `more`: others that have not ended either. */
 export function chooseCopy(list: readonly Copy[], now: number): { copy: Copy; more: number } | null {
   const visible = list.filter((copy) => copy.state !== "running" || now - copy.startedAt >= SHOW_AFTER_MS);
   const running = visible.filter((copy) => copy.state === "running");
-  if (running.length > 0) return { copy: running.at(-1)!, more: running.length - 1 };
+  const held = visible.filter((copy) => HOLDS.includes(copy.state));
+  const first = running.at(-1) ?? held.find((copy) => copy.state !== "queued");
+  if (first) return { copy: first, more: running.length + held.length - 1 };
   const since = (copy: Copy) => copy.endedAt ?? copy.startedAt;
-  const latest = visible.reduce<Copy | null>((best, copy) => (best && since(best) > since(copy) ? best : copy), null);
+  const latest = visible.filter((copy) => copy.state !== "queued").reduce<Copy | null>((best, copy) => (best && since(best) > since(copy) ? best : copy), null);
   return latest && { copy: latest, more: 0 };
 }
 

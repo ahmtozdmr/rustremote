@@ -6,8 +6,12 @@ use std::time::{Duration, Instant};
 
 use rustremote_proto_ssh::sftp::join_remote_path;
 use rustremote_proto_ssh::{
-    LineEnding, RemoteEntry, RemoteStat, RemoteText, SavedText, SftpClient, TransferProgress,
+    transfer, AccessChange, AccessInfo, AccessResult, LineEnding, Partial, ProtoSshError,
+    RemoteEntry, RemoteStat, RemoteText, SavedText, SftpClient, SshSession, TransferControl,
+    TransferProgress,
 };
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use tauri::ipc::Channel;
 use tauri::State;
 use zeroize::Zeroizing;
@@ -28,6 +32,13 @@ async fn client(state: &AppState, session_id: &str) -> AppResult<Arc<SftpClient>
         .sftp
         .clone()
         .ok_or(AppError::Invalid("SFTP is not open for this tab".into()))
+}
+
+async fn ssh(state: &AppState, session_id: &str) -> AppResult<Arc<SshSession>> {
+    let sid = parse_session(session_id)?;
+    let sessions = state.sessions().lock().await;
+    let entry = sessions.get(&sid).ok_or(AppError::SessionNotFound)?;
+    entry.ssh.clone().ok_or(AppError::SessionNotFound)
 }
 
 /// Throttled progress reporter that always emits the final snapshot.
@@ -174,14 +185,7 @@ pub async fn sftp_sudo_write_text_file(
     state: State<'_, AppState>,
 ) -> AppResult<SavedText> {
     let password = password.map(Zeroizing::new);
-    let sid = parse_session(&session_id)?;
-    let ssh = state
-        .sessions()
-        .lock()
-        .await
-        .get(&sid)
-        .and_then(|entry| entry.ssh.clone())
-        .ok_or(AppError::SessionNotFound)?;
+    let ssh = ssh(&state, &session_id).await?;
     let sftp = client(&state, &session_id).await?;
     Ok(ssh
         .sudo_write_text_file(
@@ -242,35 +246,111 @@ pub fn sftp_cancel(transfer_id: String, state: State<'_, AppState>) {
     state.cancel_transfer(transfer_id);
 }
 
+/// Which file of which transfer in the UI's queue a command works on.
+#[derive(Debug, Deserialize)]
+pub struct QueuedFile {
+    /// The transfer; it is paused and ended as a whole.
+    job: String,
+    /// Name of the file within it, the same at every attempt.
+    part: String,
+}
+
+/// Run one file of a queued transfer, going on where an earlier attempt lost its
+/// connection. `target`: the server that is written to, if it is one.
+async fn run_file<T>(
+    state: &AppState,
+    file: QueuedFile,
+    transfer_id: String,
+    target: Option<&SftpClient>,
+    work: impl AsyncFnOnce(&TransferControl, &mut Option<Partial>) -> Result<T, ProtoSshError>,
+) -> AppResult<T> {
+    let transfer = state.start_transfer(transfer_id);
+    let (control, mut partial) = state.sftp_control(&file.job, &file.part, &transfer.cancel);
+    let result = work(&control, &mut partial).await;
+    if let Some(partial) = partial {
+        if let Some(partial) = state.keep_partial(&file.job, file.part, partial) {
+            discard(partial, target).await;
+        }
+    }
+    Ok(result?)
+}
+
+async fn discard(partial: Partial, target: Option<&SftpClient>) {
+    match target {
+        Some(target) => target.discard(partial).await,
+        None if !partial.is_remote() => transfer::discard_local(partial).await,
+        None => {}
+    }
+}
+
+/// Hold back a transfer of the queue, or let it go on.
+#[tauri::command]
+pub fn sftp_pause(job: String, paused: bool, state: State<'_, AppState>) {
+    state.pause_sftp_job(job, paused);
+}
+
+/// Forget a transfer of the queue and delete what it left unfinished.
+/// `session_id`: connection to the server that was written to, if there is one.
+#[tauri::command]
+pub async fn sftp_end_job(
+    job: String,
+    session_id: Option<String>,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let left = state.end_sftp_job(&job);
+    if left.is_empty() {
+        return Ok(());
+    }
+    let target = match session_id {
+        Some(id) => client(&state, &id).await.ok(),
+        None => None,
+    };
+    for partial in left {
+        discard(partial, target.as_deref()).await;
+    }
+    Ok(())
+}
+
+/// Speed of all SFTP transfers together, in KB per second (`0` = no limit).
+#[tauri::command]
+pub fn sftp_speed_limit(kb: u32, state: State<'_, AppState>) {
+    state.sftp_speed().set(u64::from(kb) * 1024);
+}
+
 /// Download a remote file to a local path chosen by the user.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn sftp_download(
     session_id: String,
     remote: String,
     local: String,
+    file: QueuedFile,
     transfer_id: String,
     on_progress: Channel<TransferProgress>,
     state: State<'_, AppState>,
 ) -> AppResult<u64> {
-    let transfer = state.start_transfer(transfer_id);
     let sftp = client(&state, &session_id).await?;
     let local = PathBuf::from(local);
-    Ok(sftp
-        .download_file(&remote, &local, &transfer.cancel, reporter(on_progress))
-        .await?)
+    run_file(&state, file, transfer_id, None, async |control, partial| {
+        let progress = reporter(on_progress);
+        sftp.download_file(&remote, &local, control, partial, progress)
+            .await
+    })
+    .await
 }
 
 /// Upload a local file into a remote directory, keeping its file name.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn sftp_upload(
     session_id: String,
     local: String,
     remote_dir: String,
+    file: QueuedFile,
     transfer_id: String,
     on_progress: Channel<TransferProgress>,
     state: State<'_, AppState>,
 ) -> AppResult<u64> {
-    let transfer = state.start_transfer(transfer_id);
     let sftp = client(&state, &session_id).await?;
     let local = PathBuf::from(local);
     let name = local
@@ -281,9 +361,19 @@ pub async fn sftp_upload(
         return Err(AppError::Unsupported("folder upload".into()));
     }
     let remote = join_remote_path(&remote_dir, name);
-    Ok(sftp
-        .upload_file(&local, &remote, &transfer.cancel, reporter(on_progress))
-        .await?)
+    let target = Some(&*sftp);
+    run_file(
+        &state,
+        file,
+        transfer_id,
+        target,
+        async |control, partial| {
+            let progress = reporter(on_progress);
+            sftp.upload_file(&local, &remote, control, partial, progress)
+                .await
+        },
+    )
+    .await
 }
 
 /// Copy a file from the server of one tab into a folder of another tab's server.
@@ -296,23 +386,125 @@ pub async fn sftp_copy(
     target_session_id: String,
     target_dir: String,
     name: String,
+    file: QueuedFile,
     transfer_id: String,
     on_progress: Channel<TransferProgress>,
     state: State<'_, AppState>,
 ) -> AppResult<u64> {
     check_entry_name(&name)?;
-    let transfer = state.start_transfer(transfer_id);
     let from = client(&state, &session_id).await?;
     let to = client(&state, &target_session_id).await?;
-    Ok(from
-        .copy_file(
-            &source,
-            &to,
-            &join_remote_path(&target_dir, &name),
-            &transfer.cancel,
-            reporter(on_progress),
-        )
+    let path = join_remote_path(&target_dir, &name);
+    let target = Some(&*to);
+    run_file(
+        &state,
+        file,
+        transfer_id,
+        target,
+        async |control, partial| {
+            let progress = reporter(on_progress);
+            from.copy_file(&source, &to, &path, control, partial, progress)
+                .await
+        },
+    )
+    .await
+}
+
+/// The folder the terminal of the tab is in; none where it cannot be told.
+#[tauri::command]
+pub async fn sftp_terminal_dir(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> AppResult<Option<String>> {
+    Ok(client(&state, &session_id).await?.terminal_dir().await)
+}
+
+/// Permissions and owners of files, with the accounts of the server.
+#[tauri::command]
+pub async fn sftp_access(
+    session_id: String,
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> AppResult<AccessInfo> {
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    Ok(client(&state, &session_id).await?.access(&paths).await?)
+}
+
+/// Change permissions and owners with the rights of the login.
+#[tauri::command]
+pub async fn sftp_set_access(
+    session_id: String,
+    paths: Vec<String>,
+    change: AccessChange,
+    transfer_id: String,
+    on_progress: Channel<TransferProgress>,
+    state: State<'_, AppState>,
+) -> AppResult<AccessResult> {
+    let transfer = state.start_transfer(transfer_id);
+    let sftp = client(&state, &session_id).await?;
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut report = reporter(on_progress);
+    let count = |done: usize, total: usize| {
+        report(TransferProgress {
+            transferred: done as u64,
+            total: Some(total as u64),
+        });
+    };
+    Ok(sftp
+        .set_access(&paths, &change, &transfer.cancel, count)
         .await?)
+}
+
+/// Change permissions and owners as root through `sudo`.
+///
+/// The password may never reach the log.
+#[tauri::command]
+pub async fn sftp_sudo_set_access(
+    session_id: String,
+    paths: Vec<String>,
+    change: AccessChange,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let password = password.map(Zeroizing::new);
+    let ssh = ssh(&state, &session_id).await?;
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let password = password.as_ref().map(|p| p.as_str());
+    Ok(ssh.sudo_set_access(&paths, &change, password).await?)
+}
+
+fn hex(hash: Sha256) -> String {
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// SHA-256 of a file, to compare the content of two files. Without a session it
+/// is a file of this computer.
+#[tauri::command]
+pub async fn sftp_hash(
+    session_id: Option<String>,
+    path: String,
+    transfer_id: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    let transfer = state.start_transfer(transfer_id);
+    let mut hash = Sha256::new();
+    let Some(id) = session_id else {
+        let cancel = transfer.cancel.clone();
+        return super::local::blocking(move || {
+            super::local::read_all(path.as_ref(), &cancel, |data| hash.update(data))?;
+            Ok(hex(hash))
+        })
+        .await;
+    };
+    let sftp = client(&state, &id).await?;
+    let control = TransferControl {
+        cancel: transfer.cancel.clone(),
+        limit: state.sftp_speed().clone(),
+        ..TransferControl::default()
+    };
+    sftp.read_all(&path, &control, |data| hash.update(data))
+        .await?;
+    Ok(hex(hash))
 }
 
 /// A name must stay in its folder. Unlike for new files, a backslash is fine:
@@ -348,8 +540,7 @@ fn uri_decode(raw: &str) -> AppResult<String> {
 /// Upload one chunk of a file dropped from the OS (HTML5 `File`).
 ///
 /// The raw request body is the chunk; headers carry `x-session`, `x-dir`,
-/// `x-name`, `x-transfer` (URI-encoded) and `x-append` (`1` for every chunk after
-/// the first).
+/// `x-name`, `x-transfer`, `x-job`, `x-part` (URI-encoded) and `x-offset`.
 #[tauri::command]
 pub async fn sftp_write_chunk(
     request: tauri::ipc::Request<'_>,
@@ -370,17 +561,28 @@ pub async fn sftp_write_chunk(
     let dir = header("x-dir")?;
     let name = header("x-name")?;
     check_entry_name(&name)?;
-    let append = header("x-append")? == "1";
-    let transfer = state.start_transfer(header("x-transfer")?);
+    let offset: u64 = header("x-offset")?
+        .parse()
+        .map_err(|_| AppError::Invalid("bad offset".into()))?;
+    let file = QueuedFile {
+        job: header("x-job")?,
+        part: header("x-part")?,
+    };
     let sftp = client(&state, &session_id).await?;
-    sftp.write_chunk(
-        &join_remote_path(&dir, &name),
-        data,
-        append,
-        &transfer.cancel,
-    )
-    .await?;
-    Ok(())
+    let path = join_remote_path(&dir, &name);
+    let id = header("x-transfer")?;
+    let target = Some(&*sftp);
+    run_file(&state, file, id, target, async |control, partial| {
+        let written = sftp.write_chunk(&path, data, offset, control).await;
+        *partial = match written {
+            Err(ProtoSshError::Disconnected) => {
+                Some(Partial::of_chunks(&path, offset + data.len() as u64))
+            }
+            _ => None,
+        };
+        written
+    })
+    .await
 }
 
 #[cfg(test)]

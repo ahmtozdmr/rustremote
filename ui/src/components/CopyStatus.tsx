@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { chooseCopy, copies, type Copy } from "../fileCopies";
 import { etaSeconds, formatSize, percent, splitSeconds } from "../transferRate";
 import { transferText } from "../transferText";
+import { sftpQueue } from "../sftpQueue";
 
 const TICK_MS = 500;
 
@@ -11,6 +12,18 @@ function shortEta(copy: Copy): string | null {
   if (eta === null) return null;
   const { h, m, s } = splitSeconds(eta);
   return h > 0 ? t("sftp.eta_h", { h, m }) : m > 0 ? t("sftp.eta_m", { m, s }) : t("sftp.eta_s", { s });
+}
+
+/** Pause or go on; only SFTP transfers can wait. */
+function HoldButton({ copy }: { copy: Copy }) {
+  if (copy.kind !== "sftp" || copy.stopping || copy.state === "lost") return null;
+  const paused = copy.state === "paused";
+  const id = Number(copy.id.split("/")[1]);
+  return (
+    <button type="button" className="order-last shrink-0 rounded px-1 leading-4 text-slate-400 hover:bg-slate-800 hover:text-slate-200" onClick={() => sftpQueue.hold([id], !paused)}>
+      {t(paused ? "transfer.resume" : "transfer.pause")}
+    </button>
+  );
 }
 
 /** The name of one file, or how many there are. */
@@ -51,6 +64,21 @@ export default function CopyStatus({ tabTitle, onTab, onFetch }: Props) {
   const pct = percent(copy.transferred, copy.total);
   return (
     <span data-copy-status={copy.state} role="status" className="flex min-w-0 flex-1 items-center justify-center gap-1">
+      {(copy.state === "paused" || copy.state === "lost") && (
+        <button
+          type="button"
+          className={`${button} bg-amber-900 text-amber-200`}
+          title={[`${title}: ${copy.label}`, transferText(copy.transferred, copy.total, { ...copy.rate, speed: null }), t(copy.state === "lost" ? "copies.lost_hint" : "copies.open_tab")].join("\n")}
+          onClick={() => onTab(copy.tab)}
+        >
+          <span className="truncate">{title}</span>
+          <span className="shrink-0">
+            {copy.stopping ? t("sftp.stopping") : [t(copy.state === "lost" ? "sftp.waits_connection" : "sftp.paused"), pct !== null && t("sftp.percent", { n: Math.floor(pct) })].filter(Boolean).join(" \u00b7 ")}
+          </span>
+          {more > 0 && <span className="shrink-0">+{more}</span>}
+        </button>
+      )}
+      {(copy.state === "running" || copy.state === "paused") && <HoldButton copy={copy} />}
       {copy.state === "running" && (
         <button
           type="button"

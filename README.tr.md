@@ -45,7 +45,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [
 | Protokol | Nasıl çalışır |
 |---|---|
 | **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre, özel anahtar, SSH ajanındaki anahtarlar (Windows OpenSSH ajanı veya Pageant, özel anahtar uygulamaya hiç gelmez) veya sunucunun sorularıyla giriş (keyboard-interactive, ör. ESXi veya tek kullanımlık kod): kayıtlı şifre yalnızca şifre sorusuna verilir, diğer sorular sekmede size sorulur. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. Durum çubuğu kullanılan anahtar değişimini ve kuantum sonrası olup olmadığını gösterir. |
-| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, klasör indirme, çoklu seçim, yeni dosya ve klasör, yeniden adlandırma, silme (klasörler yalnızca boşken). İstenirse ikinci panelde kendi bilgisayarınız veya başka bir sunucu görünür; dosya ve klasörler bilgisayarınıza kaydedilmeden bir sunucudan diğerine kopyalanabilir. Küçük metin dosyaları yerleşik düzenleyicide açılır ve `sudo` ile de kaydedilebilir. Sunucunun desteği otomatik algılanır. Yükleme ve indirmede boyut, yüzde, hız ve kalan süre görünür; aktarım iptal edilebilir. |
+| **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, klasör indirme, çoklu seçim, yeni dosya ve klasör, yeniden adlandırma, silme (klasörler yalnızca boşken). İstenirse ikinci panelde kendi bilgisayarınız veya başka bir sunucu görünür; dosya ve klasörler bilgisayarınıza kaydedilmeden bir sunucudan diğerine kopyalanabilir. Küçük metin dosyaları yerleşik düzenleyicide açılır ve `sudo` ile de kaydedilebilir. Sunucunun desteği otomatik algılanır. Aktarımlar boyut, hız ve kalan süreyle bir kuyrukta bekler; duraklatılabilir, iptal edilebilir, hızı sınırlanabilir ve bağlantı koparsa kaldığı yerden devam eder. Klasör yer imleri, izinler ve sahip, açık iki klasörü karşılaştırma da vardır. |
 | **Docker** | SSH hostundaki container'lar tek pencerede: arama, durum ve sağlık, sorunlular üstte. Log ve kabuk sekmede açılır, yeniden başlatma önce sorar. Sunucudaki `docker` komutunu kullanır, kullanıcınız için gerekiyorsa `sudo` ile; sunucuya bir şey kurulmaz, port açılmaz. |
 | **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, kopan bağlantıda otomatik yeniden bağlanma; oturumu kapatınca sekme de kapanır. Bağlantı kurulamazsa sekme ne olduğunu ve ne deneyebileceğinizi kısaca yazar. Ortak pano bütün hostlar veya tek bir host için kapatılabilir. Kendi şifresi olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur; alt çubuk ilerlemeyi her sekmeden gösterir. |
 | **VNC** | Gömülü görüntüleyici, metin için ortak pano ve salt görüntüleme seçeneği. |
@@ -73,7 +73,7 @@ Adresleri, kullanıcıları ve şifreleri Excel veya CSV'den bir kez içe aktar�
 
 ### Dosyalar terminalin yanında
 
-SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Sağ alttaki **SFTP** düğmesiyle veya `Ctrl+Shift+S` ile açılır. Dosyaları veya klasörleri sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin.
+SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Sağ alttaki **SFTP** düğmesiyle veya `Ctrl+Shift+S` ile açılır. Dosyaları veya klasörleri sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin. Linux sunucularda panel, terminalin bulunduğu klasörde açılır.
 
 [![Aynı sunucunun SSH terminali yanında SFTP paneli](docs/readme/sftp.png)](docs/readme/sftp.png)
 
@@ -386,6 +386,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Proxmox Datacenter Manager'dan içe aktarma şimdiye kadar taklit bir sunucuyla denendi, gerçeğiyle denenmedi.
 - SSH ajanındaki anahtarlar sırayla denenir. Yalnızca birkaç denemeye izin veren bir sunucu, ajanda çok anahtar varsa bağlantıyı kapatabilir; o host için anahtar dosyasını seçin.
 - RSA host anahtarı 1024 bitten kısa olan çok eski switch'lere bağlanılmaz; switch üzerinde daha uzun yeni bir anahtar üretin.
+- Bağlantı koparsa SFTP aktarımları sekme yeniden bağlanınca devam eder, uygulama kapatıldıktan sonra etmez. Karşılaştırma yalnızca açık iki klasöre bakar, alt klasörlere bakmaz.
 - SFTP aktarımında izin ve tarih bilgisi taşınmaz; yalnızca sunucudan sunucuya kopyalanan yeni dosyalar kaynağın izinlerini alır. Okuma izni olmayan dosya `sudo` ile de açılamaz.
 - Yalnızca terminaller yan yana gösterilebilir, aynı anda iki tane. Kendi penceresine yalnızca SSH sekmeleri alınabilir.
 - Birden çok hostta komut, şifre soran `sudo` ile çalışmaz. Ağ cihazları çıkış kodu vermez, hatalar metinlerinden anlaşılır.

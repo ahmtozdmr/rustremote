@@ -59,10 +59,25 @@ export interface Target<S> {
   ignoresCase?: boolean;
   /** Asked once, with the paths of all files that are there already. */
   mayOverwrite(paths: string[]): Promise<boolean>;
-  send(item: Item<S>, dir: string, onProgress: (bytes: number) => void, signal: AbortSignal): Promise<unknown>;
+  send(item: Item<S>, dir: string, onProgress: (bytes: number) => void, signal: AbortSignal, path: string): Promise<unknown>;
+  /** The connection is gone: the transfer stops and can go on later. */
+  lost?(reason: unknown): boolean;
 }
 
+/** What a transfer has to know to go on after an attempt that did not get to its end. */
+export interface BatchMemory<S> {
+  /** Null: the target is looked at again, as before the first attempt. */
+  plan: { files: Item<S>[]; failures: Failure[]; failed: number; skipped: number } | null;
+  /** Paths of the files that have arrived. */
+  sent: Set<string>;
+  /** Files at the target that are begun by this transfer or may be overwritten. */
+  ours: Set<string>;
+}
+
+export const newMemory = <S>(): BatchMemory<S> => ({ plan: null, sent: new Set(), ours: new Set() });
+
 const inside = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+const pathOf = (item: Item<unknown>) => inside(item.dir, item.name);
 
 /** One thing dropped from the file manager. */
 export interface Dropped {
@@ -118,6 +133,8 @@ export interface Source {
   rename?(dir: string, name: string): string;
   /** Reason for a pipe or a device, which cannot be copied. */
   special: Error;
+  /** The connection is gone: nothing more can be read, the whole transfer has to wait. */
+  lost?(reason: unknown): boolean;
 }
 
 /** Collect files and folders by their paths, folders with all they contain. */
@@ -137,6 +154,7 @@ export async function readTree(roots: FileEntry[], source: Source, signal: Abort
         ({ is_dir, size } = await source.stat(entry.path));
       } catch (reason) {
         signal.throwIfAborted();
+        if (source.lost?.(reason)) throw reason;
         batch.unreadable.push({ path, reason });
         return;
       }
@@ -156,18 +174,15 @@ export async function readTree(roots: FileEntry[], source: Source, signal: Abort
       for (const entry of await source.list(next.from)) await add(next.path, entry, false);
     } catch (reason) {
       signal.throwIfAborted();
+      if (source.lost?.(reason)) throw reason;
       batch.unreadable.push({ path: next.path, reason });
     }
   }
   return batch;
 }
 
-/**
- * Send a batch; folders of the same name are added to, nothing in them is
- * deleted. A file that fails does not stop the others. Cancelling keeps the
- * files that have arrived completely.
- */
-export async function sendBatch<S>(batch: Batch<S>, target: Target<S>, report: (progress: BatchProgress) => void, signal: AbortSignal): Promise<BatchResult> {
+/** Make the folders, look what is there already and ask about it. */
+async function prepare<S>(batch: Batch<S>, target: Target<S>, signal: AbortSignal, memory: BatchMemory<S>): Promise<NonNullable<BatchMemory<S>["plan"]>> {
   const key = (path: string) => (target.ignoresCase ? path.toLowerCase() : path);
   const failures = [...batch.unreadable];
   const missing = new Set<string>();
@@ -186,6 +201,7 @@ export async function sendBatch<S>(batch: Batch<S>, target: Target<S>, report: (
     try {
       if (!(await target.ensureDir(target.at(dir)))) await look(dir);
     } catch (reason) {
+      if (target.lost?.(reason)) throw reason;
       // The only folder of the transfer: its reason says it all.
       if (batch.dirs[0] === dir && batch.dirs.every((other) => other === dir || other.startsWith(`${dir}/`)) && batch.files.every((item) => item.dir !== "")) throw reason;
       missing.add(dir);
@@ -197,42 +213,72 @@ export async function sendBatch<S>(batch: Batch<S>, target: Target<S>, report: (
   // Folders that could not be made count together with the files they held.
   const failed = failures.length + (batch.files.length - files.length);
 
-  const pathOf = (item: Item<S>) => inside(item.dir, item.name);
-  const conflicts = files.map(pathOf).filter((path) => taken.has(key(path)));
+  const isTaken = (path: string) => taken.has(key(path)) && !memory.ours.has(path);
+  const conflicts = files.map(pathOf).filter(isTaken);
   let skipped = 0;
-  if (conflicts.length > 0 && !(await target.mayOverwrite(conflicts))) {
-    files = files.filter((item) => !taken.has(key(pathOf(item))));
-    skipped = conflicts.length;
+  if (conflicts.length > 0) {
+    if (await target.mayOverwrite(conflicts)) for (const path of conflicts) memory.ours.add(path);
+    else {
+      files = files.filter((item) => !isTaken(pathOf(item)));
+      skipped = conflicts.length;
+    }
   }
   signal.throwIfAborted();
+  return { files, failures, failed, skipped };
+}
 
+/**
+ * Send a batch; folders of the same name are added to, nothing in them is
+ * deleted. A file that fails does not stop the others, a lost connection does.
+ * Cancelling keeps the files that have arrived completely. With the `memory` of an
+ * earlier attempt only what is missing is sent.
+ */
+export async function sendBatch<S>(
+  batch: Batch<S>,
+  target: Target<S>,
+  report: (progress: BatchProgress) => void,
+  signal: AbortSignal,
+  memory: BatchMemory<S> = newMemory(),
+): Promise<BatchResult> {
+  memory.plan ??= await prepare(batch, target, signal, memory);
+  const { files, failed, skipped } = memory.plan;
+  const failures = [...memory.plan.failures];
+  const { sent } = memory;
+  const left = files.filter((item) => !sent.has(pathOf(item)));
   const total = files.reduce((sum, item) => sum + item.size, 0);
+  let bytes = total - left.reduce((sum, item) => sum + item.size, 0);
+  let done = files.length - left.length;
   const running = new Map<string, number>();
-  let bytes = 0;
-  let sent = 0;
   let next = 0;
   let inARow = 0;
+  let lost: { reason: unknown } | null = null;
   const tell = () => {
     let transferred = bytes;
     for (const part of running.values()) transferred += part;
-    report({ transferred, total, files: { done: sent, total: files.length } });
+    report({ transferred, total, files: { done, total: files.length } });
   };
   tell();
 
   const worker = async () => {
-    while (next < files.length && inARow < GIVE_UP_AFTER && !signal.aborted) {
-      const item = files[next++];
+    while (next < left.length && inARow < GIVE_UP_AFTER && !lost && !signal.aborted) {
+      const item = left[next++];
       const path = pathOf(item);
+      memory.ours.add(path);
       try {
         await target.send(item, target.at(item.dir), (part) => {
           running.set(path, part);
           tell();
-        }, signal);
+        }, signal, path);
         bytes += item.size;
-        sent++;
+        done++;
+        sent.add(path);
         inARow = 0;
       } catch (reason) {
         if (signal.aborted) return;
+        if (target.lost?.(reason)) {
+          lost ??= { reason };
+          return;
+        }
         failures.push({ path, reason });
         inARow++;
       } finally {
@@ -243,5 +289,8 @@ export async function sendBatch<S>(batch: Batch<S>, target: Target<S>, report: (
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));
   signal.throwIfAborted();
-  return { sent, skipped, links: batch.links, failed: failed + files.length - sent, first: failures[0] ?? null, bytes };
+  // Set inside the workers, which the type check does not see.
+  const gone = lost as { reason: unknown } | null;
+  if (gone) throw gone.reason;
+  return { sent: done, skipped, links: batch.links, failed: failed + files.length - done, first: failures[0] ?? null, bytes };
 }

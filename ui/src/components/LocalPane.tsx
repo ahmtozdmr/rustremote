@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type LocalFolder } from "../api";
 import { keep, NOTHING, sortFiles, type FileEntry, type Picked } from "../fileList";
 import { COMPUTER, type Place } from "../filePlace";
+import type { Mark } from "../folderCompare";
 import { t } from "../i18n";
 import CopyButton from "./CopyButton";
 import FileList, { dragType, type Side, type Sort } from "./FileList";
@@ -31,12 +32,19 @@ interface Props {
   onMenu: (x: number, y: number, entry: FileEntry | null, newFolder: () => void, refresh: () => void) => void;
   /** Rows of the other pane were dropped here. */
   onDropRemote: () => void;
+  /** Shows this folder; a new object each time. */
+  goTo?: { path: string } | null;
+  /** The person opened a folder here, or with null went one up. */
+  onWalk?: (entry: FileEntry | null) => void;
+  marks?: ReadonlyMap<string, Mark>;
+  /** Leaves out what is the same on the other side. */
+  hideSame?: boolean;
 }
 
 const BESIDE: Record<"local" | "left" | "right", Side> = { local: "remote", left: "right", right: "left" };
 
 /** This computer or a second server, beside the server of the tab. Shows folders and creates them; it never changes or deletes files. */
-export default function LocalPane({ place, side = "local", label, chooser, startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote }: Props) {
+export default function LocalPane({ place, side = "local", label, chooser, startDir, showHidden, picked, onPicked, onFolder, changed, onUpload, onMenu, onDropRemote, goTo, onWalk, marks, hideSame }: Props) {
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const [pathInput, setPathInput] = useState("");
   const [drives, setDrives] = useState<string[]>([]);
@@ -46,8 +54,8 @@ export default function LocalPane({ place, side = "local", label, chooser, start
   const [hover, setHover] = useState(false);
 
   const shown = useMemo(
-    () => sortFiles((folder?.entries ?? []).filter((e) => showHidden || !e.name.startsWith(".")), sort.key, sort.down),
-    [folder, showHidden, sort],
+    () => sortFiles((folder?.entries ?? []).filter((e) => (showHidden || !e.name.startsWith(".")) && !(hideSame && marks?.get(e.path) === "same")), sort.key, sort.down),
+    [folder, showHidden, sort, hideSame, marks],
   );
   const now = useRef({ folder, picked, onPicked, onFolder, shown });
   now.current = { folder, picked, onPicked, onFolder, shown };
@@ -101,6 +109,16 @@ export default function LocalPane({ place, side = "local", label, chooser, start
     if (changed > 0) refresh();
   }, [changed, refresh]);
 
+  useEffect(() => {
+    if (goTo) void load(goTo.path);
+  }, [goTo, load]);
+
+  function up() {
+    if (!folder?.parent) return;
+    onWalk?.(null);
+    void load(folder.parent);
+  }
+
   async function newFolder() {
     const name = folder && window.prompt(t("sftp.folder_name"));
     if (!folder || !name) return;
@@ -115,7 +133,10 @@ export default function LocalPane({ place, side = "local", label, chooser, start
 
   async function open(entry: FileEntry) {
     try {
-      if (entry.is_dir || (entry.is_symlink && (await place.stat(entry.path)).is_dir)) await load(entry.path);
+      if (entry.is_dir || (entry.is_symlink && (await place.stat(entry.path)).is_dir)) {
+        onWalk?.(entry);
+        await load(entry.path);
+      }
       else onUpload?.([entry]);
     } catch (err) {
       setError(errorText(err));
@@ -153,7 +174,7 @@ export default function LocalPane({ place, side = "local", label, chooser, start
             ))}
           </select>
         )}
-        <button className={btn} title={t("sftp.up")} aria-label={t("sftp.up")} disabled={!folder?.parent} onClick={() => folder?.parent && void load(folder.parent)}>⬆</button>
+        <button className={btn} title={t("sftp.up")} aria-label={t("sftp.up")} disabled={!folder?.parent} onClick={up}>⬆</button>
         <button className={btn} title={t("sftp.refresh")} aria-label={t("sftp.refresh")} disabled={!folder} onClick={refresh}>⟳</button>
         <button className={btn} title={t("sftp.new_folder")} aria-label={t("sftp.new_folder")} disabled={!folder || place.fixed?.(folder.path)} onClick={() => void newFolder()}>+📁</button>
       </div>
@@ -191,7 +212,8 @@ export default function LocalPane({ place, side = "local", label, chooser, start
         wide
         onOpen={(entry) => void open(entry)}
         onMenu={(x, y, entry) => onMenu(x, y, entry, () => void newFolder(), refresh)}
-        onKey={(key) => key === "up" && folder?.parent && void load(folder.parent)}
+        onKey={(key) => key === "up" && up()}
+        marks={marks}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FileEntry } from "../src/fileList.ts";
-import { readDropped, readTree, sendBatch, type Batch, type Target } from "../src/fileTransfer.ts";
+import { newMemory, readDropped, readTree, sendBatch, type Batch, type Target } from "../src/fileTransfer.ts";
 
 type Kids = Record<string, unknown>;
 
@@ -175,4 +175,48 @@ test("one of several folders cannot be made: the others are sent", async () => {
   const { target } = server({}, ["/srv/no"]);
   const result = await go(batch, target);
   assert.deepEqual({ sent: result.sent, failed: result.failed, first: result.first?.path }, { sent: 1, failed: 2, first: "no" });
+});
+
+test("after a lost connection only what is missing is sent, without a second question", async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `f${i}`);
+  const batch: Batch<string> = { dirs: ["d"], files: names.map((name) => ({ dir: "d", name, size: 1, source: name })), unreadable: [], links: 0 };
+  const memory = newMemory<string>();
+  const { target } = server({ "/srv/d": "dir", "/srv/d/f3": 1 });
+  const log: string[] = [];
+  let questions = 0;
+  let lineUp = false;
+  const line: Target<string> = {
+    ...(target as Target<string>),
+    mayOverwrite: async () => (questions++, true),
+    lost: (reason) => reason === "gone",
+    async send(item) {
+      await new Promise((r) => setTimeout(r, 1));
+      if (!lineUp && log.length >= 5) throw "gone";
+      log.push(item.name);
+    },
+  };
+  const { signal } = new AbortController();
+  await assert.rejects(sendBatch(batch, line, () => undefined, signal, memory), (reason) => reason === "gone");
+  const before = log.length;
+  assert.ok(before < names.length);
+  lineUp = true;
+  const seen: number[] = [];
+  const result = await sendBatch(batch, line, (p) => seen.push(p.files.done), signal, memory);
+  assert.equal(seen[0], before);
+  assert.deepEqual([...log].sort(), [...names].sort());
+  assert.deepEqual([result.sent, result.failed, result.bytes, questions], [12, 0, 12, 1]);
+});
+
+test("another try after a failure sends the failed file only and does not ask about it", async () => {
+  const { target, asked } = server({}, ["/srv/bad"]);
+  const batch: Batch<unknown> = { dirs: [], files: ["good", "bad"].map((name) => ({ dir: "", name, size: 1, source: null })), unreadable: [], links: 0 };
+  const memory = newMemory<unknown>();
+  const { signal } = new AbortController();
+  assert.equal((await sendBatch(batch, target, () => undefined, signal, memory)).failed, 1);
+  const again = server({ "/srv/good": 1, "/srv/bad": 1 });
+  const sent: string[] = [];
+  memory.plan = null;
+  const result = await sendBatch(batch, { ...again.target, send: async (item) => void sent.push(item.name) }, () => undefined, signal, memory);
+  assert.deepEqual([sent, result.sent, result.failed], [["bad"], 2, 0]);
+  assert.deepEqual([asked, again.asked], [[], []]);
 });

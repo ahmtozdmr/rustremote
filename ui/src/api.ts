@@ -724,6 +724,57 @@ export interface RecentEntry {
   connectedAt: number;
 }
 
+/** A folder on a server; `host` null: offered on every server. */
+export interface FolderBookmark {
+  host: string | null;
+  path: string;
+}
+
+/** A file of a transfer in the queue; `part` is its name within the transfer. */
+export interface QueuedFile {
+  job: string;
+  part: string;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+}
+
+export interface EntryAccess {
+  path: string;
+  is_dir: boolean;
+  /** Permission bits with setuid, setgid and sticky. */
+  mode: number | null;
+  uid: number | null;
+  gid: number | null;
+}
+
+export interface AccessInfo {
+  entries: EntryAccess[];
+  users: Account[];
+  groups: Account[];
+}
+
+/** Bits in neither mask stay as they are. */
+export interface AccessChange {
+  set: number;
+  clear: number;
+  owner: string | null;
+  group: string | null;
+  recursive: boolean;
+}
+
+export interface AccessResult {
+  done: number;
+  failed: number;
+  /** The first that failed, and why. */
+  first: string | null;
+  reason: string | null;
+  /** A missing right was a reason; sudo may help. */
+  denied: boolean;
+}
+
 export type OverwritePolicy = "ask" | "overwrite" | "skip";
 
 export interface AppSettings {
@@ -754,7 +805,8 @@ export interface AppSettings {
     startup_sound: boolean;
   };
   terminal: { theme: string; font_family: string; font_size: number; scrollback: number; right_click_paste: boolean; copy_on_select: boolean; highlight: boolean; paste_confirm: "always" | "devices" | "never"; unsaved_warning: boolean };
-  sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy };
+  /** `speed_limit_kb`: KB per second for all transfers together, 0 = no limit. */
+  sftp: { default_local_dir: string | null; show_hidden: boolean; overwrite: OverwritePolicy; speed_limit_kb: number; bookmarks: FolderBookmark[] };
   /** Windows shares; `require_encryption`: only over an encrypted connection. */
   smb: { enabled: boolean; require_encryption: boolean };
   display: { auto_reconnect: boolean; reconnect_attempts: number };
@@ -801,7 +853,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     startup_sound: true,
   },
   terminal: { theme: "", font_family: "Cascadia Mono, Consolas, monospace", font_size: 14, scrollback: 5000, right_click_paste: true, copy_on_select: false, highlight: true, paste_confirm: "always", unsaved_warning: true },
-  sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask" },
+  sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask", speed_limit_kb: 0, bookmarks: [] },
   smb: { enabled: true, require_encryption: false },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
   security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true },
@@ -1336,6 +1388,8 @@ export interface AppError {
 export function isAppError(err: unknown): err is AppError {
   return typeof err === "object" && err !== null && "code" in err && "message" in err;
 }
+
+export const errorCode = (err: unknown): string | null => (isAppError(err) ? err.code : null);
 
 /** How the SMB commands name a host. */
 const smbTarget = (target: Target) => ({
@@ -1997,34 +2051,61 @@ export const api = {
     invoke<void>("sftp_rename", { sessionId, from, to }),
   sftpRemove: (sessionId: string, path: string, isDir: boolean) =>
     invoke<void>("sftp_remove", { sessionId, path, isDir }),
-  sftpDownload: (sessionId: string, remote: string, local: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
-    cancellable(signal, (transferId) => invoke<number>("sftp_download", { sessionId, remote, local, transferId, onProgress: progressChannel(onProgress) })),
+  /** Hold back a transfer of the queue, or let it go on. */
+  sftpPause: (job: string, paused: boolean) => invoke<void>("sftp_pause", { job, paused }),
+  /** Forget a transfer and delete what it left unfinished; `sessionId` leads to the server written to. */
+  sftpEndJob: (job: string, sessionId: string | null) => invoke<void>("sftp_end_job", { job, sessionId }),
+  /** KB per second for all transfers together; 0 = no limit. */
+  sftpSpeedLimit: (kb: number) => invoke<void>("sftp_speed_limit", { kb }),
+  /** The folder the terminal is in; null where it cannot be told. */
+  sftpTerminalDir: (sessionId: string) => invoke<string | null>("sftp_terminal_dir", { sessionId }),
+  sftpAccess: (sessionId: string, paths: string[]) => invoke<AccessInfo>("sftp_access", { sessionId, paths }),
+  /** With the rights of the login; `onProgress` counts files. */
+  sftpSetAccess: (sessionId: string, paths: string[], change: AccessChange, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<AccessResult>("sftp_set_access", { sessionId, paths, change, transferId, onProgress: progressChannel(onProgress) })),
+  sftpSudoSetAccess: (sessionId: string, paths: string[], change: AccessChange, password: string | null) =>
+    invoke<void>("sftp_sudo_set_access", { sessionId, paths, change, password }),
+  /** SHA-256 of a file; without a session it is one of this computer. */
+  sftpHash: (sessionId: string | null, path: string, signal: AbortSignal) => cancellable(signal, (transferId) => invoke<string>("sftp_hash", { sessionId, path, transferId })),
+  sftpDownload: (sessionId: string, remote: string, local: string, file: QueuedFile, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("sftp_download", { sessionId, remote, local, file, transferId, onProgress: progressChannel(onProgress) })),
   /** Copy a file of one server into a folder of another one, without storing it on this computer. */
-  sftpCopy: (sessionId: string, source: string, targetSessionId: string, targetDir: string, name: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
-    cancellable(signal, (transferId) => invoke<number>("sftp_copy", { sessionId, source, targetSessionId, targetDir, name, transferId, onProgress: progressChannel(onProgress) })),
-  sftpUpload: (sessionId: string, local: string, remoteDir: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
-    cancellable(signal, (transferId) => invoke<number>("sftp_upload", { sessionId, local, remoteDir, transferId, onProgress: progressChannel(onProgress) })),
+  sftpCopy: (sessionId: string, source: string, targetSessionId: string, targetDir: string, name: string, file: QueuedFile, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("sftp_copy", { sessionId, source, targetSessionId, targetDir, name, file, transferId, onProgress: progressChannel(onProgress) })),
+  sftpUpload: (sessionId: string, local: string, remoteDir: string, file: QueuedFile, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+    cancellable(signal, (transferId) => invoke<number>("sftp_upload", { sessionId, local, remoteDir, file, transferId, onProgress: progressChannel(onProgress) })),
   /** Upload a browser `File` (HTML5 drop) in chunks over a raw-body IPC call. */
-  sftpUploadFile: (sessionId: string, file: File, remoteDir: string, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
+  sftpUploadFile: (sessionId: string, file: File, remoteDir: string, queued: QueuedFile, offsets: Map<string, number>, onProgress: (p: TransferProgress) => void, signal: AbortSignal) =>
     cancellable(signal, async (transferId) => {
       const CHUNK = 1024 * 1024;
+      let offset = offsets.get(queued.part) ?? 0;
+      let resumed = offset > 0;
       // The size is known before the first chunk has arrived, which can take a while.
-      onProgress({ transferred: 0, total: file.size });
-      let offset = 0;
+      onProgress({ transferred: offset, total: file.size });
       do {
         const data = new Uint8Array(await file.slice(offset, offset + CHUNK).arrayBuffer());
-        await invoke<void>("sftp_write_chunk", data, {
-          headers: {
-            "x-session": encodeURIComponent(sessionId),
-            "x-dir": encodeURIComponent(remoteDir),
-            "x-name": encodeURIComponent(file.name),
-            "x-transfer": transferId,
-            "x-append": offset === 0 ? "0" : "1",
-          },
-        });
-        offset += data.byteLength;
+        const headers = {
+          "x-session": encodeURIComponent(sessionId),
+          "x-dir": encodeURIComponent(remoteDir),
+          "x-name": encodeURIComponent(file.name),
+          "x-transfer": transferId,
+          "x-job": encodeURIComponent(queued.job),
+          "x-part": encodeURIComponent(queued.part),
+          "x-offset": String(offset),
+        };
+        try {
+          await invoke<void>("sftp_write_chunk", data, { headers });
+          offset += data.byteLength;
+        } catch (err) {
+          // The server has lost something: once more from the start.
+          if (!resumed || errorCode(err) !== "part_changed") throw err;
+          offset = 0;
+        }
+        resumed &&= offset > 0;
+        offsets.set(queued.part, offset);
         onProgress({ transferred: offset, total: file.size });
       } while (offset < file.size);
+      offsets.delete(queued.part);
       return offset;
     }),
 };
@@ -2101,6 +2182,11 @@ const ERROR_TEXT: Record<string, string> = {
   scan_folder: "error.virtual_no_folder",
   sftp_exists: "error.sftp_exists",
   sftp_denied: "error.sftp_denied",
+  part_changed: "error.part_changed",
+  unknown_user: "error.unknown_user",
+  unknown_group: "error.unknown_group",
+  system_folder: "error.system_folder",
+  too_many_files: "error.too_many_files",
   invalid_file_name: "error.invalid_file_name",
   disconnected: "error.disconnected",
   file_too_large: "error.file_too_large",
@@ -2220,7 +2306,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|serial_failed|copy_read|copy_write|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|serial_failed|copy_read|copy_write|unknown_(user|group)|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

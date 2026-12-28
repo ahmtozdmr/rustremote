@@ -421,6 +421,14 @@ pub fn run() {
             commands::sftp::sftp_upload,
             commands::sftp::sftp_copy,
             commands::sftp::sftp_cancel,
+            commands::sftp::sftp_pause,
+            commands::sftp::sftp_end_job,
+            commands::sftp::sftp_speed_limit,
+            commands::sftp::sftp_terminal_dir,
+            commands::sftp::sftp_access,
+            commands::sftp::sftp_set_access,
+            commands::sftp::sftp_sudo_set_access,
+            commands::sftp::sftp_hash,
         ])
         .run(context);
     if let Err(err) = result {

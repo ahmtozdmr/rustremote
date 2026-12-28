@@ -40,6 +40,7 @@ import {
   type UpdateInfo,
   type VaultStatus,
 } from "../api";
+import { SPEEDS, speedText } from "../sftpSpeed";
 
 interface Props {
   settings: AppSettings;
@@ -749,6 +750,13 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                     <option value="ask">{t("settings.overwrite.ask")}</option>
                     <option value="overwrite">{t("settings.overwrite.overwrite")}</option>
                     <option value="skip">{t("settings.overwrite.skip")}</option>
+                  </select>
+                </Row>
+                <Row label={t("settings.sftp_speed")} hint={t("settings.sftp_speed.hint")}>
+                  <select className={input} value={draft.sftp.speed_limit_kb} onChange={(e) => patch("sftp", { speed_limit_kb: Number(e.target.value) })}>
+                    {SPEEDS(draft.sftp.speed_limit_kb).map((kb) => (
+                      <option key={kb} value={kb}>{speedText(kb)}</option>
+                    ))}
                   </select>
                 </Row>
               </>

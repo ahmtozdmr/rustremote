@@ -2,6 +2,7 @@
 //! session with zero extra connection overhead), auto-reconnect backoff, and TCP/port
 //! health probing for RustRemote.
 
+pub mod access;
 pub mod agent;
 pub mod docker;
 pub mod error;
@@ -19,11 +20,14 @@ pub mod run;
 pub mod scan;
 mod screen;
 pub mod sftp;
+mod shell_dir;
 pub mod ssh;
 mod sudo;
 pub mod text_file;
 pub mod trace;
+pub mod transfer;
 
+pub use access::{AccessChange, AccessInfo, AccessResult};
 pub use docker::{
     Container, ContainerState, ContainerStatus, DockerAccess, DockerError, DockerView, Health,
     Shell, Unit,
@@ -42,3 +46,4 @@ pub use ssh::{
     TerminalEvent,
 };
 pub use text_file::{LineEnding, RemoteText, SavedText};
+pub use transfer::{Partial, SpeedLimit, TransferControl};

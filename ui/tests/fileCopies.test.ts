@@ -67,3 +67,18 @@ test("late news of a closed tab do not bring its copy back", () => {
   copies.end("a", "done", 200);
   assert.deepEqual(copies.list().map((c) => c.id), ["b"]);
 });
+
+test("a copy that waits is shown when nothing runs, and the others are counted", () => {
+  const copies = createCopies();
+  copies.start("a", info("one"), 0);
+  copies.start("b", info("one"), 0);
+  copies.start("c", info("one"), 0);
+  copies.hold("a", "paused", 1);
+  copies.hold("c", "queued", 1);
+  assert.deepEqual([chooseCopy(copies.list(), 1000)?.copy.id, chooseCopy(copies.list(), 1000)?.more], ["b", 2]);
+  copies.end("b", "done", 1000);
+  assert.deepEqual([chooseCopy(copies.list(), 1000)?.copy.id, chooseCopy(copies.list(), 1000)?.more], ["a", 1]);
+  copies.remove("a");
+  // One that only waits for its turn says nothing.
+  assert.equal(chooseCopy(copies.list(), 1000)?.copy.id, "b");
+});

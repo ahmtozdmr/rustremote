@@ -3,9 +3,11 @@
 //! Every struct uses `#[serde(default)]`, so settings saved by an older build
 //! (missing fields) or a newer one (unknown fields are ignored) still load.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+
+use crate::id::NodeId;
 
 /// Theme used when nothing (or something unusable) is stored.
 pub const DEFAULT_THEME: &str = "dark";
@@ -158,7 +160,24 @@ pub struct SftpSettings {
     pub show_hidden: bool,
     /// Behaviour when an uploaded file already exists remotely.
     pub overwrite: OverwritePolicy,
+    /// KB per second for all transfers together (`0` = no limit).
+    pub speed_limit_kb: u32,
+    /// Folders on servers, for a quick way back to them.
+    pub bookmarks: Vec<FolderBookmark>,
 }
+
+/// A folder on a server.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FolderBookmark {
+    /// The saved host it belongs to; `None` = offered on every server.
+    #[serde(default)]
+    pub host: Option<NodeId>,
+    /// Absolute path.
+    pub path: String,
+}
+
+/// More bookmarks than this are not kept.
+const MAX_BOOKMARKS: usize = 500;
 
 /// Windows shares of the hosts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,6 +425,11 @@ impl AppSettings {
                 self.sftp.default_local_dir = None;
             }
         }
+        let mut seen = HashSet::new();
+        self.sftp.bookmarks.retain(|mark| {
+            mark.path.starts_with('/') && mark.path.len() <= 4096 && seen.insert(mark.clone())
+        });
+        self.sftp.bookmarks.truncate(MAX_BOOKMARKS);
         self
     }
 }
@@ -486,6 +510,11 @@ mod tests {
         s.terminal.scrollback = 1;
         s.terminal.font_family = "  ".into();
         s.sftp.default_local_dir = Some(String::new());
+        let mark = |path: &str| FolderBookmark {
+            host: None,
+            path: path.into(),
+        };
+        s.sftp.bookmarks = vec![mark("/srv"), mark("srv"), mark("/srv")];
         s.backup.keep = 0;
         s.backup.dir = Some(" ".into());
         let n = s.normalized();
@@ -494,6 +523,7 @@ mod tests {
         assert_eq!(n.terminal.scrollback, 100);
         assert!(!n.terminal.font_family.is_empty());
         assert_eq!(n.sftp.default_local_dir, None);
+        assert_eq!(n.sftp.bookmarks, [mark("/srv")]);
         assert_eq!((n.backup.keep, n.backup.dir), (1, None));
     }
 
