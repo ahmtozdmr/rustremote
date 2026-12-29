@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type VaultStatus } from "../api";
-import { asksAtStart, helloReason } from "../hello";
+import { asksAtStart, asksOnReturn, helloReason, returnAfterLock } from "../hello";
+import { LOCK_KEY } from "../lockState";
 import { splashGone } from "../splash";
 import Logo from "./Logo";
 import VaultChanges from "./VaultChanges";
@@ -19,6 +20,8 @@ interface Props {
   onStatus: (status: VaultStatus) => void;
   /** The settings are loaded, and the vault has not been open since the app was started. */
   justStarted: boolean;
+  /** The vault has been open since the app was started. */
+  lockedAgain: boolean;
   /** Sessions go on behind this screen. */
   keepSessions: boolean;
 }
@@ -29,7 +32,7 @@ const field = "w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 
 const primary = "w-full rounded-md bg-sky-600 py-2 font-medium text-white hover:bg-sky-500 disabled:opacity-50";
 const link = "text-xs text-slate-400 underline-offset-2 hover:text-sky-400 hover:underline";
 
-export default function UnlockScreen({ status, language, onLanguage, onUnlocked: done, onStatus, justStarted, keepSessions }: Props) {
+export default function UnlockScreen({ status, language, onLanguage, onUnlocked: done, onStatus, justStarted, lockedAgain, keepSessions }: Props) {
   useLang();
   const creating = !status.initialized;
   const [lang, setLangChoice] = useState(() => language ?? detectLang());
@@ -104,8 +107,11 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
   }
 
   const [helloAsks, setHelloAsks] = useState(false);
+  /** Hello was asked since the lock, or the password is being typed: it does not come up by itself any more. */
+  const helloDone = useRef(false);
   /** Resolves with `false` when another window is in front and nobody was asked. */
   async function askHello(): Promise<boolean> {
+    helloDone.current = true;
     setHelloAsks(true);
     setError(null);
     try {
@@ -144,6 +150,40 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
     // Once: when the settings are there, or the default language would be saved over the chosen one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [justStarted]);
+
+  // Locked again: Hello asks once, when the person is back.
+  const onReturn = asksOnReturn(status, lockedAgain);
+  useEffect(() => {
+    if (!onReturn) return;
+    const back = returnAfterLock(Date.now());
+    let live = true;
+    let stop: (() => void) | undefined;
+    const come = () => {
+      if (live && !helloDone.current) void askHello().then((asked) => void (helloDone.current = asked));
+    };
+    const move = (e: PointerEvent) => back.moved(Date.now(), e.screenX, e.screenY) && come();
+    const pressed = (key: string) => {
+      if (key === "Enter") return void (back.enter(Date.now()) && come());
+      // The password is being typed.
+      if (key.length === 1) helloDone.current = true;
+    };
+    const key = (e: KeyboardEvent) => pressed(e.key);
+    const lockKey = (e: Event) => pressed((e as CustomEvent<string>).detail);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("keydown", key);
+    window.addEventListener(LOCK_KEY, lockKey);
+    void getCurrentWindow()
+      .onFocusChanged(({ payload: focused }) => focused && come())
+      .then((unlisten) => (live ? (stop = unlisten) : unlisten()), () => undefined);
+    return () => {
+      live = false;
+      stop?.();
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener(LOCK_KEY, lockKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onReturn]);
   const reason = helloReason(status.hello);
 
   const [version, setVersion] = useState("");

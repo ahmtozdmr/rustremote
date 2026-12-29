@@ -27,8 +27,10 @@ const END_LIMIT: Duration = Duration::from_secs(4);
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
 /// Longest error text that is kept.
 const MAX_MESSAGE: usize = 4 * 1024;
-/// Lines of the log shown at first.
-const LOG_LINES: u32 = 200;
+/// Lines of the log shown at first, unless the person wants another number.
+pub const LOG_LINES: u32 = 200;
+/// Most lines that can be asked for.
+pub const MAX_LOG_LINES: u32 = 100_000;
 /// Output of `sudo` before its question, such as a welcome text.
 const MAX_BEFORE_ASK: usize = 2 * 1024;
 
@@ -157,8 +159,15 @@ pub struct Container {
 /// What a terminal shows of a container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockerView {
-    /// The last lines of the log and all new ones.
-    Log,
+    /// The last `lines` of the log.
+    Log {
+        /// Number of lines, at most [`MAX_LOG_LINES`].
+        lines: u32,
+        /// With the time Docker noted for every line.
+        times: bool,
+        /// Goes on with new lines, else it ends there.
+        live: bool,
+    },
     /// `shell` inside the container, found by [`SshSession::docker_shell`].
     Shell {
         /// `bash` or `sh`.
@@ -355,7 +364,12 @@ fn new_ask() -> String {
 
 fn view_args(id: &str, view: &DockerView) -> String {
     match view {
-        DockerView::Log => format!("logs -f --tail {LOG_LINES} {id}"),
+        DockerView::Log { lines, times, live } => {
+            let live = if *live { "-f " } else { "" };
+            let times = if *times { "-t " } else { "" };
+            let lines = (*lines).clamp(1, MAX_LOG_LINES);
+            format!("logs {live}{times}--tail {lines} {id}")
+        }
         DockerView::Shell { shell, mark } => {
             format!("exec -it -e RR_TAB={mark} {id} {}", shell.name())
         }
@@ -587,6 +601,16 @@ mod tests {
             span,
         } = status(text);
         (state, health, code, span)
+    }
+
+    #[test]
+    fn the_log_begins_with_the_lines_asked_for() {
+        let log = |lines, times, live| view_args("c1", &DockerView::Log { lines, times, live });
+        assert_eq!(log(LOG_LINES, false, true), "logs -f --tail 200 c1");
+        assert_eq!(log(100, true, true), "logs -f -t --tail 100 c1");
+        assert_eq!(log(50, false, false), "logs --tail 50 c1");
+        assert_eq!(log(0, false, true), "logs -f --tail 1 c1");
+        assert_eq!(log(u32::MAX, false, true), "logs -f --tail 100000 c1");
     }
 
     #[test]

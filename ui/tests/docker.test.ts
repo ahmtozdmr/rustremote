@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filterContainers, moodOf, sortContainers, statusText, type Container } from "../src/docker.ts";
+import { filterContainers, LOG_LINES, logLines, moodOf, sortContainers, statusText, titleInGroup, type Container } from "../src/docker.ts";
 
 const box = (name: string, more: Partial<Container> = {}): Container => ({ id: name, name, image: "app:1.0", text: "Up 3 days", state: "running", health: null, code: null, span: [3, "day"], ...more });
 const say = (key: string, values?: Record<string, string | number>) => `${key.replace("docker.", "")}${values ? `(${Object.values(values).join(" ")})` : ""}`;
@@ -34,4 +34,18 @@ test("the status says what matters", () => {
   assert.equal(statusText(box("a", { state: "created", span: null }), say), "state.created");
   // A word of a newer Docker is shown as it is.
   assert.equal(statusText(box("a", { state: "other", text: "Removal In Progress", span: null }), say), "Removal In Progress");
+});
+
+test("a log begins with the lines that were typed, within what a terminal keeps", () => {
+  assert.equal(logLines("100", 5000), 100);
+  assert.equal(logLines(" 50 ", 5000), 50);
+  assert.equal(logLines("0", 5000), 1);
+  assert.equal(logLines("99999", 5000), 5000);
+  for (const typed of ["", "-5", "1.5", "all"]) assert.equal(logLines(typed, 5000), LOG_LINES, typed);
+});
+
+test("in the group of its host a tab leaves the name of the host out", () => {
+  assert.equal(titleInGroup("web (log) · pc-1", "pc-1"), "web (log)");
+  assert.equal(titleInGroup("web (log) · pc-1", undefined), "web (log) · pc-1");
+  assert.equal(titleInGroup("renamed", "pc-1"), "renamed");
 });

@@ -12,6 +12,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - **Updates need the developer's signature.** Updates inside the app are accepted only with the developer's signature, from the version after this one.
 - **Deleted hosts and folders can be restored.** After deleting, press Undo in the bar at the top. For 30 days they are also under main menu > Recently deleted and go back to their folder with their password and settings; there you can also delete them for good.
 - **Locking keeps your sessions.** The lock screen covers the app while SSH, RDP, VNC, web tabs, port forwarding and transfers go on behind it; after unlocking you are where you left off. A session that drops meanwhile reconnects only after unlocking. To end everything as before, turn on **Close the sessions when locking** under Settings > Security. There you can also lock together with Windows (Win+L).
+- After a lock, Windows Hello asks by itself as soon as you are back: move the mouse, press Enter or return to the window. Before, it needed a click.
 - A new vault with a master password locks itself after 15 idle minutes. Existing vaults keep their setting; if it is off, the app offers it once.
 - Windows libraries are loaded only from the system folder, not from the folder of the program.
 - An mRemoteNG file with more than 64 folders inside each other is refused.
@@ -30,6 +31,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 
 ### New: Docker containers
 - Right-click an SSH host and choose Tools > Docker: a window lists its containers, those with a problem first. Their log and a shell open in tabs, restart asks first. Works as root, in the docker group and through sudo; nothing is installed on the server.
+- **Log** asks for the last 50, 100, 500, 1000 or your own number of lines, whether new lines keep coming, and whether every line shows its time, as `docker logs -f -t --tail 100` does. The window stays open beside the tabs, and the tabs of one host stand together under its name.
 
 ### New: shared clipboard in VNC tabs
 - Copy and paste text between this computer and a VNC server, in both directions. Turkish and other characters outside Latin-1 arrive as they are if the server knows the extended clipboard, as TigerVNC does. To an older server they go as the nearest letter (`ş` as `s`), and the tab says so.

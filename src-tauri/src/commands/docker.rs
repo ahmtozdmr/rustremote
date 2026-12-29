@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rustremote_core::Protocol;
-use rustremote_proto_ssh::docker::Span;
+use rustremote_proto_ssh::docker::{Span, LOG_LINES};
 use rustremote_proto_ssh::{
     Container, ContainerState, DockerAccess, DockerView, Health, Shell, SshSession, Unit,
 };
@@ -59,6 +59,15 @@ pub struct DockerTab {
     /// `None` shows the log.
     shell: Option<ShellDto>,
     sudo: bool,
+    /// Lines of the log to begin with.
+    #[serde(default)]
+    lines: Option<u32>,
+    /// The log with the time of every line.
+    #[serde(default)]
+    times: bool,
+    /// Whether the log goes on with new lines; it does unless told otherwise.
+    #[serde(default)]
+    live: Option<bool>,
 }
 
 /// Shell of an image.
@@ -104,7 +113,7 @@ impl TabPlan {
     /// What is to be ended with the tab.
     pub fn shell(&self) -> Option<DockerShell> {
         match self.view {
-            DockerView::Log => None,
+            DockerView::Log { .. } => None,
             DockerView::Shell { mark, .. } => Some(DockerShell {
                 access: self.access.clone(),
                 container: self.container.clone(),
@@ -128,7 +137,11 @@ impl DockerTab {
             access,
             container: self.container,
             view: match self.shell {
-                None => DockerView::Log,
+                None => DockerView::Log {
+                    lines: self.lines.unwrap_or(LOG_LINES),
+                    times: self.times,
+                    live: self.live.unwrap_or(true),
+                },
                 Some(shell) => DockerView::Shell {
                     shell: match shell {
                         ShellDto::Bash => Shell::Bash,
@@ -294,6 +307,9 @@ pub async fn docker_prepare(
         container,
         shell,
         sudo,
+        lines: None,
+        times: false,
+        live: None,
     })
 }
 

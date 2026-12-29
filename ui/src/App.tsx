@@ -94,7 +94,7 @@ import IpScan, { type ScanStart } from "./components/IpScan";
 import { subnetOf } from "./ipScan";
 import DeletedHosts from "./components/DeletedHosts";
 import DockerWindow, { type DockerStart } from "./components/DockerWindow";
-import { dockerHosts } from "./docker";
+import { dockerHosts, titleInGroup } from "./docker";
 import DuplicateHosts from "./components/DuplicateHosts";
 import BetaStart from "./components/BetaStart";
 import EncryptHosts, { isOldVault, wasAsked } from "./components/EncryptHosts";
@@ -225,9 +225,15 @@ interface TabGroup {
   tabs: Tab[];
 }
 
+/** Which host a Docker window is for. */
+const dockerKey = ({ target, address }: DockerStart) => (target.kind === "node" ? target.id : `${target.username ?? ""}@${address}:${target.port ?? ""}`);
+
 /** Group of a host's tab: its (inherited) panel, else its folder, else none. */
 function tabGroupOf(tab: Tab, nodes: Map<string, TreeNode>): { id: string; label: string; mark: string | null } {
   const node = tab.target.kind === "node" ? nodes.get(tab.target.id) : undefined;
+  // The containers of a host stand together under its name.
+  const { docker } = tab.target;
+  if (docker?.host) return { id: `docker:${tab.target.kind === "node" ? tab.target.id : docker.host}`, label: node?.name ?? docker.host, mark: node?.color ?? null };
   if (node?.panel) return { id: `panel:${node.panel}`, label: node.panel, mark: null };
   const folder = node?.parent ? nodes.get(node.parent) : undefined;
   // By id, not name: two customers can both have a "Linux" folder.
@@ -2429,7 +2435,7 @@ export default function App() {
   /** The host that Docker is asked on. */
   async function openDocker(start: DockerStart) {
     const node = start.target.kind === "node" ? nodesById.get(start.target.id) : undefined;
-    if (!node || (await sameAddress(node))) setDocker(start);
+    if (!node || (await sameAddress(node))) setDocker((now) => (now && dockerKey(now) === dockerKey(start) ? now : start));
   }
 
   /** "Docker…" of an SSH host; switches, firewalls and the like have none. */
@@ -2981,7 +2987,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(locked || newKeys || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || docker || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(locked || newKeys || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -3198,6 +3204,7 @@ export default function App() {
     <UnlockScreen
       status={status}
       justStarted={settingsLoaded && justStarted.current}
+      lockedAgain={!justStarted.current}
       keepSessions={kept}
       language={language}
       onLanguage={saveLanguage}
@@ -3494,7 +3501,7 @@ export default function App() {
                       {settings.general.tab_show_protocol && (
                         <span className="rounded bg-slate-700/60 px-1 text-[10px] font-semibold leading-4 text-slate-300">{protocolTag(tab.protocol)}</span>
                       )}
-                      <span className="max-w-40 truncate">{tab.title}</span>
+                      <span className="max-w-40 truncate">{titleInGroup(tab.title, tab.target.docker?.host)}</span>
                       {tab.windowed && (
                         <span role="img" aria-label={t("window.tab_hint")} title={t("window.tab_hint")} className="shrink-0 text-sky-400">
                           <ChromeIcon name="window" size={12} />
@@ -3675,8 +3682,8 @@ export default function App() {
                   <WebTab
                     key={tab.attempt}
                     target={tab.target}
-                    visible={activeTab === tab.key && !dialogOpen && (nativeRdp || !menuOpen)}
-                    menuOpen={menuOpen}
+                    visible={activeTab === tab.key && !dialogOpen && (nativeRdp || !(menuOpen || docker))}
+                    menuOpen={menuOpen || !!docker}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onReconnect={() => void reconnectTab(tab)}
                     onTree={loginStored}
@@ -3696,7 +3703,7 @@ export default function App() {
                     target={tab.target}
                     visible={activeTab === tab.key}
                     exposed={activeTab === tab.key && !dialogOpen}
-                    menuOpen={menuOpen}
+                    menuOpen={menuOpen || !!docker}
                     reconnectAttempts={reconnectAttempts}
                     rdp={tab.protocol === "rdp"}
                     rdpMode={tab.rdpMode}
@@ -4046,10 +4053,11 @@ export default function App() {
       )}
       {docker && (
         <DockerWindow
+          key={dockerKey(docker)}
           start={docker}
+          scrollback={settings.terminal.scrollback}
           onOpen={(container, tab) => {
-            setDocker(null);
-            void openTarget({ ...docker.target, docker: tab }, t(tab.shell ? "docker.tab_shell" : "docker.tab_log", { name: container.name, host: docker.title }), "ssh");
+            void openTarget({ ...docker.target, docker: { ...tab, host: docker.title } }, t(tab.shell ? "docker.tab_shell" : "docker.tab_log", { name: container.name, host: docker.title }), "ssh");
           }}
           onTree={loginStored}
           onClose={() => setDocker(null)}

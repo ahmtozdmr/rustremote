@@ -136,28 +136,36 @@ export default function WebTab({ target, visible, menuOpen, onStatus, onReconnec
         >
           ⟳ {t("web.reload")}
         </button>
-        {pageLogin && pageLogin.kind !== "byHand" && pageLogin.exposed && (
-          <span className="flex min-w-0 items-center gap-2 text-amber-400" data-login-exposed={pageLogin.kind}>
-            <span className="truncate" title={t(`web.exposed_${pageLogin.exposed}_hint`)}>
-              {t(`web.exposed_${pageLogin.exposed}`)}
-            </span>
-            {pageLogin.kind === "ask" && (
-              <button
-                type="button"
-                className="shrink-0 rounded border border-amber-700 px-1.5 hover:bg-amber-950"
-                title={t("web.exposed_login_hint")}
-                onClick={() => {
-                  agree.current = true;
-                  setPageLogin(null);
-                  setAttempt((a) => a + 1);
-                }}
-              >
-                {t("web.exposed_login")}
-              </button>
-            )}
-          </span>
-        )}
       </div>
+      {pageLogin && pageLogin.kind !== "byHand" && pageLogin.exposed && (
+        <div
+          role="alert"
+          className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-amber-700 bg-amber-900 px-3 text-amber-200 ${
+            pageLogin.kind === "ask" ? "py-2.5 text-sm" : "py-1.5 text-xs"
+          }`}
+          data-login-exposed={pageLogin.kind}
+        >
+          <span aria-hidden className="text-base leading-none">⚠</span>
+          <span className="min-w-0 flex-1">
+            <b className="font-semibold">{t(`web.exposed_${pageLogin.exposed}`)}.</b> {t(`web.exposed_${pageLogin.exposed}_hint`)}
+            {pageLogin.kind === "ask" && ` ${t("web.exposed_waiting")}`}
+          </span>
+          {pageLogin.kind === "ask" && (
+            <button
+              type="button"
+              className="shrink-0 rounded-md bg-amber-700 px-3 py-1.5 font-medium text-white hover:bg-amber-600"
+              title={t("web.exposed_login_hint")}
+              onClick={() => {
+                agree.current = true;
+                setPageLogin(null);
+                setAttempt((a) => a + 1);
+              }}
+            >
+              {t("web.exposed_login")}
+            </button>
+          )}
+        </div>
+      )}
       <div ref={hostRef} className="flex min-h-0 flex-1 items-center justify-center">
         {askLogin && (
           <PasswordPrompt

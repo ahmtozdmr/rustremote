@@ -9,6 +9,54 @@ export interface DockerTab {
   /** Null shows the log. */
   shell: "bash" | "sh" | null;
   sudo: boolean;
+  /** Lines of the log to begin with. */
+  lines?: number | null;
+  /** The log with the time of every line. */
+  times?: boolean;
+  /** The log goes on with new lines. */
+  live?: boolean | null;
+  /** Name of the host, for the group of its tabs. */
+  host?: string;
+}
+
+/** How a log is shown: chosen when it is opened and kept for the next one. */
+export interface LogView {
+  lines: number;
+  times: boolean;
+  live: boolean;
+}
+const LOG_KEY = "rustremote.docker.log";
+export const LOG_LINES = 200;
+/** Offered with one click. */
+export const LOG_CHOICES = [50, 100, 500, 1000];
+
+/** Whole lines, at least one and no more than the terminal keeps. */
+export function logLines(typed: string, most: number): number {
+  const lines = /^\s*\d+\s*$/.test(typed) ? Number(typed) : LOG_LINES;
+  return Math.min(Math.max(lines, 1), most);
+}
+
+export function savedLogView(): LogView {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOG_KEY) ?? "null") as Partial<LogView> | null;
+    return { lines: Number.isInteger(saved?.lines) && saved!.lines! > 0 ? saved!.lines! : LOG_LINES, times: saved?.times === true, live: saved?.live !== false };
+  } catch {
+    return { lines: LOG_LINES, times: false, live: true };
+  }
+}
+
+export function saveLogView(view: LogView) {
+  try {
+    localStorage.setItem(LOG_KEY, JSON.stringify(view));
+  } catch {
+    // Then the next window begins with the usual number again.
+  }
+}
+
+/** Title of a container's tab inside the group of its host, whose name stands there already. */
+export function titleInGroup(title: string, host: string | undefined): string {
+  const end = ` · ${host}`;
+  return host && title.endsWith(end) ? title.slice(0, -end.length) : title;
 }
 
 export type SpanUnit = "second" | "minute" | "hour" | "day" | "week" | "month" | "year";

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, errorText, isAppError, missingLogin, type AppError, type MissingLogin, type Target, type Tree, type TypedLogin } from "../api";
-import { filterContainers, hasShell, isUp, moodOf, rememberDocker, sortContainers, statusText, type Container, type DockerTab, type Mood } from "../docker";
-import { useLayer } from "../escape";
+import { filterContainers, hasShell, isUp, LOG_CHOICES, logLines, moodOf, rememberDocker, savedLogView, saveLogView, sortContainers, statusText, type Container, type DockerTab, type Mood } from "../docker";
+import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import ContextMenu from "./ContextMenu";
 import Movable from "./Movable";
 import PasswordPrompt from "./PasswordPrompt";
 import ServerIdentityPrompt, { asksForTrust } from "./ServerIdentityPrompt";
@@ -19,6 +20,8 @@ export interface DockerStart {
 
 interface Props {
   start: DockerStart;
+  /** Lines a terminal keeps. */
+  scrollback: number;
   /** Open a tab with the log or a shell of a container. */
   onOpen: (container: Container, tab: DockerTab) => void;
   onTree: (tree: Tree) => void;
@@ -34,8 +37,11 @@ function problemText(err: unknown): string {
   return isAppError(err) && err.code === "sudo_wrong_password" ? t("docker.sudo_wrong") : errorText(err);
 }
 
-/** Docker containers of one SSH host. Read when it opens and with "Refresh", never by itself. */
-export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) {
+/**
+ * Docker containers of one SSH host. Read when it opens and with "Refresh", never by itself.
+ * It stays open beside the tabs it opens, so nothing behind it is dimmed or blocked.
+ */
+export default function DockerWindow({ start, scrollback, onOpen, onTree, onClose }: Props) {
   const { target, title, address } = start;
   /** Names the connection of this window. */
   const [id] = useState(() => crypto.randomUUID());
@@ -56,6 +62,15 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
   const login = useRef<TypedLogin | null>(null);
   const closed = useRef(false);
   const search = useRef<HTMLInputElement>(null);
+  const [saved] = useState(savedLogView);
+  const [lines, setLines] = useState(String(saved.lines));
+  const [times, setTimes] = useState(saved.times);
+  const [live, setLive] = useState(saved.live);
+  /** The container whose log is about to be opened, and the button for it. */
+  const [logOf, setLogOf] = useState<{ container: Container; button: HTMLElement } | null>(null);
+  /** A tab was opened from here: the window makes room for it. */
+  const [aside, setAside] = useState(false);
+  const closeLogMenu = useCallback(() => setLogOf(null), []);
 
   const show = useCallback(
     (found: Container[]) => {
@@ -122,7 +137,8 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
     // Only when the list comes for the first time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list === null]);
-  useLayer(ESC.dialog, onClose);
+  // Not from a terminal beside it: Esc belongs to the server there.
+  useEscape(ESC.dialog, onClose);
 
   async function trust() {
     if (!identity) return;
@@ -153,12 +169,20 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
     }
   }
 
-  async function open(container: Container, shell: boolean) {
+  async function open(container: Container, count: string | null) {
+    const shell = count === null;
+    setLogOf(null);
     setBusy({ id: container.id, what: "open" });
     setError(null);
     try {
       const tab = await api.dockerPrepare(id, container.id, shell);
-      if (!closed.current) onOpen(container, tab);
+      if (closed.current) return;
+      setAside(true);
+      if (shell) return onOpen(container, tab);
+      const view = { lines: logLines(count, scrollback), times, live };
+      setLines(String(view.lines));
+      saveLogView(view);
+      onOpen(container, { ...tab, ...view });
     } catch (err) {
       failed(err);
     } finally {
@@ -193,8 +217,9 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
   const bad = useMemo(() => (list ?? []).filter((container) => moodOf(container) === "bad").length, [list]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <Movable role="dialog" aria-label={t("docker.title", { host: title })} className="flex max-h-[90vh] min-h-72 w-[60rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm">
+    <>
+    <div className={`pointer-events-none fixed inset-0 z-40 flex justify-center ${aside ? "items-start pt-12" : "items-center"}`}>
+      <Movable role="dialog" data-over-native data-docker aria-label={t("docker.title", { host: title })} className={`pointer-events-auto flex ${aside ? "max-h-[45vh]" : "max-h-[90vh]"} min-h-72 w-[60rem] max-w-[95vw] flex-col gap-3 rounded-xl border border-slate-600 bg-slate-900 p-5 text-sm shadow-2xl`}>
         <h2 className="flex items-baseline gap-2 text-base font-semibold">
           <span className="truncate">{t("docker.title", { host: title })}</span>
           {address !== title && <span className="shrink-0 font-mono text-xs font-normal text-slate-500">{address}</span>}
@@ -205,7 +230,7 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
           <span role="status" className="mr-auto text-xs text-slate-400">
             {busy && busy.id === null ? t(busy.what === "connect" ? "docker.connecting" : "docker.reading") : list && (bad > 0 ? t("docker.count_bad", { n: list.length, bad }) : t("docker.count", { n: list.length }))}
           </span>
-          <button type="button" className="rounded-md border border-slate-700 px-3 py-1 text-xs hover:bg-slate-800 disabled:opacity-40" disabled={busy !== null || asking !== null || identity !== null} onClick={() => void (lost ? connect() : read())}>
+          <button type="button" className="shrink-0 rounded-md border border-slate-700 px-3 py-1 text-xs hover:bg-slate-800 disabled:opacity-40" disabled={busy !== null || asking !== null || identity !== null} onClick={() => void (lost ? connect() : read())}>
             {t(lost ? "docker.reconnect" : "docker.refresh")}
           </button>
         </div>
@@ -275,10 +300,10 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
                           <span role="status" className="text-amber-400">{t("docker.restarting")}</span>
                         ) : (
                           <span className="inline-flex gap-1.5">
-                            <button type="button" className={small} disabled={busy !== null} onClick={() => void open(container, false)}>
+                            <button type="button" className={small} disabled={busy !== null} aria-haspopup="dialog" aria-expanded={logOf?.container.id === container.id} onClick={({ currentTarget: button }) => setLogOf((now) => (now?.container.id === container.id ? null : { container, button }))}>
                               {t("docker.log")}
                             </button>
-                            <button type="button" className={small} disabled={busy !== null || !hasShell(container)} title={hasShell(container) ? undefined : t("docker.shell_needs_running")} onClick={() => void open(container, true)}>
+                            <button type="button" className={small} disabled={busy !== null || !hasShell(container)} title={hasShell(container) ? undefined : t("docker.shell_needs_running")} onClick={() => void open(container, null)}>
                               {t("docker.shell")}
                             </button>
                             <button type="button" className={`${small} min-w-28`} disabled={busy !== null} onClick={() => void restart(container)}>
@@ -315,7 +340,46 @@ export default function DockerWindow({ start, onOpen, onTree, onClose }: Props) 
           </button>
         </div>
       </Movable>
-      {identity && <ServerIdentityPrompt error={identity} problem={trustProblem} onTrust={() => void trust()} onCancel={onClose} />}
     </div>
+    {logOf && (
+      <ContextMenu x={logOf.button.getBoundingClientRect().left} y={logOf.button.getBoundingClientRect().bottom + 4} anchor={logOf.button} onClose={closeLogMenu}>
+        <form
+          className="flex w-64 flex-col gap-2.5 px-3 py-2 text-xs"
+          aria-label={t("docker.lines")}
+          data-log-menu
+          onSubmit={(e) => {
+            e.preventDefault();
+            void open(logOf.container, lines);
+          }}
+        >
+          <span className="font-semibold text-slate-300">{t("docker.lines")}</span>
+          <span className="flex gap-1.5">
+            {LOG_CHOICES.filter((count) => count <= scrollback).map((count) => (
+              <button key={count} type="button" className={`${small} flex-1`} onClick={() => void open(logOf.container, String(count))}>
+                {count}
+              </button>
+            ))}
+          </span>
+          <span className="flex gap-1.5" title={t("docker.lines_hint", { n: scrollback })}>
+            <input autoFocus type="number" min={1} max={scrollback} className={`${input} min-w-0 flex-1`} aria-label={t("docker.lines_own")} data-log-lines value={lines} onFocus={(e) => e.target.select()} onChange={(e) => setLines(e.target.value)} />
+            <button type="submit" className="rounded bg-sky-600 px-3 font-medium text-white hover:bg-sky-500">{t("docker.log_open")}</button>
+          </span>
+          <label className="flex items-center gap-2 text-slate-300" title={t("docker.live_hint")}>
+            <input type="checkbox" data-log-live checked={live} onChange={(e) => setLive(e.target.checked)} />
+            {t("docker.live")}
+          </label>
+          <label className="flex items-center gap-2 text-slate-300" title={t("docker.times_hint")}>
+            <input type="checkbox" data-log-times checked={times} onChange={(e) => setTimes(e.target.checked)} />
+            {t("docker.times")}
+          </label>
+        </form>
+      </ContextMenu>
+    )}
+    {identity && (
+      <div data-over-native className="fixed inset-0 z-50">
+        <ServerIdentityPrompt error={identity} problem={trustProblem} onTrust={() => void trust()} onCancel={onClose} />
+      </div>
+    )}
+    </>
   );
 }

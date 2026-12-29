@@ -31,6 +31,9 @@ type KeyPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">;
 /** Keys with which the WebView loads the page again: the open sessions would lose their tabs. */
 export const reloads = (e: KeyPress) => e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r");
 
+/** Tells the lock screen which key was pressed; the page behind it does not listen to this. */
+export const LOCK_KEY = "rustremote-lock-key";
+
 /**
  * While locked no key gets to the listeners of the page behind the lock screen.
  * What a key does by itself in a field or on a button of the lock screen stays.
@@ -41,6 +44,7 @@ export function installLockGuard() {
     if (!locked) return;
     e.stopImmediatePropagation();
     if (reloads(e)) e.preventDefault();
+    if (e.type === "keydown") window.dispatchEvent(new CustomEvent(LOCK_KEY, { detail: e.key }));
   };
   for (const type of ["keydown", "keypress", "keyup"] as const) window.addEventListener(type, guard, true);
 }
