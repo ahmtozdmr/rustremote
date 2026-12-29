@@ -4,80 +4,102 @@
 <meta charset="utf-8">
 <title>RustRemote: all your remote connections in one window</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Free, open source remote connection manager for Windows. RDP, SSH, SFTP, VNC, serial and web pages in tabs, with your passwords in an encrypted vault.">
-<meta name="theme-color" content="#090B10">
+<meta name="description" content="Free, open source remote connection manager for Windows. RDP, SSH, SFTP, VNC, serial and web pages in tabs, with your passwords in an encrypted vault. Try it on the page, without installing.">
+<meta name="theme-color" content="#E5E8E4">
 <link rel="canonical" href="https://rustremote.app/">
 <link rel="alternate" hreflang="en" href="https://rustremote.app/"><link rel="alternate" hreflang="tr" href="https://rustremote.app/tr/">
-<meta property="og:title" content="RustRemote: all your remote connections in one window"><meta property="og:description" content="Free, open source remote connection manager for Windows. RDP, SSH, SFTP, VNC, serial and web pages in tabs, with your passwords in an encrypted vault."><meta property="og:type" content="website"><meta property="og:url" content="https://rustremote.app/">
+<meta property="og:title" content="RustRemote: all your remote connections in one window"><meta property="og:description" content="Free, open source remote connection manager for Windows. RDP, SSH, SFTP, VNC, serial and web pages in tabs, with your passwords in an encrypted vault. Try it on the page, without installing."><meta property="og:type" content="website"><meta property="og:url" content="https://rustremote.app/">
 <meta property="og:image" content="https://rustremote.app/img/share-en.png"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="img/logo.svg">
-<link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/site.css?v=3">
+<link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css?v=4">
+<noscript><style>#app{display:none}#poster[hidden]{display:block!important;position:static;height:auto}</style></noscript>
 </head>
-<body>
+<body data-root="">
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap">
+<header class="top"><div class="wrap wide">
   <a class="brand" href="#main" aria-label="RustRemote, start of the page"><img src="img/logo.svg" width="30" height="30" alt="">RustRemote</a>
-  <nav><a href="#features">Features</a><a href="#security">Security</a><a href="#download">Download</a><a href="https://github.com/ahmtozdmr/rustremote#readme">Docs</a></nav>
-  <div class="tools"><span class="lang" role="group" aria-label="Language"><a href="tr/index.html" lang="tr" hreflang="tr" title="Bu sayfanın Türkçesi">TR</a><b aria-current="page" lang="en">EN</b></span>
-  <a class="rel" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Latest release</a>
-  <a class="ghstar" href="https://github.com/ahmtozdmr/rustremote"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 1.2 2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 12l-4.2 2.2.8-4.7L1.2 6.2l4.7-.7z"/></svg><span>Star on GitHub</span></a></div>
+  <nav aria-label="Sections"><a href="#try">Try it</a><a href="#features">Tools</a><a href="#security">Security</a><a href="#download">Download</a><a href="https://github.com/ahmtozdmr/rustremote#readme">Docs</a></nav>
+  <span class="lang" role="group" aria-label="Language"><a href="tr/index.html" lang="tr" hreflang="tr" title="Bu sayfanın Türkçesi">TR</a><b aria-current="page">EN</b></span>
+  <a class="gh" href="https://github.com/ahmtozdmr/rustremote">Source code on GitHub</a>
 </div></header>
 
 <main id="main">
-<section class="hero"><div class="wrap">
-  <div class="say">
-    <p class="pill"><i></i><span>Local-first</span><span>Open source</span><span lang="en">Rust &amp; Tauri</span></p>
-    <h1>All your remote connections in one window.</h1>
-    <p class="lead">A native client for system administrators. RDP, SSH, SFTP, VNC, serial consoles and web management pages in tabs, with an encrypted vault on your own computer.</p>
-    <div class="chips" role="group" aria-label="Choose the picture of the app"><button type="button" data-open="ssh" aria-controls="app" aria-pressed="true">SSH<span>22</span></button><button type="button" data-open="rdp" aria-controls="app" aria-pressed="false">RDP<span>3389</span></button><button type="button" data-open="sftp" aria-controls="app" aria-pressed="false">SFTP<span>22</span></button><button type="button" data-open="vnc" aria-controls="app" aria-pressed="false">VNC<span>5900</span></button><button type="button" data-open="serial" aria-controls="app" aria-pressed="false">Serial<span>COM</span></button><button type="button" data-open="search" aria-controls="app" aria-pressed="false">Search<span>Ctrl K</span></button></div>
-    <div class="cta"><a class="go" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG"><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6 9l4 4 4-4M4 17h12"/></svg><span>Download from Microsoft Store<small>Windows 10 &amp; 11, Ubuntu beta</small></span></a><a class="src" href="https://github.com/ahmtozdmr/rustremote"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg>Source code on GitHub</a></div>
-    <p class="trust">Free and open source. No account, no telemetry. Your passwords stay on your machine.</p>
+<section class="hero"><div class="wrap wide">
+  <div class="left">
+    <div class="say">
+      <h1>All your remote connections in one window.</h1>
+      <div class="sub">
+        <p class="lead">RDP, SSH, SFTP, VNC, serial consoles and web management pages in tabs, with an encrypted vault on your own computer. Free and open source for Windows.</p>
+        <div class="cta"><a class="store" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG"><img src="img/store-en.svg" width="180" height="44" alt="Download from the Microsoft Store"></a><span>Windows 10 and 11, beta for Ubuntu</span></div>
+      </div>
+    </div>
+    <div class="try">
+      <h2>Try it before you download</h2>
+      <ol id="tasks"></ol>
+    </div>
   </div>
-  <div class="stage"><div class="app" id="app">
-  <div class="chrome" aria-hidden="true"><img src="img/logo.svg" width="16" height="16" alt="">RustRemote<span class="ctl"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></span></div>
-  <a data-view="ssh" href="img/app-ssh-en.webp" title="Open the picture in full size"><img src="img/app-ssh-en.webp" srcset="img/app-ssh-en-1000.webp 1000w, img/app-ssh-en.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="RustRemote with two SSH terminals side by side, the list of connections on the left" fetchpriority="high"></a>
-  <a data-view="rdp" href="img/app-rdp-en.webp" title="Open the picture in full size" hidden><img src="img/app-rdp-en.webp" srcset="img/app-rdp-en-1000.webp 1000w, img/app-rdp-en.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="A Windows server in a tab over RDP" loading="lazy"></a>
-  <a data-view="sftp" href="img/app-sftp-en.webp" title="Open the picture in full size" hidden><img src="img/app-sftp-en.webp" srcset="img/app-sftp-en-1000.webp 1000w, img/app-sftp-en.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="The files of the server beside its terminal" loading="lazy"></a>
-  <a data-view="vnc" href="img/app-vnc-en.webp" title="Open the picture in full size" hidden><img src="img/app-vnc-en.webp" srcset="img/app-vnc-en-1000.webp 1000w, img/app-vnc-en.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="A Linux desktop in a tab over VNC" loading="lazy"></a>
-  <a data-view="serial" href="img/app-serial-en.webp" title="Open the picture in full size" hidden><img src="img/app-serial-en.webp" srcset="img/app-serial-en-1000.webp 1000w, img/app-serial-en.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="A new switch on a console cable, COM3 at 9600 baud" loading="lazy"></a>
-  <a data-view="search" href="img/app-search-en.webp" title="Open the picture in full size" hidden><img src="img/app-search-en.webp" srcset="img/app-search-en-1000.webp 1000w, img/app-search-en.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="The search over all hosts" loading="lazy"></a>
-</div><p class="note">The real interface of the app, with sample servers. The Windows desktop in the RDP picture is drawn.</p></div>
+
+  <div class="stage" id="try">
+    <div class="win" id="win">
+      <div class="bar">
+        <b>Live trial</b><span class="what" id="what"></span>
+        <p class="coach" id="coach"><span id="ctext"></span><button type="button" id="cshow">Show me</button></p>
+        <span class="prog" id="prog" aria-hidden="true"></span>
+        <button type="button" id="again">Start over</button>
+      </div>
+      <div class="view" id="view">
+        <iframe id="app" title="The interface of RustRemote, a trial with sample servers" allow="clipboard-write"></iframe>
+        <img id="poster" src="img/app-ssh-en-1000.webp" width="1000" height="625" alt="RustRemote with two SSH terminals side by side, the list of connections on the left" hidden>
+      </div>
+    </div>
+    <div class="room" id="room">
+      <p class="rk"><b>Sample equipment room</b><i></i><span id="live" aria-live="polite"></span></p>
+      <div class="cabs"><div class="cab a" id="cabA"></div><div class="trunk" id="trunk"></div><div class="cab b" id="cabB"></div></div>
+    </div>
+    <svg id="cables" aria-hidden="true"></svg>
+    <p class="note">The interface is real and runs in your browser; it connects to nothing. The servers are samples and this page makes up their answers. The Windows picture in the remote desktop is drawn. Web tabs open only in the desktop app.</p>
+  </div>
 </div></section>
 
-<section class="team"><div class="wrap">
-  <h2>Built for engineering teams and sysadmins</h2>
-  <div class="cards"><article><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg><h3>Local encrypted vault</h3><p>Your master password is never stored and never leaves your computer. Every password is locked with AES-256-GCM, with a key derived by Argon2id.</p></article><article><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/></svg><h3>Written in Rust</h3><p>SSH, RDP and VNC run on Rust libraries. Tauri uses the web view Windows already has, so the installer stays under 20 MB.</p></article><article><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16V5h5l1.5 3H17v8z"/><path d="M8 5h7l1 3"/></svg><h3>Keyboard-driven tabs</h3><p>Every protocol sits in the same tab bar. Find any host by name, jump between split terminals and keep your hands on the keyboard.</p><dl><div><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Find a host</dd></div><div><dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></dt><dd>Files beside the terminal</dd></div><div><dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></dt><dd>Other terminal</dd></div></dl></article></div>
-</div></section>
-
-<section class="net" id="features"><div class="wrap">
+<section class="tools" id="features"><div class="wrap">
   <h2>Ready-made tools for everyday work</h2>
-  <div class="bento"><article class="commands"><div><h3>Stop looking up commands</h3><p>Ready-made commands for 34 device types beside the terminal. Send one to several hosts at once: you approve the list first.</p></div><figure><img src="img/commands-en.webp" srcset="img/commands-en-800.webp 800w, img/commands-en.webp 1484w" sizes="(max-width: 900px) 100vw, 900px" width="1484" height="900" alt="Command vault beside the terminal of a Cisco switch" loading="lazy"></figure></article>
-  <article class="diff"><div><h3>What changed since yesterday?</h3><p>Backs up the configuration of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, once a day if you like, and shows the changed lines.</p></div><figure><img src="img/diff-en.webp" srcset="img/diff-en-800.webp 800w, img/diff-en.webp 1532w" sizes="(max-width: 900px) 100vw, 680px" width="1532" height="1028" alt="Backup of a switch with the changed lines in red and green" loading="lazy"></figure></article>
-  <article class="scan"><div><h3>Fill the list without typing</h3><p>Scan a subnet, or bring your hosts from mRemoteNG, CSV, Proxmox, VMware and Nutanix. You choose what is added.</p></div><figure><img src="img/scan-en.webp" srcset="img/scan-en-800.webp 800w, img/scan-en.webp 1336w" sizes="(max-width: 900px) 100vw, 680px" width="1336" height="924" alt="IP scanner with the hosts that answered in a subnet" loading="lazy"></figure></article>
-  <article class="smbcopy"><div><h3>Server to server, not through your disk</h3><p>Two Windows servers side by side. Files go from one to the other without being saved on your computer.</p></div><figure><img src="img/smbcopy-en.webp" srcset="img/smbcopy-en-800.webp 800w, img/smbcopy-en.webp 1724w" sizes="(max-width: 900px) 100vw, 900px" width="1724" height="1052" alt="Copy window with the shares of two file servers" loading="lazy"></figure></article></div>
-  <p class="note">The network tools were tried with simulated devices so far; configuration backup also on a real Huawei switch. <a href="https://github.com/ahmtozdmr/rustremote/issues">Tell us how yours behaves.</a></p>
-  <h2 class="sub">Also in the app</h2>
-  <dl class="more"><div><dt>Workspaces</dt><dd>Save the tabs of a job and open them together tomorrow.</dd></div><div><dt>Second monitor</dt><dd>Move an SSH tab to its own window. The session goes on.</dd></div><div><dt>Live ping</dt><dd>See who went away and when they came back.</dd></div><div><dt>Team list</dt><dd>Share hosts and device passwords, encrypted, through a folder you already sync.</dd></div><div><dt>Session logs</dt><dd>Write a terminal to a file and search in all of them later.</dd></div><div><dt>Port test</dt><dd>Open, closed or timed out, for one port or a range.</dd></div><div><dt>Old switches</dt><dd>Outdated algorithms only when a device offers nothing newer, and the tab says so.</dd></div><div><dt>Five looks</dt><dd>From classic to neon, dark or light, in English and Turkish.</dd></div></dl>
+  <div class="tl">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Tools"><button type="button" role="tab" id="tab-commands" aria-controls="shot" aria-selected="true" tabindex="0" data-i="0"><b>Stop looking up commands</b><span>Ready-made commands for 34 device types beside the terminal. Send one to several hosts at once: you approve the list first.</span></button><button type="button" role="tab" id="tab-diff" aria-controls="shot" aria-selected="false" tabindex="-1" data-i="1"><b>What changed since yesterday?</b><span>Backs up the configuration of Huawei, Juniper, Cisco, FortiGate and Palo Alto devices, once a day if you like, and shows the changed lines.</span></button><button type="button" role="tab" id="tab-scan" aria-controls="shot" aria-selected="false" tabindex="-1" data-i="2"><b>Fill the list without typing</b><span>Scan a subnet, or bring your hosts from mRemoteNG, CSV, Proxmox, VMware and Nutanix. You choose what is added.</span></button><button type="button" role="tab" id="tab-smbcopy" aria-controls="shot" aria-selected="false" tabindex="-1" data-i="3"><b>Server to server, not through your disk</b><span>Two Windows servers side by side. Files go from one to the other without being saved on your computer.</span></button></div>
+    <figure id="shot">
+      <img id="shotimg" src="img/commands-en.webp" width="1484" height="900" alt="Command vault beside the terminal of a Cisco switch" loading="lazy">
+      <figcaption><button type="button" class="live" id="trytool">Open it in the live window</button><span>Picture of the app's real interface, with sample devices.</span></figcaption>
+    </figure>
+  </div>
+  <p class="small">The network tools were tried with simulated devices so far; configuration backup also on a real Huawei switch. <a href="https://github.com/ahmtozdmr/rustremote/issues">Tell us how yours behaves.</a></p>
+  <h3>Also in the app</h3>
+  <ul class="more" id="more"><li><b>Workspaces</b>Save the tabs of a job and open them together tomorrow.</li><li><b>Second monitor</b>Move an SSH tab to its own window. The session goes on.</li><li><b>Live ping</b>See who went away and when they came back.</li><li><b>Team list</b>Share hosts and device passwords, encrypted, through a folder you already sync.</li><li><b>Session logs</b>Write a terminal to a file and search in all of them later.</li><li><b>Port test</b>Open, closed or timed out, for one port or a range.</li><li><b>Old switches</b>Outdated algorithms only when a device offers nothing newer, and the tab says so.</li><li><b>Five looks</b>From classic to neon, dark or light, in English and Turkish.</li></ul>
 </div></section>
 
 <section class="sec" id="security"><div class="wrap">
   <h2>Your passwords stay with you, not in a cloud of ours</h2>
-  <dl><div><dt>Encrypted on your disk</dt><dd>Every password is locked with AES-256-GCM. The key comes from your master password through Argon2id.</dd></div><div><dt>No account, no telemetry</dt><dd>By default the app only asks for new versions on its own, and you can turn that off too.</dd></div><div><dt>Servers show their key first</dt><dd>A new SSH key or an unknown RDP certificate is shown to you before the password is sent.</dd></div><div><dt>Open it with Windows Hello</dt><dd>Optional. Fingerprint, face or PIN instead of the master password.</dd></div></dl>
-  <aside><h3>What you should know</h3><ul><li>There has been no independent security audit yet. The code is open for anyone to check.</li><li>Nobody can recover a forgotten master password, us included. Keep the recovery code.</li><li>Host names, addresses and user names are not encrypted in the file. Use disk encryption if they are secret too.</li></ul><a href="https://github.com/ahmtozdmr/rustremote#security">Read the whole security section</a></aside>
+  <div class="two">
+    <ul class="pts" id="sec"><li><b>Encrypted on your disk</b>Every password is locked with AES-256-GCM. The key comes from your master password through Argon2id.</li><li><b>No account, no telemetry</b>By default the app only asks for new versions on its own, and you can turn that off too.</li><li><b>Servers show their key first</b>A new SSH key or an unknown RDP certificate is shown to you before the password is sent.</li><li><b>Open it with Windows Hello</b>Optional. Fingerprint, face or PIN instead of the master password.</li></ul>
+    <div class="know"><h3>What you should know</h3><ul id="lim"><li>There has been no independent security audit yet. The code is open for anyone to check.</li><li>Nobody can recover a forgotten master password, us included. Keep your recovery key.</li><li>Host names, addresses and user names are not encrypted in the file. Use disk encryption if they are secret too.</li></ul><a href="https://github.com/ahmtozdmr/rustremote#security">Read the whole security section</a></div>
+  </div>
 </div></section>
 
 <section class="dl" id="download"><div class="wrap">
   <h2>Get RustRemote</h2>
-  <div class="ways">
-    <div class="best"><h3>Microsoft Store</h3><p>Recommended. Microsoft checks and signs every version, and Windows installs it without a warning.</p><a class="badge" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG"><img src="img/store-en.svg" width="225" height="55" alt="Download from the Microsoft Store"></a></div>
-    <div><h3>Windows, from GitHub</h3><p>Installer or portable version. These files are not signed yet, so Windows may show a warning.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Open the releases page</a></div>
-    <div><h3>Ubuntu beta</h3><p>A .deb for 22.04 and 24.04. It still needs testing on real desktops, and some Windows features are missing.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote#linux-beta">What works on Linux</a></div>
+  <div class="three">
+    <article class="rec"><h3>Microsoft Store</h3><p>Recommended. Microsoft checks every version for malware and signs it, and Windows installs it without a warning. This check is not a security audit.</p><a class="store" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG"><img src="img/store-en.svg" width="180" height="44" alt="Download from the Microsoft Store"></a></article>
+    <article><h3>Windows, from GitHub</h3><p>Installer or portable version. These files are not signed yet, so Windows may show a warning.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Open the releases page</a></article>
+    <article><h3>Ubuntu beta</h3><p>A .deb for 22.04 and 24.04. It still needs testing on real desktops, and some Windows features are missing.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote#linux-beta">What works on Linux</a></article>
   </div>
 </div></section>
 </main>
 
-<footer><div class="wrap"><p>MIT or Apache-2.0 license, as you prefer. Not affiliated with the Rust Foundation.</p><nav><a href="https://github.com/ahmtozdmr/rustremote">Source code</a><a href="https://github.com/ahmtozdmr/rustremote/issues">Report a problem</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/CHANGELOG.md">What is new</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.md">Privacy</a><a href="https://rustyard.store/apps/rustremote/">Rustyard</a></nav></div></footer>
-<script src="js/site.js?v=3"></script>
+<footer><div class="wrap">
+  <a class="brand" href="#main"><img src="img/logo.svg" width="26" height="26" alt="">RustRemote</a>
+  <nav aria-label="Links"><a href="https://github.com/ahmtozdmr/rustremote">Source code</a><a href="https://github.com/ahmtozdmr/rustremote/issues">Report a problem</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/CHANGELOG.md">What is new</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.md">Privacy</a><a href="https://rustyard.store/apps/rustremote/">Rustyard</a></nav>
+  <p>MIT or Apache-2.0 license, as you prefer. Not affiliated with the Rust Foundation.</p>
+</div></footer>
+<script type="application/json" id="words">{"serial":"Serial","dead":"does not answer","deadShort":"no answer","openIt":"open in the window","show":"Show me","done":", done","one":"1 device connected.","many":"{n} devices connected, all in one window.","none":"Pick a device and it opens in the window.","what":"The app's own interface, with sample servers.","copied":"{name} is on the other server. A real copy is not saved on your disk either.","end":"That is all. For your own servers, \u003ca href=\"#download\">get the app\u003c/a>.","tasks":[["ssh","Double-click web-01 in the list","An SSH session opens in a tab.","Tap web-01 in the equipment room"],["cmd","Type \u003ckbd>uptime\u003c/kbd> in the terminal","Press Enter and the sample server answers.","Run \u003ckbd>uptime\u003c/kbd> in the terminal"],["rdp","Double-click files-01","A remote desktop in the same tab bar.","Tap files-01"],["search","Find a host with \u003ckbd>Ctrl\u003c/kbd> \u003ckbd>K\u003c/kbd>","Your hands stay on the keyboard.","Open the search box"],["files","Open files beside the terminal","The \u003ckbd>SFTP\u003c/kbd> button at the bottom right brings the server's files."],["look","Change the look","Pick one of five looks from the palette at the top right."]],"tools":[["commands","Command vault beside the terminal of a Cisco switch",1484,900,"The command vault is open beside sw-core-01. Click a command."],["diff","Backup of a switch with the changed lines in red and green",1532,1028,"These are the changes between two backups of sw-core-01."],["scan","IP scanner with the hosts that answered in a subnet",1336,924,"The sample network was scanned: hosts that answered, with their open ports."],["smbcopy","Copy window with the shares of two file servers",1724,1052,"Two servers side by side. Pick a file on the left and press the arrow."]]}</script>
+<script src="js/site.js?v=4"></script>
 </body>
 </html>

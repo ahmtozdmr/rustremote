@@ -4,80 +4,102 @@
 <meta charset="utf-8">
 <title>RustRemote: tüm uzak bağlantılarınız tek pencerede</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Windows için ücretsiz ve açık kaynaklı uzak bağlantı yöneticisi. RDP, SSH, SFTP, VNC, seri konsol ve web sayfaları sekmelerde, şifreleriniz şifreli kasada.">
-<meta name="theme-color" content="#090B10">
+<meta name="description" content="Windows için ücretsiz ve açık kaynaklı uzak bağlantı yöneticisi. RDP, SSH, SFTP, VNC, seri konsol ve web sayfaları sekmelerde, şifreleriniz şifreli kasada. İndirmeden, sayfada deneyin.">
+<meta name="theme-color" content="#E5E8E4">
 <link rel="canonical" href="https://rustremote.app/tr/">
 <link rel="alternate" hreflang="en" href="https://rustremote.app/"><link rel="alternate" hreflang="tr" href="https://rustremote.app/tr/">
-<meta property="og:title" content="RustRemote: tüm uzak bağlantılarınız tek pencerede"><meta property="og:description" content="Windows için ücretsiz ve açık kaynaklı uzak bağlantı yöneticisi. RDP, SSH, SFTP, VNC, seri konsol ve web sayfaları sekmelerde, şifreleriniz şifreli kasada."><meta property="og:type" content="website"><meta property="og:url" content="https://rustremote.app/tr/">
+<meta property="og:title" content="RustRemote: tüm uzak bağlantılarınız tek pencerede"><meta property="og:description" content="Windows için ücretsiz ve açık kaynaklı uzak bağlantı yöneticisi. RDP, SSH, SFTP, VNC, seri konsol ve web sayfaları sekmelerde, şifreleriniz şifreli kasada. İndirmeden, sayfada deneyin."><meta property="og:type" content="website"><meta property="og:url" content="https://rustremote.app/tr/">
 <meta property="og:image" content="https://rustremote.app/img/share-tr.png"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="../img/logo.svg">
-<link rel="preload" href="../fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../css/site.css?v=3">
+<link rel="preload" href="../fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/site.css?v=4">
+<noscript><style>#app{display:none}#poster[hidden]{display:block!important;position:static;height:auto}</style></noscript>
 </head>
-<body>
+<body data-root="../">
 <a class="skip" href="#main">İçeriğe geç</a>
-<header class="top"><div class="wrap">
+<header class="top"><div class="wrap wide">
   <a class="brand" href="#main" aria-label="RustRemote, sayfa başı"><img src="../img/logo.svg" width="30" height="30" alt="">RustRemote</a>
-  <nav><a href="#features">Özellikler</a><a href="#security">Güvenlik</a><a href="#download">İndir</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md">Belgeler</a></nav>
-  <div class="tools"><span class="lang" role="group" aria-label="Dil"><b aria-current="page" lang="tr">TR</b><a href="../index.html" lang="en" hreflang="en" title="This page in English">EN</a></span>
-  <a class="rel" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Son sürüm</a>
-  <a class="ghstar" href="https://github.com/ahmtozdmr/rustremote"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 1.2 2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 12l-4.2 2.2.8-4.7L1.2 6.2l4.7-.7z"/></svg><span>GitHub'da yıldızla</span></a></div>
+  <nav aria-label="Bölümler"><a href="#try">Deneyin</a><a href="#features">Araçlar</a><a href="#security">Güvenlik</a><a href="#download">İndirin</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md">Belgeler</a></nav>
+  <span class="lang" role="group" aria-label="Dil"><b aria-current="page">TR</b><a href="../index.html" lang="en" hreflang="en" title="This page in English">EN</a></span>
+  <a class="gh" href="https://github.com/ahmtozdmr/rustremote">GitHub'da kaynak kodu</a>
 </div></header>
 
 <main id="main">
-<section class="hero"><div class="wrap">
-  <div class="say">
-    <p class="pill"><i></i><span>Yerel çalışır</span><span>Açık kaynak</span><span lang="en">Rust ve Tauri</span></p>
-    <h1>Tüm uzak bağlantılarınız tek pencerede.</h1>
-    <p class="lead">Sistem yöneticileri için yerel bir istemci. RDP, SSH, SFTP, VNC, seri konsol ve web yönetim sayfaları sekmelerde, şifreli kasa kendi bilgisayarınızda.</p>
-    <div class="chips" role="group" aria-label="Uygulama görüntüsünü seç"><button type="button" data-open="ssh" aria-controls="app" aria-pressed="true">SSH<span>22</span></button><button type="button" data-open="rdp" aria-controls="app" aria-pressed="false">RDP<span>3389</span></button><button type="button" data-open="sftp" aria-controls="app" aria-pressed="false">SFTP<span>22</span></button><button type="button" data-open="vnc" aria-controls="app" aria-pressed="false">VNC<span>5900</span></button><button type="button" data-open="serial" aria-controls="app" aria-pressed="false">Seri<span>COM</span></button><button type="button" data-open="search" aria-controls="app" aria-pressed="false">Arama<span>Ctrl K</span></button></div>
-    <div class="cta"><a class="go" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR"><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6 9l4 4 4-4M4 17h12"/></svg><span>Microsoft Store'dan indirin<small>Windows 10 ve 11, Ubuntu beta</small></span></a><a class="src" href="https://github.com/ahmtozdmr/rustremote"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg>GitHub'da kaynak kodu</a></div>
-    <p class="trust">Ücretsiz ve açık kaynak. Hesap yok, telemetri yok. Şifreleriniz kendi bilgisayarınızda kalır.</p>
+<section class="hero"><div class="wrap wide">
+  <div class="left">
+    <div class="say">
+      <h1>Tüm uzak bağlantılarınız tek pencerede.</h1>
+      <div class="sub">
+        <p class="lead">RDP, SSH, SFTP, VNC, seri konsol ve web yönetim sayfaları sekmelerde, şifreli kasa kendi bilgisayarınızda. Windows için ücretsiz ve açık kaynak.</p>
+        <div class="cta"><a class="store" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR"><img src="../img/store-tr.svg" width="180" height="44" alt="Microsoft Store'dan indirin"></a><span>Windows 10 ve 11, Ubuntu için beta</span></div>
+      </div>
+    </div>
+    <div class="try">
+      <h2>İndirmeden deneyin</h2>
+      <ol id="tasks"></ol>
+    </div>
   </div>
-  <div class="stage"><div class="app" id="app">
-  <div class="chrome" aria-hidden="true"><img src="../img/logo.svg" width="16" height="16" alt="">RustRemote<span class="ctl"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></span></div>
-  <a data-view="ssh" href="../img/app-ssh-tr.webp" title="Görüntüyü tam boyutta aç"><img src="../img/app-ssh-tr.webp" srcset="../img/app-ssh-tr-1000.webp 1000w, ../img/app-ssh-tr.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="RustRemote'ta yan yana iki SSH terminali, solda bağlantı listesi" fetchpriority="high"></a>
-  <a data-view="rdp" href="../img/app-rdp-tr.webp" title="Görüntüyü tam boyutta aç" hidden><img src="../img/app-rdp-tr.webp" srcset="../img/app-rdp-tr-1000.webp 1000w, ../img/app-rdp-tr.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="Sekmede RDP ile açılmış bir Windows sunucusu" loading="lazy"></a>
-  <a data-view="sftp" href="../img/app-sftp-tr.webp" title="Görüntüyü tam boyutta aç" hidden><img src="../img/app-sftp-tr.webp" srcset="../img/app-sftp-tr-1000.webp 1000w, ../img/app-sftp-tr.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="Terminalin yanında sunucunun dosyaları" loading="lazy"></a>
-  <a data-view="vnc" href="../img/app-vnc-tr.webp" title="Görüntüyü tam boyutta aç" hidden><img src="../img/app-vnc-tr.webp" srcset="../img/app-vnc-tr-1000.webp 1000w, ../img/app-vnc-tr.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="Sekmede VNC ile açılmış bir Linux masaüstü" loading="lazy"></a>
-  <a data-view="serial" href="../img/app-serial-tr.webp" title="Görüntüyü tam boyutta aç" hidden><img src="../img/app-serial-tr.webp" srcset="../img/app-serial-tr-1000.webp 1000w, ../img/app-serial-tr.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="Konsol kablosuyla bağlanmış yeni bir switch, COM3, 9600 baud" loading="lazy"></a>
-  <a data-view="search" href="../img/app-search-tr.webp" title="Görüntüyü tam boyutta aç" hidden><img src="../img/app-search-tr.webp" srcset="../img/app-search-tr-1000.webp 1000w, ../img/app-search-tr.webp 1680w" sizes="(max-width: 640px) 135vw, (max-width: 1279px) 94vw, 860px" width="1680" height="1050" alt="Bütün hostlarda arama" loading="lazy"></a>
-</div><p class="note">Uygulamanın gerçek arayüzü, sunucular örnek. RDP görüntüsündeki Windows masaüstü çizimdir.</p></div>
+
+  <div class="stage" id="try">
+    <div class="win" id="win">
+      <div class="bar">
+        <b>Canlı deneme</b><span class="what" id="what"></span>
+        <p class="coach" id="coach"><span id="ctext"></span><button type="button" id="cshow">Gösterin</button></p>
+        <span class="prog" id="prog" aria-hidden="true"></span>
+        <button type="button" id="again">Baştan başlatın</button>
+      </div>
+      <div class="view" id="view">
+        <iframe id="app" title="RustRemote arayüzü, örnek sunucularla deneme" allow="clipboard-write"></iframe>
+        <img id="poster" src="../img/app-ssh-tr-1000.webp" width="1000" height="625" alt="RustRemote'ta yan yana iki SSH terminali, solda bağlantı listesi" hidden>
+      </div>
+    </div>
+    <div class="room" id="room">
+      <p class="rk"><b>Örnek sistem odası</b><i></i><span id="live" aria-live="polite"></span></p>
+      <div class="cabs"><div class="cab a" id="cabA"></div><div class="trunk" id="trunk"></div><div class="cab b" id="cabB"></div></div>
+    </div>
+    <svg id="cables" aria-hidden="true"></svg>
+    <p class="note">Arayüz gerçek ve tarayıcınızda çalışıyor; hiçbir yere bağlanmıyor. Sunucular örnektir, yanıtları bu sayfa üretir. Uzak masaüstündeki Windows görüntüsü çizimdir. Web sekmeleri yalnızca masaüstü uygulamasında açılır.</p>
+  </div>
 </div></section>
 
-<section class="team"><div class="wrap">
-  <h2>Mühendislik ekipleri ve sistem yöneticileri için</h2>
-  <div class="cards"><article><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg><h3>Yerel şifreli kasa</h3><p>Ana şifreniz hiçbir yere kaydedilmez, bilgisayarınızdan çıkmaz. Her şifre AES-256-GCM ile kilitlenir, anahtar Argon2id ile üretilir.</p></article><article><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/></svg><h3>Rust ile yazıldı</h3><p>SSH, RDP ve VNC, Rust kütüphaneleriyle çalışır. Tauri, Windows'ta zaten bulunan web görünümünü kullanır; kurulum dosyası 20 MB'ın altında kalır.</p></article><article><svg class="i " viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16V5h5l1.5 3H17v8z"/><path d="M8 5h7l1 3"/></svg><h3>Klavyeyle sekmeler</h3><p>Her protokol aynı sekme çubuğunda. Hostu adıyla bulun, bölünmüş terminaller arasında geçin, elleriniz klavyede kalsın.</p><dl><div><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Host bul</dd></div><div><dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></dt><dd>Terminalin yanında dosyalar</dd></div><div><dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></dt><dd>Diğer terminal</dd></div></dl></article></div>
-</div></section>
-
-<section class="net" id="features"><div class="wrap">
+<section class="tools" id="features"><div class="wrap">
   <h2>Her gün yaptığınız işler için hazır araçlar</h2>
-  <div class="bento"><article class="commands"><div><h3>Komutu ezberlemeyin</h3><p>34 cihaz türü için hazır komutlar terminalin yanında. Bir komutu birden çok hosta gönderin; listeyi önce siz onaylarsınız.</p></div><figure><img src="../img/commands-tr.webp" srcset="../img/commands-tr-800.webp 800w, ../img/commands-tr.webp 1484w" sizes="(max-width: 900px) 100vw, 900px" width="1484" height="900" alt="Cisco switch terminalinin yanında komut kasası" loading="lazy"></figure></article>
-  <article class="diff"><div><h3>Dünden beri ne değişti?</h3><p>Huawei, Juniper, Cisco, FortiGate ve Palo Alto cihazlarının yapılandırmasını yedekler, isterseniz her gün, ve değişen satırları gösterir.</p></div><figure><img src="../img/diff-tr.webp" srcset="../img/diff-tr-800.webp 800w, ../img/diff-tr.webp 1532w" sizes="(max-width: 900px) 100vw, 680px" width="1532" height="1028" alt="Bir switch yedeği, değişen satırlar kırmızı ve yeşil" loading="lazy"></figure></article>
-  <article class="scan"><div><h3>Listeyi elle yazmayın</h3><p>Bir alt ağı tarayın ya da hostlarınızı mRemoteNG, CSV, Proxmox, VMware ve Nutanix'ten alın. Neyin ekleneceğini siz seçersiniz.</p></div><figure><img src="../img/scan-tr.webp" srcset="../img/scan-tr-800.webp 800w, ../img/scan-tr.webp 1336w" sizes="(max-width: 900px) 100vw, 680px" width="1336" height="924" alt="Bir alt ağda yanıt veren hostları gösteren IP tarayıcı" loading="lazy"></figure></article>
-  <article class="smbcopy"><div><h3>Sunucudan sunucuya, diskinize uğramadan</h3><p>İki Windows sunucusu yan yana. Dosyalar bilgisayarınıza kaydedilmeden birinden diğerine geçer.</p></div><figure><img src="../img/smbcopy-tr.webp" srcset="../img/smbcopy-tr-800.webp 800w, ../img/smbcopy-tr.webp 1724w" sizes="(max-width: 900px) 100vw, 900px" width="1724" height="1052" alt="İki dosya sunucusunun paylaşımlarını gösteren kopyalama penceresi" loading="lazy"></figure></article></div>
-  <p class="note">Ağ araçları şimdilik simüle cihazlarla denendi; yapılandırma yedeği gerçek bir Huawei switch'te de. <a href="https://github.com/ahmtozdmr/rustremote/issues">Sizdekinde nasıl çalıştığını yazın.</a></p>
-  <h2 class="sub">Uygulamada ayrıca</h2>
-  <dl class="more"><div><dt>Çalışma alanları</dt><dd>Bir işin sekmelerini kaydedin, yarın hepsini birlikte açın.</dd></div><div><dt>İkinci monitör</dt><dd>Bir SSH sekmesini kendi penceresine taşıyın, oturum sürer.</dd></div><div><dt>Canlı ping</dt><dd>Kim gitti, ne zaman döndü, görün.</dd></div><div><dt>Ekip listesi</dt><dd>Hostları ve cihaz şifrelerini, zaten eşitlediğiniz bir klasörden şifreli paylaşın.</dd></div><div><dt>Oturum kayıtları</dt><dd>Terminali dosyaya yazın, sonra hepsinin içinde arayın.</dd></div><div><dt>Port testi</dt><dd>Tek port ya da aralık: açık, kapalı veya zaman aşımı.</dd></div><div><dt>Eski switch'ler</dt><dd>Eski algoritmalar yalnızca cihaz yenisini sunmuyorsa kullanılır, sekme de bunu söyler.</dd></div><div><dt>Beş görünüm</dt><dd>Klasikten neona, koyu ya da açık, Türkçe ve İngilizce.</dd></div></dl>
+  <div class="tl">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Araçlar"><button type="button" role="tab" id="tab-commands" aria-controls="shot" aria-selected="true" tabindex="0" data-i="0"><b>Komutu ezberlemeyin</b><span>34 cihaz türü için hazır komutlar terminalin yanında. Bir komutu birden çok hosta gönderin; listeyi önce siz onaylarsınız.</span></button><button type="button" role="tab" id="tab-diff" aria-controls="shot" aria-selected="false" tabindex="-1" data-i="1"><b>Dünden beri ne değişti?</b><span>Huawei, Juniper, Cisco, FortiGate ve Palo Alto cihazlarının yapılandırmasını yedekler, isterseniz her gün, ve değişen satırları gösterir.</span></button><button type="button" role="tab" id="tab-scan" aria-controls="shot" aria-selected="false" tabindex="-1" data-i="2"><b>Listeyi elle yazmayın</b><span>Bir alt ağı tarayın ya da hostlarınızı mRemoteNG, CSV, Proxmox, VMware ve Nutanix'ten alın. Neyin ekleneceğini siz seçersiniz.</span></button><button type="button" role="tab" id="tab-smbcopy" aria-controls="shot" aria-selected="false" tabindex="-1" data-i="3"><b>Sunucudan sunucuya, diskinize uğramadan</b><span>İki Windows sunucusu yan yana. Dosyalar bilgisayarınıza kaydedilmeden birinden diğerine geçer.</span></button></div>
+    <figure id="shot">
+      <img id="shotimg" src="../img/commands-tr.webp" width="1484" height="900" alt="Cisco switch terminalinin yanında komut kasası" loading="lazy">
+      <figcaption><button type="button" class="live" id="trytool">Bunu canlı pencerede açın</button><span>Görüntü uygulamanın gerçek arayüzünden, cihazlar örnek.</span></figcaption>
+    </figure>
+  </div>
+  <p class="small">Ağ araçları şimdilik simüle cihazlarla denendi; yapılandırma yedeği gerçek bir Huawei switch'te de. <a href="https://github.com/ahmtozdmr/rustremote/issues">Sizdekinde nasıl çalıştığını yazın.</a></p>
+  <h3>Uygulamada ayrıca</h3>
+  <ul class="more" id="more"><li><b>Çalışma alanları</b>Bir işin sekmelerini kaydedin, yarın hepsini birlikte açın.</li><li><b>İkinci monitör</b>Bir SSH sekmesini kendi penceresine taşıyın, oturum sürer.</li><li><b>Canlı ping</b>Kim gitti, ne zaman döndü, görün.</li><li><b>Ekip listesi</b>Hostları ve cihaz şifrelerini, zaten eşitlediğiniz bir klasörden şifreli paylaşın.</li><li><b>Oturum kayıtları</b>Terminali dosyaya yazın, sonra hepsinin içinde arayın.</li><li><b>Port testi</b>Tek port ya da aralık: açık, kapalı veya zaman aşımı.</li><li><b>Eski switch'ler</b>Eski algoritmalar yalnızca cihaz yenisini sunmuyorsa kullanılır, sekme de bunu söyler.</li><li><b>Beş görünüm</b>Klasikten neona, koyu ya da açık, Türkçe ve İngilizce.</li></ul>
 </div></section>
 
 <section class="sec" id="security"><div class="wrap">
   <h2>Şifreleriniz sizde kalır, bizim bir bulutumuzda değil</h2>
-  <dl><div><dt>Diskinizde şifreli</dt><dd>Her şifre AES-256-GCM ile kilitlenir. Anahtar, ana şifrenizden Argon2id ile üretilir.</dd></div><div><dt>Hesap yok, telemetri yok</dt><dd>Uygulama kendiliğinden yalnızca yeni sürüm olup olmadığını sorar; onu da kapatabilirsiniz.</dd></div><div><dt>Sunucu önce anahtarını gösterir</dt><dd>Yeni bir SSH anahtarı ya da tanınmayan bir RDP sertifikası, şifre gönderilmeden önce size gösterilir.</dd></div><div><dt>Windows Hello ile açın</dt><dd>İsteğe bağlı. Ana şifre yerine parmak izi, yüz veya PIN.</dd></div></dl>
-  <aside><h3>Bilmeniz gerekenler</h3><ul><li>Henüz bağımsız bir güvenlik denetimi yapılmadı. Kod açık, isteyen inceleyebilir.</li><li>Unutulan ana şifreyi biz dahil kimse geri getiremez. Kurtarma kodunu saklayın.</li><li>Host adları, adresler ve kullanıcı adları dosyada şifreli değildir. Bunlar da gizliyse disk şifrelemesi kullanın.</li></ul><a href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md#güvenlik">Güvenlik bölümünün tamamını okuyun</a></aside>
+  <div class="two">
+    <ul class="pts" id="sec"><li><b>Diskinizde şifreli</b>Her şifre AES-256-GCM ile kilitlenir. Anahtar, ana şifrenizden Argon2id ile üretilir.</li><li><b>Hesap yok, telemetri yok</b>Uygulama kendiliğinden yalnızca yeni sürüm olup olmadığını sorar; onu da kapatabilirsiniz.</li><li><b>Sunucu önce anahtarını gösterir</b>Yeni bir SSH anahtarı ya da tanınmayan bir RDP sertifikası, şifre gönderilmeden önce size gösterilir.</li><li><b>Windows Hello ile açın</b>İsteğe bağlı. Ana şifre yerine parmak izi, yüz veya PIN.</li></ul>
+    <div class="know"><h3>Bilmeniz gerekenler</h3><ul id="lim"><li>Henüz bağımsız bir güvenlik denetimi yapılmadı. Kod açık, isteyen inceleyebilir.</li><li>Unutulan ana şifreyi biz dahil kimse geri getiremez. Kurtarma anahtarınızı saklayın.</li><li>Host adları, adresler ve kullanıcı adları dosyada şifreli değildir. Bunlar da gizliyse disk şifrelemesi kullanın.</li></ul><a href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md#güvenlik">Güvenlik bölümünün tamamını okuyun</a></div>
+  </div>
 </div></section>
 
 <section class="dl" id="download"><div class="wrap">
   <h2>RustRemote'u indirin</h2>
-  <div class="ways">
-    <div class="best"><h3>Microsoft Store</h3><p>Önerilen yol. Her sürümü Microsoft denetler ve imzalar, Windows uyarı göstermeden kurar.</p><a class="badge" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR"><img src="../img/store-tr.svg" width="225" height="55" alt="Microsoft Store'dan indirin"></a></div>
-    <div><h3>Windows, GitHub'dan</h3><p>Kurulum dosyası veya portable sürüm. Bu dosyalar henüz imzalı değil, Windows uyarı gösterebilir.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Sürümler sayfasını aç</a></div>
-    <div><h3>Ubuntu beta</h3><p>22.04 ve 24.04 için .deb. Gerçek masaüstlerinde denenmesi gerekiyor, bazı Windows özellikleri yok.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md#linux-beta">Linux'ta neler çalışıyor</a></div>
+  <div class="three">
+    <article class="rec"><h3>Microsoft Store</h3><p>Önerilen yol. Microsoft her sürümü zararlı yazılıma karşı denetler ve imzalar, Windows uyarı göstermeden kurar. Bu kontrol bir güvenlik denetimi değildir.</p><a class="store" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR"><img src="../img/store-tr.svg" width="180" height="44" alt="Microsoft Store'dan indirin"></a></article>
+    <article><h3>Windows, GitHub'dan</h3><p>Kurulum dosyası veya portable sürüm. Bu dosyalar henüz imzalı değil, Windows uyarı gösterebilir.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/releases/latest">Sürümler sayfasını açın</a></article>
+    <article><h3>Ubuntu beta</h3><p>22.04 ve 24.04 için .deb. Gerçek masaüstlerinde denenmesi gerekiyor, bazı Windows özellikleri yok.</p><a class="btn" href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md#linux-beta">Linux'ta neler çalışıyor</a></article>
   </div>
 </div></section>
 </main>
 
-<footer><div class="wrap"><p>MIT veya Apache-2.0 lisansı, seçim sizin. Rust Vakfı ile bağlantılı değildir.</p><nav><a href="https://github.com/ahmtozdmr/rustremote">Kaynak kodu</a><a href="https://github.com/ahmtozdmr/rustremote/issues">Sorun bildir</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/CHANGELOG.md">Yenilikler</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.tr.md">Gizlilik</a><a href="https://rustyard.store/apps/rustremote/">Rustyard</a></nav></div></footer>
-<script src="../js/site.js?v=3"></script>
+<footer><div class="wrap">
+  <a class="brand" href="#main"><img src="../img/logo.svg" width="26" height="26" alt="">RustRemote</a>
+  <nav aria-label="Bağlantılar"><a href="https://github.com/ahmtozdmr/rustremote">Kaynak kodu</a><a href="https://github.com/ahmtozdmr/rustremote/issues">Sorun bildirin</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/CHANGELOG.md">Yenilikler</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.tr.md">Gizlilik</a><a href="https://rustyard.store/apps/rustremote/">Rustyard</a></nav>
+  <p>MIT veya Apache-2.0 lisansı, seçim sizin. Rust Vakfı ile bağlantılı değildir.</p>
+</div></footer>
+<script type="application/json" id="words">{"serial":"Seri","dead":"yanıt vermiyor","deadShort":"yanıt yok","openIt":"pencerede açın","show":"Gösterin","done":", tamamlandı","one":"1 cihaz bağlı.","many":"{n} cihaz bağlı, hepsi tek pencerede.","none":"Bir cihaza dokunun, pencerede açılsın.","what":"Uygulamanın kendi arayüzü, örnek sunucularla.","copied":"{name} karşı sunucuda. Gerçek kopyada da dosya diskinize kaydedilmez.","end":"Hepsi bu kadar. Kendi sunucularınız için \u003ca href=\"#download\">uygulamayı indirin\u003c/a>.","tasks":[["ssh","Listeden web-01'e çift tıklayın","SSH oturumu bir sekmede açılır.","Sistem odasından web-01'e dokunun"],["cmd","Terminale \u003ckbd>uptime\u003c/kbd> yazın","Enter'a basınca örnek sunucu yanıt verir.","Terminalde \u003ckbd>uptime\u003c/kbd> çalıştırın"],["rdp","files-01'e çift tıklayın","Uzak masaüstü aynı sekme çubuğunda.","files-01'e dokunun"],["search","\u003ckbd>Ctrl\u003c/kbd> \u003ckbd>K\u003c/kbd> ile bir host arayın","Elleriniz klavyede kalır.","Arama kutusunu açın"],["files","Dosyaları terminalin yanında açın","Sağ alttaki \u003ckbd>SFTP\u003c/kbd> düğmesi, sunucunun dosyalarını yanına getirir."],["look","Görünümü değiştirin","Sağ üstteki paletten beş görünümden birini seçin."]],"tools":[["commands","Cisco switch terminalinin yanında komut kasası",1484,900,"Komut kasası sw-core-01'in yanında açıldı. Bir komuta tıklayın."],["diff","Bir switch yedeği, değişen satırlar kırmızı ve yeşil",1532,1028,"sw-core-01'in iki yedeği arasındaki fark açıldı."],["scan","Bir alt ağda yanıt veren hostları gösteren IP tarayıcı",1336,924,"Örnek ağ tarandı: yanıt veren hostlar ve açık portları listede."],["smbcopy","İki dosya sunucusunun paylaşımlarını gösteren kopyalama penceresi",1724,1052,"İki sunucu yan yana açıldı. Soldan bir dosya seçip oka basın."]]}</script>
+<script src="../js/site.js?v=4"></script>
 </body>
 </html>
