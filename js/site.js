@@ -4,7 +4,7 @@ const W = JSON.parse(document.getElementById("words").textContent), ROOT = docum
 const $ = s => document.querySelector(s);
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches, fine = matchMedia("(pointer: fine)").matches;
 const narrow = matchMedia("(max-width: 640px)").matches;   // decided once: on a phone the app starts with its host list closed
-const two = matchMedia("(min-width: 1340px) and (min-height: 840px)");   // the same condition as the two-column layout in site.css
+const two = matchMedia("(min-width: 1340px) and (min-height: 840px)");   // tall enough for the window and the cabinets beside the full task list, see site.css
 const app = $("#app"), view = $("#view"), win = $("#win"), stage = $("#try"), svg = $("#cables"), live = $("#live"), trunk = $("#trunk");
 
 // ---- the sample machines: the same ones the app lists. id, protocol, its short name, address, kind of front plate, cabinet ----
@@ -81,7 +81,7 @@ $("#again").addEventListener("click", start);
 // ---- the window keeps the proportions of a desktop window; on a narrow screen it is scaled ----
 // Its height leaves the first screen room for the plugs under it: beside the task list the cabinets show as well, under the headline the window takes what is left.
 const fit = () => { const cw = view.clientWidth, vw = Math.max(cw, narrow ? 540 : 920), s = cw / vw, top = view.getBoundingClientRect().top + scrollY;
-  const h = narrow ? Math.max(330, Math.min(460, innerHeight * .54)) : two.matches ? Math.max(460, Math.min(680, innerHeight - 408)) : Math.max(420, Math.min(680, innerHeight - top - 64)), vh = Math.round(h / s);
+  const h = narrow ? Math.max(330, Math.min(460, innerHeight * .54)) : two.matches ? Math.max(460, vw / 1.9, Math.min(680, innerHeight - 408)) : Math.max(420, Math.min(680, innerHeight - top - 64)), vh = Math.round(h / s);
   app.style.width = vw + "px"; app.style.height = vh + "px"; app.style.transform = s < 1 ? `scale(${s})` : ""; view.style.height = Math.round(vh * s) + "px"; };
 
 // ---- cables: from the window down a tray between the cabinets, each one turning off into its own machine ----
