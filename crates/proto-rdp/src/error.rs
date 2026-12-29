@@ -91,7 +91,8 @@ impl ProtoRdpError {
     /// The explanation the UI should show; `None` when only the message helps.
     pub fn problem(&self) -> Option<DisconnectKind> {
         match self {
-            Self::Connector { problem, .. } => *problem,
+            // Unknown ones too: an explained card, with the technical text below.
+            Self::Connector { problem, .. } => Some(problem.unwrap_or(DisconnectKind::Other)),
             Self::HostNotFound(_) => Some(DisconnectKind::HostNotFound),
             Self::Connect(err) => Some(DisconnectKind::from_connect(err)),
             Self::Timeout => Some(DisconnectKind::Timeout),

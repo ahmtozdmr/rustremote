@@ -5,7 +5,7 @@ import tr from "../src/i18n/tr.ts";
 import { endCode, endTextKey, isFailure, menuAreas, placementOf } from "../src/nativeRdp.ts";
 import { asText, explain, mayRetry } from "../src/rdpProblem.ts";
 
-const KINDS = ["closed", "signed_out", "by_server", "host_not_found", "timeout", "connect_failed", "closed_early", "connection_lost", "login_failed", "login_unclear", "no_domain_controller", "account_locked", "account_disabled", "account_expired", "account_restricted", "password_expired", "not_allowed", "clock_skew", "nla_required", "credentials_refused", "security", "licensing", "out_of_memory", "other"] as const;
+const KINDS = ["closed", "signed_out", "by_server", "host_not_found", "timeout", "connect_failed", "closed_early", "not_ready", "redirected", "connection_lost", "login_failed", "login_unclear", "no_domain_controller", "account_locked", "account_disabled", "account_expired", "account_restricted", "password_expired", "not_allowed", "clock_skew", "nla_required", "credentials_refused", "security", "licensing", "out_of_memory", "other"] as const;
 
 test("every way an RDP session ends has a text in both languages", () => {
   for (const [lang, dict] of [["en", en], ["tr", tr]] as const) {

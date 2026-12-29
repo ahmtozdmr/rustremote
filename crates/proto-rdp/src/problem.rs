@@ -33,6 +33,12 @@ pub enum DisconnectKind {
     ConnectFailed,
     /// The server hung up while the connection was being set up, before the login.
     ClosedEarly,
+    /// The login went through, but the server opens no desktop yet: it is
+    /// starting, installing updates or shutting down.
+    NotReady,
+    /// The server sent the connection on to another server, which only
+    /// Windows' own client follows.
+    Redirected,
     /// An established connection broke.
     ConnectionLost,
     /// User name or password not accepted.
@@ -151,15 +157,37 @@ impl DisconnectKind {
             ConnectorErrorKind::AccessDenied => Some(Self::NotAllowed),
             ConnectorErrorKind::Negotiation(failure) => match failure.code() {
                 FailureCode::HYBRID_REQUIRED_BY_SERVER => Some(Self::NlaRequired),
-                FailureCode::SSL_CERT_NOT_ON_SERVER => Some(Self::Security),
+                FailureCode::SSL_CERT_NOT_ON_SERVER
+                | FailureCode::SSL_REQUIRED_BY_SERVER
+                | FailureCode::SSL_WITH_USER_AUTH_REQUIRED_BY_SERVER => Some(Self::Security),
                 _ => None,
             },
-            // The connector keeps only the description of the code.
-            ConnectorErrorKind::Reason(text) => (0..=0x010A)
-                .filter(|code| Self::from_error_info(*code).is_some())
-                .find(|code| text.ends_with(&ErrorInfo::from(*code).description()))
-                .and_then(Self::from_error_info),
+            ConnectorErrorKind::Reason(text) => {
+                error_info_code(text).and_then(Self::from_error_info)
+            }
             _ => Self::from_source(err, nla),
+        }
+    }
+
+    /// From an error after login and licence, while the server opens the desktop.
+    pub(crate) fn from_opening(err: &ConnectorError) -> Self {
+        match err.kind() {
+            ConnectorErrorKind::Reason(text) => match error_info_code(text) {
+                Some(code) => Self::from_error_info(code).unwrap_or(match code {
+                    // Drivers not ready, a system process crashed, shutdown, restart.
+                    0x0F..=0x12 | 0x17..=0x1A => Self::NotReady,
+                    _ => Self::Other,
+                }),
+                None if text.starts_with("unexpected Share Control PDU") => Self::NotReady,
+                None => Self::Other,
+            },
+            // A message out of turn in the last step.
+            ConnectorErrorKind::General => Self::NotReady,
+            // Hung up. Anything else is a fault, not a matter of waiting.
+            _ => match Self::from_source(err, false) {
+                Some(Self::ClosedEarly) => Self::NotReady,
+                other => other.unwrap_or(Self::Other),
+            },
         }
     }
 
@@ -198,6 +226,14 @@ impl DisconnectKind {
     pub fn is_error(self) -> bool {
         !matches!(self, Self::Closed | Self::SignedOut)
     }
+}
+
+/// The Set Error Info code in an error of the connector, which keeps only its
+/// description.
+fn error_info_code(text: &str) -> Option<u32> {
+    (1..=0x010A)
+        .filter(|code| !matches!(ErrorInfo::from(*code), ErrorInfo::Unknown(_)))
+        .find(|code| text.ends_with(&ErrorInfo::from(*code).description()))
 }
 
 #[cfg(test)]
@@ -307,6 +343,10 @@ mod tests {
         assert_eq!(
             of(&nego(FailureCode::HYBRID_REQUIRED_BY_SERVER)),
             Some(NlaRequired)
+        );
+        assert_eq!(
+            of(&nego(FailureCode::SSL_REQUIRED_BY_SERVER)),
+            Some(Security)
         );
         assert_eq!(of(&nego(FailureCode::INCONSISTENT_FLAGS)), None);
 

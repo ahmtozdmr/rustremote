@@ -36,6 +36,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 ### Improved
 - The host search in the side panel is a framed field and easier to see.
 - Faint text is easier to read in every theme, section headings are bold, and a click anywhere on the Properties heading opens or closes it.
+- An RDP tab (IronRDP) no longer gives up when the server reports the sign-in before it shows the desktop. If the server is not ready yet, for example while it installs updates, the tab says so instead of showing a technical message. The same goes for the other RDP errors that had no explanation.
 
 ## 0.3.5
 

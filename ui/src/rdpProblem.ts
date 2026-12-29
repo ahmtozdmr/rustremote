@@ -12,7 +12,7 @@ export function mayRetry(problem: DisconnectKind | null | undefined): boolean {
 
 /** Another RDP mode may get through where the built-in client did not. */
 export function otherModeHelps(problem: DisconnectKind): boolean {
-  return problem === "login_unclear" || problem === "security" || problem === "closed_early";
+  return ["login_unclear", "security", "closed_early", "not_ready", "redirected", "other"].includes(problem);
 }
 
 /** NLA did not get through; without it the server may show its own sign-in screen. Not for a closed account. */

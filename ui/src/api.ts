@@ -2372,6 +2372,8 @@ export type DisconnectKind =
   | "timeout"
   | "connect_failed"
   | "closed_early"
+  | "not_ready"
+  | "redirected"
   | "connection_lost"
   | "login_failed"
   | "login_unclear"

@@ -22,6 +22,8 @@ interface Props {
   menuOpen: boolean;
   /** Reconnect attempts after an established session drops (0 = off). */
   reconnectAttempts: number;
+  /** RDP has explanations of its own for a lost session. */
+  rdp: boolean;
   onStatus: (status: TabStatus) => void;
   onExternal: (program: string) => void;
   /** The user signed out or disconnected inside the remote desktop. */
@@ -42,7 +44,7 @@ interface Props {
 
 const BUTTONS = ["left", "middle", "right"] as const;
 
-export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdpMode, onStatus, onExternal, onSignedOut, onOpenMstsc, onNativeWorked, onKeepWithoutNla, onSize, onTree }: Props) {
+export default function DisplayView({ tabKey, target, visible, exposed, menuOpen, reconnectAttempts, rdp, rdpMode, onStatus, onExternal, onSignedOut, onOpenMstsc, onNativeWorked, onKeepWithoutNla, onSize, onTree }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<string | null>(null);
@@ -151,7 +153,13 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         const [end, reason] = [u16(0), new TextDecoder().decode(new Uint8Array(data, 3))];
         if (end === 2) return callbacks.current.onSignedOut();
         // Connecting again after the server ended it would throw out whoever took over the session.
-        if (end !== 1 && maybeReconnect(t("display.dropped", { reason }))) return;
+        if (end !== 1 && maybeReconnect(rdp ? t("rdperr.connection_lost.title") : t("display.dropped", { reason }))) return;
+        if (end !== 1 && rdp) {
+          setMessage(null);
+          setProblem({ kind: "connection_lost", detail: reason });
+          callbacks.current.onStatus("closed");
+          return;
+        }
         setMessage(end === 1 ? `${t("mstsc.reason.by_server")}\n\n${reason}` : t("display.closed", { reason }));
         setFailed(true);
         callbacks.current.onStatus("closed");
@@ -228,7 +236,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
       if (sessionRef.current) void api.sessionClose(sessionRef.current);
       sessionRef.current = null;
     };
-  }, [target, attempt, native, rdpMode, onTransfer, resetCopies]);
+  }, [target, attempt, native, rdp, rdpMode, onTransfer, resetCopies]);
 
   // The server hears of what is copied here only while its tab is on the screen.
   useEffect(() => {
@@ -347,7 +355,7 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
   );
 
   return (
-    <div ref={wrap} className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
+    <div ref={wrap} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
       <canvas
         ref={canvas}
         tabIndex={0}
@@ -383,46 +391,49 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
         </div>
       )}
       {problem && !askLogin && (
-        <RdpFailure kind={problem.kind} detail={problem.detail}>
-          {otherModeHelps(problem.kind) && otherModes}
-          <button
-            type="button"
-            className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500"
-            onClick={() => {
-              setProblem(null);
-              setMessage(t("terminal.connecting"));
-              setAttempt((n) => n + 1);
-            }}
-          >
-            {t("tabmenu.reconnect")}
-          </button>
-          {withoutNlaHelps(problem.kind) && !problem.final && (
-            <>
-              <button
-                type="button"
-                data-without-nla
-                className="rounded-md bg-slate-700 px-4 py-1.5 font-medium text-white hover:bg-slate-600"
-                onClick={() => {
-                  withoutNla.current = { why: problem };
-                  setProblem(null);
-                  setMessage(t("terminal.connecting"));
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                {t("display.without_nla")}
-              </button>
-              <div className="w-full space-y-1 text-xs text-slate-400">
-                <p>{t("display.without_nla_hint")}</p>
-                {onKeepWithoutNla && (
-                  <label className="flex items-center gap-1.5">
-                    <input type="checkbox" checked={keepWithoutNla} onChange={(e) => setKeepWithoutNla(e.target.checked)} />
-                    {t("display.without_nla_keep")}
-                  </label>
-                )}
-              </div>
-            </>
-          )}
-        </RdpFailure>
+        // Over the last picture of a session that was up.
+        <div className="absolute inset-0 flex items-center justify-center">
+          <RdpFailure kind={problem.kind} detail={problem.detail}>
+            {otherModeHelps(problem.kind) && otherModes}
+            <button
+              type="button"
+              className="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500"
+              onClick={() => {
+                setProblem(null);
+                setMessage(t("terminal.connecting"));
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {t("tabmenu.reconnect")}
+            </button>
+            {withoutNlaHelps(problem.kind) && !problem.final && (
+              <>
+                <button
+                  type="button"
+                  data-without-nla
+                  className="rounded-md bg-slate-700 px-4 py-1.5 font-medium text-white hover:bg-slate-600"
+                  onClick={() => {
+                    withoutNla.current = { why: problem };
+                    setProblem(null);
+                    setMessage(t("terminal.connecting"));
+                    setAttempt((n) => n + 1);
+                  }}
+                >
+                  {t("display.without_nla")}
+                </button>
+                <div className="w-full space-y-1 text-xs text-slate-400">
+                  <p>{t("display.without_nla_hint")}</p>
+                  {onKeepWithoutNla && (
+                    <label className="flex items-center gap-1.5">
+                      <input type="checkbox" checked={keepWithoutNla} onChange={(e) => setKeepWithoutNla(e.target.checked)} />
+                      {t("display.without_nla_keep")}
+                    </label>
+                  )}
+                </div>
+              </>
+            )}
+          </RdpFailure>
+        </div>
       )}
       {certificate && <ServerIdentityPrompt error={certificate} problem={trustProblem} onTrust={() => void trust()} onCancel={refuse} />}
       {askLogin && <PasswordPrompt target={target} missing={askLogin} onTree={onTree} onDone={loginGiven} />}

@@ -12,6 +12,7 @@ pub mod embedded;
 pub mod error;
 pub mod exceptions;
 pub mod external;
+mod handshake;
 pub mod mstscax;
 mod outbound;
 mod problem;

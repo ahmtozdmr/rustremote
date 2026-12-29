@@ -3588,6 +3588,7 @@ export default function App() {
                     exposed={activeTab === tab.key && !dialogOpen}
                     menuOpen={menuOpen}
                     reconnectAttempts={reconnectAttempts}
+                    rdp={tab.protocol === "rdp"}
                     rdpMode={tab.rdpMode}
                     onStatus={(s) => patchTab(tab.key, { status: s })}
                     onTree={loginStored}

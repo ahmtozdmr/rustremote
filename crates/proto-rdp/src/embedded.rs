@@ -38,6 +38,7 @@ use crate::clipboard::{
 use crate::config::{CertificateCheck, RdpConnectConfig};
 use crate::error::{ProtoRdpError, Result};
 use crate::exceptions::Thumbprint;
+use crate::handshake::{self, OPENING_TIMEOUT};
 use crate::outbound::Outbound;
 use crate::problem::DisconnectKind;
 use crate::relay::RemoteFiles;
@@ -309,7 +310,7 @@ pub fn build_connector_config(
     }
 }
 
-struct NoopNetworkClient;
+pub(crate) struct NoopNetworkClient;
 
 impl NetworkClient for NoopNetworkClient {
     async fn send(
@@ -624,7 +625,7 @@ async fn open_socket(config: &RdpConnectConfig) -> Result<TcpStream> {
 }
 
 /// Keeps the cause sspi gives (e.g. logon denied), not just "[CredSSP]".
-fn connector_error(err: &connector::ConnectorError, nla: bool) -> ProtoRdpError {
+pub(crate) fn connector_error(err: &connector::ConnectorError, nla: bool) -> ProtoRdpError {
     ProtoRdpError::Connector {
         detail: err.report().to_string(),
         problem: DisconnectKind::from_connector(err, nla),
@@ -673,29 +674,30 @@ async fn establish(
         ..
     } = upgrade_tls(stream, config).await?;
 
-    let upgraded = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
+    let _ = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
     let mut tls_framed = TokioFramed::new_with_leftover(tls_stream, leftover);
-    let mut net_client = NoopNetworkClient;
-    let server_name = ServerName::new(config.host.clone());
 
-    let outcome = Box::pin(ironrdp_tokio::connect_finalize(
-        upgraded,
+    let outcome = Box::pin(handshake::finalize(
         connector,
         &mut tls_framed,
-        &mut net_client,
-        server_name,
+        &mut NoopNetworkClient,
+        ServerName::new(config.host.clone()),
         server_public_key,
-        None,
+        nla,
+        OPENING_TIMEOUT,
     ))
-    .await
-    .map_err(|err| connector_error(&err, nla))?;
+    .await?;
 
     let conn_result = match outcome {
         ConnectionOutcome::Connected(res) => res,
-        other => {
+        // The rest of the message can hold a login: not in the error.
+        ConnectionOutcome::Redirected(to) => {
             return Err(ProtoRdpError::Connector {
-                detail: format!("unexpected connection outcome: {other:?}"),
-                problem: None,
+                detail: format!(
+                    "server redirected the connection to session {}",
+                    to.session_id
+                ),
+                problem: Some(DisconnectKind::Redirected),
             });
         }
     };
@@ -929,7 +931,7 @@ fn translate_input(input: RdpInput) -> Operation {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -1279,7 +1281,7 @@ mod tests {
             .unwrap_err()
     }
 
-    fn config_for(
+    pub(crate) fn config_for(
         host: &str,
         port: u16,
         nla: bool,
