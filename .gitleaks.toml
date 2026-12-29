@@ -1,0 +1,11 @@
+# Settings of the secret scan (gitleaks). See docs/security-checks.md.
+[extend]
+useDefault = true
+
+# "Umschalt+Ziehen" is the German name of a keyboard shortcut in the interface. The scan
+# takes it for a key, in the source and in every build of the website. An entry in
+# .gitleaksignore would name one commit only, so the text itself is allowed.
+[[allowlists]]
+description = "German name of the shortcut Shift+drag"
+regexTarget = "secret"
+regexes = ['''^Umschalt\+Ziehen$''']
