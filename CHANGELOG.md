@@ -33,6 +33,9 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - Copy and paste text between this computer and a VNC server, in both directions. Turkish and other characters outside Latin-1 arrive as they are if the server knows the extended clipboard, as TigerVNC does. To an older server they go as the nearest letter (`ş` as `s`), and the tab says so.
 - The rules are those of IronRDP: a server hears of what you copy only while its tab is in front, and of copied passwords only when you press Ctrl+V. VNC connections are not encrypted, so the texts are not either. Turn it off under Settings > RDP & VNC, or for one host or folder. Files and pictures are not copied.
 
+### Improved
+- The host search in the side panel is a framed field and easier to see.
+
 ## 0.3.5
 
 ### Security first
