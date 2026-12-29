@@ -16,6 +16,14 @@ body,
   user-select: none;
 }
 
+/* Tailwind takes half of the text colour, too faint on some themes. */
+@layer base {
+  ::placeholder {
+    color: var(--color-slate-500);
+    opacity: 1;
+  }
+}
+
 /* Tab strip: scrolls by wheel, arrows and the tab list instead of a scrollbar. */
 .no-scrollbar {
   scrollbar-width: none;

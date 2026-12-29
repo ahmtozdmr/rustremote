@@ -49,3 +49,6 @@ export function lineTone(name: string | null | undefined): CSSProperties | undef
   const color = tone(name);
   return color ? ({ "--tone": color } as CSSProperties) : undefined;
 }
+
+/** A chosen row of a list: its faint text goes one step up to stay readable on the blue. */
+export const PICKED_ROW = "bg-sky-900/60 [--color-slate-500:var(--color-slate-300)]";

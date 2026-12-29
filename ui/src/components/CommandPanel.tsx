@@ -338,7 +338,7 @@ export default function CommandPanel({ library, onLibrary, target, near, onSend,
           const count = id === "ready" ? ready.reduce((n, p) => n + p.commands.length, 0) : sections.reduce((n, s) => n + s.commands.length, 0);
           return (
             <button key={id} type="button" aria-pressed={on} className={`flex-1 truncate rounded px-2 py-1 ${on ? "bg-slate-700 font-medium" : "text-slate-400 hover:text-slate-200"}`} onClick={() => show(id)}>
-              {t(id === "ready" ? "command.packs" : "command.own")} <span className="tabular-nums text-slate-500">{count}</span>
+              {t(id === "ready" ? "command.packs" : "command.own")} <span className="tabular-nums text-slate-300">{count}</span>
             </button>
           );
         })}
@@ -422,7 +422,7 @@ export default function CommandPanel({ library, onLibrary, target, near, onSend,
                       className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-slate-800/60"
                       onClick={() => setFolded((f) => ({ ...f, [group]: !open }))}
                     >
-                      <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "▼" : "▶"}</span>
+                      <span className="w-2.5 shrink-0 text-[10px] text-slate-500">{open ? "▼" : "▶"}</span>
                       <span className="truncate font-medium">{group || t("command.no_group")}</span>
                       <span className="shrink-0 tabular-nums text-slate-500">{commands.length}</span>
                       {fits && <Fits />}
@@ -452,7 +452,7 @@ export default function CommandPanel({ library, onLibrary, target, near, onSend,
             })}
             {same.length > 0 && (
               <section data-same className="border-t border-slate-800/70">
-                <p className="px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t("command.same")}</p>
+                <p className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-300">{t("command.same")}</p>
                 {same.map((topic, i) => (
                   <Counterparts key={topic.id} topic={topic} startOpen={i === 0} near={near} row={row} />
                 ))}
@@ -534,7 +534,7 @@ function Counterparts({ topic, startOpen, near, row }: CounterpartsProps) {
   return (
     <div data-topic={topic.id}>
       <button type="button" aria-expanded={open} className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-slate-800/60" onClick={() => setToggled(!open)}>
-        <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "\u25bc" : "\u25b6"}</span>
+        <span className="w-2.5 shrink-0 text-[10px] text-slate-500">{open ? "\u25bc" : "\u25b6"}</span>
         <span className="truncate font-medium">{topic.title}</span>
       </button>
       {open &&
@@ -1007,7 +1007,7 @@ function Packs({ packs, searching, none, row, onAdd }: PacksProps) {
       <p className="px-1 text-slate-500">{t(sections.length > 0 ? "command.packs_text" : none ? "pack.none" : "command.no_match")}</p>
       {sections.map(({ category, packs }) => (
         <section key={category} data-category={category} className="space-y-1.5">
-          <h3 className="pt-1 text-[11px] uppercase tracking-wide text-slate-500">{t(`pack.${category}`)}</h3>
+          <h3 className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-300">{t(`pack.${category}`)}</h3>
           {packs.map(({ kind, fits, commands, missing }) => {
             const open = searching || (folded[kind.id] ?? fits);
             return (
@@ -1019,7 +1019,7 @@ function Packs({ packs, searching, none, row, onAdd }: PacksProps) {
                     setFolded((f) => ({ ...f, [kind.id]: !open }));
                   }}
                 >
-                  <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "\u25bc" : "\u25b6"}</span>
+                  <span className="w-2.5 shrink-0 text-[10px] text-slate-500">{open ? "\u25bc" : "\u25b6"}</span>
                   <span className="truncate font-medium" title={kind.models}>
                     {kind.title}
                   </span>

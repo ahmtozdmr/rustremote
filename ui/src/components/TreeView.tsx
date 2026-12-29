@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { RecentEntry, Tree, TreeNode } from "../api";
-import { markText, tone } from "../colors";
+import { markText, PICKED_ROW, tone } from "../colors";
 import { allChecked, anyChecked, canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { ChromeIcon } from "../chromeIcons";
 import { NodeIcon } from "../icons";
@@ -240,7 +240,7 @@ export default function TreeView(props: Props) {
           onContextMenu(node, e.clientX, e.clientY);
         }}
         data-quick-id={node.id}
-        className={`group/q relative flex h-full cursor-pointer items-center gap-1.5 rounded pr-2 text-sm ${active ? "bg-sky-900/60" : "hover:bg-slate-800"}`}
+        className={`group/q relative flex h-full cursor-pointer items-center gap-1.5 rounded pr-2 text-sm ${active ? PICKED_ROW : "hover:bg-slate-800"}`}
         style={{ paddingLeft: 20 + depth * 14 }}
         title={hostTitle(node)}
       >
@@ -269,12 +269,12 @@ export default function TreeView(props: Props) {
   function sectionRow({ section, count, collapsed }: Extract<TreeRow, { kind: "section" }>) {
     return (
       <button
-        className={`flex h-full w-full items-center gap-1 px-2 text-left text-slate-500 hover:text-slate-300 ${fresh ? "text-xs" : "text-[11px] uppercase tracking-wide"}`}
+        className={`flex h-full w-full items-center gap-1 px-2 text-left font-semibold text-slate-400 hover:text-slate-200 ${fresh ? "text-xs" : "text-[11px] uppercase tracking-wide"}`}
         onClick={() => toggleQuick(section)}
       >
         <Chevron open={!collapsed} fresh={fresh} />
         {t(SECTION_LABELS[section])}
-        <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-400">{count}</span>
+        <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-400">{count}</span>
       </button>
     );
   }
@@ -419,7 +419,7 @@ export default function TreeView(props: Props) {
           data-tree-id={id}
           aria-selected={active}
           className={`group/row relative flex h-full cursor-pointer items-center gap-1.5 rounded px-2 text-sm transition-colors duration-500 ${
-            active ? "bg-sky-900/60" : inside ? "bg-sky-900/25 hover:bg-slate-800" : "hover:bg-slate-800"
+            active ? PICKED_ROW : inside ? "bg-sky-900/25 hover:bg-slate-800" : "hover:bg-slate-800"
           } ${hint === "inside" ? "bg-sky-900/40 ring-1 ring-sky-500" : ""} ${highlight === id ? "bg-amber-500/25 ring-1 ring-amber-400" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           title={node.isFolder ? [node.name, tagLine(node.tags)].filter(Boolean).join("\n") : hostTitle(node)}
@@ -449,13 +449,13 @@ export default function TreeView(props: Props) {
             <span className={`truncate ${fresh && node.isFolder ? "font-semibold" : ""}`}>{node.name}</span>
           )}
           {node.team === id && (
-            <span className="shrink-0 rounded bg-sky-900/60 px-1 text-[9px] text-sky-200" title={t("team.badge_hint", { age: props.teamAge(id) })}>
+            <span className="shrink-0 rounded bg-sky-900/60 px-1 text-[10px] text-sky-200" title={t("team.badge_hint", { age: props.teamAge(id) })}>
               {t("team.badge")}
             </span>
           )}
           {!node.isFolder && (
             <button
-              className={`ml-auto shrink-0 px-0.5 text-xs ${node.isFavorite ? "text-amber-400" : "text-slate-600 opacity-0 hover:text-amber-300 group-hover/row:opacity-100"}`}
+              className={`ml-auto shrink-0 px-0.5 text-xs ${node.isFavorite ? "text-amber-400" : "text-slate-500 opacity-0 hover:text-amber-300 group-hover/row:opacity-100"}`}
               title={node.isFavorite ? t("tree.unfavorite") : t("tree.favorite")}
               onClick={(e) => {
                 e.stopPropagation();
@@ -471,7 +471,7 @@ export default function TreeView(props: Props) {
           )}
           {!node.isFolder && (fresh ? <StateColumn node={node} state={hostStatus[id]} /> : <span className="text-[10px] text-slate-500">{protocolTag(node.protocol)}</span>)}
           {node.sftpBadge && (
-            <span className="rounded bg-teal-900 px-1 text-[9px] text-teal-300" title={t("editor.auto_sftp_toggle")}>
+            <span className="rounded bg-teal-900 px-1 text-[10px] text-teal-300" title={t("editor.auto_sftp_toggle")}>
               SFTP
             </span>
           )}
@@ -576,7 +576,7 @@ function FolderCount({ count, health }: { count: number; health: FolderHealth | 
   const base = "ml-auto shrink-0 pl-1 text-[10px] tabular-nums";
   if (!health || (!anyChecked(health) && health.silent === 0)) {
     return (
-      <span className={`${base} text-slate-600`} title={t("tree.host_count", { n: count })}>
+      <span className={`${base} text-slate-500`} title={t("tree.host_count", { n: count })}>
         {count}
       </span>
     );
@@ -589,12 +589,12 @@ function FolderCount({ count, health }: { count: number; health: FolderHealth | 
   );
 }
 
-const DOT_COLORS = { online: "bg-emerald-500", service: "bg-amber-500", down: "bg-red-500", silent: "bg-slate-500" };
+const DOT_COLORS = { online: "bg-emerald-500", service: "bg-amber-500", down: "bg-red-500", silent: "bg-slate-500/70" };
 
 /** Online / offline / unknown dot: on the icon corner, or `inline` in a text row. */
 export function StatusDot({ state, inline = false }: { state: HostState | undefined; inline?: boolean }) {
   const known = state && state !== "checking" ? state : null;
-  const color = known ? DOT_COLORS[reachLevel(known.state)] : "bg-slate-500";
+  const color = known ? DOT_COLORS[reachLevel(known.state)] : "bg-slate-500/70";
   const title = known
     ? `${t(`reach.${known.state}`)}${known.latencyMs !== null ? ` (${known.latencyMs} ms)` : ""}`
     : state === "checking"

@@ -332,7 +332,7 @@ function Difference({ old, now }: { old: string; now: string }) {
             {(part.section.length > 0 || n > 0) && <p className="bg-slate-900 px-3 py-0.5 text-sky-400">{part.section.join(" › ") || "⋯"}</p>}
             {part.lines.map((line, i) => (
               <div key={i} className={`flex ${MARK[line.change].row}`}>
-                <span aria-hidden="true" className="w-12 shrink-0 select-none pr-2 text-right text-slate-600">{line.new ?? line.old}</span>
+                <span aria-hidden="true" className="w-12 shrink-0 select-none pr-2 text-right text-slate-500">{line.new ?? line.old}</span>
                 <span className="w-4 shrink-0 select-none">{MARK[line.change].sign}</span>
                 <span className="whitespace-pre pr-3">{line.text}</span>
               </div>

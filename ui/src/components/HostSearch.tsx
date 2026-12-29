@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TreeNode } from "../api";
 import { ChromeIcon } from "../chromeIcons";
+import { PICKED_ROW } from "../colors";
 import { useEscape } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
@@ -96,7 +97,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
                 aria-selected={i === at}
                 onMouseMove={(e) => pointer.moved(e) && setIndex(i)}
                 onClick={() => pick(node)}
-                className={`cursor-pointer px-2.5 py-1 ${i === at ? "bg-sky-900/60" : ""}`}
+                className={`cursor-pointer px-2.5 py-1 ${i === at ? PICKED_ROW : ""}`}
               >
                 <div className="flex items-center gap-2 text-[13px]">
                   <span className="flex w-3.5 shrink-0 justify-center">

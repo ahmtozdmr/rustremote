@@ -201,14 +201,14 @@ function Chooser({ library, packChoices, kinds, chosen, onChoose }: ChooserProps
         {parts.length === 0 && <p className="px-3 py-2 text-slate-500">{t("command.no_match")}</p>}
         {parts.map(({ title, sections }) => (
           <section key={title}>
-            <h3 className="px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t(title)}</h3>
+            <h3 className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-300">{t(title)}</h3>
             {sections.map(({ group, fits, commands }) => {
               const key = `${title}/${group}`;
               const open = query.trim() ? true : (folded[key] ?? fits);
               return (
                 <div key={key}>
                   <button type="button" aria-expanded={open} className="flex w-full items-center gap-1.5 px-2 py-1 text-left hover:bg-slate-800/60" onClick={() => setFolded((f) => ({ ...f, [key]: !open }))}>
-                    <span className="w-2.5 shrink-0 text-[9px] text-slate-500">{open ? "▼" : "▶"}</span>
+                    <span className="w-2.5 shrink-0 text-[10px] text-slate-500">{open ? "▼" : "▶"}</span>
                     <span className="truncate font-medium">{group || t("command.no_group")}</span>
                     <span className="tabular-nums text-slate-500">{commands.length}</span>
                     {fits && <span className="shrink-0 rounded bg-emerald-900/70 px-1 text-[10px] text-emerald-300">{t("run.fits")}</span>}

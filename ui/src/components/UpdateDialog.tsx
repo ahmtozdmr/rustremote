@@ -69,7 +69,7 @@ export default function UpdateDialog({ update, phase, sessions, onStart, onDismi
         </header>
         <div className="min-h-0 flex-1 select-text space-y-1 overflow-y-auto px-5 py-4">
           <div className="mb-2 flex items-baseline gap-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("update.notes")}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300">{t("update.notes")}</h3>
             <button type="button" className="ml-auto text-xs text-sky-400 hover:underline" onClick={() => void open(update.releaseUrl)}>
               {t("update.on_github")}
             </button>

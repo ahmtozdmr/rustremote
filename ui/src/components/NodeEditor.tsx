@@ -83,7 +83,7 @@ function Row({ label, status, inheriting, onInherit, children }: { label: string
         </span>
         <InheritSwitch label={label} inheriting={inheriting} onChange={onInherit} />
       </div>
-      <fieldset disabled={inheriting} className={`min-w-0 ${inheriting ? "opacity-50" : ""}`}>
+      <fieldset disabled={inheriting} className="min-w-0 [&_:disabled]:opacity-70!">
         {children}
       </fieldset>
     </div>
@@ -442,7 +442,7 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
           )}
 
           <div className="space-y-3 rounded-lg border border-slate-800 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-300">
               {isFolder ? t("editor.folder_settings") : t("settings.title")}
             </p>
             <Field<Protocol> label={t("editor.protocol")} value={s.protocol} inherited={inh.protocol} fallback="ssh" onChange={set("protocol")}>

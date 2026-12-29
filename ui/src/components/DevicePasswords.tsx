@@ -219,7 +219,7 @@ export default function DevicePasswords({ onChanged, onSecurity }: Props) {
                 <td className="truncate py-1.5 pr-2" title={entry.username}>
                   {entry.username || <span className="text-slate-500">{t("devices.no_user")}</span>}
                 </td>
-                <td className={`py-1.5 pr-2 text-right ${entry.hosts ? "" : "text-slate-600"}`}>{entry.hosts}</td>
+                <td className={`py-1.5 pr-2 text-right ${entry.hosts ? "" : "text-slate-500"}`}>{entry.hosts}</td>
                 <td className="whitespace-nowrap py-1 text-right">
                   <button type="button" className={action} onClick={() => void copy(entry)} title={t("devices.copy_hint")}>
                     {copied === entry.id ? t("common.copied") : t("devices.copy")}

@@ -35,7 +35,7 @@ function ProjectLink({ url, label }: { url: string; label?: string }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-md border border-slate-800 p-3">
-      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h4>
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-300">{title}</h4>
       <div className="text-xs text-slate-300">{children}</div>
     </section>
   );
@@ -56,7 +56,7 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
       </div>
 
       <section className="rounded-md border border-slate-800 p-3">
-        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("about.runtime")}</h4>
+        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-300">{t("about.runtime")}</h4>
         {info ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-slate-500">{t("settings.run_mode")}</dt>
@@ -96,7 +96,7 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
       <Section title={t("about.license")}>MIT OR Apache-2.0 · Copyright (c) 2026 RustRemote Contributors</Section>
 
       <section className="rounded-md border border-slate-800 p-3">
-        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{t("about.libraries")}</h4>
+        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-300">{t("about.libraries")}</h4>
         <p className="mb-3 text-xs text-slate-500">{t("about.libraries_hint")}</p>
         <div className="space-y-3">
           {LIBRARIES.map(({ titleKey, items }) => (

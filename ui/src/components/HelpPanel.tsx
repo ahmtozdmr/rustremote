@@ -33,7 +33,7 @@ const TIPS = ["search", "mode", "bulk", "run", "kinds", "config", "net", "where"
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-md border border-slate-800 p-3">
-      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h4>
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-300">{title}</h4>
       {children}
     </section>
   );

@@ -3138,13 +3138,13 @@ export default function App() {
       aria-pressed={sidebarView === view}
       onClick={() => (view === "tools" ? showToolList() : setSidebarView(view))}
       className={`flex h-6 w-7 items-center justify-center rounded-full ${
-        sidebarView === view ? "bg-slate-700 text-slate-100 shadow-sm" : "text-slate-500 hover:text-slate-300"
+        sidebarView === view ? "bg-slate-700 text-slate-100 shadow-sm" : "text-slate-400 hover:text-slate-200"
       }`}
     >
       <ChromeIcon name={icon} size={14} />
     </button>
   );
-  const heading = fresh ? "text-xs" : "text-[11px] uppercase tracking-wide";
+  const heading = fresh ? "text-[13px] font-semibold text-slate-200" : "text-xs font-semibold uppercase tracking-wide text-slate-200";
   // Six icons and the view switch need 240px; below that, back/forward sit next to the tabs.
   const narrowSidebar = sidebarWidth < 244;
   const historyButtons = (
@@ -3215,12 +3215,12 @@ export default function App() {
         )}
         {/* Kept mounted so the tree's scroll position and unsaved panel edits survive a view switch. */}
         <div className={`min-h-0 flex-1 flex-col ${sidebarView === "servers" ? "flex" : "hidden"}`}>
-        <div className={`flex h-7 shrink-0 items-center pl-3.5 pr-1.5 text-slate-500 ${heading}`}>
+        <div className={`flex h-7 shrink-0 items-center pl-3.5 pr-1.5 ${heading}`}>
           <span className="truncate">{t("app.connections")}</span>
-          <span className="ml-1.5 mr-auto rounded-full bg-slate-800 px-1.5 text-[10px] leading-4 tabular-nums text-slate-400" title={t("tree.host_count", { n: hostTotal })}>
+          <span className="ml-1.5 mr-auto rounded-full bg-slate-800 px-1.5 text-[10px] font-normal leading-4 tabular-nums text-slate-300" title={t("tree.host_count", { n: hostTotal })}>
             {hostTotal}
           </span>
-          <span className="flex origin-right scale-[0.8] opacity-60 hover:opacity-100">
+          <span className="flex origin-right scale-[0.8]">
             <IconButton icon="refresh" label={t("tree.refresh_status")} onClick={refreshStatus} />
             <IconButton icon={anyExpanded ? "collapse" : "expand"} label={anyExpanded ? t("tree.collapse_all") : t("tree.expand_all")} onClick={toggleAllFolders} />
           </span>
@@ -3269,12 +3269,16 @@ export default function App() {
           title={t("app.resize")}
           onPointerDown={startPanelResize}
         />
-        <div className={`flex shrink-0 items-center px-2 py-0.5 text-slate-500 ${heading}`}>
+        <button
+          type="button"
+          aria-expanded={panelOpen}
+          className={`flex h-7 w-full shrink-0 items-center bg-slate-800/60 px-3 text-left hover:bg-slate-800 ${heading}`}
+          title={panelOpen ? t("common.hide") : t("common.show")}
+          onClick={() => togglePanel()}
+        >
           <span className="mr-auto">{t("app.properties")}</span>
-          <button className="rounded px-1 hover:bg-slate-800" title={panelOpen ? t("common.hide") : t("common.show")} onClick={() => togglePanel()}>
-            {panelOpen ? "▾" : "▸"}
-          </button>
-        </div>
+          <ChromeIcon name={panelOpen ? "down" : "right"} size={14} />
+        </button>
         {panelOpen && (
           <div ref={panelRef} className="shrink-0 overflow-hidden border-t border-slate-800" style={{ height: panelHeight }}>
             {picked.size > 0 ? (
@@ -3516,7 +3520,7 @@ export default function App() {
             />
           )}
           {!fresh && !active && (
-            <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-600">
+            <div className="flex h-full flex-col items-center justify-center gap-1 text-slate-500">
               <p>{t("app.empty_hint")}</p>
               <p className="text-sm">{t("app.empty_keys")}</p>
               <WorkspaceButtons workspaces={workspaces} className="mt-6 max-h-[40%] max-w-xl justify-center" onOpen={(workspace) => void openWorkspace(workspace)} />

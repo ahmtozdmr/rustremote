@@ -48,7 +48,7 @@ export default function ThemeMenu({ look, onLook, value, onPick }: Props) {
 
   return (
     <div className="w-60">
-      <h3 className="px-3 pb-0.5 pt-1 text-[11px] uppercase tracking-wide text-slate-500">{t("look.title")}</h3>
+      <h3 className="px-3 pb-0.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-300">{t("look.title")}</h3>
       {LOOKS.map(({ id }) => (
         <button
           key={id}
@@ -61,7 +61,7 @@ export default function ThemeMenu({ look, onLook, value, onPick }: Props) {
           {t(`look.${id}`)}
         </button>
       ))}
-      <h3 className="mt-1 border-t border-slate-800 px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t("look.colors")}</h3>
+      <h3 className="mt-1 border-t border-slate-800 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-300">{t("look.colors")}</h3>
       {THEMES.length > SEARCH_FROM && (
         <div className="px-2 pb-1">
           <input
@@ -80,7 +80,7 @@ export default function ThemeMenu({ look, onLook, value, onPick }: Props) {
         return (
           defs.length > 0 && (
             <section key={mode}>
-              <h3 className="px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-slate-500">{t(`theme.group_${mode}`)}</h3>
+              <h3 className="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-300">{t(`theme.group_${mode}`)}</h3>
               {defs.map((d) => row(d.id, themeName(d), d))}
             </section>
           )

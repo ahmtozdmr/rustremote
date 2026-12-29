@@ -58,7 +58,7 @@ interface Props {
   onScan: (start: { range: string; ports: string }) => void;
 }
 
-const heading = "mb-2 text-[11px] uppercase tracking-wide text-slate-500";
+const heading = "mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-300";
 
 /** Sections opened by hand; closed again when the program starts. */
 const opened = new Set<string>();

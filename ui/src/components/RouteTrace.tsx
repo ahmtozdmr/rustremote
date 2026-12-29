@@ -10,7 +10,7 @@ const GRID = "grid grid-cols-[2.5rem_minmax(7.5rem,10rem)_minmax(0,1fr)_repeat(3
 const RESULT: Partial<Record<Trace["state"], string>> = { running: "text-slate-300", stopped: "text-slate-300", reached: "text-emerald-400", lost: "text-amber-400" };
 
 function Time({ value }: { value: number | null | undefined }) {
-  if (value === undefined) return <span className="text-right text-slate-600">…</span>;
+  if (value === undefined) return <span className="text-right text-slate-500">…</span>;
   return <span className={`text-right tabular-nums ${value === null ? "text-slate-500" : ""}`}>{value === null ? "*" : timeText(value)}</span>;
 }
 

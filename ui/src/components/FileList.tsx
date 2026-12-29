@@ -41,7 +41,7 @@ const MARKS: Record<Mark, { sign: string; color: string; text: string }> = {
   only: { sign: "+", color: "text-emerald-400", text: "compare.mark_only" },
   different: { sign: "\u2260", color: "text-amber-400", text: "compare.mark_different" },
   date: { sign: "\u2248", color: "text-sky-400", text: "compare.mark_date" },
-  same: { sign: "=", color: "text-slate-600", text: "compare.mark_same" },
+  same: { sign: "=", color: "text-slate-500", text: "compare.mark_same" },
 };
 
 const COLUMNS: [SortKey, string][] = [

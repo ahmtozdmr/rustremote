@@ -283,7 +283,7 @@ function Results({ files, names, result, onOpen }: ResultsProps) {
               </p>
               {hit.lines.map((line) => (
                 <button key={line.number} type="button" className="flex w-full gap-3 px-3 py-0.5 text-left font-mono text-xs text-slate-300 hover:bg-slate-800/60" onClick={() => onOpen(file, line.number)}>
-                  <span className="w-12 shrink-0 text-right tabular-nums text-slate-600">{line.number}</span>
+                  <span className="w-12 shrink-0 text-right tabular-nums text-slate-500">{line.number}</span>
                   <span className="truncate whitespace-pre">
                     <LineText line={line} />
                   </span>
@@ -424,7 +424,7 @@ function LogView({ file, title, start, query, round, field, recording, onBack }:
         <div className="w-max min-w-full">
           {page?.lines.map((l) => (
             <div key={l.number} data-line={l.number} className={`flex gap-3 px-3 ${l.number === line ? "bg-sky-900/60" : ""}`}>
-              <span className="w-12 shrink-0 select-none text-right tabular-nums text-slate-600">{l.number}</span>
+              <span className="w-12 shrink-0 select-none text-right tabular-nums text-slate-500">{l.number}</span>
               <span className="select-text whitespace-pre text-slate-200">{l.text ? <LineText line={l} /> : " "}</span>
             </div>
           ))}

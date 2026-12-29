@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PICKED_ROW } from "../colors";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
@@ -97,7 +98,7 @@ export default function CommandPalette({ items, typed, hostStatus, onClose }: Pr
               key={item.id}
               onMouseMove={(e) => pointer.moved(e) && setIndex(i)}
               onClick={() => choose(item)}
-              className={`flex cursor-pointer items-center gap-3 px-4 py-1.5 ${i === index ? "bg-sky-900/60" : ""}`}
+              className={`flex cursor-pointer items-center gap-3 px-4 py-1.5 ${i === index ? PICKED_ROW : ""}`}
             >
               <span className="w-20 shrink-0 text-xs text-slate-500">{item.group}</span>
               <span className="min-w-0 truncate">{item.label}</span>
