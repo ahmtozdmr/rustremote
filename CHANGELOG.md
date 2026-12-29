@@ -35,6 +35,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 
 ### Improved
 - The host search in the side panel is a framed field and easier to see.
+- Faint text is easier to read in every theme, section headings are bold, and a click anywhere on the Properties heading opens or closes it.
 
 ## 0.3.5
 
