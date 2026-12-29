@@ -77,7 +77,7 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
   }
 
   return (
-    <div ref={box} className="relative flex h-8 shrink-0 items-center gap-1.5 border-t border-slate-800 px-2.5 text-slate-500 focus-within:text-slate-300">
+    <div ref={box} className="relative shrink-0 border-t border-slate-800 p-1.5">
       {showing && (
         <div
           ref={list}
@@ -112,45 +112,50 @@ export default function HostSearch({ query, matches, nodesById, hostStatus, onQu
           })}
         </div>
       )}
-      <ChromeIcon name="search" size={13} />
-      <input
-        ref={input}
-        role="combobox"
-        aria-expanded={showing}
-        className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-200 outline-none placeholder:text-slate-500"
-        placeholder={t("filter.placeholder")}
-        aria-label={t("filter.placeholder")}
-        spellCheck={false}
-        value={query}
-        onFocus={() => setOpen(true)}
-        onChange={(e) => {
-          onQuery(e.target.value);
-          setIndex(0);
-          setOpen(true);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") pick(rows[at]);
-          else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
+      {/* A field like those of the forms, with a stronger border: it must stand out between the tree and the properties. */}
+      <label className="flex h-8 cursor-text items-center gap-2 rounded-md border border-slate-500 bg-slate-950 px-2 focus-within:border-sky-400">
+        <span className="flex shrink-0 text-sky-400">
+          <ChromeIcon name="search" size={15} />
+        </span>
+        <input
+          ref={input}
+          role="combobox"
+          aria-expanded={showing}
+          className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-200 outline-none placeholder:text-slate-400"
+          placeholder={t("filter.placeholder")}
+          aria-label={t("filter.placeholder")}
+          spellCheck={false}
+          value={query}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            onQuery(e.target.value);
+            setIndex(0);
             setOpen(true);
-            setIndex(Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1))));
-          }
-        }}
-      />
-      {query && (
-        <button
-          type="button"
-          className="rounded px-1 leading-none hover:bg-slate-800 hover:text-slate-200"
-          title={t("filter.clear")}
-          aria-label={t("filter.clear")}
-          onClick={() => {
-            onQuery("");
-            input.current?.focus();
           }}
-        >
-          ×
-        </button>
-      )}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") pick(rows[at]);
+            else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setOpen(true);
+              setIndex(Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1))));
+            }
+          }}
+        />
+        {query && (
+          <button
+            type="button"
+            className="rounded px-1 leading-none text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            title={t("filter.clear")}
+            aria-label={t("filter.clear")}
+            onClick={() => {
+              onQuery("");
+              input.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        )}
+      </label>
     </div>
   );
 }
