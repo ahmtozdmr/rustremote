@@ -38,8 +38,28 @@ const LINUX = {
     ls: [B("assets") + "     " + G("deploy.sh") + "   " + B("releases") + "    " + B("config"), "bundle.js  index.html  robots.txt  " + B("logs"), "styles.css"] },
   "web-02": { user: "deploy", dir: "~/www", role: "nginx", files: { "config/nginx.conf": conf }, ls: [B("assets") + "  " + B("config") + "  index.html  " + B("logs")] },
   "db-01": { user: "admin", dir: "~", role: "postgresql", files: { "backup.conf": ["target=/data/backup", "keep=14"] }, ls: ["backup.conf  " + B("scripts")] },
-  "app-01": { user: "admin", dir: "~", role: "app", files: {}, ls: [B("app") + "  " + B("logs")] },
+  "app-01": { user: "admin", dir: "~", role: "app", boxes: true, files: {}, ls: [B("app") + "  " + B("logs")] },
 };
+// The containers of app-01, for the Docker window and `docker ps`. One of them is ill on purpose: those stand at the top.
+const box = (k, name, image, state, health, code, span, text) => ({ id: (k + "4c1e7a90b2d8").repeat(6).slice(0, 64), name, image, text, state, health, code, span });
+const BOXES = [
+  box("a1", "shop-api", "shop/api:stable", "running", "healthy", null, [3, "day"], "Up 3 days (healthy)"),
+  box("b2", "shop-db", "postgres:17", "running", "healthy", null, [3, "week"], "Up 3 weeks (healthy)"),
+  box("c3", "shop-proxy", "nginx:stable", "running", null, null, [3, "week"], "Up 3 weeks"),
+  box("d4", "shop-cache", "redis:8", "running", null, null, [3, "week"], "Up 3 weeks"),
+  box("e5", "shop-worker", "shop/worker:stable", "running", "unhealthy", null, [2, "hour"], "Up 2 hours (unhealthy)"),
+  box("f6", "backup-job", "shop/backup:stable", "exited", null, 0, [9, "hour"], "Exited (0) 9 hours ago"),
+];
+const LOGS = {
+  "shop-worker": ["worker started, queue=mail", "job 1841 done in 212 ms", "job 1842 done in 198 ms", "WARN  queue is slow to answer (3.1 s)", "ERROR health check failed: queue timed out", "retry 1 of 5", "retry 2 of 5"],
+  "shop-api": ["listening on :8080", "GET /health 200 1 ms", "GET /products 200 14 ms", "POST /cart 201 22 ms", "GET /health 200 1 ms"],
+  "shop-db": ["database system is ready to accept connections", "checkpoint starting: time", "checkpoint complete: wrote 118 buffers"],
+  "shop-proxy": ['192.0.2.21 "GET / HTTP/1.1" 200 1532', '192.0.2.21 "GET /styles.css HTTP/1.1" 200 26214'],
+  "shop-cache": ["Ready to accept connections tcp", "Background saving started", "Background saving terminated with success"],
+  "backup-job": ["backup started", "database dump: 214 MB", "backup finished"] };
+const inBox = d => { const b = BOXES.find(x => x.id === d.container) ?? BOXES[0], P = "root@" + b.id.slice(0, 12) + ":/# ";
+  if (!d.shell) { const now = Date.now(), l = (LOGS[b.name] ?? []).slice(-(d.lines || 200)); return { P: "", run: () => [], mute: true, hello: l.map((x, i) => (d.times ? new Date(now - (l.length - i) * 7000).toISOString() + " " : "") + x) }; }
+  return { P, run: line => { const c = line.trim().split(/\s+/)[0]; return !c ? [] : c === "ls" ? ["app  bin  etc  home  tmp  usr  var"] : c === "whoami" ? ["root"] : c === "hostname" ? [b.id.slice(0, 12)] : c === "pwd" ? ["/"] : [`${d.shell}: ${c}: command not found` + (tr ? "  (örnek container: ls, pwd, hostname)" : "  (sample container: ls, pwd, hostname)")]; }, hello: [D(tr ? "Örnek container, yanıtlar bu sayfadan." : "Sample container, answered by this page.")] }; };
 // A host that is switched off, as the list already says: the app shows what it shows for any server that does not answer.
 const DEAD = new Set(["docker-01"]);
 const linux = (id, h) => {
@@ -47,6 +67,7 @@ const linux = (id, h) => {
   const help = tr ? ["Bu bir örnek sunucu, yanıtlar tarayıcınızda üretilir. Deneyebilecekleriniz:", "  ls   cat config/nginx.conf   uptime   df -h   free -h", "  systemctl is-active " + h.role + "   hostname   whoami   date   clear   exit"]
     : ["This is a sample server; the answers are made in your browser. Try:", "  ls   cat config/nginx.conf   uptime   df -h   free -h", "  systemctl is-active " + h.role + "   hostname   whoami   date   clear   exit"];
   const run = line => {
+    if (h.boxes && /^(sudo )?docker (ps|container ls)\b/.test(line.trim())) return ["CONTAINER ID   IMAGE                STATUS                      NAMES", ...BOXES.filter(b => b.state === "running" || / -\w*a/.test(line)).map(b => b.id.slice(0, 12) + "   " + b.image.padEnd(18) + "   " + b.text.padEnd(25) + "   " + b.name)];
     const [c, ...a] = line.trim().split(/\s+/), arg = a.join(" ");
     switch (c) {
       case "help": case "yardim": case "yardım": case "?": return help;
@@ -106,7 +127,7 @@ const terms = new Map(); let n = 0;
 const openTerm = a => {
   const id = a.target?.id ?? "host";
   if (DEAD.has(id)) return sleep(1700).then(() => { tell({ ev: "fail", id }); throw { code: "ssh", message: "connection timed out" }; });
-  const sid = "t" + (++n), ch = a.onEvent.id, sh = shellOf(id);
+  const sid = "t" + (++n), ch = a.onEvent.id, inside = a.docker, sh = inside ? inBox(inside) : shellOf(id);
   let i = 0, buf = "", hist = [], hi = 0, esc = "";
   const ev = m => window["_" + ch]?.({ index: i++, message: m }), out = s => ev({ type: "data", bytes: enc(s) });
   const exec = () => {
@@ -118,7 +139,7 @@ const openTerm = a => {
     const o = sh.run(line); out(o.map(x => x + "\r\n").join("") + sh.P);
   };
   const redraw = s => { out("\b \b".repeat([...buf].length) + s); buf = s; };
-  const feed = data => { for (const c of data) {
+  const feed = data => { if (!sh.mute) for (const c of data) {
     if (esc) { esc += c; if (/[A-Za-z~]/.test(c)) { if (esc === "\x1b[A" && hi > 0) redraw(hist[--hi]); else if (esc === "\x1b[B") { hi = Math.min(hist.length, hi + 1); redraw(hist[hi] ?? ""); } esc = ""; } else if (esc.length === 2 && c !== "[" && c !== "O") esc = ""; continue; }
     if (c === "\x1b") { esc = c; continue; }
     if (c === "\r" || c === "\n") exec();
@@ -128,7 +149,7 @@ const openTerm = a => {
     else if (c >= " ") { buf += c; out(c); }
   } };
   terms.set(sid, { feed, id, up: false });
-  (async () => { await sleep(350); out(sh.hello.map(x => x + "\r\n").join("") + sh.P); if (LINUX[id]) ev({ type: "sftpSupport", supported: true }); window.__done = true; const t = terms.get(sid); if (t) { t.up = true; tell({ ev: "open", id, sid, kind: "terminal" }); } })();
+  (async () => { await sleep(350); out(sh.hello.map(x => x + "\r\n").join("") + sh.P); if (LINUX[id] && !inside) ev({ type: "sftpSupport", supported: true }); window.__done = true; const t = terms.get(sid); if (t) { t.up = true; tell({ ev: "open", id, sid, kind: "terminal" }); } })();
   return sid;
 };
 
@@ -208,6 +229,7 @@ const smbCopy = async a => {
   return total;
 };
 
+let dock = null;   // the host the Docker window looks at
 const X = {
   terminal_open: openTerm,
   terminal_write: a => { terms.get(a.sessionId)?.feed(a.data); return null; },
@@ -216,13 +238,20 @@ const X = {
   smb_files_list: smbList,
   smb_files_copy: smbCopy,
   local_ensure_dir: smbFolder,
+  docker_open: async a => { await sleep(500); if (DEAD.has(a.target?.id)) throw { code: "ssh", message: "connection timed out" }; dock = a.target?.id; tell({ ev: "tool", name: "docker" }); return null; },
+  docker_list: async () => { await sleep(200); if (!LINUX[dock]?.boxes) throw { code: "docker_missing", message: "docker: command not found" }; return structuredClone(BOXES); },
+  docker_prepare: a => ({ ticket: null, container: a.container, shell: a.shell ? "bash" : null, sudo: false }),
+  docker_close: () => null,
+  app_in_use: () => null,
+  sftp_terminal_dir: a => { const h = LINUX[terms.get(a.sessionId)?.id]; return h ? "/home/" + h.user + h.dir.slice(1) : null; },
+  sftp_speed_limit: () => null,
   sftp_cancel: a => { stopped.add(a.transferId); return PASS; },
 };
 // What the sample servers cannot do. Calls that only tidy up answer nothing; anything that would
 // save, change or reach a real machine is refused in the app's own way, with a sentence that says why.
 const QUIET = /^(plugin:|tab_window_|web_embed_|terminal_(resize|hold|set_log|answer|send_password)$|display_(input|cancel_transfer|fetch_files)$|(last_session|tree)_set|log_frontend_error$|update_dismiss$|smb_files_close$|capture_clear$|new_keys_answer$|serial_break$|link_open$|\w+_(stop|cancel)$)/;
 const KNOWN = new Set("scan_plan ip_scan virtual_logins virtual_fetch smb_files_open local_stat vault_status tree_load recent_list recent_record app_info get_settings update_settings last_session_get snippet_list command_list device_logins_list defaults_get auto_backup_status domain_credentials_list team_state tool_list workspace_list smart_folder_list self_update_cleanup probe_nodes_batch probe_endpoint check_for_updates node_get sftp_open sftp_realpath sftp_list sftp_read_text_file bulk_run_plan config_backup_list config_backup_diff config_daily_get config_daily_seen device_kinds".split(" "));
-const EMPTY = { serial_ports: [], ssh_agent_keys: [], template_list: [], inventory_list: [], device_check_list: [], net_read_commands: [], defaults_login_carriers: [], team_history: [], log_tail: "", reveal_node_password: null, copy_node_password: null, hello_support: { available: false, reason: null } };
+const EMPTY = { beta_notice: null, tunnel_list: [], deleted_list: [], serial_ports: [], ssh_agent_keys: [], template_list: [], inventory_list: [], device_check_list: [], net_read_commands: [], defaults_login_carriers: [], team_history: [], log_tail: "", reveal_node_password: null, copy_node_password: null, hello_support: { available: false, reason: null } };
 const NO = { code: "demo", message: tr ? "Tarayıcı denemesinde bu yok. Örnek sunucular değiştirilemez, gerçek bir bağlantı da kurulmaz; uygulamayı indirince çalışır." : "Not in the browser trial. The sample servers cannot be changed and nothing really connects; it works once you install the app." };
 const FONT = "Cascadia Mono, Consolas, 'DejaVu Sans Mono', Menlo, monospace";   // the app's own default, then what other systems have
 let saved = null, base = null;
@@ -236,7 +265,9 @@ T.invoke = async (c, a) => {
   const r = await old(c, a);
   // Web tabs need the desktop app; the trial leaves those two hosts out.
   if (c === "tree_load" && r) { const gone = new Set(r.nodes.filter(x => x.protocol === "web").map(x => x.id)); r.nodes = r.nodes.filter(x => !gone.has(x.id)); for (const x of r.nodes) x.children = x.children.filter(k => !gone.has(k)); r.roots = r.roots.filter(k => !gone.has(k)); }
-  if (c === "get_settings" && r) { r.general.look = window.__look || r.general.look; r.general.startup_animation = !matchMedia("(prefers-reduced-motion: reduce)").matches; r.terminal.font_family = FONT; base ??= { look: r.general.look, theme: r.general.theme }; }
+  if (c === "get_settings" && r) { r.general.look = window.__look || r.general.look; r.general.startup_animation = !matchMedia("(prefers-reduced-motion: reduce)").matches; r.terminal.font_family = FONT; if (r.security) r.security.auto_lock_minutes = 1440;   /* set, so the app does not offer it; long, so the trial does not lock */ base ??= { look: r.general.look, theme: r.general.theme }; }
+  // As a new vault is: host names encrypted too, so the app does not offer it.
+  if (c === "vault_status" && r) r.hostsEncrypted = true;
   // A site carries no version number, so the trial shows none either.
   if (c === "app_info" && r) r.version = "";
   if (c === "update_settings" && r) { const was = saved?.general ?? base ?? {}; saved = structuredClone(r); if (r.general.look !== was.look || r.general.theme !== was.theme) tell({ ev: "look", look: r.general.look }); }
@@ -271,6 +302,8 @@ const TOOLS = {
   diff: async () => { await palette(L.config); (await until(() => button(L.diff)))?.click(); },
   // A scan of the sample network.
   scan: async () => { await palette(L.scan); const i = await until(() => document.querySelector('input[data-scan="range"]')); if (!i) return; setVal(i, "192.0.2.x"); (await until(() => { const b = i.form?.querySelector('button[type="submit"]'); return b && !b.disabled && b; }, 3000))?.click(); },
+  // The containers of a server.
+  docker: async () => { await host("app-01"); await palette("Docker: app-01"); await until(() => document.querySelector("[data-container]")); },
   // Two Windows servers side by side, each in a folder: a file can be picked and sent at once.
   smbcopy: async () => { await host("files-01"); await host("dc-01"); await palette(L.smb);
     for (const [side, name, path] of [["left", "files-01", ACC], ["right", "dc-01", KEEP]]) {

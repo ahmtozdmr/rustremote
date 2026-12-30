@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>RustRemote güvenliği: RDP, SSH ve VNC şifreleriniz nasıl korunur?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="RustRemote şifrelerinizi nerede tutar, kasa nasıl şifrelenir (AES-256-GCM, Argon2id), başka bir açık kaynak bağlantı yöneticisine göre farkı nedir ve neye karşı koruyamaz.">
+<meta name="theme-color" content="#E5E8E4">
+<link rel="canonical" href="https://rustremote.app/tr/guvenlik/">
+<link rel="alternate" hreflang="en" href="https://rustremote.app/security/"><link rel="alternate" hreflang="tr" href="https://rustremote.app/tr/guvenlik/"><link rel="alternate" hreflang="x-default" href="https://rustremote.app/security/">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta property="og:site_name" content="RustRemote"><meta property="og:locale" content="tr_TR"><meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="RustRemote güvenliği: RDP, SSH ve VNC şifreleriniz nasıl korunur?"><meta property="og:description" content="RustRemote şifrelerinizi nerede tutar, kasa nasıl şifrelenir (AES-256-GCM, Argon2id), başka bir açık kaynak bağlantı yöneticisine göre farkı nedir ve neye karşı koruyamaz."><meta property="og:type" content="website"><meta property="og:url" content="https://rustremote.app/tr/guvenlik/">
+<meta property="og:image" content="https://rustremote.app/img/share-tr.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="RustRemote: Windows için ücretsiz RDP, SSH ve VNC bağlantı yöneticisi"><meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://rustremote.app/tr/guvenlik/#page","url":"https://rustremote.app/tr/guvenlik/","name":"RustRemote şifrelerinizi nasıl korur?","description":"RustRemote şifrelerinizi nerede tutar, kasa nasıl şifrelenir (AES-256-GCM, Argon2id), başka bir açık kaynak bağlantı yöneticisine göre farkı nedir ve neye karşı koruyamaz.","inLanguage":"tr","dateModified":"2026-12-31","isPartOf":{"@id":"https://rustremote.app/#site"},"about":{"@id":"https://rustremote.app/#app"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"RustRemote","item":"https://rustremote.app/tr/"},{"@type":"ListItem","position":2,"name":"Güvenlik","item":"https://rustremote.app/tr/guvenlik/"}]},{"@type":"SoftwareApplication","@id":"https://rustremote.app/#app","name":"RustRemote","url":"https://rustremote.app/tr/","description":"RustRemote, Windows için ücretsiz ve açık kaynaklı uzak bağlantı yöneticisi. RDP, SSH, SFTP ve VNC sekmelerde, şifreleriniz şifreli kasada. Tarayıcınızda deneyin.","inLanguage":["en","tr"],"applicationCategory":"UtilitiesApplication","applicationSubCategory":"Remote connection manager","operatingSystem":"Windows 10, Windows 11","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"isAccessibleForFree":true,"license":["https://opensource.org/license/mit","https://www.apache.org/licenses/LICENSE-2.0"],"downloadUrl":"https://apps.microsoft.com/detail/9PJ9T9NL17GG","image":"https://rustremote.app/img/share-tr.png","screenshot":"https://rustremote.app/img/app-ssh-tr.webp","sameAs":["https://github.com/ahmtozdmr/rustremote","https://apps.microsoft.com/detail/9PJ9T9NL17GG","https://rustyard.store/apps/rustremote/"]}]}</script>
+<link rel="icon" type="image/svg+xml" href="../../img/logo.svg">
+<link rel="preload" href="../../fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../css/site.css?v=7">
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="top"><div class="wrap wide">
+  <a class="brand" href="../"><img src="../../img/logo.svg" width="30" height="30" alt="">RustRemote</a>
+  <nav aria-label="Bölümler"><a href="../#try">Deneyin</a><a href="../#features">Araçlar</a><a href="#main" aria-current="page">Güvenlik</a><a href="../#download">İndirin</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md">Belgeler</a></nav>
+  <span class="lang" role="group" aria-label="Dil"><b aria-current="page">TR</b><a href="../../security/" lang="en" hreflang="en" title="This page in English">EN</a></span>
+  <a class="gh" href="https://github.com/ahmtozdmr/rustremote">GitHub'da kaynak kodu</a>
+</div></header>
+
+<main id="main" class="secpage">
+<section class="shead"><div class="wrap">
+  <h1>RustRemote şifrelerinizi nasıl korur?</h1>
+  <p class="lead">RustRemote şifreleri kendi bilgisayarınızdaki şifreli kasada tutar. Hesap, bize ait bir bulut hizmeti veya telemetri yok. Kod açık, buradaki her ifade denetlenebilir. Şimdiye kadar bağımsız bir güvenlik denetimi yapılmadı.</p>
+  <p class="links"><a href="https://github.com/ahmtozdmr/rustremote">Kaynak kodunu okuyun</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/README.tr.md#güvenlik">Güvenlik bölümünün tamamı</a></p>
+</div></section>
+
+<section class="sec"><div class="wrap">
+  <h2>Şifreleriniz nerede</h2>
+  <ul class="pts three-up"><li><b>AES-256-GCM ile şifreli</b>Her şifrenin kendi rastgele nonce değeri vardır ve şifre kendi kaydına bağlıdır; değiştirilen veya yeri değiştirilen veri reddedilir.</li><li><b>Bilerek yavaş üretilen anahtar</b>Anahtar, ana şifrenizden Argon2id ile türetilir: 64 MiB bellek, 3 geçiş. Ana şifrenin kendisi hiçbir yere yazılmaz.</li><li><b>Host listesi de şifreli</b>Ana şifre varsa host adları, adresler, kullanıcı adları ve güvenilen sunucu anahtarları dosyadan okunamaz. Eski kasa, siz onaylayınca dönüştürülür.</li><li><b>Dışarıdan yapılan değişiklik fark edilir</b>Biri dosyada hostlarınızı ya da güvenilen sunucu anahtarlarını değiştirirse kasa kilitli kalır ve farkları gösterir. Bunun için ana şifre gerekir.</li><li><b>Kopyalanan şifre ortada kalmaz</b>Windows pano geçmişine ve bulut panosuna girmez, 30 saniye sonra silinir.</li><li><b>Kilitlenince kapı kapanır</b>Elle, boşta geçen dakikalardan sonra veya Windows ile birlikte. Anahtar bellekten silinir; açık oturumlar kilit ekranının arkasında sürer, isterseniz onlar da kapanır.</li><li><b>Güncelleme imzalı</b>Uygulama, güncellemeyi yalnızca geliştiricinin imzası varsa kurar. İmza anahtarı GitHub'da değildir, yani çalınan bir GitHub hesabı yetmez.</li><li><b>Ekip listesi de şifreli</b>Ortak liste yazılmadan önce şifrelenir ve imzalanır. Sizin kendi şifreleriniz içinde hiçbir zaman bulunmaz.</li><li><b>Kütüphaneler her gün denetlenir</b>GitHub, uygulamadaki her kütüphaneyi her gün bilinen açıkların listeleriyle karşılaştırır. Bu yalnızca bildirilmiş açıkları bulur.</li></ul>
+</div></section>
+
+<section class="cmp" id="compare"><div class="wrap">
+  <h2>Başka bir açık kaynak bağlantı yöneticisiyle karşılaştırma</h2>
+  <p class="intro">Karşılaştırdığımız, Windows'ta uzun yıllardır kullanılan bir uygulama. Kararlı sürümüne varsayılan ayarlarıyla baktık; bizden iyi olduğu yerleri de yazdık.</p>
+  <table class="vs"><caption class="vh">Başka bir açık kaynak bağlantı yöneticisiyle karşılaştırma</caption><thead><tr><th scope="col">Neye baktık</th><th scope="col">RustRemote</th><th scope="col">Diğer uygulama</th></tr></thead><tbody><tr class="same"><th scope="row">Kayıtlı şifrelerin şifrelenmesi<span>Eşit</span></th><td data-l="RustRemote">AES-256-GCM</td><td data-l="Diğer uygulama">GCM modunda AES. Gerçek bir fark yok.</td></tr><tr class="us"><th scope="row">Ana şifreden anahtar üretme<span>RustRemote önde</span></th><td data-l="RustRemote">Argon2id, 64 MiB bellek, 3 geçiş. Bellek ihtiyacı, şifre denemeyi pahalı hale getirir.</td><td data-l="Diğer uygulama">SHA-1 ile PBKDF2, 1.000 tur. Sayı ayarlardan artırılabilir.</td></tr><tr class="us"><th scope="row">Ana şifre hiç belirlenmezse<span>RustRemote önde</span></th><td data-l="RustRemote">Başlangıçta ana şifre sorulur. Şifresiz de kullanabilirsiniz; o zaman anahtar uygulamanın içindedir ve durum çubuğu sizi uyarır.</td><td data-l="Diğer uygulama">Sormaz. Şifreler, kaynak kodunda herkese açık duran sabit bir anahtarla kilitlenir.</td></tr><tr class="us"><th scope="row">SSH oturumunun şifresi<span>RustRemote önde</span></th><td data-l="RustRemote">Uygulamanın içinde kalır; SSH istemcisi kendisindedir.</td><td data-l="Diğer uygulama">Ayrı bir terminal programına komut satırından verilir; aynı kullanıcının diğer programları orada okuyabilir.</td></tr><tr class="us"><th scope="row">RDP sunucusunun kimliği<span>RustRemote önde</span></th><td data-l="RustRemote">Şifre gönderilmeden önce denetlenir. Tanınmayan sertifika size sorulur.</td><td data-l="Diğer uygulama">Kimlik doğrulanamazsa uyarmadan bağlanır. Denetim ayarlardan açılabilir.</td></tr><tr class="us"><th scope="row">Dosyadaki host adları ve adresler<span>RustRemote önde</span></th><td data-l="RustRemote">Ana şifre varsa şifreli. Eski kasa bir kez sorar.</td><td data-l="Diğer uygulama">Varsayılan olarak okunabilir. Bir ayar dosyanın tamamını şifreler.</td></tr><tr class="them"><th scope="row">Kaç yıldır kullanılıyor<span>Diğer uygulama önde</span></th><td data-l="RustRemote">Yeni. Daha az kişi inceledi.</td><td data-l="Diğer uygulama">Uzun yıllardır kullanılıyor ve inceleniyor.</td></tr></tbody></table>
+  <p class="small">İki uygulamanın herkese açık kaynak kodundan alındı, son kontrol 30 Aralık 2026. Diğer uygulamanın yeni deneme sürümleri 10.000 tur kullanıyor, SSH şifresini artık komut satırına yazmıyor ve doğrulayamadığı RDP sunucusunda uyarıyor. Yanlış mı gördünüz? <a href="https://github.com/ahmtozdmr/rustremote/issues">Yazın</a>, düzeltelim.</p>
+</div></section>
+
+<section class="con"><div class="wrap">
+  <h2>Bağlanırken ne olur</h2>
+  <table class="plain"><caption class="vh">Bağlanırken ne olur</caption><thead><tr><th scope="col">Bağlantı</th><th scope="col">Koruma</th><th scope="col">Bilmeniz gereken</th></tr></thead><tbody><tr><th scope="row">SSH, SFTP</th><td data-l="Koruma">Şifre gönderilmeden önce sunucunun anahtarı denetlenir. Bilinen bir anahtar değişirse bağlantı uyarıyla durur.</td><td data-l="Bilmeniz gereken">Yeni hostun anahtarını siz onaylarsınız. Eski algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir.</td></tr><tr><th scope="row">RDP</th><td data-l="Koruma">TLS; NLA varsayılan olarak açık. Sertifika, şifre gönderilmeden önce denetlenir.</td><td data-l="Bilmeniz gereken">Denetim ayarlardan kapatılabilir. Açık bırakın.</td></tr><tr><th scope="row">VNC</th><td data-l="Koruma">Sunucunun kendi girişi.</td><td data-l="Bilmeniz gereken">Oturumun kendisi şifreli değildir, durum çubuğu bunu yazar. Güvendiğiniz ağda, VPN veya jump sunucusu üzerinden kullanın.</td></tr><tr><th scope="row">Web sayfaları</th><td data-l="Koruma">Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır.</td><td data-l="Bilmeniz gereken">Self-signed sertifika kabulü başta kapalıdır, isterseniz siz açarsınız.</td></tr><tr><th scope="row">Windows paylaşımları</th><td data-l="Koruma">Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez.</td><td data-l="Bilmeniz gereken">Şifreleme Windows ve sunucu ayarlarınıza bağlıdır; uygulamada zorunlu yapılabilir.</td></tr><tr><th scope="row">Jump sunucusu üzerinden</th><td data-l="Koruma">O sunucuya SSH ile bağlanılır, anahtarı ayrıca denetlenir. Arkasındaki host da denetlenir.</td><td data-l="Bilmeniz gereken">Jump sunucusu nereye bağlandığınızı görür.</td></tr></tbody></table>
+</div></section>
+
+<section class="sec not"><div class="wrap">
+  <h2>Neye karşı koruyamaz</h2>
+  <ul><li>Kasa açıkken Windows hesabınızı kullanan bir zararlı yazılıma veya kişiye ve bilgisayarın yöneticisine.</li><li>Kasa dosyasının kopyasını ele geçiren birine karşı zayıf bir ana şifreye.</li><li>Ana şifresiz kullanımda dosyayı alan birine: şifreleri ve host listesini okuyabilir.</li><li>Değiştirilmiş bir kurulum dosyasına. GitHub'daki paketler henüz imzalı değil; Microsoft Store kendi kopyasını imzalar.</li><li>Kaç bağlantı ve klasör olduğu ve ne zaman kullanıldıkları dosyadan okunabilir. Oturum kayıtları ve uygulama günlüğü host adı içerebilir.</li></ul>
+  <p>Bir açık mı buldunuz? Herkese açık bir issue yerine <a href="https://github.com/ahmtozdmr/rustremote/security/advisories/new">özel olarak bildirin</a>.</p>
+</div></section>
+
+<section class="ask"><div class="wrap">
+  <h2>Güvenlikle ilgili sorular</h2>
+  <dl class="qa"><div><dt>RustRemote şifrelerimi bir yere gönderir mi?</dt><dd>Yalnızca bağlandığınız sunuculara. Hesap yok, bize ait bir sunucu yok. Uygulama varsayılan olarak kendiliğinden yalnızca yeni sürüm olup olmadığını sorar; onu da kapatabilirsiniz.</dd></div><div><dt>Ana şifremi unutursam ne olur?</dt><dd>Biz dahil kimse geri getiremez. İsteğe bağlı kurtarma anahtarını önceden oluşturup saklayın. Bir kez gösterilir ve bir kez kullanılır.</dd></div><div><dt>RustRemote güvenlik denetiminden geçti mi?</dt><dd>Bağımsız bir güvenlik denetimi yapılmadı. Kütüphaneler, kod ve geçmiş GitHub'da otomatik olarak denetlenir; bu, bağımsız denetimin yerini tutmaz.</dd></div><div><dt>Hangi indirmeye güveneyim?</dt><dd>Önerilen yol Microsoft Store: Microsoft sürümü zararlı yazılıma karşı denetler ve imzalar. Bu kontrol bir güvenlik denetimi değildir.</dd></div><div><dt>Kasayı Windows Hello ile açabilir miyim?</dt><dd>Evet, isteğe bağlı. Windows PIN'inizi bilen kişinin de kasayı açabileceğini unutmayın.</dd></div></dl>
+  <div class="cta end"><a class="store" href="https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&amp;gl=TR"><img src="../../img/store-tr.svg" width="180" height="44" alt="Microsoft Store'dan indirin"></a><a class="btn" href="../#try">RustRemote'u tarayıcınızda deneyin</a></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <a class="brand" href="../"><img src="../../img/logo.svg" width="26" height="26" alt="">RustRemote</a>
+  <nav aria-label="Bağlantılar"><a href="https://github.com/ahmtozdmr/rustremote">Kaynak kodu</a><a href="https://github.com/ahmtozdmr/rustremote/issues">Sorun bildirin</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/CHANGELOG.md">Yenilikler</a><a href="https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.tr.md">Gizlilik</a><a href="https://rustyard.store/apps/rustremote/">Rustyard</a></nav>
+  <p>MIT veya Apache-2.0 lisansı, seçim sizin. Rust Vakfı ile bağlantılı değildir.</p>
+</div></footer>
+</body>
+</html>

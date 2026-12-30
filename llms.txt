@@ -1,0 +1,33 @@
+# RustRemote
+
+> RustRemote is a free, open source remote connection manager for Windows. RDP, SSH, SFTP and VNC in tabs, passwords in an encrypted vault. Try it in your browser.
+
+Not affiliated with the Rust Foundation. License: MIT OR Apache-2.0. Windows 10 and 11, beta for Ubuntu 22.04 and 24.04.
+
+## Common questions
+
+- What is RustRemote? A free, open source remote connection manager for Windows, written in Rust. It opens RDP, SSH, SFTP, VNC, serial and web sessions in tabs of one window.
+- Is it really free? Yes, at work too. The license is MIT or Apache-2.0, there is no paid edition and no account.
+- Can I bring my connections from mRemoteNG? Yes. RustRemote reads its confCons.xml with folders, passwords and inheritance. CSV files work as well.
+- Does it run on Linux? There is a beta for Ubuntu 22.04 and 24.04. It still needs testing on real desktops, and some Windows features are missing.
+- Do I have to install something on my servers? No. RustRemote uses the services your servers already offer, such as Remote Desktop, SSH or VNC.
+- Where are my passwords kept? In an encrypted vault on your own computer. Details: https://rustremote.app/security/
+
+## Known limits
+
+- Malware, or another person, using your Windows account while the vault is unlocked, or an administrator of the computer.
+- A weak master password when someone has a copy of the vault file.
+- Use without a master password: anyone with the file can then read the passwords and the host list.
+- A changed installer. The packages on GitHub are not signed yet; the Microsoft Store signs its copy.
+- How many connections and folders you have and when they were last used can be read from the file. Session logs and the app log can contain host names.
+- There has been no independent security audit so far.
+
+## Links
+
+- [Website](https://rustremote.app/): live trial of the real interface with sample servers
+- [Security and comparison](https://rustremote.app/security/)
+- [Turkish website](https://rustremote.app/tr/)
+- [Source code and documentation](https://github.com/ahmtozdmr/rustremote)
+- [Microsoft Store, recommended download](https://apps.microsoft.com/detail/9PJ9T9NL17GG)
+- [Releases on GitHub](https://github.com/ahmtozdmr/rustremote/releases/latest)
+- [Privacy policy](https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.md)
