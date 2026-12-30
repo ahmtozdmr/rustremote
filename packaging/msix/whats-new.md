@@ -8,7 +8,7 @@ as plain text, so no links or bold.
 
 ### en-us
 
-Before you update: 0.3.5 and older cannot open a vault with an encrypted host list. The app asks before it encrypts yours; save a backup first.
+Before you update: 0.3.5 and older cannot open a vault with an encrypted host list. The app asks before it encrypts yours; save a backup first. If several computers use the same vault file, update all of them first.
 
 - The host list is encrypted with your master password: names, addresses, user names and known server keys can no longer be read from the vault file.
 - Locking keeps your sessions: SSH, RDP and the others go on behind the lock screen. A setting closes them as before.
@@ -21,7 +21,9 @@ Before you update: 0.3.5 and older cannot open a vault with an encrypted host li
 
 ### tr-tr
 
-Güncellemeden önce: 0.3.5 ve öncesi, host listesi şifreli bir kasayı açamaz. Uygulama sizinkini şifrelemeden önce sorar; önce yedek alın.
+Güncellemeden önce: 0.3.5 ve öncesi, host listesi şifreli bir kasayı açamaz. Uygulama sizinkini şifrelemeden önce sorar; önce yedek alın. Aynı kasa dosyasını birden çok bilgisayar kullanıyorsa önce hepsini güncelleyin.
+
+Geliştirici imzası, bundan sonraki sürümden itibaren denetlenir. GitHub'dan indirilen paketi şimdiden denetlemek için: gh attestation verify DOSYA --repo ahmtozdmr/rustremote
 
 - Host listesi ana şifrenizle şifrelenir: adlar, adresler, kullanıcı adları ve tanınan sunucu anahtarları artık kasa dosyasından okunamaz.
 - Kilitlemek oturumları kapatmaz: SSH, RDP ve diğerleri kilit ekranının arkasında sürer. İstenirse ayarlardan eskisi gibi kapanır.

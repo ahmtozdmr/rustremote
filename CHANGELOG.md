@@ -6,6 +6,8 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 
 ### Before you update
 - **0.3.5 and older cannot open an encrypted vault.** The app asks before it encrypts the host list of an existing vault. Save a backup before you agree, if you may want to go back. Until then the vault stays as it is.
+- **One vault on several computers:** if they open the same vault file, update all of them to 0.3.6 before you agree to the encryption. Shared team lists are separate and can still be opened by 0.3.5, but 0.3.5 does not know the new jump server setting and connects directly.
+- **Checking this update:** the app checks the developer's signature from the version after this one. The update to 0.3.6 itself is checked by its SHA-256 value only. To check more, download the package from GitHub and run `gh attestation verify <file> --repo ahmtozdmr/rustremote` ([GitHub CLI](https://cli.github.com/)).
 
 ### New: more protection for your data
 - **The host list is encrypted.** With a master password, host names, addresses, user names, domain logins, tags, folder bookmarks and known server keys can no longer be read from the vault file. New vaults have this from the start. For an existing vault the app asks once after unlocking; later it is under Settings > Security.
