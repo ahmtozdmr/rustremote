@@ -30,7 +30,7 @@ Of most interest: ways to read the vault or a password in it, passwords or keys 
 
 Known limits are not reports; they are listed under [Security in the README](README.md#security), for example what malware in your Windows account can do while the vault is open.
 
-A hole in a library belongs to that library's project first. Tell us too if RustRemote is affected by it.
+A hole in a library belongs to that library's project first; the ones that matter most are listed under [What it is built on](README.md#what-it-is-built-on). Tell us too if RustRemote is affected by it.
 
 ## Automatic checks
 

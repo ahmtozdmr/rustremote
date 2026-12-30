@@ -44,7 +44,7 @@ RustRemote is an open source remote connection manager for Windows, with a [beta
 
 | Protocol | How it works |
 |---|---|
-| **SSH** | Built-in terminal (xterm.js, WebGL) that colours prompts, commands, states and IP addresses, also on switches that send no colours. Login with a password, a private key, the keys of an SSH agent (OpenSSH agent of Windows or Pageant, the private key never reaches the app) or the questions of the server (keyboard-interactive, e.g. ESXi or one-time codes): the stored password answers only the password question, everything else is asked in the tab. The key of a new host is saved on the first connection; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. The status bar shows the key exchange in use and whether it is post-quantum. |
+| **SSH** | Built-in terminal (xterm.js, WebGL) that colours prompts, commands, states and IP addresses, also on switches that send no colours. Login with a password, a private key, the keys of an SSH agent (OpenSSH agent of Windows or Pageant, the private key never reaches the app) or the questions of the server (keyboard-interactive, e.g. ESXi or one-time codes): the stored password answers only the password question, everything else is asked in the tab. The key of a new host is shown and saved once you accept it; if it changes later, the connection stops and a warning appears. Old switches that only know SHA-1 key exchange or CBC ciphers can be connected to as well: these algorithms are used only when the server offers nothing newer, and the tab says so. The status bar shows the key exchange in use and whether it is post-quantum. |
 | **SFTP** | Side panel over the same SSH session: browsing, drag and drop of files and whole folders, downloading folders, selecting several items, new files and folders, renaming, deleting (folders only when empty). A second pane can show your own computer or another server beside this one, and files and folders can be copied from server to server without being saved on your computer. Small text files open in a built-in editor, which can save with `sudo`. Server support is detected automatically. Transfers wait in a queue with size, speed and remaining time; they can be paused, cancelled and limited in speed, and continue where they stopped after a lost connection. Folder bookmarks, permissions and owner, and comparing the two open folders are included. |
 | **Docker** | Containers of an SSH host in a window: search, state and health, those with a problem first. Log and shell open in tabs under the name of the host; a log begins with as many lines as you choose, live or not, with or without the time. Restart asks first. It uses the `docker` command of the server, with `sudo` where your user needs it; nothing is installed there and no port is opened. |
 | **RDP** | Embedded viewer (IronRDP), on Windows also the system's own RDP control (`mstscax`) inside the tab, or `mstsc.exe` in a separate window. NLA, two-way text and file clipboard, automatic reconnection after a lost connection; signing out closes the tab. When a connection fails, the tab says in a few words what happened and what to try. The shared clipboard can be turned off, for all hosts or for one. Hosts without a password of their own can use the login of their Windows domain. The embedded viewer shows progress, speed, remaining time and a cancel button at the top of the tab while files are copied; the status bar shows it from every tab. |
@@ -254,6 +254,36 @@ RustRemote holds the keys to your servers, so this section says what it protects
 | **Import from Proxmox, VMware, Nutanix** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. The login of a Datacenter Manager is never sent to its clusters. | Compare the fingerprint the first time. Use a login that may only read; for Proxmox prefer an API token to a password. |
 
 For the `mstsc.exe` mode the login is placed in Windows Credential Manager while the session runs and removed afterwards, also when you lock the vault or close the app, at the latest when you sign out of Windows. A login you had stored there yourself comes back. The password does not appear on a command line.
+
+### What it is built on
+
+Much of the protection depends on parts that others write. Some are built into RustRemote, others belong to your system or are programs you add.
+
+**Built into the app.** A fix in one of these reaches you with a new version of RustRemote, so install updates.
+
+| Part | Library | What to know |
+|---|---|---|
+| **SSH, SFTP** | [russh 0.67.1](https://crates.io/crates/russh/0.67.1), [russh-sftp 4.0.0](https://crates.io/crates/russh-sftp/4.0.0) | Written in Rust; no `ssh.exe` or PuTTY runs in the background. Prefers a key exchange that is also meant to withstand quantum computers (ML-KEM with X25519) and protects against the Terrapin attack, if the server supports it. We know of no independent audit. |
+| **RDP** in the IronRDP viewer | [IronRDP 0.19.0](https://crates.io/crates/ironrdp/0.19.0), [sspi 0.24.0](https://crates.io/crates/sspi/0.24.0) for NLA | By Devolutions, written in Rust. Its authors test the core continuously with random broken data (fuzzing). We know of no published audit. |
+| **TLS** for IronRDP, the update check and the imports | [rustls 0.23.49](https://crates.io/crates/rustls/0.23.49), [ring 0.17.14](https://crates.io/crates/ring/0.17.14) | TLS 1.2 and 1.3 only. An older version of both was [audited by Cure53 in 2020](https://cure53.de/pentest-report_rustls.pdf). |
+| **VNC** | [vnc-rs 0.6.1](https://crates.io/crates/vnc-rs/0.6.1) | A small project. The answer to the server's password question is our own code; the protocol prescribes DES for it, which is weak today. We know of no independent audit. |
+| **Vault and backups** | [aes-gcm 0.10.3](https://crates.io/crates/aes-gcm/0.10.3), [argon2 0.5.3](https://crates.io/crates/argon2/0.5.3), [rusqlite 0.44.0](https://crates.io/crates/rusqlite/0.44.0) with SQLite | An older version of the AES-GCM library was [reviewed by NCC Group in 2020](https://www.nccgroup.com/research/public-report-rustcrypto-aesgcm-and-chacha20pluspoly1305-implementation-review/). We know of no independent audit of the Argon2 library. |
+| **Team lists** | [hpke 0.15.3](https://crates.io/crates/hpke/0.15.3), [ed25519-dalek 3.0.0](https://crates.io/crates/ed25519-dalek/3.0.0) | Cloudflare made [a review of its own](https://blog.cloudflare.com/using-hpke-to-encrypt-request-payloads/) of an older `hpke`; it has had no paid audit. |
+| **App window and terminal** | [Tauri 2.13.1](https://crates.io/crates/tauri/2.13.1), [xterm.js 6.0.0](https://www.npmjs.com/package/@xterm/xterm/v/6.0.0) | Tauri 2.0 was [audited by Radically Open Security in 2024](https://github.com/tauri-apps/tauri/blob/dev/audits/Radically_Open_Security-v2-report.pdf). |
+
+An audit of a library covers the version of that time and says nothing about how RustRemote uses it.
+
+**Not part of the app.** These are kept up to date by their makers, not by us.
+
+| Part | Used for | What to know |
+|---|---|---|
+| **Windows** | RDP with `mstscax` and `mstsc.exe`, SMB, Windows Hello, the check of certificates | Protected as well as your Windows is: install its updates. |
+| **WebView2 Runtime** (Microsoft) | The interface and web tabs | Based on Microsoft Edge and [updated by itself](https://learn.microsoft.com/microsoft-edge/webview2/concepts/evergreen-vs-fixed-version). |
+| **WebKitGTK** (Ubuntu) | The same on Linux | Comes with the updates of Ubuntu. |
+| **OpenSSH agent, Pageant** | SSH login with their keys, if you choose it | The private key stays in the agent. |
+| **External tools** | Programs you add yourself | They run with your rights. RustRemote does not check them. |
+
+**How this stays current.** Every library in the app is fixed to one version with its checksum. GitHub compares all of them, also the ones they bring along, every day with the lists of known holes ([RustSec](https://rustsec.org/) and npm). That finds only what has been reported. Libraries whose authors have stopped working on them are listed there too; a few such libraries are in the app. The version numbers above are compared with the code before each release, and a release with old numbers is not built.
 
 ### What the app does on the network by itself
 

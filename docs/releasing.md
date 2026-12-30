@@ -9,10 +9,13 @@
    node scripts/bump-version.mjs X.Y.Z
    node scripts/release-notes.mjs X.Y.Z     # shows the release text, or what is missing
    node scripts/store-submit.mjs check X.Y.Z
+   node scripts/library-versions.mjs        # writes the library versions into both README files
    git commit -am "Version X.Y.Z"
    git tag vX.Y.Z
    git push origin main vX.Y.Z
    ```
+
+   When a library version has changed, or a part came or went that handles connections, passwords or the vault, read ["What it is built on"](../README.md#what-it-is-built-on) once more in both README files: is every sentence still true?
 
 3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package-beta) and creates a **draft** release. Only people with write access see a draft.
 4. Look at the [security checks](security-checks.md) of the commit on the **Actions** page. Download and try the packages from the draft, [sign them](#signature-for-the-update-inside-the-app), then press **Publish release**. The app reports a new version only after that.

@@ -60,6 +60,9 @@ jobs:
       - name: Check tag, version and changelog
         if: github.event_name == 'push'
         run: node scripts/release-notes.mjs "$env:GITHUB_REF_NAME"
+      - name: Check the library versions in the README files
+        if: github.event_name == 'push'
+        run: node scripts/library-versions.mjs --check
       - name: Check the Store text
         if: github.event_name == 'push' && vars.MSSTORE_MODE != '' && !contains(github.ref_name, '-beta.')
         run: node scripts/store-submit.mjs check "$env:GITHUB_REF_NAME"

@@ -44,7 +44,7 @@ RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [
 
 | Protokol | Nasıl çalışır |
 |---|---|
-| **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre, özel anahtar, SSH ajanındaki anahtarlar (Windows OpenSSH ajanı veya Pageant, özel anahtar uygulamaya hiç gelmez) veya sunucunun sorularıyla giriş (keyboard-interactive, ör. ESXi veya tek kullanımlık kod): kayıtlı şifre yalnızca şifre sorusuna verilir, diğer sorular sekmede size sorulur. Yeni hostun anahtarı ilk bağlantıda kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. Durum çubuğu kullanılan anahtar değişimini ve kuantum sonrası olup olmadığını gösterir. |
+| **SSH** | Yerleşik terminal (xterm.js, WebGL); istemi, komutları, durumları ve IP adreslerini hiç renk göndermeyen switch'lerde bile renklendirir. Şifre, özel anahtar, SSH ajanındaki anahtarlar (Windows OpenSSH ajanı veya Pageant, özel anahtar uygulamaya hiç gelmez) veya sunucunun sorularıyla giriş (keyboard-interactive, ör. ESXi veya tek kullanımlık kod): kayıtlı şifre yalnızca şifre sorusuna verilir, diğer sorular sekmede size sorulur. Yeni hostun anahtarı gösterilir ve siz kabul edince kaydedilir, sonradan değişirse bağlantı durur ve uyarı çıkar. Yalnızca SHA-1 anahtar değişimi veya CBC şifreleme bilen eski switch'lere de bağlanılır: bu algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. Durum çubuğu kullanılan anahtar değişimini ve kuantum sonrası olup olmadığını gösterir. |
 | **SFTP** | Aynı SSH oturumu üzerinden yan panel: gezinme, dosya ve klasörleri sürükle-bırak, klasör indirme, çoklu seçim, yeni dosya ve klasör, yeniden adlandırma, silme (klasörler yalnızca boşken). İstenirse ikinci panelde kendi bilgisayarınız veya başka bir sunucu görünür; dosya ve klasörler bilgisayarınıza kaydedilmeden bir sunucudan diğerine kopyalanabilir. Küçük metin dosyaları yerleşik düzenleyicide açılır ve `sudo` ile de kaydedilebilir. Sunucunun desteği otomatik algılanır. Aktarımlar boyut, hız ve kalan süreyle bir kuyrukta bekler; duraklatılabilir, iptal edilebilir, hızı sınırlanabilir ve bağlantı koparsa kaldığı yerden devam eder. Klasör yer imleri, izinler ve sahip, açık iki klasörü karşılaştırma da vardır. |
 | **Docker** | SSH hostundaki container'lar tek pencerede: arama, durum ve sağlık, sorunlular üstte. Log ve kabuk, host adı altındaki sekmelerde açılır; log seçtiğiniz satır sayısıyla, canlı ya da değil, zamanlı ya da zamansız başlar. Yeniden başlatma önce sorar. Sunucudaki `docker` komutunu kullanır, kullanıcınız için gerekiyorsa `sudo` ile; sunucuya bir şey kurulmaz, port açılmaz. |
 | **RDP** | Gömülü görüntüleyici (IronRDP), Windows'ta sekme içinde Windows'un kendi RDP bileşeni (`mstscax`) veya ayrı pencerede `mstsc.exe`. NLA, iki yönlü metin ve dosya panosu, kopan bağlantıda otomatik yeniden bağlanma; oturumu kapatınca sekme de kapanır. Bağlantı kurulamazsa sekme ne olduğunu ve ne deneyebileceğinizi kısaca yazar. Ortak pano bütün hostlar veya tek bir host için kapatılabilir. Kendi şifresi olmayan hostlar Windows domaininin giriş bilgisini kullanabilir. Dosya kopyalarken sekmenin üstünde ilerleme, hız, kalan süre ve iptal düğmesi bulunur; alt çubuk ilerlemeyi her sekmeden gösterir. |
@@ -254,6 +254,36 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 | **Proxmox, VMware, Nutanix'ten içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. Datacenter Manager girişi cluster'lara hiç gönderilmez. | İlk seferde parmak izini karşılaştırın. Yalnızca okuma yetkisi olan bir giriş kullanın; Proxmox'ta şifre yerine API anahtarını seçin. |
 
 `mstsc.exe` modunda giriş bilgisi, oturum sürerken Windows Kimlik Bilgisi Yöneticisi'nde tutulur, sonra (en geç Windows oturumunuzu kapattığınızda) silinir. Şifre hiçbir komut satırında yer almaz.
+
+### Neyin üzerine kurulu
+
+Korumanın önemli bir bölümü başkalarının yazdığı parçalara dayanır. Bir kısmı RustRemote'un içindedir, bir kısmı sisteminize aittir veya sizin eklediğiniz programlardır.
+
+**Uygulamanın içinde olanlar.** Bunlardaki bir düzeltme size RustRemote'un yeni sürümüyle ulaşır, bu yüzden güncellemeleri kurun.
+
+| Parça | Kütüphane | Bilmeniz gereken |
+|---|---|---|
+| **SSH, SFTP** | [russh 0.67.1](https://crates.io/crates/russh/0.67.1), [russh-sftp 4.0.0](https://crates.io/crates/russh-sftp/4.0.0) | Rust ile yazılmıştır; arka planda `ssh.exe` veya PuTTY çalışmaz. Sunucu destekliyorsa kuantum bilgisayarlara da dayanması amaçlanan anahtar değişimini (X25519 ile ML-KEM) seçer ve Terrapin saldırısına karşı korur. Bildiğimiz bağımsız bir denetimi yok. |
+| **RDP**, IronRDP görüntüleyicisi | [IronRDP 0.19.0](https://crates.io/crates/ironrdp/0.19.0), NLA için [sspi 0.24.0](https://crates.io/crates/sspi/0.24.0) | Devolutions geliştirir, Rust ile yazılmıştır. Yazarları çekirdeğini sürekli rastgele bozuk verilerle sınar (fuzzing). Bildiğimiz yayımlanmış bir denetimi yok. |
+| **TLS**: IronRDP, güncelleme kontrolü ve içe aktarmalar | [rustls 0.23.49](https://crates.io/crates/rustls/0.23.49), [ring 0.17.14](https://crates.io/crates/ring/0.17.14) | Yalnızca TLS 1.2 ve 1.3. İkisinin de eski bir sürümünü [2020'de Cure53 denetledi](https://cure53.de/pentest-report_rustls.pdf). |
+| **VNC** | [vnc-rs 0.6.1](https://crates.io/crates/vnc-rs/0.6.1) | Küçük bir proje. Sunucunun şifre sorusuna verilen yanıt bizim kodumuzdur; protokol bunun için bugün zayıf sayılan DES'i şart koşar. Bildiğimiz bağımsız bir denetimi yok. |
+| **Kasa ve yedekler** | [aes-gcm 0.10.3](https://crates.io/crates/aes-gcm/0.10.3), [argon2 0.5.3](https://crates.io/crates/argon2/0.5.3), SQLite ile [rusqlite 0.44.0](https://crates.io/crates/rusqlite/0.44.0) | AES-GCM kütüphanesinin eski bir sürümünü [2020'de NCC Group inceledi](https://www.nccgroup.com/research/public-report-rustcrypto-aesgcm-and-chacha20pluspoly1305-implementation-review/). Argon2 kütüphanesinin bildiğimiz bağımsız bir denetimi yok. |
+| **Ekip listeleri** | [hpke 0.15.3](https://crates.io/crates/hpke/0.15.3), [ed25519-dalek 3.0.0](https://crates.io/crates/ed25519-dalek/3.0.0) | `hpke` kütüphanesinin eski bir sürümü için Cloudflare [kendi incelemesini](https://blog.cloudflare.com/using-hpke-to-encrypt-request-payloads/) yaptı; ücretli bir denetimden geçmedi. |
+| **Uygulama penceresi ve terminal** | [Tauri 2.13.1](https://crates.io/crates/tauri/2.13.1), [xterm.js 6.0.0](https://www.npmjs.com/package/@xterm/xterm/v/6.0.0) | Tauri 2.0'ı [2024'te Radically Open Security denetledi](https://github.com/tauri-apps/tauri/blob/dev/audits/Radically_Open_Security-v2-report.pdf). |
+
+Bir kütüphanenin denetimi o günkü sürümü kapsar, RustRemote'un onu nasıl kullandığı hakkında bir şey söylemez.
+
+**Uygulamanın parçası olmayanlar.** Bunları biz değil, yapımcıları güncel tutar.
+
+| Parça | Ne için | Bilmeniz gereken |
+|---|---|---|
+| **Windows** | `mstscax` ve `mstsc.exe` ile RDP, SMB, Windows Hello, sertifika denetimi | Windows'unuz ne kadar korunuyorsa o kadar korunur: güncellemelerini kurun. |
+| **WebView2 Runtime** (Microsoft) | Arayüz ve web sekmeleri | Microsoft Edge temellidir ve [kendiliğinden güncellenir](https://learn.microsoft.com/microsoft-edge/webview2/concepts/evergreen-vs-fixed-version). |
+| **WebKitGTK** (Ubuntu) | Linux'ta aynı iş | Ubuntu güncellemeleriyle gelir. |
+| **OpenSSH agent, Pageant** | Seçerseniz, içlerindeki anahtarlarla SSH girişi | Özel anahtar agent'ın içinde kalır. |
+| **Harici araçlar** | Sizin eklediğiniz programlar | Sizin yetkilerinizle çalışır. RustRemote onları denetlemez. |
+
+**Nasıl güncel kalıyor.** Uygulamadaki her kütüphane, sağlama değeriyle birlikte tek bir sürüme sabitlenir. GitHub hepsini, onların getirdikleri dahil, her gün bilinen açıkların listeleriyle karşılaştırır ([RustSec](https://rustsec.org/) ve npm). Bu yalnızca bildirilmiş açıkları bulur. Yazarlarının artık ilgilenmediği kütüphaneler de orada listelenir; uygulamada böyle birkaç kütüphane var. Yukarıdaki sürüm numaraları her sürümden önce kodla karşılaştırılır, numaralar eskiyse sürüm derlenmez.
 
 ### Uygulamanın kendiliğinden yaptığı ağ bağlantıları
 

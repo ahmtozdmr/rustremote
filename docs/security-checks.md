@@ -13,9 +13,10 @@ They run on every push to a branch and on pull requests. Libraries and history a
 
 A failed check does not stop [release.yml](../.github/workflows/release.yml). Look at the **Actions** page before you publish a draft.
 
-Two more checks do not run by themselves on every push:
+Three more checks do not run by themselves on every push:
 
 - **System libraries:** the test `src-tauri/tests/system_libraries.rs` runs with the tests of a release. It fails if `rustremote.exe` would load a Windows library from its own folder instead of System32.
+- **Library versions in the README files:** `node scripts/library-versions.mjs --check` compares them with `Cargo.lock` and `ui/package-lock.json`. It is part of a release and stops it when a number is out of date.
 - **Broken files and answers:** see [fuzz/README.md](../fuzz/README.md), started by hand.
 
 ## Settings on GitHub
