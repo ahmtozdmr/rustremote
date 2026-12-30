@@ -73,13 +73,29 @@ Adresleri, kullanıcıları ve şifreleri Excel veya CSV'den bir kez içe aktar�
 
 ### Dosyalar terminalin yanında
 
-SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Sağ alttaki **SFTP** düğmesiyle veya `Ctrl+Shift+S` ile açılır. Dosyaları veya klasörleri sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin. Linux sunucularda panel, terminalin bulunduğu klasörde açılır.
+SFTP paneli aynı SSH oturumu üzerinden açılır, ikinci kez giriş gerekmez. Sağ alttaki **SFTP** düğmesiyle veya `Ctrl+Shift+S` ile açılır. Dosyaları veya klasörleri sürükleyip bırakın, oluşturun, yeniden adlandırın, silin; her aktarımın hızını ve kalan süresini izleyin. Linux sunucularda panel, terminalin bulunduğu klasörde açılır. Aktarımlar kuyrukta bekler, duraklatılabilir, hızları sınırlanabilir; bağlantı koparsa sekme yeniden bağlanınca kaldıkları yerden sürerler.
 
-[![Aynı sunucunun SSH terminali yanında SFTP paneli](docs/readme/sftp.png)](docs/readme/sftp.png)
+[![Aynı sunucunun SSH terminali yanında SFTP paneli, kuyrukta üç indirme](docs/readme/sftp.png)](docs/readme/sftp.png)
 
 Metin ve ayar dosyaları indirilmeden düzenlenebilir: dosyaya sağ tıklayıp **Düzenle**'yi seçin. Dosya bu arada sunucuda değiştiyse üzerine yazmadan önce size sorulur.
 
 [![Sunucudaki bir ayar dosyası düzenleyicide açık](docs/readme/editor.png)](docs/readme/editor.png)
+
+### Başka bir sunucunun arkasındaki hostlar
+
+Bazı hostlara yalnızca bir SSH sunucusundan ulaşılır. O sunucuyu hostun özelliklerinde, içindeki bütün hostlar için de klasörün özelliklerinde bir kez **Jump sunucusu** olarak seçin. Sonra çift tıklama SSH, SFTP, RDP, VNC ve web sayfalarını kendiliğinden onun üzerinden açar; durum çubuğunda sunucunun adı yazar.
+
+[![İçindeki bütün hostlar için jump sunucusu seçilmiş bir klasörün özellikleri](docs/readme/jump.png)](docs/readme/jump.png)
+
+Listenizde olmayan bir veritabanı veya sayfa için port yönlendirin: SSH hostuna sağ tıklayıp **Araçlar > Port yönlendir**'i seçin, kopyaladığınız adresi kendi programınızda kullanın.
+
+[![İkisi açık, biri kapalı üç tünelle SSH port yönlendirme](docs/readme/forward.png)](docs/readme/forward.png)
+
+### Sunucudaki Docker container'ları
+
+SSH hostuna sağ tıklayıp **Araçlar > Docker**'ı seçin. Sorunlu container'lar en üstte durur. Log veya kabuk sekmede açılır, pencere yanında açık kalır.
+
+[![Bir sunucunun container'ları, arkadaki sekmede birinin logu](docs/readme/docker.png)](docs/readme/docker.png)
 
 ### Windows paylaşımları Dosya Gezgini'nde
 
@@ -102,6 +118,16 @@ VNC ve RDP oturumları terminallerinizle aynı pencerede açılır. Windows'ta R
 `Ctrl+K` bağlantılarda ve komutlarda arar. Denetlenen hostun noktası ona ulaşılıp ulaşılamadığını gösterir: yeşil çevrimiçi, turuncu cihaz açık ama servisi yanıt vermiyor, kırmızı yanıt yok demektir.
 
 [![Hostları protokol, adres ve durumla listeleyen komut paleti](docs/readme/search.png)](docs/readme/search.png)
+
+Listenin altındaki kutu hostları ad, adres, etiket veya açıklamayla bulur. Yazdığınız harfler sonuçlarda işaretlenir, seçtiğiniz host listede sarı kalır.
+
+[![Host listesinin altındaki arama kutusu, iki sonuç ve işaretli harfler](docs/readme/find.png)](docs/readme/find.png)
+
+### Silinen geri gelir
+
+Sildikten hemen sonra **Geri al**'a basın veya 30 gün içinde ana menüden **Silinenler**'i açın. Host ve klasörler şifreleri ve ayarlarıyla yerlerine döner.
+
+[![Silinen host ve klasörler, kalan günleriyle](docs/readme/deleted.png)](docs/readme/deleted.png)
 
 ### Liste elle yazmadan dolar
 
@@ -130,6 +156,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 
 - Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar.
 - Durum noktaları: çevrimiçi host yeşil; cihaz açık ama servis portu kapalı veya sessizse turuncu; yanıt yoksa veya ad bulunamıyorsa kırmızı; henüz denetlenmediyse gri. Host tıklayınca, klasör sağ tık menüsündeki **Durumu kontrol et** ile denetlenir; otomatik denetim Ayarlar > Genel bölümünden açılana kadar kapalıdır. Kapalı bir klasör, kaç hostunun çevrimiçi olduğunu gösterir.
+- Host veya klasör için jump sunucusu: SSH, SFTP, RDP, VNC ve web sayfaları, Docker, birden çok hosta komut ve yapılandırma yedeği onun üzerinden gider. Aynı sunucunun arkasındaki bütün hostlara tek giriş yeter, son sekmeden kısa süre sonra kapanır. Jump sunucusunun da kendi jump sunucusu olabilir, art arda en çok beş. Sunucu listede yoksa veya reddederse hata görürsünüz; uygulama onun yerine hiçbir zaman doğrudan bağlanmaz. Ayar Gelişmiş modda, Temel modda ise diğer alanların arasında görünür.
 - Host ve klasör etiketleri; klasörün etiketi içindeki bütün hostlarda geçerlidir. Arama kutusunda `#etiket` ile bulunur.
 - Akıllı klasörler `ssh + #proxmox + 10.20.*` gibi bir kurala uyan hostları gösterir; `|` veya, `-` değil demektir.
 - Renkler: bir klasöre veya hosta sağ tıklayıp **Ad, renk, etiket, tür > Renk**'i seçin. Hostlar klasörünün rengini alır, sekmelerinde de görünür.
@@ -164,6 +191,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 - IP tarayıcı: listenin üstündeki **+** düğmesinden veya port testine bir subnet yazarak açılır. `192.168.1.x` gibi tek bir subneti, bir seferde en çok 256 adresi tarar; yanıt veren hostları adları ve açık portlarıyla (SSH, RDP, VNC, web, Proxmox VE, Prism veya kendi yazdığınız portlar) listeler. Klasöre eklenecekleri siz seçersiniz, zaten listede olanlar işaretlidir. Hızı sınırlıdır, durdurulabilir. Yalnızca yetkili olduğunuz ağları tarayın.
 - Ping ve canlı izleme: bir hosta, klasöre veya seçime sağ tıklayıp Ping'i seçin. RustRemote listedeki hostlara birkaç saniyede bir ping atar; kaybı, gecikmeyi, her hostun düşme ve dönme saatini gösterir. Açık pencereye kayıtlı hostlar ve kayıtlı olmayan IP adresleri eklenebilir, hostlar listeden çıkarılabilir veya duraklatılabilir. Host geri gelince haber verebilir, bakım kaydınız için kısa bir metin kopyalar. Ping'e hiç yanıt vermeyen hostun bağlantı portuna bakılır. En çok 250 host izlenir; RustRemote kapanınca durur. Bir yolun MTU değerini bulmak için ping boyutu değiştirilebilir ve parçalama kapatılabilir (DF).
 - Şablondan yapılandırma: `{{ip}}` gibi değişkenleri olan bir şablon ve bir Excel veya CSV tablosu, her cihaz için kopyalanacak veya kaydedilecek ayrı bir metin verir. Değeri eksik olan cihaz için metin verilmez. Cihaza hiçbir şey gönderilmez. Şablonlar kasada şifreli saklanır, tablo saklanmaz.
+- SSH port yönlendirme: yalnızca bir SSH sunucusunun ulaştığı port bu bilgisayarın `127.0.0.1` adresinde açılır; tarayıcı, veritabanı programı veya Uzak Masaüstü için. Ağdaki başkaları kullanamaz. Tüneller kaydedilir, bağlantı ve veri miktarını gösterir, pencereyi kapatınca açık kalır; durum çubuğunda sayıları görünür.
 - Switch veya firewall yazılımı için geçici dosya sunucusu (TFTP). Tek klasördeki dosyaları tek adrese, yalnızca okunur olarak verir ve seçtiğiniz süre dolunca kapanır (en çok iki saat). TFTP'nin kendisinde şifre ve şifreleme yoktur.
 - Cihaz türleri: bir hosta veya klasöre switch, firewall ya da sunucu türü verilir; klasördeki hostlar türü devralır. Tür seçilmemişse SSH kimliğinden, addan veya klasör adından tanınmaya çalışılır. Ağ araçları yalnızca ağ cihazlarında, hazır komutlar türe göre görünür.
 - Yönetim sayfaları: bir SSH hostuna sağ tıklayıp Proxmox, Proxmox Backup, Proxmox Datacenter Manager, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate veya Palo Alto sayfasını ya da yazdığınız bir adresi sekmede açın. Seçim hatırlanır, bütün bir klasöre de verilebilir. Giriş için cihaz şifrelerindeki web satırı kullanılır; hostun kendi adresindeki `https` sayfada SSH girişi de kullanılabilir.
@@ -248,8 +276,9 @@ RustRemote sunucularınızın anahtarlarını tutar. Bu bölüm neyi, nasıl kor
 |---|---|---|
 | **SSH, SFTP** | Şifre gönderilmeden önce sunucunun anahtarı denetlenir. Bilinen bir anahtar değişirse bağlantı uyarıyla durur. | Yeni hostun anahtarı parmak iziyle gösterilir ve yalnızca sizin onayınızla kabul edilir; çok sayıda hostta çalışan işler yenilerin hepsini bir kez sorar. Ayarlar > Güvenlik'ten kapatılırsa ilk anahtar sorulmadan kabul edilir. Eski algoritmalar ancak sunucu daha yenisini sunmuyorsa kullanılır ve sekmede belirtilir. |
 | **RDP** | TLS; NLA (CredSSP) varsayılan olarak açık. | Sunucunun sertifikası şifre gönderilmeden önce denetlenir; Ayarlar > Güvenlik altından kapatılabilir. **IronRDP görüntüleyicisi:** bilgisayarınızın güvendiği bir kurumun verdiği sertifika kabul edilir, diğerleri parmak iziyle gösterilir ve yalnızca sizin onayınızla kabul edilir, değişen sertifika uyarı verir. NLA başarısız olursa kendiliğinden NLA olmadan denemez; isterseniz bunu sekmede siz seçersiniz. Kopyaladıklarınızı yalnızca sekmesi öndeyken, kopyalanan şifreleri yalnızca `Ctrl+V` ile öğrenir. **`mstscax`:** Windows sertifikayı doğrulayamazsa sorar. 3389 portundaki bir sunucu için uygulamada kabul ettiğiniz sertifika, `mstscax` ve `mstsc.exe` için Windows'a istisna olarak yazılır; sertifika değişirse yeniden sorulur. Denetim kapalıyken ikisi de her sertifikayı kabul eder. `mstscax` ile, ortak pano açık olduğu sürece panoyu her açık oturum görür. **`mstsc.exe`:** sertifikayı her zaman Windows kendisi denetler. |
-| **VNC** | Sunucunun kendi girişi. | Oturumun kendisi şifreli değildir, durum çubuğu bunu yazar. Güvendiğiniz ağda, VPN üzerinden veya SSH ile açılan bir port üzerinden kullanın. |
+| **VNC** | Sunucunun kendi girişi. | Oturumun kendisi şifreli değildir, durum çubuğu bunu yazar. Güvendiğiniz ağlarda, VPN veya jump sunucusu üzerinden kullanın; jump sunucusunda yalnızca oradan hosta kadarki yol şifresiz kalır. |
 | **Web** | Sertifikalar doğrulanır. Her sitenin ayrı bir tarayıcı profili vardır, sayfalar uygulamaya komut veremez. | Self-signed sertifika kabulü başta kapalıdır; bağlantı başına veya kendi seçimi olmayan bütün web hostları için (Ayarlar > Genel) siz açarsınız. Otomatik giriş de aynı şekilde açılır ve yalnızca bağlantının kendi adresindeki sayfaları doldurur; varsayılan giriş ve domain girişleri için hostta veya klasöründe açılması gerekir. `http:` sayfasında veya her sertifika kabul edilirken sekme bunu belirtir; orada şifre yalnızca hostta veya klasöründe açtıysanız kendiliğinden doldurulur, yoksa her adres için bir kez sorulur. Gömülü sekmelerde SmartScreen kapalıdır. |
+| **Jump sunucusu üzerinden** | Jump sunucusuna SSH ile bağlanılır, onun anahtarı ayrıca denetlenir. Arkasındaki hostun anahtarı veya sertifikası da gerçek adresiyle denetlenir. | Jump sunucusu nereye bağlandığınızı görür. Bir web sayfası veya Windows'un kendi uzak masaüstü onun üzerinden çalışırken bu bilgisayardaki başka programlar aynı yolu kullanabilir, ağdaki başkaları kullanamaz. 0.3.5 ve öncesi bu ayarı bilmez, doğrudan bağlanır. |
 | **SMB** | Bağlantıyı Windows kurar. Şifre komut satırında görünmez, Windows'a kaydedilmez. | Şifreleme, Windows ve sunucu ayarlarınıza bağlıdır; Ayarlar > Paylaşımlar (SMB) bölümünde zorunlu yapılabilir. |
 | **Proxmox, VMware, Nutanix'ten içe aktarma** | Giriş bilgisi gönderilmeden önce sertifika denetlenir. Windows'un güvenmediği sertifika parmak iziyle gösterilir ve ancak siz kabul ederseniz kullanılır; değişen sertifika uyarı verir. Datacenter Manager girişi cluster'lara hiç gönderilmez. | İlk seferde parmak izini karşılaştırın. Yalnızca okuma yetkisi olan bir giriş kullanın; Proxmox'ta şifre yerine API anahtarını seçin. |
 
@@ -411,6 +440,7 @@ Kısayollar ve kısa ipuçları uygulamada Ayarlar > Yardım altındadır.
 - Gömülü RDP'de (IronRDP) sunucuda kopyalanan dosyalar orada kalır. Başka bir IronRDP sekmesine yapıştırınca doğrudan o sunucuya gider: bu bilgisayarın belleğinden geçer, diskine yazılmaz, boyut sınırı yoktur. O zamana kadar ilk sekmeyi açık tutun. Bu bilgisayara ya da Windows RDP bileşeniyle açılmış bir sekmeye yapıştırmak için önce alt çubuktaki Bu bilgisayara indir düğmesine basın; orada sınır kopya başına 4 GB'tır.
 - Gömülü RDP eski TLS sürümlerini desteklemez. Windows 7 ve Server 2012 gibi eski sistemlerde uygulama bunu algılarsa Windows'ta "Gömülü Windows RDP (mstscax)" veya `mstsc.exe` ile açmayı önerir. Gömülü olan bağlanırsa uygulama o hostta hep onu kullanır.
 - Windows, RDP için kendi ürettiği sertifikayı yaklaşık altı ayda bir yeniler; RustRemote o zaman bu sunucuyu yeniden sorar. Tek adresin arkasında birden çok sunucu varsa (uzak masaüstü grubu), sunucu her değiştiğinde sertifikanın değiştiği uyarısı çıkar; orada bilgisayarlarınızın güvendiği bir kurumun sertifikasını kullanın.
+- Dosya Gezgini'ndeki paylaşımlar, ping, port testi ve Tracert jump sunucusundan geçmez; arkasındaki hostların çevrimiçi noktası olmaz. Windows'un kendi uzak masaüstü onun üzerinden Kerberos kullanamaz, yalnızca NTLM kullanır. Farklı jump sunucularının arkasında aynı adresi taşıyan iki host, anahtar denetiminde tek host sayılır.
 - Paylaşımlarda şifreleme zorunlu tutulursa Windows Server 2008 R2 gibi eski sunucular açılamaz, Tüm Paylaşımlar da kullanılamaz.
 - IP tarayıcı IPv4 ile çalışır. Ping'i engelleyen ve seçilen portlarından hiçbiri açık olmayan bir hostu göremez; adlar ancak ad sunucunuz biliyorsa çıkar.
 - Ubuntu 24.04'te normal kullanıcının ping göndermesine izin verilmeyebilir. IP tarayıcı o zaman yalnızca seçilen portlardan birinde yanıt veren hostları bulur. Şu komut, bilgisayardaki tüm kullanıcılara ping izni verir: `echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/60-ping.conf && sudo sysctl --system`
