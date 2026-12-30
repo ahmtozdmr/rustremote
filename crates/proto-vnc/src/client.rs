@@ -18,6 +18,10 @@ use crate::config::VncConnectConfig;
 use crate::error::{ProtoVncError, Result};
 use crate::login::{Asked, LoginStream};
 
+/// How long the server may take from the connection to the first picture. Long,
+/// because some ask the person in front of the screen whether to let us in.
+const OPENING: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 120 });
+
 /// How often an incremental framebuffer update is requested (~30 fps).
 const REFRESH_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -177,7 +181,7 @@ impl VncSession {
             Some(clipboard) => Box::new(ClipboardStream::new(stream, clipboard.clone())),
             None => Box::new(stream),
         };
-        let vnc_client = VncConnector::new(stream)
+        let opening = VncConnector::new(stream)
             .set_auth_method(async move {
                 // The stream answers; the library never sees the password.
                 asked.answer_with(password);
@@ -191,8 +195,10 @@ impl VncSession {
             .set_pixel_format(PixelFormat::rgba())
             .build()
             .map_err(|err| ProtoVncError::Protocol(err.to_string()))?
-            .try_start()
+            .try_start();
+        let vnc_client = tokio::time::timeout(OPENING, opening)
             .await
+            .map_err(|_| ProtoVncError::Timeout)?
             .map_err(|err| ProtoVncError::Protocol(err.to_string()))?
             .finish()
             .map_err(|err| ProtoVncError::Protocol(err.to_string()))?;
@@ -350,6 +356,35 @@ mod tests {
     use super::{VncInput, VncSession};
     use crate::error::ProtoVncError;
     use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn a_server_that_says_nothing_is_given_up() {
+        use tokio::io::AsyncReadExt as _;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let config = crate::config::VncConnectConfig {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().expect("addr").port(),
+            password: None,
+            view_only: false,
+            clipboard: true,
+            allow_shared: true,
+            connect_timeout: std::time::Duration::from_secs(5),
+        };
+        let silent = async {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            // Returns once the client has hung up.
+            socket.read(&mut [0; 1]).await
+        };
+        let both = async { tokio::join!(VncSession::connect(config), silent) };
+        let (session, end) = tokio::time::timeout(std::time::Duration::from_secs(20), both)
+            .await
+            .expect("does not wait for ever");
+        assert!(matches!(session, Err(ProtoVncError::Timeout)));
+        assert!(matches!(end, Ok(0) | Err(_)), "closed");
+    }
 
     #[tokio::test]
     async fn view_only_blocks_interactive_input_and_allows_refresh_disconnect() {

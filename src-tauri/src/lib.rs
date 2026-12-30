@@ -48,6 +48,7 @@ mod terminal_output;
 mod trust;
 mod vnc_clipboard;
 mod web_popup;
+mod window_access;
 mod windows_lock;
 
 use state::AppState;
@@ -128,7 +129,7 @@ pub fn run() {
                 commands::tab_window::destroyed(window.app_handle(), window.label());
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(window_access::guarded(tauri::generate_handler![
             activity::app_in_use,
             commands::vault::vault_status,
             commands::vault::beta_notice,
@@ -437,7 +438,7 @@ pub fn run() {
             commands::sftp::sftp_set_access,
             commands::sftp::sftp_sudo_set_access,
             commands::sftp::sftp_hash,
-        ])
+        ]))
         .run(context);
     if let Err(err) = result {
         tracing::error!("RustRemote failed to start: {err}");

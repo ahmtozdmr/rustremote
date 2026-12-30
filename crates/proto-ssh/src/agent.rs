@@ -14,6 +14,7 @@ use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::error::{ProtoSshError, Result};
+use crate::login::{answered, answered_after};
 
 /// An agent on this computer answers at once, or is not there.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -121,9 +122,8 @@ pub(crate) async fn authenticate<H: Handler>(
     username: &str,
     agents: Vec<OpenAgent>,
 ) -> Result<AuthResult> {
-    let rsa_hash = handle
-        .best_supported_rsa_hash()
-        .await
+    let rsa_hash = answered(handle.best_supported_rsa_hash())
+        .await?
         .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
         .flatten();
     // Both agents may hold the same key. A certificate and its key differ.
@@ -140,18 +140,22 @@ pub(crate) async fn authenticate<H: Handler>(
             offered.push(id);
             let hash = rsa_hash.filter(|_| matches!(key.algorithm(), Algorithm::Rsa { .. }));
             let signer = &mut agent.signer;
-            let result = match identity {
-                AgentIdentity::PublicKey { key, .. } => {
-                    handle
-                        .authenticate_publickey_with(username, key, hash, signer)
-                        .await
-                }
-                AgentIdentity::Certificate { certificate, .. } => {
-                    handle
-                        .authenticate_certificate_with(username, certificate, hash, signer)
-                        .await
+            let offer = async {
+                match identity {
+                    AgentIdentity::PublicKey { key, .. } => {
+                        handle
+                            .authenticate_publickey_with(username, key, hash, signer)
+                            .await
+                    }
+                    AgentIdentity::Certificate { certificate, .. } => {
+                        handle
+                            .authenticate_certificate_with(username, certificate, hash, signer)
+                            .await
+                    }
                 }
             };
+            // The agent may ask the person before it signs.
+            let result = answered_after(SIGN_TIMEOUT, offer).await?;
             match result {
                 Ok(AuthResult::Failure {
                     remaining_methods,

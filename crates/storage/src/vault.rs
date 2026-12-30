@@ -240,6 +240,7 @@ impl Vault {
         if sealed {
             self.write_covered(&key, true)?;
         }
+        self.mark_passwordless(!sealed)?;
         tx.commit()?;
         self.key = Some(LockedKey::new(key));
         self.password_typed = true;
@@ -260,7 +261,20 @@ impl Vault {
     /// Unlock the vault by deriving the master key from `password`. It stays
     /// locked, without an error, while there are [`Vault::changes`].
     pub fn unlock(&mut self, password: &SecretString) -> Result<()> {
-        let key = self.check_password(password)?;
+        let key = match self.check_password(password) {
+            // Versions up to 0.3.5 could be cut off between taking the password
+            // off and noting it. Then no password opens the vault, but anyone can.
+            Err(StorageError::WrongPassword)
+                if !is_passwordless_secret(password)
+                    && !self.is_passwordless()?
+                    && self.check_password(&passwordless_secret()).is_ok() =>
+            {
+                tracing::warn!("vault: it has no password any more, noted now");
+                self.mark_passwordless(true)?;
+                return self.unlock(&passwordless_secret());
+            }
+            key => key?,
+        };
         self.hello_password_typed(&key);
         self.password_typed = true;
         if is_passwordless_secret(password) {
@@ -477,7 +491,8 @@ impl Vault {
         let new_verifier = new_verifier(&new_key, sealed)?;
         let new_params_json = serde_json::to_string(&params)?;
 
-        let tx = self.conn.transaction()?;
+        // Undone when dropped before the commit.
+        let tx = self.conn.unchecked_transaction()?;
         let rows: Vec<(String, Vec<u8>)> = {
             let mut stmt = tx.prepare("SELECT id, secret FROM credentials")?;
             let mapped = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -515,6 +530,7 @@ impl Vault {
             "UPDATE vault_meta SET kdf_params = ?1, key_verifier = ?2 WHERE id = 1",
             params![new_params_json, new_verifier],
         )?;
+        self.mark_passwordless(!sealed)?;
         // Turned on again by hand: a new password may be there because somebody
         // knows the PIN of Windows.
         tx.execute("DELETE FROM app_kv WHERE key = ?1", params![HELLO_KV])?;
@@ -591,8 +607,7 @@ impl Vault {
         if !verify_key(&master, &verifier) {
             return Err(StorageError::WrongPassword);
         }
-        self.rekey(&master, new, params)?;
-        self.set_value(PASSWORDLESS_FLAG, "0")
+        self.rekey(&master, new, params)
     }
 
     /// Create a new vault that opens without a master password (first run
@@ -603,13 +618,18 @@ impl Vault {
 
     /// [`Self::initialize_passwordless`] with explicit KDF parameters (tests).
     pub fn initialize_passwordless_with_params(&mut self, params: KdfParams) -> Result<()> {
-        self.initialize_with_params(&passwordless_secret(), params)?;
-        self.set_value(PASSWORDLESS_FLAG, "1")
+        self.initialize_with_params(&passwordless_secret(), params)
     }
 
     /// Whether the vault is in passwordless mode (opens without asking).
     pub fn is_passwordless(&self) -> Result<bool> {
         Ok(self.get_value(PASSWORDLESS_FLAG)?.as_deref() == Some("1"))
+    }
+
+    /// Note how the vault opens. Belongs into the transaction that stores the
+    /// verifier: if the two disagree, nobody gets in.
+    fn mark_passwordless(&self, on: bool) -> Result<()> {
+        self.set_value(PASSWORDLESS_FLAG, if on { "1" } else { "0" })
     }
 
     /// Switch to passwordless mode: verify `current` and re-key the vault
@@ -632,8 +652,7 @@ impl Vault {
         if self.has_credential(TEAM_IDENTITY)? {
             return Err(StorageError::TeamKeyNeedsPassword);
         }
-        self.change_password_with_params(current, &passwordless_secret(), params)?;
-        self.set_value(PASSWORDLESS_FLAG, "1")
+        self.change_password_with_params(current, &passwordless_secret(), params)
     }
 
     /// Leave passwordless mode by setting a master password again.
@@ -650,8 +669,7 @@ impl Vault {
         if !self.is_passwordless()? {
             return Err(StorageError::WrongPassword);
         }
-        self.change_password_with_params(&passwordless_secret(), new, params)?;
-        self.set_value(PASSWORDLESS_FLAG, "0")
+        self.change_password_with_params(&passwordless_secret(), new, params)
     }
 
     /// Unlock a passwordless vault; `Ok(false)` when a password is required.
@@ -659,8 +677,16 @@ impl Vault {
         if !self.is_passwordless()? {
             return Ok(false);
         }
-        self.unlock(&passwordless_secret())?;
-        Ok(true)
+        match self.unlock(&passwordless_secret()) {
+            // Versions up to 0.3.5 could be cut off between setting a password
+            // and noting it.
+            Err(StorageError::WrongPassword) => {
+                tracing::warn!("vault: it has a password, noted now");
+                self.mark_passwordless(false)?;
+                Ok(false)
+            }
+            done => done.map(|()| true),
+        }
     }
 
     /// Wipe the vault after copying the whole database to `backup` (a new
@@ -1318,11 +1344,12 @@ impl Vault {
             Some(current) => *current = entry,
             None => list.push(entry),
         }
-        // Password first: a listed entry always has one.
-        if let Some(password) = password {
-            self.put_credential(&domain_credential_ref(id), password)?;
-        }
-        self.set_domain_credentials(&list, id)
+        self.atomically(|| {
+            if let Some(password) = password {
+                self.put_credential(&domain_credential_ref(id), password)?;
+            }
+            self.set_domain_credentials(&list, id)
+        })
     }
 
     fn set_domain_credentials(&self, list: &[DomainCredential], id: Uuid) -> Result<()> {
@@ -1337,9 +1364,11 @@ impl Vault {
     pub fn delete_domain_credential(&mut self, id: Uuid) -> Result<()> {
         let mut list = self.domain_credentials()?;
         list.retain(|entry| entry.id != id);
-        self.set_domain_credentials(&list, id)?;
-        self.delete_credential(&domain_credential_ref(id))?;
-        Ok(())
+        self.atomically(|| {
+            self.set_domain_credentials(&list, id)?;
+            self.delete_credential(&domain_credential_ref(id))?;
+            Ok(())
+        })
     }
 
     /// Whether the device password list has entries (works while locked).
@@ -2801,6 +2830,145 @@ mod tests {
 
     /// These texts are baked into stored vaults: changing one would make
     /// existing data unreadable.
+    /// As if the program had been cut off when it wrote `condition`.
+    fn cut_off(vault: &Vault, table: &str, condition: &str) {
+        for event in ["INSERT", "UPDATE"] {
+            vault
+                .conn
+                .execute_batch(&format!(
+                    "CREATE TEMP TRIGGER cut_{event} BEFORE {event} ON {table} WHEN {condition} \
+                     BEGIN SELECT RAISE(ABORT, 'cut off'); END;"
+                ))
+                .expect("trigger");
+        }
+    }
+
+    fn go_on(vault: &Vault) {
+        vault
+            .conn
+            .execute_batch("DROP TRIGGER cut_INSERT; DROP TRIGGER cut_UPDATE;")
+            .expect("no trigger");
+    }
+
+    const FLAG_WRITTEN: &str = "NEW.key = 'vault.passwordless'";
+
+    #[test]
+    fn a_password_change_that_is_cut_off_leaves_the_old_way_in() {
+        // Taking the password off.
+        let pw = SecretString::new("the old password");
+        let mut vault = Vault::open_in_memory().expect("open");
+        vault
+            .initialize_with_params(&pw, test_kdf_params())
+            .expect("init");
+        let code = vault
+            .create_recovery_key_with_params(test_kdf_params())
+            .expect("recovery key");
+        cut_off(&vault, "app_kv", FLAG_WRITTEN);
+        assert!(vault
+            .remove_password_with_params(&pw, test_kdf_params())
+            .is_err());
+        vault.lock();
+        assert!(!vault.unlock_passwordless().expect("has a password"));
+        vault.unlock(&pw).expect("still opens");
+
+        // The recovery key.
+        vault.lock();
+        let new = SecretString::new("a new password");
+        assert!(vault
+            .recover_with_key_params(&code, &new, test_kdf_params())
+            .is_err());
+        vault.unlock(&pw).expect("still opens");
+        go_on(&vault);
+        vault.lock();
+        vault
+            .recover_with_key_params(&code, &new, test_kdf_params())
+            .expect("the code still works");
+
+        // Setting one, and the first start.
+        let mut vault = Vault::open_in_memory().expect("open");
+        cut_off(&vault, "app_kv", FLAG_WRITTEN);
+        assert!(vault
+            .initialize_passwordless_with_params(test_kdf_params())
+            .is_err());
+        assert!(!vault.is_initialized().expect("as before"));
+        go_on(&vault);
+        vault
+            .initialize_passwordless_with_params(test_kdf_params())
+            .expect("init");
+        cut_off(&vault, "app_kv", FLAG_WRITTEN);
+        assert!(vault
+            .set_password_from_passwordless_with_params(&new, test_kdf_params())
+            .is_err());
+        vault.lock();
+        assert!(vault.unlock_passwordless().expect("still opens"));
+    }
+
+    #[test]
+    fn a_vault_cut_off_by_an_older_version_opens_again() {
+        let cref = CredentialRef("node:x".into());
+        let secret = SecretString::new("s3cret");
+        let old = SecretString::new("the old password");
+        let mut vault = Vault::open_in_memory().expect("open");
+        vault
+            .initialize_with_params(&old, test_kdf_params())
+            .expect("init");
+        vault.put_credential(&cref, &secret).expect("put");
+        vault
+            .remove_password_with_params(&old, test_kdf_params())
+            .expect("remove");
+        vault.mark_passwordless(false).expect("not noted");
+        vault.lock();
+        assert!(!vault.unlock_passwordless().expect("asks"));
+        // Whatever is typed: the vault has no password.
+        vault.unlock(&old).expect("opens");
+        assert!(vault.is_passwordless().expect("noted"));
+        let got = vault.get_credential(&cref).expect("get").expect("there");
+        assert_eq!(got.expose(), "s3cret");
+
+        let new = SecretString::new("a new password");
+        vault
+            .set_password_from_passwordless_with_params(&new, test_kdf_params())
+            .expect("set");
+        vault.mark_passwordless(true).expect("not noted");
+        vault.lock();
+        assert!(!vault.unlock_passwordless().expect("asks"));
+        assert!(!vault.is_passwordless().expect("noted"));
+        assert!(matches!(
+            vault.unlock(&old),
+            Err(StorageError::WrongPassword)
+        ));
+        vault.unlock(&new).expect("opens");
+    }
+
+    #[test]
+    fn a_domain_login_is_stored_with_its_password_or_not_at_all() {
+        let mut vault = unlocked_test_vault();
+        let entry = DomainCredential {
+            id: Uuid::new_v4(),
+            names: vec!["FIRMA".into()],
+            username: "ayse".into(),
+        };
+        let password = SecretString::new("pw");
+        cut_off(&vault, "app_kv", "NEW.key = 'domain_credentials'");
+        assert!(vault
+            .save_domain_credential(entry.clone(), Some(&password))
+            .is_err());
+        assert!(vault.domain_password(entry.id).expect("read").is_none());
+        go_on(&vault);
+        vault
+            .save_domain_credential(entry.clone(), Some(&password))
+            .expect("save");
+        vault
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER cut_delete BEFORE DELETE ON credentials \
+                 BEGIN SELECT RAISE(ABORT, 'cut off'); END;",
+            )
+            .expect("trigger");
+        assert!(vault.delete_domain_credential(entry.id).is_err());
+        assert_eq!(vault.domain_credentials().expect("list").len(), 1);
+    }
+
     #[test]
     fn stored_format_constants_are_frozen() {
         assert_eq!(

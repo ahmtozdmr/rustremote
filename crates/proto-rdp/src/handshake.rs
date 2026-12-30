@@ -25,7 +25,8 @@ use crate::embedded::connector_error;
 use crate::error::{ProtoRdpError, Result};
 use crate::problem::DisconnectKind;
 
-/// How long a server may stay silent while it opens the desktop.
+/// How long a server may stay silent during the login and while it opens the
+/// desktop. Logging in on the desktop itself comes later and has no limit.
 pub(crate) const OPENING_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Log in and go through the rest of the sequence. `nla`: whether a refused
@@ -44,15 +45,17 @@ where
     N: NetworkClient,
 {
     if connector.should_perform_credssp() {
-        log_in(
+        let login = log_in(
             &mut connector,
             framed,
             network,
             server_name,
             server_public_key,
-        )
-        .await
-        .map_err(|err| connector_error(&err, nla))?;
+        );
+        tokio::time::timeout(opening_timeout, login)
+            .await
+            .map_err(|_| ProtoRdpError::Timeout)?
+            .map_err(|err| connector_error(&err, nla))?;
     }
     loop {
         if let Some(io_channel) = opening(&connector) {
@@ -72,8 +75,9 @@ where
                 }
             }
         } else {
-            step(&mut connector, framed)
+            tokio::time::timeout(opening_timeout, step(&mut connector, framed))
                 .await
+                .map_err(|_| ProtoRdpError::Timeout)?
                 .map_err(|err| connector_error(&err, nla))?;
         }
         if let Some(outcome) = connector.state.take_outcome() {
@@ -307,6 +311,29 @@ mod tests {
         }
     }
 
+    async fn client(server: DuplexStream, nla: bool) -> Result<ConnectionOutcome> {
+        let config =
+            crate::embedded::tests::config_for("server", 3389, nla, crate::CertificateCheck::Off);
+        let mut config = crate::embedded::build_connector_config(&config, 800, 600);
+        config.enable_credssp = nla;
+        let mut connector = ClientConnector::new(config, "127.0.0.1:3389".parse().unwrap());
+        let mut framed = TokioFramed::new(server);
+        let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
+            .await
+            .unwrap();
+        let _ = ironrdp_tokio::mark_as_upgraded(upgrade, &mut connector);
+        finalize(
+            connector,
+            &mut framed,
+            &mut crate::embedded::NoopNetworkClient,
+            ServerName::new("server"),
+            Vec::new(),
+            nla,
+            Duration::from_millis(300),
+        )
+        .await
+    }
+
     /// The whole sequence against IronRDP's own server side, without real TLS.
     async fn connect(place: Place, early: Vec<Early>) -> Result<ConnectionOutcome> {
         let (server_end, server_wire) = duplex(1 << 16);
@@ -325,35 +352,9 @@ mod tests {
             acceptor.mark_security_upgrade_as_done();
             let _ = accept_finalize(TokioFramed::new(stream), &mut acceptor).await;
         };
-        let client = async move {
-            let config = crate::embedded::tests::config_for(
-                "server",
-                3389,
-                false,
-                crate::CertificateCheck::Off,
-            );
-            let mut config = crate::embedded::build_connector_config(&config, 800, 600);
-            config.enable_credssp = false;
-            let mut connector = ClientConnector::new(config, "127.0.0.1:3389".parse().unwrap());
-            let mut framed = TokioFramed::new(client_end);
-            let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
-                .await
-                .unwrap();
-            let _ = ironrdp_tokio::mark_as_upgraded(upgrade, &mut connector);
-            finalize(
-                connector,
-                &mut framed,
-                &mut crate::embedded::NoopNetworkClient,
-                ServerName::new("server"),
-                Vec::new(),
-                false,
-                Duration::from_millis(300),
-            )
-            .await
-        };
         tokio::select! {
             biased;
-            done = client => done,
+            done = client(client_end, false) => done,
             () = async { tokio::join!(server, meddle(server_wire, client_wire, place, early)); std::future::pending::<()>().await } => unreachable!(),
         }
     }
@@ -364,6 +365,23 @@ mod tests {
             "{:?}",
             outcome.err()
         );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_silent_at_the_login_is_given_up() {
+        for nla in [false, true] {
+            let (mut server, client_end) = duplex(1 << 16);
+            // X.224 connection confirm, for TLS or for NLA. Nothing after it.
+            let chosen = if nla { 2 } else { 1 };
+            let confirm = [
+                0x03, 0, 0, 0x13, 0x0e, 0xd0, 0, 0, 0x12, 0x34, 0, 0x02, 0, 0x08, 0, chosen, 0, 0,
+                0,
+            ];
+            server.write_all(&confirm).await.unwrap();
+            let done = tokio::time::timeout(Duration::from_secs(20), client(client_end, nla));
+            let err = done.await.expect("does not wait for ever").unwrap_err();
+            assert!(matches!(err, ProtoRdpError::Timeout), "{err:?}");
+        }
     }
 
     #[tokio::test]

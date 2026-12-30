@@ -662,17 +662,25 @@ async fn establish(
     }
     let mut framed = TokioFramed::new(stream);
 
-    let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
-        .await
-        // Before any login: NLA has not started.
-        .map_err(|err| connector_error(&err, false))?;
+    // Nobody has to do anything on the server before the login, so these two
+    // steps get no more time than the connection itself.
+    let should_upgrade = tokio::time::timeout(
+        config.connect_timeout,
+        ironrdp_tokio::connect_begin(&mut framed, &mut connector),
+    )
+    .await
+    .map_err(|_| ProtoRdpError::Timeout)?
+    // Before any login: NLA has not started.
+    .map_err(|err| connector_error(&err, false))?;
 
     let (stream, leftover) = framed.into_inner();
     let Upgraded {
         stream: tls_stream,
         public_key: server_public_key,
         ..
-    } = upgrade_tls(stream, config).await?;
+    } = tokio::time::timeout(config.connect_timeout, upgrade_tls(stream, config))
+        .await
+        .map_err(|_| ProtoRdpError::Timeout)??;
 
     let _ = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
     let mut tls_framed = TokioFramed::new_with_leftover(tls_stream, leftover);
@@ -1079,6 +1087,12 @@ pub(crate) mod tests {
         assert!(!refused(Error::other("peer certificate is missing")));
     }
 
+    /// X.224 connection confirm selecting `PROTOCOL_HYBRID`.
+    const AGREES_TO_TLS: [u8; 19] = [
+        0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, 0x02, 0x00, 0x08, 0x00,
+        0x02, 0x00, 0x00, 0x00,
+    ];
+
     /// A server that agrees to TLS and then resets, like Windows 7 without TLS 1.2.
     #[tokio::test]
     async fn server_closing_in_the_tls_handshake_is_reported_as_refused() {
@@ -1089,12 +1103,7 @@ pub(crate) mod tests {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 1024];
             let _ = socket.read(&mut buf).await.unwrap();
-            // X.224 connection confirm selecting PROTOCOL_HYBRID.
-            let confirm = [
-                0x03, 0x00, 0x00, 0x13, 0x0e, 0xd0, 0x00, 0x00, 0x12, 0x34, 0x00, 0x02, 0x00, 0x08,
-                0x00, 0x02, 0x00, 0x00, 0x00,
-            ];
-            socket.write_all(&confirm).await.unwrap();
+            socket.write_all(&AGREES_TO_TLS).await.unwrap();
             // Client hello arrives; close without an answer.
             let _ = socket.read(&mut buf).await.unwrap();
         });
@@ -1120,6 +1129,32 @@ pub(crate) mod tests {
             matches!(err, ProtoRdpError::TlsHandshakeRefused(_)),
             "{err:?}"
         );
+    }
+
+    /// Silent from the start, or after it has agreed to TLS.
+    #[tokio::test]
+    async fn a_server_that_says_nothing_is_given_up() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        for answers in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                if answers {
+                    let _ = socket.read(&mut [0u8; 1024]).await.unwrap();
+                    socket.write_all(&AGREES_TO_TLS).await.unwrap();
+                }
+                std::future::pending::<()>().await;
+            });
+            let mut config = config_for("127.0.0.1", port, true, CertificateCheck::Off);
+            config.connect_timeout = Duration::from_secs(1);
+            let connect = super::EmbeddedRdpSession::connect(config, 800, 600);
+            let err = tokio::time::timeout(Duration::from_secs(20), connect)
+                .await
+                .expect("does not wait for ever")
+                .unwrap_err();
+            assert!(matches!(err, ProtoRdpError::Timeout), "{err:?}");
+        }
     }
 
     /// Answers the RDP negotiation and a TLS handshake with `certificate`,

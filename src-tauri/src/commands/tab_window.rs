@@ -22,7 +22,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// Prefix of the window labels; the capability `tabs` names it.
-const PREFIX: &str = "tab-";
+pub(crate) const PREFIX: &str = "tab-";
 /// To the tab's window: title, theme, settings and so on have changed.
 const PROPS_EVENT: &str = "tab-window-props";
 /// To the main window: the tab comes back.

@@ -104,7 +104,7 @@ pub struct SshConnectConfig {
     pub credentials: SshCredentials,
     /// Host key verification policy.
     pub host_key_policy: HostKeyPolicy,
-    /// TCP + SSH handshake timeout.
+    /// TCP + SSH handshake timeout. The login after it has limits of its own.
     pub connect_timeout: Duration,
     /// Optional SSH keepalive interval.
     pub keepalive_interval: Option<Duration>,
@@ -465,25 +465,24 @@ impl SshSession {
         };
 
         let auth_result = match &config.credentials {
-            SshCredentials::Password(password) => handle
-                .authenticate_password(&config.username, password.as_str())
-                .await
-                .map_err(|err| ProtoSshError::Ssh(err.to_string()))?,
+            SshCredentials::Password(password) => {
+                login::answered(handle.authenticate_password(&config.username, password.as_str()))
+                    .await?
+                    .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
+            }
             SshCredentials::PrivateKeyFile { path, passphrase } => {
                 let key = load_secret_key(path, passphrase.as_deref().map(String::as_str))
                     .map_err(|_| ProtoSshError::AuthFailed("failed to load private key file"))?;
-                let hash_alg = handle
-                    .best_supported_rsa_hash()
-                    .await
+                let hash_alg = login::answered(handle.best_supported_rsa_hash())
+                    .await?
                     .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
                     .flatten();
-                handle
-                    .authenticate_publickey(
-                        &config.username,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                    )
-                    .await
-                    .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
+                login::answered(handle.authenticate_publickey(
+                    &config.username,
+                    PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
+                ))
+                .await?
+                .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
             }
             SshCredentials::PrivateKeyPem { pem, passphrase } => {
                 let key =
@@ -491,18 +490,16 @@ impl SshSession {
                         .map_err(|_| {
                             ProtoSshError::AuthFailed("failed to decode private key PEM")
                         })?;
-                let hash_alg = handle
-                    .best_supported_rsa_hash()
-                    .await
+                let hash_alg = login::answered(handle.best_supported_rsa_hash())
+                    .await?
                     .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
                     .flatten();
-                handle
-                    .authenticate_publickey(
-                        &config.username,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                    )
-                    .await
-                    .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
+                login::answered(handle.authenticate_publickey(
+                    &config.username,
+                    PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
+                ))
+                .await?
+                .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
             }
             SshCredentials::Agent { .. } => {
                 agent::authenticate(&mut handle, &config.username, agents).await?
@@ -1053,6 +1050,52 @@ mod tests {
         drop(listener);
         let err = connect(port).await.expect_err("refused");
         assert!(matches!(err, ProtoSshError::Ssh(_)), "{err:?}");
+    }
+
+    /// Says nothing more once it has the login.
+    struct SilentLogin;
+
+    impl server::Handler for SilentLogin {
+        type Error = russh::Error;
+
+        async fn auth_password(&mut self, _: &str, _: &str) -> Result<Auth, Self::Error> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_the_login_is_given_up() {
+        let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).expect("host key");
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.expect("accept");
+            let _ = server::run_stream(Arc::new(config), socket, SilentLogin)
+                .await
+                .expect("handshake")
+                .await;
+        });
+        let login = SshSession::connect(SshConnectConfig {
+            host: "127.0.0.1".into(),
+            port,
+            username: "tester".into(),
+            credentials: SshCredentials::Password(Zeroizing::new("pw".into())),
+            host_key_policy: HostKeyPolicy::AcceptAny,
+            connect_timeout: Duration::from_secs(10),
+            keepalive_interval: None,
+        });
+        let err = tokio::time::timeout(Duration::from_secs(20), login)
+            .await
+            .expect("does not wait for ever")
+            .expect_err("no login");
+        assert!(
+            matches!(err, crate::error::ProtoSshError::Timeout),
+            "{err:?}"
+        );
     }
 
     /// russh's defaults left these out between 0.54 and 0.67; servers that offer

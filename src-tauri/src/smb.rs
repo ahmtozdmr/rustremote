@@ -376,8 +376,10 @@ impl ExplorerSession {
 
 /// Start `explorer.exe` without the administrator rights of the app.
 fn start_explorer(token: &Handle, path: &str) -> windows::core::Result<()> {
-    let folder = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let program = format!(r"{folder}\explorer.exe");
+    // Asked from Windows: the environment of this process could name another folder.
+    let program = rustremote_proto_rdp::explorer();
+    let folder = program.parent().unwrap_or(&program).display().to_string();
+    let program = program.display().to_string();
     let mut command = wide(&format!(r#""{program}" "{path}""#));
     let (program, folder) = (wide(&program), wide(&folder));
     let startup = STARTUPINFOW {

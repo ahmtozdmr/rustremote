@@ -2,14 +2,16 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default permissions for the main RustRemote window",
-  "windows": [
+  "webviews": [
     "main"
   ],
   "permissions": [
-    "core:default",
-    "dialog:default",
+    "core:event:allow-emit-to",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-destroy",
     "core:window:allow-request-user-attention",
-    "core:window:allow-set-theme"
+    "core:window:allow-set-theme",
+    "dialog:default"
   ]
 }

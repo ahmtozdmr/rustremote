@@ -380,7 +380,8 @@ impl AppError {
                     "ssh_login"
                 }
             }
-            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Timeout) => "timed_out",
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Timeout)
+            | Self::Vnc(rustremote_proto_vnc::ProtoVncError::Timeout) => "timed_out",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::PortInUse(_)) => "tunnel_port_in_use",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::PortDenied(_)) => "tunnel_port_denied",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::ForwardDenied) => "tunnel_denied",

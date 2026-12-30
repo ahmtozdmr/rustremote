@@ -5,6 +5,7 @@
 //! password changes and everything else go to the person.
 
 use std::fmt;
+use std::future::Future;
 use std::time::Duration;
 
 use russh::client::{Handle, Handler, KeyboardInteractiveAuthResponse as Reply, Prompt};
@@ -19,6 +20,10 @@ const MAX_PROMPTS: usize = 10;
 /// Longest texts taken from the server, in characters.
 const MAX_PROMPT: usize = 300;
 const MAX_TEXT: usize = 2_000;
+/// How long the server may take to answer one step of the login. Long, because it
+/// can wait for an approval on a phone meanwhile; sshd ends a login after two
+/// minutes itself.
+const ANSWER: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 120 });
 /// How often the connection is checked while a person thinks.
 const CHECK: Duration = Duration::from_secs(1);
 
@@ -153,6 +158,22 @@ fn failed(err: russh::Error) -> ProtoSshError {
     ProtoSshError::Ssh(err.to_string())
 }
 
+/// Wait for the server's answer to one step of the login, but not for ever.
+pub(crate) async fn answered<T>(step: impl Future<Output = T>) -> Result<T> {
+    answered_within(ANSWER, step).await
+}
+
+/// [`answered`] with `more` time for what happens on this side meanwhile.
+pub(crate) async fn answered_after<T>(more: Duration, step: impl Future<Output = T>) -> Result<T> {
+    answered_within(ANSWER + more, step).await
+}
+
+async fn answered_within<T>(limit: Duration, step: impl Future<Output = T>) -> Result<T> {
+    tokio::time::timeout(limit, step)
+        .await
+        .map_err(|_| ProtoSshError::Timeout)
+}
+
 /// Log in by answering the server's questions. `password` is given out once.
 pub(crate) async fn keyboard_interactive<H: Handler>(
     handle: &mut Handle<H>,
@@ -161,9 +182,8 @@ pub(crate) async fn keyboard_interactive<H: Handler>(
     questions: Option<&LoginQuestions>,
 ) -> Result<()> {
     let mut stored = password;
-    let mut reply = handle
-        .authenticate_keyboard_interactive_start(username, None)
-        .await
+    let mut reply = answered(handle.authenticate_keyboard_interactive_start(username, None))
+        .await?
         .map_err(failed)?;
     for _ in 0..MAX_ROUNDS {
         let (name, instructions, prompts) = match reply {
@@ -201,9 +221,8 @@ pub(crate) async fn keyboard_interactive<H: Handler>(
         };
         // russh keeps its own copy of the answers and does not wipe it.
         let answers = answers.iter().map(|a| a.as_str().to_owned()).collect();
-        reply = handle
-            .authenticate_keyboard_interactive_respond(answers)
-            .await
+        reply = answered(handle.authenticate_keyboard_interactive_respond(answers))
+            .await?
             .map_err(failed)?;
     }
     Err(ProtoSshError::AuthFailed("the server asks without end"))

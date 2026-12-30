@@ -44,6 +44,8 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - The host search in the side panel is a framed field and easier to see.
 - Faint text is easier to read in every theme, section headings are bold, and a click anywhere on the Properties heading opens or closes it.
 - An RDP tab (IronRDP) no longer gives up when the server reports the sign-in before it shows the desktop. If the server is not ready yet, for example while it installs updates, the tab says so instead of showing a technical message. The same goes for the other RDP errors that had no explanation.
+- A server that accepts the connection but then does not answer no longer keeps SSH, VNC, embedded RDP (IronRDP) or the team list waiting without end. The tab says that it did not answer in time.
+- If the computer goes off while the master password is being changed, the password from before still opens the vault.
 
 ## 0.3.5
 

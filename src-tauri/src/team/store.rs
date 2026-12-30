@@ -22,6 +22,8 @@ use crate::auto_backup::write_atomic;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// For one file or folder listing on the server.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+/// A server that is gone is noticed this way.
+const KEEPALIVE: Duration = Duration::from_secs(30);
 
 /// Login of this person at the SFTP server of a list. Kept in the vault.
 #[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -297,16 +299,20 @@ impl SftpStore {
             },
             None => SshCredentials::Password(password),
         };
-        let session = SshSession::connect(SshConnectConfig {
+        let connect = SshSession::connect(SshConnectConfig {
             host: host.to_owned(),
             port,
             username: login.username.clone(),
             credentials,
             host_key_policy,
             connect_timeout: CONNECT_TIMEOUT,
-            keepalive_interval: None,
-        })
-        .await?;
+            keepalive_interval: Some(KEEPALIVE),
+        });
+        // Shorter than a login may take elsewhere: everything else that is to be
+        // done with team lists waits for this one.
+        let session = tokio::time::timeout(ANSWER_TIMEOUT, connect)
+            .await
+            .map_err(|_| ProtoSshError::Timeout)??;
         let sftp = tokio::time::timeout(ANSWER_TIMEOUT, session.open_sftp())
             .await
             .map_err(|_| ProtoSshError::Timeout)??;
