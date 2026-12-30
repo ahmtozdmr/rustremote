@@ -143,7 +143,7 @@ struct LocalTime;
 
 impl FormatTime for LocalTime {
     fn format_time(&self, w: &mut Writer<'_>) -> std::fmt::Result {
-        write!(w, "{}", chrono::Local::now().format(TIME_FORMAT))
+        write!(w, "{}", crate::local_time::now().strftime(TIME_FORMAT))
     }
 }
 
@@ -203,7 +203,7 @@ pub fn init(data_dir: Option<PathBuf>, requested: Option<&str>) {
 
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let now = chrono::Local::now().format(TIME_FORMAT);
+        let now = crate::local_time::now().strftime(TIME_FORMAT);
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("unnamed").to_owned();
         append(&format!("{now} PANIC thread '{name}': {info}\n"));

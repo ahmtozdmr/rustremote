@@ -2,6 +2,11 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.7
+
+### Under the hood
+- The library for dates and times is now jiff. Its predecessor, chrono, is no longer maintained. Names of backups and logs and all times look as before.
+
 ## 0.3.6
 
 ### Before you update

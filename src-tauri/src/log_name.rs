@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 
 /// Bytes of a device name kept in file names. With the longest address and all
 /// else a file name stays below the 255 bytes that file systems allow.
@@ -103,8 +103,8 @@ pub fn folder(label: &str) -> String {
 }
 
 /// Name of a log file. `copy` tells files of the same device and second apart, from 1.
-pub fn file(start: DateTime<Local>, label: &str, part: u32, copy: u32) -> String {
-    let mut name = format!("{} {label}", start.format("%Y-%m-%d_%H-%M-%S"));
+pub fn file(start: &ZonedDateTime, label: &str, part: u32, copy: u32) -> String {
+    let mut name = format!("{} {label}", start.strftime("%Y-%m-%d_%H-%M-%S"));
     if part > 1 {
         name.push_str(&format!(" p{part}"));
     }
@@ -185,7 +185,6 @@ pub fn path(dir: &Path, id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone as _;
 
     #[test]
     fn sanitizes_hosts() {
@@ -233,14 +232,17 @@ mod tests {
 
     #[test]
     fn names_are_read_back() {
-        let start = Local.with_ymd_and_hms(2026, 12, 24, 9, 5, 0).unwrap();
+        let start = jiff::civil::date(2026, 12, 24)
+            .at(9, 5, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap();
         for (name, host) in [
             (Some("sw"), "10.0.0.1"),
             (Some("a (b) p2"), "COM3"),
             (None, "fe80::1"),
         ] {
             for (part, copy) in [(1, 1), (3, 1), (1, 2), (12, 4)] {
-                let file = file(start, &label(name, host), part, copy);
+                let file = file(&start, &label(name, host), part, copy);
                 let read = parse(&file).unwrap_or_else(|| panic!("{file}"));
                 assert_eq!(read.start, "2026-12-24_09-05-00");
                 assert_eq!(read.device, name, "{file}");
@@ -249,7 +251,7 @@ mod tests {
             }
         }
         assert_eq!(
-            file(start, "sw (h)", 2, 1),
+            file(&start, "sw (h)", 2, 1),
             "2026-12-24_09-05-00 sw (h) p2.log"
         );
     }

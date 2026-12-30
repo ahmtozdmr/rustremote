@@ -389,7 +389,7 @@ pub async fn check_for_updates(
     };
     let dismissed = memory.dismissed.as_deref();
     let releases = memory.releases;
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     if !manual {
         if !memory.enabled {
             return Ok(CheckResult::Skipped);

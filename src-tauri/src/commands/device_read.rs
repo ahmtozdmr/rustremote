@@ -253,7 +253,7 @@ async fn report(
     let report = if parts.is_empty() {
         failed(ended.unwrap_or("too_long"), result.question, result.error)
     } else {
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let kept = with_vault(state.vault_slot(), move |vault| {
             keep(vault, &device, target, parts, now)
         })
@@ -284,7 +284,7 @@ pub async fn device_read_start(
     app: AppHandle,
 ) -> AppResult<Option<Uuid>> {
     let state = app.state::<AppState>();
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let target = match purpose {
         Purpose::Inventory => Target::Inventory,
         Purpose::After { check } => Target::Check(check, Phase::After),

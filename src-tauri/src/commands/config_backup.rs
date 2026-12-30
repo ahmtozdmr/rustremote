@@ -159,7 +159,7 @@ pub(super) async fn report(
         failed("too_long", None, None)
     } else {
         let output = zeroize::Zeroizing::new(result.text);
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         with_vault(state.vault_slot(), move |vault| {
             keep(vault, &id, &host, kind, &output, now)
         })

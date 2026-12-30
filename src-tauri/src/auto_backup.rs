@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
+use jiff::civil::{Date, DateTime};
+use jiff::Timestamp;
 use rustremote_core::app_settings::BackupFrequency;
 use rustremote_core::settings::CredentialRef;
 use rustremote_crypto::SecretString;
@@ -21,6 +22,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::backup_file;
 use crate::error::{AppError, AppResult};
+use crate::local_time;
 use crate::state::{with_vault, AppState};
 
 /// Only files with this prefix, a timestamp and [`FILE_EXT`] are ever pruned.
@@ -65,9 +67,9 @@ pub struct BackupState {
 
 /// Whether a new backup is due: a new local day (daily) or seven days later
 /// (weekly). A last run in the future means the clock was changed: due.
-pub fn is_due(last: Option<NaiveDate>, today: NaiveDate, frequency: BackupFrequency) -> bool {
+pub fn is_due(last: Option<Date>, today: Date, frequency: BackupFrequency) -> bool {
     let Some(last) = last else { return true };
-    let days = (today - last).num_days();
+    let days = (today - last).get_days();
     let wanted = match frequency {
         BackupFrequency::Daily => 1,
         BackupFrequency::Weekly => 7,
@@ -75,20 +77,21 @@ pub fn is_due(last: Option<NaiveDate>, today: NaiveDate, frequency: BackupFreque
     days < 0 || days >= wanted
 }
 
-fn local_date(unix_secs: i64) -> Option<NaiveDate> {
-    DateTime::from_timestamp(unix_secs, 0).map(|t| t.with_timezone(&Local).date_naive())
+fn local_date(unix_secs: i64) -> Option<Date> {
+    let time = Timestamp::from_second(unix_secs).ok()?;
+    Some(local_time::at(time).date())
 }
 
 /// File name for a backup taken at `at`.
-pub fn file_name(at: NaiveDateTime) -> String {
-    format!("{FILE_PREFIX}{}{FILE_EXT}", at.format(STAMP_FORMAT))
+pub fn file_name(at: DateTime) -> String {
+    format!("{FILE_PREFIX}{}{FILE_EXT}", at.strftime(STAMP_FORMAT))
 }
 
 /// Timestamp of a file this module wrote; `None` for every other name.
-fn parse_file_name(name: &str) -> Option<NaiveDateTime> {
+fn parse_file_name(name: &str) -> Option<DateTime> {
     let stamp = name.strip_prefix(FILE_PREFIX)?.strip_suffix(FILE_EXT)?;
-    let at = NaiveDateTime::parse_from_str(stamp, STAMP_FORMAT).ok()?;
-    // chrono also accepts unpadded numbers; ours are always padded.
+    let at = DateTime::strptime(STAMP_FORMAT, stamp).ok()?;
+    // The parser also accepts unpadded numbers; ours are always padded.
     (file_name(at) == name).then_some(at)
 }
 
@@ -126,7 +129,7 @@ pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf>
 /// Delete the oldest automatic backups in `dir` beyond `keep`. `newest` (the
 /// file just written) always stays; files with any other name are not touched.
 pub fn prune(dir: &Path, keep: usize, newest: &Path) -> io::Result<usize> {
-    let mut old: Vec<(NaiveDateTime, PathBuf)> = Vec::new();
+    let mut old: Vec<(DateTime, PathBuf)> = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -188,7 +191,7 @@ pub async fn run(
 ) -> AppResult<BackupState> {
     let _running = guard.lock().await;
     let result = write_backup(Arc::clone(&slot), dir, keep).await;
-    let now = Local::now().timestamp();
+    let now = Timestamp::now().as_second();
     let failure = match &result {
         Ok(_) => None,
         // Locked in the meantime: not a failed backup, the next check retries.
@@ -251,7 +254,7 @@ async fn write_backup(
     .await?;
     tokio::task::spawn_blocking(move || {
         let bytes = seal_backup(&payload, &password)?;
-        let name = file_name(Local::now().naive_local());
+        let name = file_name(local_time::now().datetime());
         let counts = payload.counts();
         let path =
             write_atomic(&dir, &name, &bytes).map_err(|err| AppError::Io(err.to_string()))?;
@@ -278,7 +281,7 @@ async fn due_now(slot: VaultSlot, app_data: PathBuf) -> AppResult<Option<(PathBu
             return Ok(None);
         }
         let last = load_state(vault)?.last_success.and_then(local_date);
-        if !is_due(last, Local::now().date_naive(), settings.frequency) {
+        if !is_due(last, local_time::now().date(), settings.frequency) {
             return Ok(None);
         }
         let keep = usize::try_from(settings.keep).unwrap_or(usize::MAX);
@@ -320,12 +323,12 @@ mod tests {
     use rustremote_crypto::KdfParams;
     use rustremote_storage::backup::open_backup;
 
-    fn day(s: &str) -> NaiveDate {
+    fn day(s: &str) -> Date {
         s.parse().unwrap()
     }
 
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, STAMP_FORMAT).unwrap()
+    fn at(s: &str) -> DateTime {
+        DateTime::strptime(STAMP_FORMAT, s).unwrap()
     }
 
     fn temp_dir() -> PathBuf {
