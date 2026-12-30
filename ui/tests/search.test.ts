@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TreeNode } from "../src/api.ts";
 import { createEscapeStack, ESC } from "../src/escapeStack.ts";
-import { fold, fuzzyScore, hostCounts, paletteScore, searchNodes, shortNote } from "../src/search.ts";
+import { fold, fuzzyScore, hostCounts, matchParts, paletteScore, searchNodes, shortNote } from "../src/search.ts";
 
 function node(id: string, name: string, extra: Partial<TreeNode> = {}): TreeNode {
   return {
@@ -108,4 +108,15 @@ test("Esc closes one layer: highest level first, newest within a level", () => {
   const lower = createEscapeStack();
   lower.push(ESC.search, () => false);
   assert.equal(lower.run(), false);
+});
+
+test("the typed text is marked in a result, whatever its case and accents", () => {
+  const shown = (text: string, query: string) => matchParts(text, query).map((p) => (p.hit ? `[${p.text}]` : p.text)).join("");
+  assert.equal(shown("db-linux-LINUX", "Linux"), "db-[linux]-[LINUX]");
+  assert.equal(shown("192.0.2.17", "192.0.2.1"), "[192.0.2.1]7");
+  assert.equal(shown("L\u0130NUX \u015eube", "linux s"), "[L\u0130NUX \u015e]ube");
+  assert.equal(shown("S\u0327ube 1", "sube"), "[S\u0327ube] 1");
+  assert.equal(shown("#Ceph", "#ceph"), "#[Ceph]");
+  for (const query of ["", "  ", "#", "xyz"]) assert.equal(shown("router", query), "router");
+  assert.equal(shown("", "a"), "");
 });

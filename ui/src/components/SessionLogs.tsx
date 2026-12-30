@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type Tree } from "../api";
 import { ChromeIcon, IconButton } from "../chromeIcons";
+import { FOUND_TEXT } from "../colors";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
@@ -41,7 +42,7 @@ function useSettled(value: string): string {
 function LineText({ line }: { line: LogLine }) {
   return segments(line.text, line.hits).map((part, i) =>
     part.hit ? (
-      <mark key={i} className="rounded-sm bg-amber-500 text-black">
+      <mark key={i} className={FOUND_TEXT}>
         {part.text}
       </mark>
     ) : (

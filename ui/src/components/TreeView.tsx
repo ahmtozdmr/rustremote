@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { RecentEntry, Tree, TreeNode } from "../api";
-import { markText, PICKED_ROW, tone } from "../colors";
+import { FOUND_ROW, markText, PICKED_ROW, tone } from "../colors";
 import { allChecked, anyChecked, canCheck, reachLevel, type FolderHealth, type HostState } from "../hostCheck";
 import { ChromeIcon } from "../chromeIcons";
 import { NodeIcon } from "../icons";
@@ -183,9 +183,11 @@ export default function TreeView(props: Props) {
       setTop(scrollStep(list.scrollTop));
     }
     setHighlight(flash.id);
-    const timer = window.setTimeout(() => setHighlight(null), 1800);
-    return () => window.clearTimeout(timer);
   }, [flash]);
+  // It stays marked until another row is chosen.
+  useEffect(() => {
+    setHighlight((id) => (id === selected ? id : null));
+  }, [selected]);
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -419,8 +421,8 @@ export default function TreeView(props: Props) {
           data-tree-id={id}
           aria-selected={active}
           className={`group/row relative flex h-full cursor-pointer items-center gap-1.5 rounded px-2 text-sm transition-colors duration-500 ${
-            active ? PICKED_ROW : inside ? "bg-sky-900/25 hover:bg-slate-800" : "hover:bg-slate-800"
-          } ${hint === "inside" ? "bg-sky-900/40 ring-1 ring-sky-500" : ""} ${highlight === id ? "bg-amber-500/25 ring-1 ring-amber-400" : ""}`}
+            highlight === id ? FOUND_ROW : active ? PICKED_ROW : inside ? "bg-sky-900/25 hover:bg-slate-800" : "hover:bg-slate-800"
+          } ${hint === "inside" ? "bg-sky-900/40 ring-1 ring-sky-500" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           title={node.isFolder ? [node.name, tagLine(node.tags)].filter(Boolean).join("\n") : hostTitle(node)}
         >

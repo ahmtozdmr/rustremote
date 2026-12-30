@@ -2,11 +2,6 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
-## 0.3.7
-
-### New: jump server
-- **Reach hosts that only an SSH server can reach.** Choose the SSH server under **Jump server** in the properties of a host, or of a folder for every host inside. A double click then opens SSH, SFTP, RDP, VNC and web pages through it by itself, like `ssh -L` but without a port to choose. One login serves all hosts behind the same server, and it ends shortly after the last tab. Commands on many hosts, Docker and the configuration backup use it too. Keys and certificates are checked for the real host, not for `127.0.0.1`.
-
 ## 0.3.6
 
 ### Before you update
@@ -31,6 +26,9 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - Right-click a file or folder > **Permissions and owner** changes who may read, write and run it, with `sudo` if your login may not.
 - With two panes open, **≠** shows what is only on one side or different. It copies and deletes nothing by itself.
 
+### New: jump server
+- **Reach hosts that only an SSH server can reach.** Choose the SSH server under **Jump server** in the properties of a host, or of a folder for every host inside. A double click then opens SSH, SFTP, RDP, VNC and web pages through it by itself, like `ssh -L` but without a port to choose. One login serves all hosts behind the same server, and it ends shortly after the last tab. Commands on many hosts, Docker and the configuration backup use it too. Keys and certificates are checked for the real host, not for `127.0.0.1`.
+
 ### New: SSH port forwarding
 - Open a web page or database that only an SSH server can reach. Right-click an SSH host > Tools > Forward a port, type the address and port as the server sees them, and use the copied address such as `127.0.0.1:15432` in your browser or database program. Only this computer can use the port.
 
@@ -46,7 +44,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - **Settings > General > Get beta versions too** also offers versions that are still being tried. It is off by default; without it only stable versions are offered, as before. A beta copies your vault before it opens it for the first time. The Microsoft Store has stable versions only.
 
 ### Improved
-- The host search in the side panel is a framed field and easier to see.
+- The host search in the side panel is a framed field and easier to see. What you typed is marked in the results, and the host you pick stays amber in the list until you choose another. The bar that sizes the properties below it is easier to see and to grab.
 - Faint text is easier to read in every theme, section headings are bold, and a click anywhere on the Properties heading opens or closes it.
 - An RDP tab (IronRDP) no longer gives up when the server reports the sign-in before it shows the desktop. If the server is not ready yet, for example while it installs updates, the tab says so instead of showing a technical message. The same goes for the other RDP errors that had no explanation.
 - A server that accepts the connection but then does not answer no longer keeps SSH, VNC, embedded RDP (IronRDP) or the team list waiting without end. The tab says that it did not answer in time.

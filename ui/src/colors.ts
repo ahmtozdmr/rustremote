@@ -52,3 +52,8 @@ export function lineTone(name: string | null | undefined): CSSProperties | undef
 
 /** A chosen row of a list: its faint text goes one step up to stay readable on the blue. */
 export const PICKED_ROW = "bg-sky-900/60 [--color-slate-500:var(--color-slate-300)]";
+
+/** The host or folder that a search found: amber, so that it differs from a row that is only chosen. */
+export const FOUND_ROW = "bg-amber-500/25 ring-1 ring-inset ring-amber-400 [--color-slate-500:var(--color-slate-300)]";
+/** The part of a text that matches the search. */
+export const FOUND_TEXT = "rounded-sm bg-amber-500 text-black";

@@ -14,6 +14,7 @@ Before you update: 0.3.5 and older cannot open a vault with an encrypted host li
 - Locking keeps your sessions: SSH, RDP and the others go on behind the lock screen. A setting closes them as before.
 - Deleted hosts and folders can be restored for 30 days: Undo in the bar at the top, or main menu > Recently deleted.
 - SFTP queue: pause, retry and limit transfers. After a lost connection they continue where they stopped once the tab is connected again. Also new: folder bookmarks, permissions and owner, comparing two folders.
+- Jump server: SSH, RDP, VNC and web hosts open through another SSH server. Choose it in the properties of a host or folder.
 - SSH port forwarding: open a web page or database that only an SSH server can reach. Right-click a host > Tools > Forward a port.
 - Docker: the containers of an SSH host in a window, with log, shell and restart. Right-click a host > Tools > Docker.
 - VNC: copy and paste text in both directions. Can be turned off.
@@ -26,6 +27,7 @@ Güncellemeden önce: 0.3.5 ve öncesi, host listesi şifreli bir kasayı açama
 - Kilitlemek oturumları kapatmaz: SSH, RDP ve diğerleri kilit ekranının arkasında sürer. İstenirse ayarlardan eskisi gibi kapanır.
 - Silinen host ve klasörler 30 gün boyunca geri alınabilir: üstteki çubukta Geri al veya ana menü > Silinenler.
 - SFTP kuyruğu: aktarımlar duraklatılır, yeniden denenir, hızı sınırlanır. Bağlantı koparsa sekme yeniden bağlanınca kaldığı yerden devam eder. Ayrıca klasör yer imleri, izinler ve sahip, iki klasörü karşılaştırma.
+- Jump sunucusu: SSH, RDP, VNC ve web hostları başka bir SSH sunucusu üzerinden açılır. Host veya klasör özelliklerinden seçilir.
 - SSH port yönlendirme: yalnızca bir SSH sunucusunun ulaştığı web sayfasını veya veritabanını açar. Hosta sağ tık > Araçlar > Port yönlendir.
 - Docker: SSH hostundaki container'lar tek pencerede; log, kabuk ve yeniden başlatma. Hosta sağ tık > Araçlar > Docker.
 - VNC: metin iki yönde kopyalanıp yapıştırılır. Kapatılabilir.

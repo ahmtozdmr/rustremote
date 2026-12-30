@@ -3377,10 +3377,12 @@ export default function App() {
           onShowing={setSearchOpen}
         />
         <div
-          className="h-1 shrink-0 cursor-row-resize border-t border-slate-800 hover:bg-sky-700"
+          className="group/grip flex h-2.5 shrink-0 cursor-row-resize items-center justify-center border-t border-slate-600 bg-slate-800 hover:bg-sky-700"
           title={t("app.resize")}
           onPointerDown={startPanelResize}
-        />
+        >
+          <span className="h-1 w-12 rounded-full bg-slate-500 group-hover/grip:bg-slate-100" />
+        </div>
         <button
           type="button"
           aria-expanded={panelOpen}

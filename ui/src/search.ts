@@ -44,6 +44,34 @@ export function shortNote(description: string | null): string {
   return chars.length > NOTE_LENGTH ? `${chars.slice(0, NOTE_LENGTH).join("")}\u2026` : chars.join("");
 }
 
+/** `text` in pieces, those that match the typed `query` marked. A "#" at the start is not part of the match. */
+export function matchParts(text: string, query: string): { text: string; hit: boolean }[] {
+  const q = fold(query.trim().replace(/^#\s*/, ""));
+  if (!q) return [{ text, hit: false }];
+  // The folded text can be shorter or longer: note for each of its places where it comes from.
+  const from: number[] = [];
+  let folded = "";
+  let at = 0;
+  for (const char of text) {
+    const plain = fold(char);
+    for (let i = 0; i < plain.length; i++) from.push(at);
+    folded += plain;
+    at += char.length;
+  }
+  from.push(text.length);
+  const out: { text: string; hit: boolean }[] = [];
+  let done = 0;
+  for (let hit = folded.indexOf(q); hit >= 0; hit = folded.indexOf(q, hit + q.length)) {
+    const [start, end] = [from[hit]!, from[hit + q.length]!];
+    if (end <= start || start < done) continue;
+    if (start > done) out.push({ text: text.slice(done, start), hit: false });
+    out.push({ text: text.slice(start, end), hit: true });
+    done = end;
+  }
+  if (done < text.length || out.length === 0) out.push({ text: text.slice(done), hit: false });
+  return out;
+}
+
 /** Hosts and folders whose name, address, tags or description contain `query`; names starting with it come first. "#" looks in the tags only. */
 export function searchNodes(nodes: TreeNode[], query: string): TreeNode[] {
   const q = fold(query.trim());
