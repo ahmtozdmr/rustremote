@@ -357,6 +357,7 @@ const dict: Dict = {
   "deflogin.update": "Update {n} of them too",
   "deflogin.done": "Default login saved; {n} {n|host or folder|hosts or folders} updated too.",
   "unlock.no_password": "Continue without a master password",
+  "unlock.no_password_warning": "Warning: anyone who gets the vault file can read your saved passwords.",
   "unlock.no_password_hint": "The app will open without asking. You can set a master password later in Settings > Security.",
   "app.menu": "Main menu",
   "app.sidebar_hide": "Hide sidebar",

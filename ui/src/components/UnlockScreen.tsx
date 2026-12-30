@@ -289,6 +289,7 @@ export default function UnlockScreen({ status, language, onLanguage, onUnlocked:
                 >
                   {t("unlock.no_password")}
                 </button>
+                <p className="text-balance text-xs text-amber-400">{t("unlock.no_password_warning")}</p>
                 <p className="text-xs text-slate-500">{t("unlock.no_password_hint")}</p>
               </div>
             )}
