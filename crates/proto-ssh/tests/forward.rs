@@ -405,6 +405,10 @@ async fn a_relay_that_stays_closes_when_it_is_dropped() {
     assert_eq!(next.await.unwrap().address(), address);
     is_cut(&mut one).await;
     is_cut(&mut two).await;
+    // Windows may still take one in the moment the port closes, and cuts it.
+    if let Ok(mut late) = TcpStream::connect(address).await {
+        is_cut(&mut late).await;
+    }
     assert!(TcpStream::connect(address).await.is_err());
     gate.until_left().await;
     let at = [127, 0, 0, 1].into();
