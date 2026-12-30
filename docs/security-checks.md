@@ -21,7 +21,7 @@ A failed check does not stop [release.yml](../.github/workflows/release.yml). Lo
 ## When a check fails
 
 - **A library:** `cargo update -p NAME` or `npm --prefix ui audit fix`, then test and release. If there is no fixed version and the hole does not concern the app, write its number with the reason in `.cargo/audit.toml` (`[advisories]`, `ignore = [...]`).
-- **A key or password:** first make it invalid where it is used. It is public from the moment it was pushed, and removing it from the code does not help. For a false alarm, put the `Fingerprint` from the log in `.gitleaksignore`.
+- **A key or password:** first make it invalid where it is used. It is public from the moment it was pushed, and removing it from the code does not help. For a false alarm, put the `Fingerprint` from the log in `.gitleaksignore`. It names one commit; for a text that comes back in new commits, allow the text in `.gitleaks.toml`.
 - **CodeQL:** open the finding. Fix it, or dismiss it there with a reason.
 
 Known false alarm: "Hard-coded cryptographic value" in `crates/importer/src/legacy_crypto.rs`. It is the public default password of mRemoteNG, needed to read its files. Dismiss it once as "False positive".
