@@ -127,6 +127,7 @@ async fn serve(password: Password, rounds: Rounds) -> (SshConnectConfig, Arc<Mut
         host_key_policy: HostKeyPolicy::AcceptAny,
         connect_timeout: Duration::from_secs(10),
         keepalive_interval: None,
+        modern_only: false,
     };
     (config, seen)
 }

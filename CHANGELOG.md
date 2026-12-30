@@ -2,6 +2,11 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.7
+
+### New
+- **Only up-to-date SSH algorithms.** With this setting under Settings > Security (advanced mode), the app refuses SSH devices that offer nothing but outdated algorithms (SHA-1, CBC ciphers) and names the algorithm. An old switch can be allowed under **SSH algorithms** in the properties of the host, or of a folder for every host inside. It counts for everything that connects over SSH: terminal, SFTP, jump servers, port forwarding, Docker, commands on many hosts, configuration backup and team lists on a server. The setting is off by default. Then nothing changes: outdated algorithms are used only when a device offers nothing newer.
+
 ## 0.3.6
 
 ### Before you update

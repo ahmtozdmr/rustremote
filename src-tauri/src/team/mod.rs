@@ -183,7 +183,11 @@ pub fn save_list(vault: &Vault, list: &TeamList) -> AppResult<()> {
 
 /// Login at the SFTP server of a list.
 pub fn sftp_login(vault: &Vault, list: Uuid) -> AppResult<Option<SftpLogin>> {
-    read(vault, &sftp_ref(list))
+    let mut login: Option<SftpLogin> = read(vault, &sftp_ref(list))?;
+    if let Some(login) = &mut login {
+        login.modern_only = crate::target::modern_ssh_only(vault)?;
+    }
+    Ok(login)
 }
 
 /// Store the login at the SFTP server of a list.

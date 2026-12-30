@@ -117,6 +117,7 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
             if let Some(missing) = AppError::missing_login(ep.no_username(), no_password) {
                 return Err(missing);
             }
+            let modern_only = ep.modern_only(vault)?;
             let username = ep.username.unwrap_or_default();
             let credentials = match &ep.ssh_auth {
                 SshAuthMethod::Password => {
@@ -146,6 +147,7 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
                         host_key_policy,
                         connect_timeout: CONNECT_TIMEOUT,
                         keepalive_interval: Some(KEEPALIVE),
+                        modern_only,
                     },
                     route: ep.route?,
                 },

@@ -859,7 +859,7 @@ export default function SettingsDialog({ settings, tree, onNotice, onSaved, onTr
                   />
                   <span className="text-slate-500">{t("settings.minutes")}</span>
                 </Row>
-                {(["lock_closes_sessions", ...(nativeRdp ? (["lock_with_windows"] as const) : [])] as const).map((key) => (
+                {(["lock_closes_sessions", ...(nativeRdp ? (["lock_with_windows"] as const) : []), ...(show("security.modern_ssh_only") ? (["modern_ssh_only"] as const) : [])] as const).map((key) => (
                   <label key={key} className="flex max-w-xl items-start gap-3 py-2">
                     <span className="pt-0.5">
                       <Check checked={draft.security[key]} onChange={(v) => patch("security", { [key]: v })} />

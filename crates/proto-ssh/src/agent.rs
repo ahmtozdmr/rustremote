@@ -14,7 +14,8 @@ use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::error::{ProtoSshError, Result};
-use crate::login::{answered, answered_after};
+use crate::login::answered_after;
+use crate::ssh::RsaSignature;
 
 /// An agent on this computer answers at once, or is not there.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -121,11 +122,10 @@ pub(crate) async fn authenticate<H: Handler>(
     handle: &mut Handle<H>,
     username: &str,
     agents: Vec<OpenAgent>,
+    modern_only: bool,
 ) -> Result<AuthResult> {
-    let rsa_hash = answered(handle.best_supported_rsa_hash())
-        .await?
-        .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
-        .flatten();
+    let rsa = RsaSignature::of(handle, modern_only).await?;
+    let mut outdated = false;
     // Both agents may hold the same key. A certificate and its key differ.
     let mut offered: Vec<(bool, String)> = Vec::new();
     let mut refused = false;
@@ -137,8 +137,15 @@ pub(crate) async fn authenticate<H: Handler>(
             if offered.contains(&id) {
                 continue;
             }
+            let hash = match (key.algorithm(), &rsa) {
+                (Algorithm::Rsa { .. }, RsaSignature::With(hash)) => *hash,
+                (Algorithm::Rsa { .. }, RsaSignature::OnlyOutdated) => {
+                    outdated = true;
+                    continue;
+                }
+                _ => None,
+            };
             offered.push(id);
-            let hash = rsa_hash.filter(|_| matches!(key.algorithm(), Algorithm::Rsa { .. }));
             let signer = &mut agent.signer;
             let offer = async {
                 match identity {
@@ -178,6 +185,8 @@ pub(crate) async fn authenticate<H: Handler>(
     }
     Err(if refused {
         ProtoSshError::AgentRefused
+    } else if outdated {
+        RsaSignature::refused()
     } else {
         ProtoSshError::AgentKeysRejected(offered.len())
     })

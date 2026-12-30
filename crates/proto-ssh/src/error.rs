@@ -169,6 +169,11 @@ pub enum ProtoSshError {
     #[error("the server closed the connection before the login: {0}")]
     ClosedBeforeLogin(String),
 
+    /// The server offers nothing up to date for a part of the connection, and
+    /// outdated algorithms are not allowed. Holds what it would have been.
+    #[error("the server offers only outdated algorithms: {0}")]
+    OnlyOutdated(String),
+
     /// No SSH agent runs on this computer.
     #[error("no SSH agent is running")]
     AgentUnavailable,

@@ -652,6 +652,7 @@ mod tests {
             host_key_policy: rustremote_proto_ssh::HostKeyPolicy::AcceptAny,
             connect_timeout: std::time::Duration::from_secs(1),
             keepalive_interval: None,
+            modern_only: false,
         }
     }
 

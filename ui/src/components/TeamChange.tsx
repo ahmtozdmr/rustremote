@@ -38,6 +38,7 @@ const FIELDS: Record<string, string> = {
   vnc_no_clipboard: "editor.vnc_clipboard",
   serial_line: "serial.line",
   jump: "jump.label",
+  ssh_algorithms: "editor.ssh_algorithms",
 };
 /** Stored the other way round than the label says. */
 const NEGATED = new Set(["rdp_no_nla", "rdp_no_sound", "rdp_no_clipboard", "vnc_no_clipboard"]);

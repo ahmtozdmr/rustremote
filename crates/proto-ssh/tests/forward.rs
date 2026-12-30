@@ -108,6 +108,7 @@ async fn bench() -> Bench {
             host_key_policy: HostKeyPolicy::AcceptAny,
             connect_timeout: SOON,
             keepalive_interval: None,
+            modern_only: false,
         },
         allowed,
         server: rx.await.unwrap(),

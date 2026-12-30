@@ -13,6 +13,7 @@ import {
   type SerialLine,
   type Settings,
   type SftpAccess,
+  type SshAlgorithms,
   type SshAuth,
   type Tree,
   type WebEngine,
@@ -34,7 +35,7 @@ import Movable from "./Movable";
 import TagInput from "./TagInput";
 import { fieldNames, NoteField, TeamLoginField } from "./TeamChange";
 import { DeviceKindInput } from "./DeviceKindInput";
-import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SerialPorts, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SerialPorts, SshAlgorithmsInput, SshAuthInput, Toggle } from "./nodeFields";
 
 /** `edit` an existing node, or `create` a folder / connection under `parent`. */
 export type EditorTarget =
@@ -73,6 +74,8 @@ interface Props {
   shortcutsEnabled?: boolean;
   /** Every host, to choose a jump server from. */
   nodes: TreeNode[];
+  /** Outdated SSH algorithms are refused in general, so exceptions are offered in basic mode too. */
+  modernSshOnly: boolean;
   /** Changes when the tree changes elsewhere: a form without edits is read again. */
   revision?: unknown;
 }
@@ -142,7 +145,7 @@ function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
   );
 }
 
-export default function NodeEditor({ target, nodes, onClose, onSaved, team, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
+export default function NodeEditor({ target, nodes, onClose, onSaved, team, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, modernSshOnly, revision }: Props) {
   useLang();
   const nativeRdp = useNativeRdp();
   const advanced = useAdvanced();
@@ -567,6 +570,11 @@ export default function NodeEditor({ target, nodes, onClose, onSaved, team, vari
                         <p className="mt-1 text-xs text-slate-500">{t("editor.sftp_access_hint")}</p>
                       </>
                     )}
+                  </Field>
+                )}
+                {(modernSshOnly || used("ssh_algorithms")) && (
+                  <Field<SshAlgorithms> label={t("editor.ssh_algorithms")} value={s.ssh_algorithms ?? "inherit"} inherited={inh.ssh_algorithms ?? "general"} fallback="general" onChange={set("ssh_algorithms")}>
+                    {(v, setV) => <SshAlgorithmsInput value={v} onChange={setV} />}
                   </Field>
                 )}
                 {used("auto_open_sftp") && (

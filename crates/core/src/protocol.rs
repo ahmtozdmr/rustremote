@@ -64,6 +64,31 @@ pub enum SshAuthMethod {
     Agent,
 }
 
+/// Whether an SSH host may be reached with outdated algorithms (CBC ciphers,
+/// SHA-1) when it offers nothing newer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshAlgorithms {
+    /// As the app setting `modern_ssh_only` says.
+    #[default]
+    General,
+    /// An exception for an old device.
+    AllowOld,
+    /// Never, whatever the app setting says.
+    ModernOnly,
+}
+
+impl SshAlgorithms {
+    /// Whether only modern ones may be used, with `general` as the app setting.
+    pub fn modern_only(self, general: bool) -> bool {
+        match self {
+            Self::General => general,
+            Self::AllowOld => false,
+            Self::ModernOnly => true,
+        }
+    }
+}
+
 /// Whether an SSH host offers SFTP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

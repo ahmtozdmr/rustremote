@@ -6,7 +6,8 @@ use crate::health::HealthCheckConfig;
 use crate::id::NodeId;
 use crate::inherit::Inheritable;
 use crate::protocol::{
-    Protocol, RdpMode, RdpResolution, SftpAccess, SftpLayout, SshAuthMethod, WebEngine,
+    Protocol, RdpMode, RdpResolution, SftpAccess, SftpLayout, SshAlgorithms, SshAuthMethod,
+    WebEngine,
 };
 use crate::serial::SerialLine;
 
@@ -90,6 +91,9 @@ pub struct Settings {
     /// SSH host the connection goes through, see [`crate::jump`]; `None` = directly.
     #[serde(skip_serializing_if = "Inheritable::is_inherit")]
     pub jump: Inheritable<Option<NodeId>>,
+    /// Whether outdated SSH algorithms may be used.
+    #[serde(skip_serializing_if = "Inheritable::is_inherit")]
+    pub ssh_algorithms: Inheritable<SshAlgorithms>,
     /// Speed and format of a serial port.
     pub serial_line: Inheritable<SerialLine>,
     /// Tab panel (group) name; `None` leaves the tab ungrouped.
@@ -147,6 +151,8 @@ pub struct ResolvedSettings {
     pub device_kind: Option<String>,
     /// Effective jump server; the host itself counts as none, see [`crate::jump`].
     pub jump: Option<NodeId>,
+    /// Effective choice about outdated SSH algorithms.
+    pub ssh_algorithms: SshAlgorithms,
     /// Effective speed and format of a serial port.
     pub serial_line: SerialLine,
     /// Effective tab panel name.
@@ -184,6 +190,7 @@ impl ResolvedSettings {
         layer.management.apply_to(&mut self.management);
         layer.device_kind.apply_to(&mut self.device_kind);
         layer.jump.apply_to(&mut self.jump);
+        layer.ssh_algorithms.apply_to(&mut self.ssh_algorithms);
         layer.serial_line.apply_to(&mut self.serial_line);
         layer.panel.apply_to(&mut self.panel);
         layer.color.apply_to(&mut self.color);
@@ -208,6 +215,7 @@ mod tests {
         assert!(settings.device_kind.is_inherit());
         assert!(settings.jump.is_inherit());
         // Files of hosts without one stay as older versions know them.
-        assert!(!serde_json::to_string(&settings).unwrap().contains("jump"));
+        let written = serde_json::to_string(&settings).unwrap();
+        assert!(!written.contains("jump") && !written.contains("ssh_algorithms"));
     }
 }

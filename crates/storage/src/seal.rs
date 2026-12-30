@@ -200,6 +200,7 @@ pub(crate) fn settings(settings: &AppSettings) -> Vec<(&'static str, String)> {
     for (name, on) in [
         ("lock_closes_sessions", security.lock_closes_sessions),
         ("lock_with_windows", security.lock_with_windows),
+        ("modern_ssh_only", security.modern_ssh_only),
     ] {
         if on {
             all.push((name, on.to_string()));
@@ -694,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_lock_does_is_only_sealed_when_it_is_on() {
+    fn newer_settings_are_only_sealed_when_they_are_on() {
         let names = |settings: &AppSettings| -> Vec<_> {
             super::settings(settings)
                 .into_iter()
@@ -702,11 +703,12 @@ mod tests {
                 .collect()
         };
         let mut settings = AppSettings::default();
-        assert!(!names(&settings)
-            .iter()
-            .any(|name| name.starts_with("lock_")));
+        let off = names(&settings);
+        settings.security.modern_ssh_only = true;
         settings.security.lock_closes_sessions = true;
-        assert!(names(&settings).contains(&"lock_closes_sessions"));
+        for name in ["modern_ssh_only", "lock_closes_sessions"] {
+            assert!(!off.contains(&name) && names(&settings).contains(&name));
+        }
 
         // Taking it away is noticed, the person's own change is not.
         let mut f = fixture();
@@ -714,6 +716,13 @@ mod tests {
         assert_eq!(f.reopened(), []);
         let sql = "UPDATE app_kv SET value = replace(value, '\"lock_closes_sessions\":true', '\"lock_closes_sessions\":false')";
         assert_eq!(f.tampered(sql)[0].name, "lock_closes_sessions");
+        let mut f = fixture();
+        let mut modern = AppSettings::default();
+        modern.security.modern_ssh_only = true;
+        f.vault.save_app_settings(modern).unwrap();
+        assert_eq!(f.reopened(), []);
+        let sql = "UPDATE app_kv SET value = replace(value, '\"modern_ssh_only\":true', '\"modern_ssh_only\":false')";
+        assert_eq!(f.tampered(sql)[0].name, "modern_ssh_only");
         let mut f = fixture();
         f.vault.save_app_settings(AppSettings::default()).unwrap();
         assert_eq!(f.reopened(), []);

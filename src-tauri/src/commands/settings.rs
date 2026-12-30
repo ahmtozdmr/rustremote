@@ -112,6 +112,10 @@ pub(crate) fn less_safe(here: &SecuritySettings, saved: &SecuritySettings) -> Ve
             "check_rdp_certificates",
             here.check_rdp_certificates && !saved.check_rdp_certificates,
         ),
+        (
+            "modern_ssh_only",
+            here.modern_ssh_only && !saved.modern_ssh_only,
+        ),
         ("auto_lock_minutes", minutes(saved) > minutes(here)),
         (
             "lock_closes_sessions",
@@ -144,6 +148,7 @@ pub(crate) fn restore_settings(
             match key {
                 "ask_new_host_keys" => next.security.ask_new_host_keys = true,
                 "check_rdp_certificates" => next.security.check_rdp_certificates = true,
+                "modern_ssh_only" => next.security.modern_ssh_only = true,
                 "lock_closes_sessions" => next.security.lock_closes_sessions = true,
                 "lock_with_windows" => next.security.lock_with_windows = true,
                 _ => next.security.auto_lock_minutes = here.security.auto_lock_minutes,
@@ -338,6 +343,7 @@ mod tests {
         let mut here = AppSettings::default();
         here.security.auto_lock_minutes = 10;
         here.security.lock_closes_sessions = true;
+        here.security.modern_ssh_only = true;
         vault.save_app_settings(here.clone()).unwrap();
         let mut saved = AppSettings::default();
         saved.security.check_rdp_certificates = false;
@@ -346,6 +352,7 @@ mod tests {
             less_safe(&here.security, &saved.security),
             [
                 "check_rdp_certificates",
+                "modern_ssh_only",
                 "auto_lock_minutes",
                 "lock_closes_sessions"
             ]

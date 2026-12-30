@@ -351,6 +351,7 @@ impl AppError {
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::ClosedBeforeLogin(_)) => {
                 "closed_before_login"
             }
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::OnlyOutdated(_)) => "ssh_outdated",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AlreadyExists) => "sftp_exists",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::PermissionDenied) => "sftp_denied",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::InvalidFileName) => "invalid_file_name",
@@ -659,6 +660,9 @@ impl Serialize for AppError {
             }
         }
         match self {
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::OnlyOutdated(algorithm)) => {
+                st.serialize_field("name", algorithm)?;
+            }
             Self::Jump { name, cause } => {
                 st.serialize_field("jump", name)?;
                 st.serialize_field("cause", cause.as_ref())?;
