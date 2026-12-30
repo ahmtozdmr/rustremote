@@ -32,7 +32,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - **Reach hosts that only an SSH server can reach.** Choose the SSH server under **Jump server** in the properties of a host, or of a folder for every host inside. A double click then opens SSH, SFTP, RDP, VNC and web pages through it by itself, like `ssh -L` but without a port to choose. One login serves all hosts behind the same server, and it ends shortly after the last tab. Commands on many hosts, Docker and the configuration backup use it too. Keys and certificates are checked for the real host, not for `127.0.0.1`.
 
 ### New: SSH port forwarding
-- Open a web page or database that only an SSH server can reach. Right-click an SSH host > Tools > Forward a port, type the address and port as the server sees them, and use the copied address such as `127.0.0.1:15432` in your browser or database program. Only this computer can use the port.
+- Open a web page or database that only an SSH server can reach. Right-click an SSH host > Tools > Forward a port, type the address and port as the server sees them, and use the copied address such as `127.0.0.1:15432` in your browser, database program or an RDP host. Only this computer can use the port.
 
 ### New: Docker containers
 - Right-click an SSH host and choose Tools > Docker: a window lists its containers, those with a problem first. Their log and a shell open in tabs, restart asks first. Works as root, in the docker group and through sudo; nothing is installed on the server.
