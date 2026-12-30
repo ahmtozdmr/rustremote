@@ -31,3 +31,4 @@ Not affiliated with the Rust Foundation. License: MIT OR Apache-2.0. Windows 10 
 - [Microsoft Store, recommended download](https://apps.microsoft.com/detail/9PJ9T9NL17GG)
 - [Releases on GitHub](https://github.com/ahmtozdmr/rustremote/releases/latest)
 - [Privacy policy](https://github.com/ahmtozdmr/rustremote/blob/main/PRIVACY.md)
+- Contact: info@rustremote.app
