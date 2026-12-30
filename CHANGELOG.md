@@ -2,6 +2,11 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.7
+
+### New
+- **The status bar shows which network adapter leads to the host:** cable, Wi-Fi, mobile data or VPN, next to the latency. Point at it for the name of the adapter and this computer's address in that network. It is also there when the connection fails, and behind a jump server it shows the way to the jump server.
+
 ## 0.3.6
 
 ### Before you update

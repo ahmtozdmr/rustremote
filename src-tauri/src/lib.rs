@@ -404,6 +404,7 @@ pub fn run() {
             commands::tree::probe_nodes_batch,
             commands::tree::probe_stop,
             commands::tree::probe_endpoint,
+            commands::tree::network_way,
             commands::port_test::port_test,
             commands::ip_scan::scan_plan,
             commands::ip_scan::ip_scan,

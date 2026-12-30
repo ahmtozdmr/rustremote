@@ -101,6 +101,30 @@ const DRAW = {
       <path d="M8 16a5.7 5.7 0 0 1 0-8M16 8a5.7 5.7 0 0 1 0 8M5.2 18.8a9.6 9.6 0 0 1 0-13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6" />
     </>
   ),
+  // The way to a host, see networkWay.ts.
+  cable: (
+    <>
+      <rect x="4" y="4" width="16" height="12" rx="2" />
+      <path d="M8.5 4v4M12 4v4M15.5 4v4M12 16v5" />
+    </>
+  ),
+  wifi: <path d="M3 9.5a13 13 0 0 1 18 0M6.3 13a8.2 8.2 0 0 1 11.4 0M9.5 16.4a3.6 3.6 0 0 1 5 0M12 19.5h.01" />,
+  mobile: <path d="M5 19.5v-3M10 19.5v-6.5M15 19.5V9M20 19.5V4.5" />,
+  shield: <path d="M12 3l7.5 2.8v5.4c0 4.6-3 8-7.5 9.8-4.5-1.8-7.5-5.2-7.5-9.8V5.8z" />,
+  network: (
+    <>
+      <rect x="9" y="3.5" width="6" height="5" rx="1" />
+      <rect x="3" y="15.5" width="6" height="5" rx="1" />
+      <rect x="15" y="15.5" width="6" height="5" rx="1" />
+      <path d="M12 8.5V12M6 15.5V12h12v3.5" />
+    </>
+  ),
+  noWay: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M6 6l12 12" />
+    </>
+  ),
 } satisfies Record<string, ReactElement>;
 
 export type ChromeIconName = keyof typeof DRAW;

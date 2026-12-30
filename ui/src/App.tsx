@@ -84,6 +84,7 @@ import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts,
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
 import { hostCounts, searchNodes } from "./search";
 import { hostsAt, macForms, readAddress, type Address } from "./address";
+import { firstStop } from "./jump";
 import { calcNetwork, calcRows } from "./ipCalc";
 import { forgetPassword } from "./passwordStore";
 import { openMatters, type WatchState } from "./deviceWatch";
@@ -1517,6 +1518,7 @@ export default function App() {
     if (!active) return null;
     const node = active.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
     const { key, title, protocol, status: tabStatus, connectedAt, resolution, sftpSupported, weakCrypto, keyExchange } = active;
+    const jump = node?.jump ? firstStop(node, nodesById) : null;
     return {
       key,
       title,
@@ -1526,6 +1528,7 @@ export default function App() {
       port: protocol === "web" ? null : active.target.kind === "adhoc" ? active.target.port : (node?.port ?? null),
       line: serialLineOf(active, node),
       via: node?.jump ? (nodesById.get(node.jump)?.name ?? t("jump.gone")) : null,
+      firstJump: jump && { name: jump.name, host: jump.host ?? "" },
       connectedAt,
       resolution,
       sftp: active.target.docker ? null : sftpSupported,

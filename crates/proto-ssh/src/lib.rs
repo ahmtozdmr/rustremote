@@ -3,6 +3,7 @@
 //! health probing for RustRemote.
 
 pub mod access;
+pub mod adapter;
 pub mod agent;
 pub mod docker;
 pub mod error;
