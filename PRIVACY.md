@@ -2,7 +2,7 @@
 
 English | [Türkçe](PRIVACY.tr.md)
 
-Last updated: 24 December 2026
+Last updated: 31 December 2026
 
 RustRemote is an open source remote connection manager for Windows. It has no account, no advertising, no analytics and no server of its own. **The developer receives no data from the app.**
 
@@ -39,4 +39,4 @@ You can delete single connections and passwords in the app. Uninstalling the Mic
 
 ## Changes and contact
 
-Changes to this policy are published on this page, and its history is public. Please ask questions in an [issue](https://github.com/ahmtozdmr/rustremote/issues), without passwords or real addresses.
+Changes to this policy are published on this page, and its history is public. Please ask questions in an [issue](https://github.com/ahmtozdmr/rustremote/issues) or by email to [info@rustremote.app](mailto:info@rustremote.app), without passwords or real addresses.

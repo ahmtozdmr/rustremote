@@ -1778,6 +1778,7 @@ const dict: Dict = {
   "color.pink": "Pembe",
   "about.website": "Web sitesi",
   "about.publisher": "Yayıncı",
+  "about.email": "E-posta",
   "about.feedback": "Hata ve öneriler",
   "about.changelog_link": "GitHub'da tüm sürümler ve notları",
   "update.on_github": "GitHub'da görüntüle",

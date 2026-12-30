@@ -2,6 +2,10 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.7
+
+- There is a contact address now: info@rustremote.app, also under Settings > About. Security reports are welcome there from people without a GitHub account.
+
 ## 0.3.6
 
 ### Before you update

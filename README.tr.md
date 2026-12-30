@@ -338,7 +338,7 @@ Bir kütüphanenin denetimi o günkü sürümü kapsar, RustRemote'un onu nasıl
 
 Kütüphaneler, kod ve geçmiş GitHub'da [otomatik olarak denetlenir](docs/security-checks.md) (İngilizce).
 
-Bir açık mı buldunuz? Herkese açık bir issue yerine [özel olarak bildirin](https://github.com/ahmtozdmr/rustremote/security/advisories/new); gerçek şifre veya adres göndermeyin. Ayrıntılar: [güvenlik politikası](SECURITY.md#türkçe).
+Bir açık mı buldunuz? Herkese açık bir issue yerine [özel olarak bildirin](https://github.com/ahmtozdmr/rustremote/security/advisories/new); GitHub hesabınız yoksa [info@rustremote.app](mailto:info@rustremote.app) adresine yazın. Gerçek şifre veya adres göndermeyin. Ayrıntılar: [güvenlik politikası](SECURITY.md#türkçe).
 
 ## İndirme ve kurulum
 
@@ -517,6 +517,10 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 ```
 
 `folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Seri portta `protocol` `serial`, `host` portun adı (`COM3`), `port` ise hızdır. `protocol` boş ya da `raw` ise port belirler (22 SSH, 3389 RDP, 443 web sayfası); diğer portlar için protokolü içe aktarma penceresinde seçersiniz. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
+
+## İletişim
+
+Hata ve öneriler: [issue](https://github.com/ahmtozdmr/rustremote/issues) açın ki başkaları da bulabilsin. Diğer konular için veya GitHub hesabınız yoksa: [info@rustremote.app](mailto:info@rustremote.app). Gerçek şifre, kasa dosyası veya yedek göndermeyin.
 
 ## Lisans
 

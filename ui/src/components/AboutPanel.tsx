@@ -3,6 +3,7 @@ import { api, errorText, type AppInfo, type UpdateInfo } from "../api";
 import { t } from "../i18n";
 import { LIBRARIES } from "../libraries";
 import { runMode } from "../runMode";
+import CopyButton from "./CopyButton";
 import Logo from "./Logo";
 import UpdateCheck from "./UpdateCheck";
 
@@ -10,6 +11,8 @@ import UpdateCheck from "./UpdateCheck";
 const DEVELOPER = "https://github.com/ahmtozdmr";
 const REPOSITORY = `${DEVELOPER}/rustremote`;
 const WEBSITE = "https://rustremote.app/";
+// Shown as text to copy: a mail link does nothing useful without a mail program.
+const EMAIL = "info@rustremote.app";
 
 /** Page of the project, shown without "https://" and opened in the default browser. */
 function ProjectLink({ url, label }: { url: string; label?: string }) {
@@ -80,6 +83,11 @@ export default function AboutPanel({ info, onUpdate }: { info: AppInfo | null; o
           <dt className="text-slate-500">GitHub</dt>
           <dd>
             <ProjectLink url={DEVELOPER} />
+          </dd>
+          <dt className="text-slate-500">{t("about.email")}</dt>
+          <dd className="flex items-center gap-1">
+            <span className="select-all break-all">{EMAIL}</span>
+            <CopyButton text={EMAIL} />
           </dd>
           <dt className="text-slate-500">{t("about.feedback")}</dt>
           <dd>
