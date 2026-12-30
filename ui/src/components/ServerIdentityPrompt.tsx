@@ -16,6 +16,8 @@ export function asksForTrust(code: string): code is keyof typeof TEXTS {
 
 interface Props {
   error: AppError;
+  /** What server it is, if not the one of the tab. */
+  note?: string;
   /** Why saving the answer failed. */
   problem?: string | null;
   onTrust: () => void;
@@ -23,7 +25,7 @@ interface Props {
 }
 
 /** Shows the fingerprint of a server that is new or has changed and asks whether to trust it. */
-export default function ServerIdentityPrompt({ error, problem, onTrust, onCancel }: Props) {
+export default function ServerIdentityPrompt({ error, note, problem, onTrust, onCancel }: Props) {
   if (!asksForTrust(error.code)) return null;
   const { title, text, accept, changed } = TEXTS[error.code];
   return (
@@ -34,6 +36,7 @@ export default function ServerIdentityPrompt({ error, problem, onTrust, onCancel
         className={`w-[30rem] max-w-[90%] space-y-3 rounded-xl border p-6 text-sm ${changed ? "border-red-600 bg-red-950" : "border-slate-700 bg-slate-900"}`}
       >
         <h2 className={`text-base font-semibold ${changed ? "text-red-300" : ""}`}>{changed ? `⚠ ${t(title)}` : t(title)}</h2>
+        {note && <p className="font-medium text-slate-200">{note}</p>}
         <p className="text-slate-300">{t(text, { addr: `${error.host}:${error.port}` })}</p>
         <code className="block select-text break-all rounded bg-black/40 p-2 text-xs text-sky-300">{error.fingerprint}</code>
         {problem && <p className="text-red-300">{problem}</p>}

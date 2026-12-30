@@ -43,6 +43,18 @@ pub enum CoreError {
     /// A rule for configurations needs a name and a line to look for.
     #[error("a rule needs a name and at least one line")]
     InvalidAuditRule,
+
+    /// The jump server of a host is not saved any more.
+    #[error("the jump server of this host does not exist any more")]
+    JumpMissing,
+
+    /// The jump server is not an SSH host.
+    #[error("the jump server '{0}' is not an SSH host")]
+    JumpNotSsh(String),
+
+    /// Jump servers that need each other, or too many of them.
+    #[error("the jump servers lead in a circle at '{0}'")]
+    JumpLoop(String),
 }
 
 /// Convenience result alias for `rustremote-core`.

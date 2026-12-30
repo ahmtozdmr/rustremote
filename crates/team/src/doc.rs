@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustremote_core::device_kind::clean_device_kind;
 use rustremote_core::icons::normalize_icon;
+use rustremote_core::jump::remap_jump;
 use rustremote_core::management::clean_management;
 use rustremote_core::tags::clean_tags;
 use rustremote_core::{
@@ -394,6 +395,7 @@ impl TeamDoc {
             domain: Inheritable::Value(None),
             credential: Inheritable::Value(None),
             ssh_auth: Inheritable::Value(Default::default()),
+            jump: Inheritable::Value(None),
             ..Settings::default()
         };
         let mut out = vec![Node {
@@ -443,7 +445,9 @@ impl TeamDoc {
     /// Copy the folders and hosts `picked` of a personal tree into the list,
     /// with everything below them. What they take from the folders above is
     /// written into them. No password, key file, colour or domain user comes
-    /// along; a host with a domain becomes one for "my own domain account".
+    /// along; a host with a domain becomes one for "my own domain account". Hosts
+    /// go through the copy of their jump server; one that is not copied stays named,
+    /// so that nobody connects directly without knowing.
     pub fn copy_from(
         &mut self,
         tree: &ConnectionTree,
@@ -454,6 +458,7 @@ impl TeamDoc {
         let chosen: BTreeSet<NodeId> = picked.iter().copied().collect();
         let mut order = self.last_order(parent);
         let mut added = Vec::new();
+        let mut copies = BTreeMap::new();
         for &id in picked {
             // Already part of a folder that is copied.
             let above = tree.ancestors(id).map_err(bad)?;
@@ -469,11 +474,18 @@ impl TeamDoc {
                     .filter_map(|up| Some(tree.get(*up)?.settings())),
             );
             order += ORDER_STEP;
-            let copy = self.copy_node(tree, id, parent, order, &layers, true)?;
+            let copy = self.copy_node(tree, id, parent, order, &layers, true, &mut copies)?;
             if let Some(node) = self.nodes.get_mut(&copy) {
                 node.tags = tree.effective_tags(id).map_err(bad)?;
             }
             added.push((id, copy));
+        }
+        for copy in copies.values() {
+            if let Some(node) = self.nodes.get_mut(copy) {
+                remap_jump(&mut node.settings, |id| {
+                    copies.get(&id).copied().map(NodeId)
+                });
+            }
         }
         Ok(added.into_iter().map(|(_, copy)| copy).collect())
     }
@@ -487,6 +499,7 @@ impl TeamDoc {
             .unwrap_or(0)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn copy_node(
         &mut self,
         tree: &ConnectionTree,
@@ -495,6 +508,7 @@ impl TeamDoc {
         order: i64,
         layers: &[&Settings],
         top: bool,
+        copies: &mut BTreeMap<NodeId, Uuid>,
     ) -> Result<Uuid> {
         let node = tree
             .get(id)
@@ -526,10 +540,11 @@ impl TeamDoc {
         };
         made.clean();
         self.nodes.insert(copy, made);
+        copies.insert(id, copy);
         if let NodeKind::Folder(folder) = &node.kind {
             for (at, child) in folder.children.iter().enumerate() {
                 let order = (at as i64 + 1) * ORDER_STEP;
-                self.copy_node(tree, *child, Some(copy), order, &layers, false)?;
+                self.copy_node(tree, *child, Some(copy), order, &layers, false, copies)?;
             }
         }
         Ok(copy)
@@ -566,6 +581,7 @@ fn flatten(layers: &[&Settings]) -> Settings {
         web_auto_login,
         management,
         device_kind,
+        jump,
         panel,
         health_check
     );
@@ -629,6 +645,31 @@ mod tests {
         assert_eq!(days(saved), 7);
         // Saved before there were shared passwords.
         assert_eq!(days(r#"{"proposals":true}"#), 30);
+    }
+
+    #[test]
+    fn a_copied_host_goes_through_the_copied_jump_server() {
+        let mut tree = ConnectionTree::new();
+        let site = tree.add_folder(None, "Site").unwrap();
+        let gate = host("192.0.2.1", Settings::default());
+        let gate = tree.add_connection(Some(site), "gate", gate).unwrap();
+        let far = host("192.0.2.2", Settings::default());
+        let far = tree.add_connection(None, "far", far).unwrap();
+        let via = |jump| Settings {
+            jump: Inheritable::Value(Some(jump)),
+            ..Settings::default()
+        };
+        tree.get_mut(site).unwrap().settings_mut().jump = via(gate).jump;
+        let pc = host("192.0.2.3", via(far));
+        tree.add_connection(Some(site), "pc", pc).unwrap();
+
+        let mut doc = TeamDoc::default();
+        let copied = doc.copy_from(&tree, &[site], None).unwrap()[0];
+        let gate = doc.children(Some(copied))[0];
+        let jump = |id: Uuid| doc.nodes[&id].settings.jump.clone();
+        assert_eq!(jump(copied), Some(NodeId(gate)).into());
+        // Not copied: named, so nobody connects directly by accident.
+        assert_eq!(jump(doc.children(Some(copied))[1]), Some(far).into());
     }
 
     #[test]

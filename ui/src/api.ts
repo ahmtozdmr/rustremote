@@ -206,6 +206,8 @@ export interface TreeNode {
   managementUrl: string | null;
   /** Set on this node, not taken from a folder above. */
   ownManagement: boolean;
+  /** Jump server its connections go through; missing = directly. */
+  jump?: string | null;
   /** Kind of device that was set on this node or a folder above; see `deviceKind.ts`. */
   deviceKind?: string | null;
   /** Set on this node, not taken from a folder above. */
@@ -1141,6 +1143,14 @@ export interface TypedLogin {
   device?: string;
 }
 
+export interface JumpAnswer {
+  login?: TypedLogin;
+  /** One per prompt. */
+  answers?: string[];
+  /** The host key is trusted. */
+  trust?: boolean;
+}
+
 export interface RevealedPassword {
   password: string;
   source: PasswordSource;
@@ -1207,6 +1217,8 @@ export interface Settings {
   /** An id of `DEVICE_KINDS` or `other`; null = not said, so recognised by itself. */
   device_kind?: Inh<string | null>;
   serial_line?: Inh<SerialLine>;
+  /** Id of the jump server; null = connect directly. */
+  jump?: Inh<string | null>;
   panel: Inh<string | null>;
   /** Missing in data from older versions. */
   color?: Inh<string | null>;
@@ -1234,6 +1246,7 @@ export interface ResolvedSettings {
   management?: string | null;
   device_kind?: string | null;
   serial_line?: SerialLine;
+  jump?: string | null;
   panel: string | null;
   color?: string | null;
 }
@@ -1407,6 +1420,10 @@ export interface AppError {
   name?: string;
   /** With `team_offline`. */
   days?: number;
+  /** With `jump_*`: name of the jump server. */
+  jump?: string;
+  /** With `jump_failed`: what went wrong there. */
+  cause?: AppError;
 }
 
 export function isAppError(err: unknown): err is AppError {
@@ -2035,6 +2052,8 @@ export const api = {
     invoke<void>("ssh_trust_host", { host, port, fingerprint }),
   /** Answer to a question of `onNewKeys`. */
   newKeysAnswer: (id: string, trust: boolean) => invoke<void>("new_keys_answer", { id, trust }),
+  /** Answer to a question of `useJumpQuestions`; null = cancelled. */
+  jumpAnswer: (id: string, answer: JumpAnswer | null) => invoke<void>("jump_answer", { id, answer }),
   /** Move a terminal to a window of its own; resolves once the window shows it. */
   tabWindowOpen: (key: string, title: string, props: WindowTab, handover: Handover, atPointer: boolean) =>
     invoke<void>("tab_window_open", { key, title, props, handover, atPointer }),
@@ -2336,6 +2355,7 @@ const ERROR_TEXT: Record<string, string> = {
   tunnel_port_denied: "error.tunnel_port_denied",
   tunnel_denied: "error.tunnel_denied",
   tunnel_unreachable: "error.tunnel_unreachable",
+  jump_missing: "error.jump_missing",
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
@@ -2363,6 +2383,8 @@ export function errorText(err: unknown): string {
     if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
     if (err.code === "team_no_access") return t("error.team_no_access", { name: err.name ?? "" });
     if (err.code === "team_offline") return t("error.team_offline", { days: err.days ?? 0 });
+    if (err.code === "jump_failed") return `${t("error.jump_failed", { name: err.jump ?? "" })}\n${err.cause?.code === "cancelled" ? t("error.login_cancelled") : err.cause ? errorText(err.cause) : err.message}`;
+    if (err.code === "jump_denied" || err.code === "jump_unreachable" || err.code === "jump_not_ssh" || err.code === "jump_loop") return t(`error.${err.code}`, { name: err.jump ?? "" });
     const text = ERROR_TEXT[err.code];
     if (!text) return err.message;
     return DETAILED.test(err.code) ? `${t(text)}\n${err.message}` : t(text);

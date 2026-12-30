@@ -15,6 +15,7 @@ pub mod monitor;
 pub mod networks;
 pub mod reach;
 pub mod reconnect;
+pub mod relay;
 mod remote_copy;
 pub mod run;
 pub mod scan;
@@ -39,6 +40,7 @@ pub use log::AnsiStripper;
 pub use login::{LoginPrompt, LoginQuestion, LoginQuestions};
 pub use reach::{check_host, Reach};
 pub use reconnect::ReconnectState;
+pub use relay::{Relay, SocksProxy};
 pub use run::{Follow, RunEnd, RunLimits, RunMode, RunOutput};
 pub use sftp::{CancelFlag, RemoteEntry, RemoteStat, SftpClient, TransferProgress};
 pub use ssh::{

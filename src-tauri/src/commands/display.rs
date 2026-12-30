@@ -31,6 +31,7 @@ use rustremote_proto_rdp::{
     ExternalRdpSession, FileTransfer, ProtoRdpError, RdpConnectConfig, RdpEvent, RdpInput,
     RdpMouseButton, SessionEnd, TransferDirection, TransferState,
 };
+use rustremote_proto_ssh::Relay;
 use rustremote_proto_vnc::{VncClientEvent, VncConnectConfig, VncInput, VncSession};
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,7 @@ use uuid::Uuid;
 
 use crate::clipboard_access::{change_number, exclusive};
 use crate::error::{AppError, AppResult};
+use crate::jump::{Asking, Route, Via};
 use crate::rdp_files::SharedFiles;
 use crate::state::{parse_session, with_vault, AppState, DisplayHandle, SessionEntry};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
@@ -158,6 +160,34 @@ enum Plan {
     Vnc(VncConnectConfig),
 }
 
+impl Plan {
+    /// Open the way through the jump servers for a client in this program.
+    async fn go_through(&mut self, route: Route, state: &AppState) -> AppResult<()> {
+        let (host, port, dial) = match self {
+            Self::Rdp(cfg) => (&cfg.host, cfg.port, &mut cfg.dial),
+            Self::Vnc(cfg) => (&cfg.host, cfg.port, &mut cfg.dial),
+        };
+        if let Some(via) = route.open(Asking::Person, state).await? {
+            *dial = Some(via.once(host, port).await?);
+        }
+        Ok(())
+    }
+}
+
+/// Open the way through the jump servers for Windows' own client, as long as the
+/// result is kept.
+pub(crate) async fn way_for_windows(
+    config: &mut RdpConnectConfig,
+    via: Option<Via>,
+) -> AppResult<Option<Relay>> {
+    let Some(via) = via else {
+        return Ok(None);
+    };
+    let relay = via.for_windows(&config.host, config.port).await?;
+    config.dial = Some(relay.address());
+    Ok(Some(relay))
+}
+
 /// How an embedded session checks the certificate of `host:port`.
 fn certificate_check(vault: &Vault, host: &str, port: u16) -> AppResult<CertificateCheck> {
     Ok(
@@ -171,12 +201,14 @@ fn certificate_check(vault: &Vault, host: &str, port: u16) -> AppResult<Certific
     )
 }
 
-fn plan_for(ep: Endpoint, vault: &Vault) -> AppResult<Plan> {
-    match ep.protocol {
-        Protocol::Rdp => Ok(Plan::Rdp(RdpConnectConfig {
+fn plan_for(ep: Endpoint, vault: &Vault) -> AppResult<(Plan, Route)> {
+    let route = ep.route?;
+    let plan = match ep.protocol {
+        Protocol::Rdp => Plan::Rdp(RdpConnectConfig {
             certificate: certificate_check(vault, &ep.host, ep.port)?,
             host: ep.host,
             port: ep.port,
+            dial: None,
             username: ep.username.unwrap_or_default(),
             password: ep.password.unwrap_or_default(),
             domain: ep.domain,
@@ -187,20 +219,24 @@ fn plan_for(ep: Endpoint, vault: &Vault) -> AppResult<Plan> {
             clipboard: !ep.rdp_no_clipboard,
             connect_timeout: CONNECT_TIMEOUT,
             client_name: "RustRemote".into(),
-        })),
-        Protocol::Vnc => Ok(Plan::Vnc(VncConnectConfig {
+        }),
+        Protocol::Vnc => Plan::Vnc(VncConnectConfig {
             host: ep.host,
             port: ep.port,
+            dial: None,
             password: ep.password,
             view_only: ep.vnc_view_only,
             clipboard: !ep.vnc_no_clipboard,
             allow_shared: true,
             connect_timeout: CONNECT_TIMEOUT,
-        })),
-        other => Err(AppError::Invalid(format!(
-            "{other:?} is not a display protocol"
-        ))),
-    }
+        }),
+        other => {
+            return Err(AppError::Invalid(format!(
+                "{other:?} is not a display protocol"
+            )))
+        }
+    };
+    Ok((plan, route))
 }
 
 /// Boxed `Send` future.
@@ -499,11 +535,13 @@ fn launch_external(
 }
 
 /// Launch mstsc and return its program name; the client then runs on its own.
-async fn start_mstsc(config: RdpConnectConfig) -> AppResult<String> {
+/// The `way` through a jump server stays open for it.
+async fn start_mstsc(config: RdpConnectConfig, way: Option<Relay>) -> AppResult<String> {
     let (mut child, program) = launch_external(config).await?;
     // Reap the child so the login stored for it is removed when mstsc exits.
     tauri::async_runtime::spawn(async move {
         let _ = child.wait().await;
+        drop(way);
     });
     Ok(program)
 }
@@ -523,6 +561,7 @@ impl Drop for StopOnDrop {
 async fn connect(
     session_id: Uuid,
     plan: Plan,
+    way: Option<Relay>,
     width: u16,
     height: u16,
     on_frame: Channel<Response>,
@@ -531,7 +570,7 @@ async fn connect(
     let handle = match plan {
         Plan::Rdp(config) => match config.mode {
             RdpMode::ExternalMstsc => {
-                return Ok(Err(start_mstsc(config).await?));
+                return Ok(Err(start_mstsc(config, way).await?));
             }
             RdpMode::Embedded | RdpMode::EmbeddedNative => {
                 // Hidden until the page says otherwise: it may open in the background.
@@ -618,7 +657,8 @@ pub async fn rdp_trust_certificate(
 /// accepted the certificate yet, the app asks as for its own client, but only
 /// where Windows would surely ask too. It can also know a server by its account
 /// in the domain, so a server with a name is left to Windows, unless its
-/// certificate is another one than before.
+/// certificate is another one than before. Behind a jump server it is always asked
+/// here: Windows would only show the address of the way there.
 async fn agree_with_windows(
     config: &RdpConnectConfig,
     state: &State<'_, AppState>,
@@ -626,10 +666,12 @@ async fn agree_with_windows(
     let CertificateCheck::On { accepted } = &config.certificate else {
         return Ok(());
     };
-    if !exceptions::can_remember(&config.host, config.port) {
+    let (known_as, known_port) = config.endpoint();
+    if !exceptions::can_remember(&known_as, known_port) {
         return Ok(());
     }
-    let asks = accepted.is_some() || config.host.trim().parse::<IpAddr>().is_ok();
+    let behind = config.dial.is_some();
+    let asks = behind || accepted.is_some() || config.host.trim().parse::<IpAddr>().is_ok();
     // On a spawned task for the same reason as in `display_open`.
     let looked = {
         let config = config.clone();
@@ -638,8 +680,9 @@ async fn agree_with_windows(
             .map_err(|_| AppError::Join)?
     };
     match looked {
-        Ok(Some(thumbprint)) => {
-            if let Err(err) = exceptions::remember(&config.host, &thumbprint) {
+        // For the address of the way there no authority vouches.
+        Ok(looked) if looked.accepted || behind => {
+            if let Err(err) = exceptions::remember(&known_as, &looked.thumbprint) {
                 tracing::warn!(%err, "rdp: Windows will ask about the certificate again");
             }
             Ok(())
@@ -651,7 +694,7 @@ async fn agree_with_windows(
             })
             .await
         }
-        Ok(None) => Ok(()),
+        Ok(_) => Ok(()),
         // Windows says better what is wrong with the connection, and asks itself.
         Err(err) => {
             tracing::debug!(%err, "rdp: certificate not looked at");
@@ -682,7 +725,7 @@ pub async fn display_open(
     without_nla: bool,
     state: State<'_, AppState>,
 ) -> AppResult<DisplayOpened> {
-    let mut plan = with_vault(state.vault_slot(), move |vault| {
+    let (mut plan, route) = with_vault(state.vault_slot(), move |vault| {
         let mut endpoint = crate::target::resolve_with(vault, target, login)?;
         if rdp_mode == Some(RdpMode::ExternalMstsc) {
             endpoint = endpoint.not_hidden()?;
@@ -698,6 +741,8 @@ pub async fn display_open(
         cfg.nla &= !without_nla;
         if matches!(cfg.mode, RdpMode::EmbeddedNative) {
             if crate::commands::native_rdp::AVAILABLE {
+                let via = route.open(Asking::Person, &state).await?;
+                let _way = way_for_windows(cfg, via).await?;
                 agree_with_windows(cfg, &state).await?;
                 return Ok(DisplayOpened::Native);
             }
@@ -707,10 +752,20 @@ pub async fn display_open(
         // Embedded RDP cannot log on without a login; mstsc asks itself.
         if matches!(cfg.mode, RdpMode::Embedded) {
             require_login(cfg)?;
-        } else {
-            agree_with_windows(cfg, &state).await?;
         }
     }
+    let way = match &mut plan {
+        Plan::Rdp(cfg) if matches!(cfg.mode, RdpMode::ExternalMstsc) => {
+            let via = route.open(Asking::Person, &state).await?;
+            let way = way_for_windows(cfg, via).await?;
+            agree_with_windows(cfg, &state).await?;
+            way
+        }
+        plan => {
+            plan.go_through(route, &state).await?;
+            None
+        }
+    };
     let session_id = Uuid::new_v4();
     let server = match &plan {
         Plan::Rdp(cfg) => Some((cfg.host.clone(), cfg.port)),
@@ -721,6 +776,7 @@ pub async fn display_open(
     let connected = tauri::async_runtime::spawn(connect(
         session_id,
         plan,
+        way,
         width,
         height,
         on_frame,
@@ -811,18 +867,19 @@ pub(crate) fn require_login(config: &RdpConnectConfig) -> AppResult<()> {
     AppError::missing_login(no_username, config.password.is_empty()).map_or(Ok(()), Err)
 }
 
-/// Resolved settings of an RDP target, for the Windows RDP control.
+/// Resolved settings of an RDP target, for the Windows RDP control. Its jump
+/// servers are connected: that may take a question to the person.
 pub(crate) async fn rdp_config(
     target: TargetDto,
     login: Option<TypedLogin>,
     state: &State<'_, AppState>,
-) -> AppResult<RdpConnectConfig> {
-    let plan = with_vault(state.vault_slot(), move |vault| {
+) -> AppResult<(RdpConnectConfig, Option<Via>)> {
+    let (plan, route) = with_vault(state.vault_slot(), move |vault| {
         plan_for(crate::target::resolve_with(vault, target, login)?, vault)
     })
     .await?;
     match plan {
-        Plan::Rdp(config) => Ok(config),
+        Plan::Rdp(config) => Ok((config, route.open(Asking::Person, state).await?)),
         Plan::Vnc(_) => Err(AppError::Invalid("not an RDP connection".into())),
     }
 }
@@ -831,15 +888,17 @@ pub(crate) async fn rdp_config(
 /// Returns the launched program name.
 #[tauri::command]
 pub async fn rdp_open_mstsc(target: TargetDto, state: State<'_, AppState>) -> AppResult<String> {
-    let plan = with_vault(state.vault_slot(), move |vault| {
+    let (plan, route) = with_vault(state.vault_slot(), move |vault| {
         plan_for(crate::target::resolve(vault, target)?.not_hidden()?, vault)
     })
     .await?;
-    let Plan::Rdp(config) = plan else {
+    let Plan::Rdp(mut config) = plan else {
         return Err(AppError::Invalid("not an RDP connection".into()));
     };
+    let via = route.open(Asking::Person, &state).await?;
+    let way = way_for_windows(&mut config, via).await?;
     agree_with_windows(&config, &state).await?;
-    start_mstsc(config).await
+    start_mstsc(config, way).await
 }
 
 /// Mouse buttons as sent by the UI.

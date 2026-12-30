@@ -31,6 +31,8 @@ export interface StatusBarTab {
   port: number | null;
   /** Speed and format of a serial port; null for other tabs. */
   line: string | null;
+  /** Name of the jump server it goes through. */
+  via: string | null;
   /** When the running connection was established (ms since the epoch). */
   connectedAt: number | null;
   /** Remote desktop size of an embedded RDP session. */
@@ -247,9 +249,9 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
   const read = useReadRun();
   const { run: net } = useNet();
   const capture = useCapture();
-  const latency = useLatency(tab?.protocol, tab?.host, tab?.port);
+  const latency = useLatency(tab?.via ? undefined : tab?.protocol, tab?.host, tab?.port);
   const address = tab && (tab.line ? `${tab.host} · ${tab.line}` : tab.port ? `${tab.host}:${tab.port}` : tab.host);
-  const past = fresh && tab ? (traces.get(traceKey(tab.protocol, tab.host, tab.port)) ?? []) : [];
+  const past = fresh && tab && !tab.via ? (traces.get(traceKey(tab.protocol, tab.host, tab.port)) ?? []) : [];
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
   const exchange = tab?.keyExchange ? t("status.key_exchange", { algorithm: tab.keyExchange.algorithm }) : "";
   return (
@@ -259,6 +261,7 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-slate-300">{tab.title}</span>
             {address !== tab.title && <span className="truncate text-slate-500">{address}</span>}
+            {tab.via && <span data-status-via className="truncate text-sky-400" title={t("jump.status_hint")}>{t("jump.via", { name: tab.via })}</span>}
           </span>
           <span className="flex shrink-0 items-center gap-1.5" title={latency ? [t("status.latency"), past.length > 1 && t("status.trace", { n: past.length })].filter(Boolean).join("\n") : undefined}>
             <span className={`rounded px-1 text-[10px] font-semibold leading-4 ${latency ? BADGE_COLORS[latencyLevel(latency)] : "bg-slate-700/60 text-slate-300"}`}>{protocolTag(tab.protocol)}</span>

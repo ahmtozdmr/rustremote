@@ -23,6 +23,7 @@ pub mod health;
 pub mod icons;
 pub mod id;
 pub mod inherit;
+pub mod jump;
 pub mod management;
 pub mod net_tables;
 pub mod packet_capture;

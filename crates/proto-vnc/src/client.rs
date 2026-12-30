@@ -165,12 +165,15 @@ impl VncSession {
         config: VncConnectConfig,
     ) -> Result<(Self, mpsc::Receiver<VncClientEvent>)> {
         config.validate()?;
-        let tcp = tokio::time::timeout(
-            config.connect_timeout,
-            TcpStream::connect((config.host.as_str(), config.port)),
-        )
-        .await
-        .map_err(|_| ProtoVncError::Timeout)??;
+        let connect = async {
+            match config.dial {
+                Some(dial) => TcpStream::connect(dial).await,
+                None => TcpStream::connect((config.host.as_str(), config.port)).await,
+            }
+        };
+        let tcp = tokio::time::timeout(config.connect_timeout, connect)
+            .await
+            .map_err(|_| ProtoVncError::Timeout)??;
 
         let password = config.password.clone().unwrap_or_default();
         let asked = Asked::default();
@@ -367,6 +370,7 @@ mod tests {
         let config = crate::config::VncConnectConfig {
             host: "127.0.0.1".into(),
             port: listener.local_addr().expect("addr").port(),
+            dial: None,
             password: None,
             view_only: false,
             clipboard: true,

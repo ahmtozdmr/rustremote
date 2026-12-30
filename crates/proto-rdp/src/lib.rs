@@ -24,8 +24,8 @@ pub use clipboard::{FileTransfer, TransferDirection, TransferState};
 pub use config::{CertificateCheck, RdpConnectConfig};
 pub use credential::{forget_logins, remove_left_logins};
 pub use embedded::{
-    look_at_certificate, EmbeddedRdpSession, RdpEvent, RdpFrameUpdate, RdpInput, RdpMouseButton,
-    SessionEnd,
+    look_at_certificate, EmbeddedRdpSession, Looked, RdpEvent, RdpFrameUpdate, RdpInput,
+    RdpMouseButton, SessionEnd,
 };
 pub use error::{ProtoRdpError, Result};
 pub use external::{build_mstsc_args, launch_mstsc, ExternalRdpSession};

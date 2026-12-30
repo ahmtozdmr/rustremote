@@ -2,6 +2,11 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
+## 0.3.7
+
+### New: jump server
+- **Reach hosts that only an SSH server can reach.** Choose the SSH server under **Jump server** in the properties of a host, or of a folder for every host inside. A double click then opens SSH, SFTP, RDP, VNC and web pages through it by itself, like `ssh -L` but without a port to choose. One login serves all hosts behind the same server, and it ends shortly after the last tab. Commands on many hosts, Docker and the configuration backup use it too. Keys and certificates are checked for the real host, not for `127.0.0.1`.
+
 ## 0.3.6
 
 ### Before you update

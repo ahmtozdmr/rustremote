@@ -1,6 +1,7 @@
 //! RDP connection configuration and validation helpers.
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use rustremote_core::protocol::{RdpMode, RdpResolution};
@@ -29,6 +30,9 @@ pub struct RdpConnectConfig {
     pub host: String,
     /// RDP TCP port (normally `3389`).
     pub port: u16,
+    /// Connect here instead: the end of a way through a jump server. Certificates
+    /// and logins of the embedded client are still those of `host`.
+    pub dial: Option<SocketAddr>,
     /// Login username.
     pub username: String,
     /// Login password held in zeroizing memory (redacted in `Debug`, never written to `.rdp` or CLI args).
@@ -58,6 +62,7 @@ impl fmt::Debug for RdpConnectConfig {
         f.debug_struct("RdpConnectConfig")
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("dial", &self.dial)
             .field("username", &self.username)
             .field("password", &"***")
             .field("domain", &self.domain)
@@ -96,6 +101,14 @@ impl RdpConnectConfig {
         }
     }
 
+    /// The address and port a connection goes to.
+    pub fn endpoint(&self) -> (String, u16) {
+        match self.dial {
+            Some(dial) => (dial.ip().to_string(), dial.port()),
+            None => (self.host.trim().to_owned(), self.port),
+        }
+    }
+
     /// Validate required connection parameters before opening a socket or spawning a client.
     pub fn validate(&self) -> Result<()> {
         if self.host.trim().is_empty() {
@@ -129,6 +142,7 @@ mod tests {
         RdpConnectConfig {
             host: "win-01.local".into(),
             port: 3389,
+            dial: None,
             username: "admin".into(),
             password: Zeroizing::new("super-secret-rdp-pw".into()),
             domain: Some("CORP".into()),

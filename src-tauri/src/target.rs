@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::commands::tree::parse_id;
 use crate::error::{AppError, AppResult};
+use crate::jump::Route;
 use crate::login::{adhoc_login, page_login, Login};
 use crate::team::{full_tree, FullTree};
 
@@ -117,6 +118,8 @@ pub struct Endpoint {
     pub hidden: bool,
     /// Entries of the device list to choose from; see [`Login::choices`].
     pub choices: Vec<DeviceLogin>,
+    /// The way there. An error only matters to who wants to connect.
+    pub route: AppResult<Route>,
 }
 
 impl Endpoint {
@@ -207,6 +210,7 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         name: None,
         hidden: secrecy.is_hidden(),
         choices,
+        route: Ok(Route::default()),
     };
     if endpoint.hidden {
         // `mstsc.exe` gets its password through the command line of another
@@ -263,6 +267,35 @@ fn chosen_for(tree: &FullTree, id: NodeId, node: &Node) -> AppResult<bool> {
 }
 
 fn resolve_in(
+    vault: &Vault,
+    tree: &FullTree,
+    target: TargetDto,
+    chosen: Option<Uuid>,
+) -> AppResult<Endpoint> {
+    let saved = match &target {
+        TargetDto::Node { id, .. } => Some(parse_id(id)?),
+        TargetDto::Adhoc { .. } => None,
+    };
+    let mut endpoint = resolve_host(vault, tree, target, chosen)?;
+    if let Some(id) = saved {
+        endpoint.route = Route::of(vault, tree, id);
+    }
+    Ok(endpoint)
+}
+
+/// The jump server `id` of another host, without the way to it. `chosen` is an
+/// entry of the device list.
+pub fn resolve_jump(
+    vault: &Vault,
+    tree: &FullTree,
+    id: NodeId,
+    chosen: Option<Uuid>,
+) -> AppResult<Endpoint> {
+    resolve_host(vault, tree, TargetDto::node(id.to_string()), chosen)
+}
+
+/// Everything but [`Endpoint::route`].
+fn resolve_host(
     vault: &Vault,
     tree: &FullTree,
     target: TargetDto,

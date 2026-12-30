@@ -16,6 +16,7 @@ import {
   type SshAuth,
   type Tree,
   type WebEngine,
+  type TreeNode,
 } from "../api";
 import { loginName } from "../domains";
 import { useAdvanced } from "../useAdvanced";
@@ -23,10 +24,12 @@ import { NodeIcon } from "../icons";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t, useLang } from "../i18n";
+import { jumpChoices } from "../jump";
 import { useNativeRdp } from "../platform";
-import { DEFAULT_LINE } from "../serial";
+import { DEFAULT_LINE, onNetwork } from "../serial";
 import { draftTags, type TagDraft } from "../tags";
 import { nodeDiff, type SharedLogin, type TeamLogin, type TeamNode, type TeamState } from "../team";
+import JumpInput from "./JumpInput";
 import Movable from "./Movable";
 import TagInput from "./TagInput";
 import { fieldNames, NoteField, TeamLoginField } from "./TeamChange";
@@ -68,6 +71,8 @@ interface Props {
   knownTags?: string[];
   /** Panel only: whether Ctrl+S may save (no dialog on top). */
   shortcutsEnabled?: boolean;
+  /** Every host, to choose a jump server from. */
+  nodes: TreeNode[];
   /** Changes when the tree changes elsewhere: a form without edits is read again. */
   revision?: unknown;
 }
@@ -137,7 +142,7 @@ function LoginNote({ login }: { login: NonNullable<NodeDetail["login"]> }) {
   );
 }
 
-export default function NodeEditor({ target, onClose, onSaved, team, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
+export default function NodeEditor({ target, nodes, onClose, onSaved, team, variant = "modal", folders, parent = null, panels = [], knownTags = [], shortcutsEnabled = true, revision }: Props) {
   useLang();
   const nativeRdp = useNativeRdp();
   const advanced = useAdvanced();
@@ -468,6 +473,17 @@ export default function NodeEditor({ target, onClose, onSaved, team, variant = "
                 <option key={p} value={p} />
               ))}
             </datalist>
+
+            {(isFolder || onNetwork(protocol)) && used("jump") && (
+              <Field<string | null> label={t("jump.label")} value={s.jump ?? "inherit"} inherited={inh.jump ?? null} fallback={null} onChange={set("jump")}>
+                {(v, setV) => (
+                  <>
+                    <JumpInput value={v} nodes={nodes} choices={jumpChoices(nodes, isFolder || target.mode === "create" ? null : target.id, team?.list)} onChange={setV} />
+                    <p className="mt-1 text-xs text-slate-500">{t(isFolder ? "jump.hint_folder" : "jump.hint")}</p>
+                  </>
+                )}
+              </Field>
+            )}
 
             {team && shared && <TeamLoginField value={login} inherited={shared.folderLogin} domains={shared.domains} logins={shared.shared} onChange={markDirty(setLogin)} />}
 

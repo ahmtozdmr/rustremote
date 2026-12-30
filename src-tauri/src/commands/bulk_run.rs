@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use rustremote_core::Protocol;
 use rustremote_proto_ssh::{
-    Follow, ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshConnectConfig, SshSession,
+    Follow, ProtoSshError, RunEnd, RunLimits, RunMode, RunOutput, SshSession,
 };
 use rustremote_storage::Vault;
 use serde::{Deserialize, Serialize};
@@ -21,8 +21,9 @@ use tauri::{AppHandle, Manager as _, State};
 use tokio::sync::watch;
 
 use super::new_keys::{each_asking, NewKey};
-use super::terminal::{connect_unattended, unattended};
+use super::terminal::{connect_unattended, unattended, SshPlan};
 use crate::error::{AppError, AppResult};
+use crate::jump::Asking;
 use crate::state::{with_vault, AppState};
 use crate::target::{resolve_node, Endpoint};
 use crate::team::{full_tree, FullTree};
@@ -226,11 +227,11 @@ pub enum BulkRunEvent {
 
 /// The login is looked up when the host's turn comes: locking the vault stops
 /// the rest, and passwords are not kept for hosts that wait.
-async fn config_for(
+async fn plan_for(
     host: &ConfirmedHost,
     tree: &Arc<FullTree>,
     state: &AppState,
-) -> AppResult<SshConnectConfig> {
+) -> AppResult<SshPlan> {
     let (host, tree) = (host.clone(), Arc::clone(tree));
     with_vault(state.vault_slot(), move |vault| {
         if !vault.is_unlocked() {
@@ -255,8 +256,9 @@ pub(super) async fn run_one(
     state: &AppState,
 ) -> AppResult<HostResult> {
     let connect = async {
-        let config = config_for(host, tree, state).await?;
-        in_time(connect_unattended(config, state)).await
+        let plan = plan_for(host, tree, state).await?;
+        let host = plan.reach(Asking::Later, state).await?;
+        in_time(connect_unattended(host, state)).await
     };
     run_on(connect, host, limits, stop, follow).await
 }

@@ -8,6 +8,8 @@
 use std::collections::HashMap;
 
 use rustremote_proto_rdp::mstscax::MstscEvent;
+use rustremote_proto_rdp::RdpConnectConfig;
+use rustremote_proto_ssh::Relay;
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
@@ -15,14 +17,17 @@ use uuid::Uuid;
 
 use crate::commands::web::Bounds;
 use crate::error::{AppError, AppResult};
+use crate::jump::Via;
 use crate::state::{with_vault, AppState};
 use crate::target::{TargetDto, TypedLogin};
 
 /// Open native RDP tabs. Its lock is held while one is created or closed.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct NativeTabs {
     /// Tab id -> saved connection it shows (`None` for Quick Connect).
     open: HashMap<Uuid, Option<String>>,
+    /// Ways through a jump server; they stay until the control has said goodbye.
+    ways: HashMap<Uuid, Relay>,
 }
 
 impl NativeTabs {
@@ -41,6 +46,13 @@ impl NativeTabs {
             self.open.remove(id);
         }
         old
+    }
+
+    async fn close(&mut self, app: &AppHandle, ids: Vec<Uuid>) {
+        imp::close(app, ids.clone()).await;
+        for id in ids {
+            self.ways.remove(&id);
+        }
     }
 
     /// Forget and return every tab.
@@ -97,8 +109,10 @@ pub async fn native_rdp_open(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<NativeOpened> {
+    let owner = owner_of(&target);
+    let ready = crate::commands::display::rdp_config(target, login, &state).await?;
     let mut tabs = state.native_tabs().lock().await;
-    open_locked(&mut tabs, target, placement, login, on_event, &app, &state).await
+    open_locked(&mut tabs, owner, ready, placement, on_event, &app, &state).await
 }
 
 /// Close tab `id` and open the connection again in its place, as one step.
@@ -112,41 +126,53 @@ pub async fn native_rdp_reconnect(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<NativeOpened> {
+    let owner = owner_of(&target);
+    let ready = crate::commands::display::rdp_config(target, login, &state).await;
     let mut tabs = state.native_tabs().lock().await;
     if let Ok(old) = parse_id(&id) {
         if tabs.open.remove(&old).is_some() {
-            imp::close(&app, vec![old]).await;
+            tabs.close(&app, vec![old]).await;
         }
     }
-    open_locked(&mut tabs, target, placement, login, on_event, &app, &state).await
+    open_locked(&mut tabs, owner, ready?, placement, on_event, &app, &state).await
 }
 
+/// The saved connection a tab shows.
+fn owner_of(target: &TargetDto) -> Option<String> {
+    match target {
+        TargetDto::Node { id, .. } => Some(id.clone()),
+        TargetDto::Adhoc { .. } => None,
+    }
+}
+
+/// `ready` is looked up without the lock: a login to a jump server may wait for
+/// the person.
 async fn open_locked(
     tabs: &mut NativeTabs,
-    target: TargetDto,
+    owner: Option<String>,
+    ready: (RdpConnectConfig, Option<Via>),
     placement: Placement,
-    login: Option<TypedLogin>,
     on_event: Channel<MstscEvent>,
     app: &AppHandle,
     state: &State<'_, AppState>,
 ) -> AppResult<NativeOpened> {
-    let owner = match &target {
-        TargetDto::Node { id, .. } => Some(id.clone()),
-        TargetDto::Adhoc { .. } => None,
-    };
-    let config = crate::commands::display::rdp_config(target, login, state).await?;
+    let (mut config, via) = ready;
     // The control must not open its own credential dialog over the app.
     crate::commands::display::require_login(&config)?;
     // One session per saved connection.
     let old = tabs.take_owner(owner.as_deref());
     if !old.is_empty() {
-        imp::close(app, old).await;
+        tabs.close(app, old).await;
     }
+    let way = crate::commands::display::way_for_windows(&mut config, via).await?;
     let id = Uuid::new_v4();
     let opened = imp::open(app, id, config, placement, on_event).await?;
+    if let Some(way) = way {
+        tabs.ways.insert(id, way);
+    }
     // Locked meanwhile: nobody would see it any more. `close_all` waits for `tabs`.
     if !with_vault(state.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
-        imp::close(app, vec![id]).await;
+        tabs.close(app, vec![id]).await;
         return Err(AppError::VaultClosed);
     }
     tabs.open.insert(id, owner);
@@ -199,7 +225,7 @@ pub async fn native_rdp_close(
     let id = parse_id(&id)?;
     let mut tabs = state.native_tabs().lock().await;
     tabs.open.remove(&id);
-    imp::close(&app, vec![id]).await;
+    tabs.close(&app, vec![id]).await;
     Ok(())
 }
 
@@ -208,7 +234,7 @@ pub async fn close_all(app: &AppHandle, state: &AppState) {
     let mut tabs = state.native_tabs().lock().await;
     let all = tabs.take_all();
     if !all.is_empty() {
-        imp::close(app, all).await;
+        tabs.close(app, all).await;
     }
 }
 

@@ -1,6 +1,7 @@
 //! VNC connection configuration and validation helpers.
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use zeroize::Zeroizing;
@@ -14,6 +15,8 @@ pub struct VncConnectConfig {
     pub host: String,
     /// VNC TCP port (normally `5900`).
     pub port: u16,
+    /// Connect here instead: the end of a way through a jump server.
+    pub dial: Option<SocketAddr>,
     /// Optional VNC password held in zeroizing memory (redacted in `Debug`).
     pub password: Option<Zeroizing<String>>,
     /// Block outgoing keyboard, pointer, and clipboard events when `true`.
@@ -31,6 +34,7 @@ impl fmt::Debug for VncConnectConfig {
         f.debug_struct("VncConnectConfig")
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("dial", &self.dial)
             .field("password", &self.password.as_ref().map(|_| "***"))
             .field("view_only", &self.view_only)
             .field("clipboard", &self.clipboard)
@@ -64,6 +68,7 @@ mod tests {
         let mut cfg = VncConnectConfig {
             host: "vnc.local".into(),
             port: 5900,
+            dial: None,
             password: Some(Zeroizing::new("vnc-secret-pw".into())),
             view_only: false,
             clipboard: true,

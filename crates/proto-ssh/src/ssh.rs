@@ -1,7 +1,7 @@
 //! Async SSH2 session manager (`russh`) supporting PTY shells and multiplexed SFTP.
 
 use std::fmt;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -385,6 +385,8 @@ pub struct SshSession {
     weak_algorithms: Vec<String>,
     server_id: Arc<OnceLock<String>>,
     key_exchange: Arc<OnceLock<KeyExchange>>,
+    /// The jump server this one goes through stays connected as long.
+    _via: Option<Arc<SshSession>>,
 }
 
 impl fmt::Debug for SshSession {
@@ -405,6 +407,16 @@ impl SshSession {
     pub async fn connect_asking(
         config: SshConnectConfig,
         questions: Option<LoginQuestions>,
+    ) -> Result<Self> {
+        Self::connect_through(config, questions, None).await
+    }
+
+    /// Like [`SshSession::connect_asking`], over a connection that the server of
+    /// the session `via` makes. The host key is still that of `config.host`.
+    pub async fn connect_through(
+        config: SshConnectConfig,
+        questions: Option<LoginQuestions>,
+        via: Option<Arc<SshSession>>,
     ) -> Result<Self> {
         if config.host.trim().is_empty() {
             return Err(ProtoSshError::InvalidConfig("host must not be empty"));
@@ -436,14 +448,23 @@ impl SshSession {
                 config.connect_timeout,
                 // As `client::connect`, which does not tell the address.
                 async {
+                    if let Some(via) = &via {
+                        let from = (Ipv4Addr::LOCALHOST, 0).into();
+                        let stream = via.open_forward(&config.host, config.port, from).await?;
+                        let connect = client::connect_stream(client_config, stream, handler);
+                        return Ok::<_, ProtoSshError>(connect.await);
+                    }
                     let host = (config.host.as_str(), config.port);
-                    let socket = TcpStream::connect(host).await.map_err(russh::Error::IO)?;
+                    let socket = match TcpStream::connect(host).await {
+                        Ok(socket) => socket,
+                        Err(err) => return Ok(Err(russh::Error::IO(err))),
+                    };
                     peer = socket.peer_addr().ok().map(|addr| addr.ip().to_canonical());
-                    client::connect_stream(client_config, socket, handler).await
+                    Ok(client::connect_stream(client_config, socket, handler).await)
                 },
             )
             .await
-            .map_err(|_| ProtoSshError::Timeout)?;
+            .map_err(|_| ProtoSshError::Timeout)??;
             let err = match connected {
                 Ok(handle) => break handle,
                 Err(err) => err,
@@ -548,6 +569,7 @@ impl SshSession {
             weak_algorithms: fallback.weak,
             server_id,
             key_exchange,
+            _via: via,
         })
     }
 
@@ -605,6 +627,22 @@ impl SshSession {
             )) => Err(ProtoSshError::ForwardDenied),
             Err(err) => Err(ProtoSshError::Ssh(err.to_string())),
         }
+    }
+
+    /// Whether the server gets a connection to `host:port`, within `limit`.
+    pub async fn reaches(&self, host: &str, port: u16, limit: Duration) -> Result<()> {
+        let from = (Ipv4Addr::LOCALHOST, 0).into();
+        tokio::time::timeout(limit, self.open_forward(host, port, from))
+            .await
+            .map_err(|_| ProtoSshError::Timeout)?
+            .map(drop)
+    }
+
+    /// Whether the server still answers, within `limit`. A network that is gone
+    /// closes nothing.
+    pub async fn answers(&self, limit: Duration) -> bool {
+        let ping = tokio::time::timeout(limit, self.handle.send_ping()).await;
+        matches!(ping, Ok(Ok(())))
     }
 
     /// Whether the connection to the server has ended.

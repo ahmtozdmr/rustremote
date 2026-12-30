@@ -53,6 +53,9 @@ pub struct TreeNodeDto {
     pub management_url: Option<String>,
     /// The management page is set on this node, not taken from above.
     pub own_management: bool,
+    /// Jump server a connection goes through; `None` = directly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
     /// Effective kind of device; `None` = nobody said.
     pub device_kind: Option<String>,
     /// The kind is set on this node, not taken from above.
@@ -136,6 +139,12 @@ impl TreeDto {
                         .then_some(resolved.serial_line),
                     management: resolved.management.clone(),
                     own_management: !node.settings().management.is_inherit(),
+                    jump: resolved
+                        .jump
+                        .filter(|jump| {
+                            !is_folder && *jump != node.id && resolved.protocol.on_network()
+                        })
+                        .map(|jump| jump.to_string()),
                     device_kind: resolved.device_kind.clone(),
                     own_device_kind: !node.settings().device_kind.is_inherit(),
                     is_favorite: node.is_favorite,

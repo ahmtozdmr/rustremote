@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
 use crate::id::NodeId;
+use crate::jump::remap_jump;
 use crate::protocol::{Protocol, SftpAccess};
 use crate::settings::{ResolvedSettings, Settings};
 use crate::tags::{clean_tags, tag_key};
@@ -350,6 +351,7 @@ impl ConnectionTree {
             if let NodeKind::Folder(folder) = &mut node.kind {
                 folder.children = folder.children.iter().map(new).collect();
             }
+            remap_jump(node.settings_mut(), |id| ids.get(&id).copied());
             (node.id, node)
         });
         Self {
@@ -493,6 +495,13 @@ impl ConnectionTree {
             .parent;
         let mut pairs = Vec::new();
         let copy = self.copy_subtree(id, parent, true, &mut pairs)?;
+        // Copies of a folder with its jump server go through the copied one.
+        let ids: BTreeMap<NodeId, NodeId> = pairs.iter().copied().collect();
+        for copied in ids.values() {
+            if let Some(node) = self.nodes.get_mut(copied) {
+                remap_jump(node.settings_mut(), |id| ids.get(&id).copied());
+            }
+        }
         // `insert` appended the copy; place it right after the original.
         let pos = self
             .siblings(parent)

@@ -21,6 +21,7 @@ use super::terminal::{connect_attended, unattended};
 use super::workspace::restored_hosts;
 use crate::dto::LoginQuestionDto;
 use crate::error::{AppError, AppResult};
+use crate::jump::Asking;
 use crate::state::{with_vault, AppState};
 use crate::target::{resolve_with, TargetDto, TypedLogin};
 
@@ -128,7 +129,7 @@ async fn open(
     on_event: &Channel<TunnelEvent>,
     state: &AppState,
 ) -> AppResult<Forward> {
-    let (tunnel, config) = with_vault(state.vault_slot(), move |vault| {
+    let (tunnel, plan) = with_vault(state.vault_slot(), move |vault| {
         let tunnel = vault
             .tunnels()?
             .into_iter()
@@ -140,7 +141,8 @@ async fn open(
     .await?;
     let port = ForwardPort::bind(tunnel.local_port).await?;
     let ask = |question| on_event.send(TunnelEvent::LoginQuestion(question)).is_ok();
-    let session = connect_attended(config, ask, state).await?;
+    let host = plan.reach(Asking::Person, state).await?;
+    let session = connect_attended(host, ask, state).await?;
     Ok(port.lead(session, &tunnel.host, tunnel.port).await?)
 }
 

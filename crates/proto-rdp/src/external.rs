@@ -19,10 +19,11 @@ use crate::error::{ProtoRdpError, Result};
 /// publisher" warning, and mstsc uses the user's `Default.rdp` settings
 /// (clipboard redirection is on there by default). Never contains passwords.
 pub fn build_mstsc_args(config: &RdpConnectConfig) -> Vec<String> {
-    let target = if config.port == 3389 {
-        config.host.clone()
+    let (host, port) = config.endpoint();
+    let target = if port == 3389 {
+        host
     } else {
-        format!("{}:{}", config.host, config.port)
+        format!("{host}:{port}")
     };
     let mut args = vec![format!("/v:{target}")];
     match config.resolution {
@@ -128,6 +129,7 @@ mod tests {
         RdpConnectConfig {
             host: "rdp.example.com".into(),
             port: 3390,
+            dial: None,
             username: "jdoe".into(),
             password: Zeroizing::new("NEVER-LEAK-THIS".into()),
             domain: domain.map(str::to_string),
@@ -162,6 +164,11 @@ mod tests {
 
         let fit = build_mstsc_args(&cfg(RdpResolution::FitToWindow, None));
         assert_eq!(fit, vec!["/v:rdp.example.com:3390"]);
+        // Through a jump server, on a loopback address of its own.
+        let mut jumped = cfg(RdpResolution::FitToWindow, None);
+        jumped.dial = Some(([127, 5, 6, 7], 3389).into());
+        assert_eq!(build_mstsc_args(&jumped), vec!["/v:127.5.6.7"]);
+        assert_eq!(Login::of(&jumped).unwrap().target, "TERMSRV/127.5.6.7");
         for args in [fixed, fit] {
             assert!(!args
                 .iter()

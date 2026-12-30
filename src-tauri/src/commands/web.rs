@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use rustremote_core::address::is_this_computer;
 use rustremote_core::protocol::WebEngine;
-use rustremote_core::Protocol;
+use rustremote_core::{NodeId, Protocol};
+use rustremote_proto_ssh::SocksProxy;
 use rustremote_storage::Vault;
 use serde::Serialize;
 use tauri::webview::PageLoadEvent;
@@ -20,6 +21,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::error::{AppError, AppResult};
+use crate::jump::{Asking, Route};
 use crate::state::{with_vault, AppState};
 use crate::target::{Endpoint, TargetDto, TypedLogin};
 
@@ -50,23 +52,27 @@ pub fn web_url(host: &str, port: u16) -> AppResult<Url> {
 ///
 /// WebView2 refuses (0x8007139F) to open one data folder with two different
 /// sets of browser switches, so the certificate mode is part of the name.
-fn profile_name(url: &Url, ignore_cert: bool) -> String {
+///
+/// Behind another jump server the same address is another computer, and its proxy
+/// is one of the switches: `via` is part of the name too.
+fn profile_name(url: &Url, ignore_cert: bool, via: Option<NodeId>) -> String {
     let origin = url.origin().ascii_serialization();
     // FNV-1a: must stay the same across releases, or saved logins are lost.
     let hash = origin.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
-    format!(
-        "{hash:016x}_{}",
-        if ignore_cert { "insecure" } else { "tls" }
-    )
+    let mode = if ignore_cert { "insecure" } else { "tls" };
+    match via {
+        Some(via) => format!("{hash:016x}_{mode}_{}", via.0.simple()),
+        None => format!("{hash:016x}_{mode}"),
+    }
 }
 
 /// Data folder of an embedded web tab, never the main window's own folder.
-fn profile_dir(app_data: &Path, url: &Url, ignore_cert: bool) -> PathBuf {
+fn profile_dir(app_data: &Path, url: &Url, ignore_cert: bool, via: Option<NodeId>) -> PathBuf {
     app_data
         .join("web-profiles")
-        .join(profile_name(url, ignore_cert))
+        .join(profile_name(url, ignore_cert, via))
 }
 
 fn chrome_candidates() -> Vec<PathBuf> {
@@ -99,7 +105,22 @@ fn chrome_candidates() -> Vec<PathBuf> {
     out
 }
 
-fn launch_chrome(url: &Url, ignore_cert: bool, profile_dir: &Path) -> AppResult<String> {
+/// Switches that send a browser through the proxy on `port`, also for pages of
+/// the jump server itself (`localhost`), which browsers leave out otherwise.
+fn proxy_switches(port: u16) -> [String; 2] {
+    [
+        format!("--proxy-server=socks5://127.0.0.1:{port}"),
+        "--proxy-bypass-list=<-loopback>".to_owned(),
+    ]
+}
+
+/// `proxy` stays open as long as the browser runs.
+fn launch_chrome(
+    url: &Url,
+    ignore_cert: bool,
+    profile_dir: &Path,
+    proxy: Option<Arc<SocksProxy>>,
+) -> AppResult<String> {
     let binary = chrome_candidates()
         .into_iter()
         .find(|p| p.is_file())
@@ -114,7 +135,16 @@ fn launch_chrome(url: &Url, ignore_cert: bool, profile_dir: &Path) -> AppResult<
     if ignore_cert {
         cmd.arg("--ignore-certificate-errors");
     }
-    cmd.spawn().map_err(|err| AppError::Io(err.to_string()))?;
+    if let Some(proxy) = &proxy {
+        cmd.args(proxy_switches(proxy.port()));
+    }
+    let mut child = cmd.spawn().map_err(|err| AppError::Io(err.to_string()))?;
+    if proxy.is_some() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            drop(proxy);
+        });
+    }
     Ok(binary
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -216,7 +246,7 @@ pub async fn web_open(
     let ep = resolve_web(target, &state).await?;
     match ep.web_engine {
         WebEngine::ExternalChrome => Ok(WebOpened::External {
-            program: open_external(&app, &ep)?,
+            program: open_external(&app, ep, &state).await?,
         }),
         WebEngine::EmbeddedWebView => {
             web_url(&ep.host, ep.port)?;
@@ -234,15 +264,18 @@ pub async fn web_open_external(
     state: State<'_, AppState>,
 ) -> AppResult<String> {
     let ep = resolve_web(target, &state).await?.not_hidden()?;
-    open_external(&app, &ep)
+    open_external(&app, ep, &state).await
 }
 
-fn open_external(app: &AppHandle, ep: &Endpoint) -> AppResult<String> {
+async fn open_external(app: &AppHandle, ep: Endpoint, state: &AppState) -> AppResult<String> {
     let url = web_url(&ep.host, ep.port)?;
+    let route = ep.route?;
+    let via = route.last();
+    let proxy = proxy_for(route, state).await?;
     let dir = profile_root(app)?
         .join("chrome-profiles")
-        .join(profile_name(&url, ep.web_ignore_cert_errors));
-    launch_chrome(&url, ep.web_ignore_cert_errors, &dir)
+        .join(profile_name(&url, ep.web_ignore_cert_errors, via));
+    launch_chrome(&url, ep.web_ignore_cert_errors, &dir, proxy)
 }
 
 async fn resolve_web(target: TargetDto, state: &State<'_, AppState>) -> AppResult<Endpoint> {
@@ -275,10 +308,46 @@ const OPEN_RETRY_MS: u64 = 250;
 
 /// Embedded web tabs by webview label. Its lock is held while one is created
 /// or closed, so WebView2 never sees two of these steps at once.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct WebTabs {
     /// Label -> saved connection it shows (`None` for Quick Connect).
     open: HashMap<String, Option<String>>,
+    /// Label -> what it needs to get there through a jump server.
+    ways: HashMap<String, Way>,
+}
+
+/// A tab behind a jump server.
+struct Way {
+    target: TargetDto,
+    proxy: Arc<SocksProxy>,
+}
+
+/// The proxy of each jump server, and the port it had: tabs with one profile
+/// must share it, and one that is opened again should find it unchanged.
+#[derive(Default)]
+pub struct Proxies(HashMap<NodeId, (u16, Weak<SocksProxy>)>);
+
+/// Connect to the jump servers of a page and open the proxy a browser gets there
+/// with; `None` = the page is reached directly.
+async fn proxy_for(route: Route, state: &AppState) -> AppResult<Option<Arc<SocksProxy>>> {
+    let Some(jump) = route.last() else {
+        return Ok(None);
+    };
+    let Some(via) = route.open(Asking::Person, state).await? else {
+        return Ok(None);
+    };
+    let mut proxies = state.web_proxies().lock().await;
+    let Proxies(known) = &mut *proxies;
+    let (port, proxy) = known.get(&jump).cloned().unwrap_or_default();
+    if let Some(proxy) = proxy.upgrade() {
+        if proxy.is_lost() {
+            proxy.renew(via.session);
+        }
+        return Ok(Some(proxy));
+    }
+    let proxy = Arc::new(SocksProxy::open(via.session, port).await?);
+    known.insert(jump, (proxy.port(), Arc::downgrade(&proxy)));
+    Ok(Some(proxy))
 }
 
 impl WebTabs {
@@ -382,7 +451,8 @@ pub async fn web_embed_open(
         TargetDto::Node { id, .. } => Some(id.clone()),
         TargetDto::Adhoc { .. } => None,
     };
-    let (ep, page_login) = with_vault(state.vault_slot(), move |vault| {
+    let saved = target.clone();
+    let (mut ep, page_login) = with_vault(state.vault_slot(), move |vault| {
         // Without auto-login the page asks, not the app.
         let ep = if crate::target::resolve(vault, target.clone())?.web_auto_login {
             crate::target::resolve_with(vault, target, login)?
@@ -394,16 +464,28 @@ pub async fn web_embed_open(
         Ok((ep, page_login))
     })
     .await?;
+    // Without the lock: a login to a jump server may wait for the person.
+    let route = std::mem::replace(&mut ep.route, Ok(Route::default()))?;
+    let jump = route.last();
+    let way = proxy_for(route, &state).await?.map(|proxy| Way {
+        target: saved,
+        proxy,
+    });
+    let through = jump.zip(way.as_ref().map(|way| way.proxy.port()));
     let mut tabs = state.web_tabs().lock().await;
     for old in tabs.take_owner(owner.as_deref()) {
         close_and_wait(&app, &old).await;
+        tabs.ways.remove(&old);
     }
     let mut attempt = 0;
     loop {
         let label = WebTabs::new_label();
-        match add_webview(&app, &label, &ep, page_login, bounds) {
+        match add_webview(&app, &label, &ep, through, page_login, bounds) {
             Ok(()) => {
                 tabs.open.insert(label.clone(), owner);
+                if let Some(way) = way {
+                    tabs.ways.insert(label.clone(), way);
+                }
                 return Ok(WebTab {
                     label,
                     login: page_login,
@@ -465,11 +547,17 @@ fn add_webview(
     app: &AppHandle,
     label: &str,
     ep: &Endpoint,
+    through: Option<(NodeId, u16)>,
     login: PageLogin,
     bounds: Bounds,
 ) -> Result<(), AddError> {
     let url = web_url(&ep.host, ep.port)?;
-    let profile = profile_dir(&profile_root(app)?, &url, ep.web_ignore_cert_errors);
+    let profile = profile_dir(
+        &profile_root(app)?,
+        &url,
+        ep.web_ignore_cert_errors,
+        through.map(|(jump, _)| jump),
+    );
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(url.clone()))
         .data_directory(profile)
         .on_navigation(|url| !crate::web_popup::is_own(url))
@@ -479,10 +567,22 @@ fn add_webview(
             url.host_str().unwrap_or_default().to_owned(),
         ));
     #[cfg(windows)]
-    if ep.web_ignore_cert_errors {
-        builder = builder.additional_browser_args(&format!(
-            "{WEBVIEW2_DEFAULT_ARGS} --ignore-certificate-errors"
-        ));
+    if ep.web_ignore_cert_errors || through.is_some() {
+        // With switches of our own wry leaves out the one for its proxy setting.
+        let mut args = WEBVIEW2_DEFAULT_ARGS.to_owned();
+        if ep.web_ignore_cert_errors {
+            args.push_str(" --ignore-certificate-errors");
+        }
+        for switch in through.iter().flat_map(|(_, port)| proxy_switches(*port)) {
+            args.push(' ');
+            args.push_str(&switch);
+        }
+        builder = builder.additional_browser_args(&args);
+    }
+    #[cfg(not(windows))]
+    if let Some((_, port)) = through {
+        let proxy = Url::parse(&format!("socks5://127.0.0.1:{port}"));
+        builder = builder.proxy_url(proxy.map_err(|_| AppError::Invalid("proxy".into()))?);
     }
     if ep.hidden {
         // The page would show what is in its password field.
@@ -604,9 +704,24 @@ fn cut_holes(
     }
 }
 
-/// Reload an embedded web tab.
+/// Reload an embedded web tab; connects to its jump server again if that is gone.
 #[tauri::command]
-pub fn web_embed_reload(label: String, app: AppHandle) -> AppResult<()> {
+pub async fn web_embed_reload(
+    label: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let tabs = state.web_tabs().lock().await;
+    let way = tabs.ways.get(&label).filter(|way| way.proxy.is_lost());
+    let lost = way.map(|way| way.target.clone());
+    drop(tabs);
+    if let Some(target) = lost {
+        let route = with_vault(state.vault_slot(), move |vault| {
+            crate::target::resolve(vault, target)?.route
+        });
+        // The tab holds the proxy, which gets the new connection.
+        proxy_for(route.await?, &state).await?;
+    }
     embedded(&app, &label)?
         .reload()
         .map_err(|err| AppError::Io(err.to_string()))
@@ -625,6 +740,7 @@ pub async fn web_embed_close(
         close_and_wait(&app, &label).await;
         focus_main(&app);
     }
+    tabs.ways.remove(&label);
     Ok(())
 }
 
@@ -671,6 +787,7 @@ mod tests {
         auto_login_script, profile_dir, profile_name, web_url, Exposed, PageLogin, WebTabs,
         EMBED_PREFIX,
     };
+    use rustremote_core::NodeId;
     use rustremote_storage::Vault;
     use std::path::Path;
 
@@ -750,17 +867,25 @@ mod tests {
     fn profiles_are_per_origin_and_cert_mode() {
         let a = web_url("https://a.lan:8443/x", 443).unwrap();
         let b = web_url("https://a.lan:8443/y", 443).unwrap();
-        assert_eq!(profile_name(&a, false), profile_name(&b, false));
-        assert_ne!(profile_name(&a, false), profile_name(&a, true));
+        assert_eq!(profile_name(&a, false, None), profile_name(&b, false, None));
+        assert_ne!(profile_name(&a, false, None), profile_name(&a, true, None));
         let other_port = web_url("https://a.lan:9443", 443).unwrap();
-        assert_ne!(profile_name(&a, false), profile_name(&other_port, false));
+        assert_ne!(
+            profile_name(&a, false, None),
+            profile_name(&other_port, false, None)
+        );
         // Pinned: a different name would drop the cookies of existing profiles.
-        assert_eq!(profile_name(&a, false), "00b80f75f3859527_tls");
-        assert!(profile_name(&a, true).ends_with("_insecure"));
+        assert_eq!(profile_name(&a, false, None), "00b80f75f3859527_tls");
+        assert!(profile_name(&a, true, None).ends_with("_insecure"));
+        let (one, two) = (NodeId::new(), NodeId::new());
+        let behind = profile_name(&a, false, Some(one));
+        assert_eq!(behind, profile_name(&b, false, Some(one)));
+        assert_ne!(behind, profile_name(&a, false, Some(two)));
+        assert!(behind.starts_with("00b80f75f3859527_tls_"));
         // Never the main window's own data folder.
         let root = Path::new("data");
         assert_eq!(
-            profile_dir(root, &a, false).parent(),
+            profile_dir(root, &a, false, None).parent(),
             Some(root.join("web-profiles").as_path())
         );
     }

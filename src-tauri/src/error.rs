@@ -8,7 +8,7 @@ use rustremote_core::policy_lookup::FirewallError;
 use rustremote_core::smb::{SmbError, SmbFailure};
 use rustremote_core::subnet::SubnetError;
 use rustremote_core::tunnel::TunnelError;
-use rustremote_core::DeviceLogin;
+use rustremote_core::{CoreError, DeviceLogin};
 use rustremote_proto_serial::SerialError;
 use rustremote_proto_tftp::TftpError;
 use rustremote_team::{StoreError, TeamError};
@@ -24,7 +24,7 @@ pub enum AppError {
     Storage(#[from] rustremote_storage::StorageError),
     /// Domain model failure.
     #[error(transparent)]
-    Core(#[from] rustremote_core::CoreError),
+    Core(#[from] CoreError),
     /// SSH / SFTP protocol failure.
     #[error(transparent)]
     Ssh(#[from] rustremote_proto_ssh::ProtoSshError),
@@ -162,6 +162,22 @@ pub enum AppError {
     #[cfg_attr(not(windows), allow(dead_code))]
     #[error("cancelled")]
     Cancelled,
+    /// A jump server on the way to the host could not be used.
+    #[error("jump server {name}: {cause}")]
+    Jump {
+        /// Its name in the list.
+        name: String,
+        /// What happened there.
+        cause: std::sync::Arc<AppError>,
+    },
+    /// The jump server is connected, but does not get to the host.
+    #[error("the jump server {name} {}", if *.denied { "does not allow a connection to the host" } else { "cannot reach the host" })]
+    JumpNoWay {
+        /// Its name in the list.
+        name: String,
+        /// It is not allowed there, instead of not reachable.
+        denied: bool,
+    },
     /// The address of a management page cannot be used.
     #[error("not the address of a web page")]
     ManagementAddress,
@@ -313,6 +329,9 @@ impl AppError {
             Self::Storage(rustremote_storage::StorageError::HelloNotReady) => "hello_not_ready",
             Self::Storage(rustremote_storage::StorageError::HelloBroken) => "hello_broken",
             Self::Storage(_) => "storage",
+            Self::Core(CoreError::JumpMissing) => "jump_missing",
+            Self::Core(CoreError::JumpNotSsh(_)) => "jump_not_ssh",
+            Self::Core(CoreError::JumpLoop(_)) => "jump_loop",
             Self::Core(_) => "core",
             Self::Import(rustremote_importer::ImportError::WrongPassword) => {
                 "import_wrong_password"
@@ -462,6 +481,9 @@ impl AppError {
             },
             Self::ProgramNotFound(_) => "program_not_found",
             Self::Cancelled => "cancelled",
+            Self::Jump { .. } => "jump_failed",
+            Self::JumpNoWay { denied: true, .. } => "jump_denied",
+            Self::JumpNoWay { denied: false, .. } => "jump_unreachable",
             Self::ManagementAddress => "management_address",
             Self::FileChanged => "file_changed",
             Self::BulkRunBusy => "bulk_run_busy",
@@ -561,7 +583,7 @@ impl Serialize for AppError {
         if self.code() != "cancelled" {
             tracing::warn!("command failed [{}]: {self}", self.code());
         }
-        let mut st = serializer.serialize_struct("AppError", 11)?;
+        let mut st = serializer.serialize_struct("AppError", 13)?;
         st.serialize_field("code", self.code())?;
         st.serialize_field("message", &self.to_string())?;
         match self {
@@ -634,6 +656,21 @@ impl Serialize for AppError {
             _ => {
                 st.skip_field("oldAddress")?;
                 st.skip_field("newAddress")?;
+            }
+        }
+        match self {
+            Self::Jump { name, cause } => {
+                st.serialize_field("jump", name)?;
+                st.serialize_field("cause", cause.as_ref())?;
+            }
+            Self::JumpNoWay { name, .. }
+            | Self::Core(CoreError::JumpNotSsh(name) | CoreError::JumpLoop(name)) => {
+                st.serialize_field("jump", name)?;
+                st.skip_field("cause")?;
+            }
+            _ => {
+                st.skip_field("jump")?;
+                st.skip_field("cause")?;
             }
         }
         match self {

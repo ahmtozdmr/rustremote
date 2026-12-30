@@ -22,9 +22,9 @@ interface CheckRecord {
 }
 export type CheckRecords = Map<string, CheckRecord>;
 
-/** Hosts with a dot: those with an address on the network. */
+/** Hosts with a dot: those with an address on the network that this computer reaches itself. */
 export function canCheck(node: TreeNode): boolean {
-  return !node.isFolder && !!node.host && onNetwork(node.protocol);
+  return !node.isFolder && !!node.host && onNetwork(node.protocol) && !node.jump;
 }
 
 export function checkTarget(node: TreeNode): string {

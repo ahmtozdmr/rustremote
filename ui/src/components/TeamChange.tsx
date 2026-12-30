@@ -1,5 +1,5 @@
 // How changes of a team list are shown and confirmed.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 import { errorText, type SerialLine } from "../api";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
@@ -37,6 +37,7 @@ const FIELDS: Record<string, string> = {
   vnc_view_only: "editor.vnc",
   vnc_no_clipboard: "editor.vnc_clipboard",
   serial_line: "serial.line",
+  jump: "jump.label",
 };
 /** Stored the other way round than the label says. */
 const NEGATED = new Set(["rdp_no_nla", "rdp_no_sound", "rdp_no_clipboard", "vnc_no_clipboard"]);
@@ -51,11 +52,15 @@ export function loginText(login: TeamLogin | null | undefined, logins: SharedLog
   return login.username ? t("team.login_kind_user", { user: login.username }) : t("team.login_kind_own");
 }
 
-function valueText(field: string, value: unknown, logins: SharedLogin[]): string {
+/** Names of hosts by their id. */
+export const HostNames = createContext<(id: string) => string | undefined>(() => undefined);
+
+function valueText(field: string, value: unknown, logins: SharedLogin[], nameOf: (id: string) => string | undefined): string {
   if (field === "login") return loginText(value as TeamLogin | null, logins);
   if (field === "folder") return value ? String(value) : t("team.top");
   if (field === "web_ignore_cert_errors" && typeof value === "boolean") return t(value ? "team.cert_ignored" : "team.cert_checked");
   if (value === null || value === "") return "–";
+  if (field === "jump") return nameOf(String(value)) ?? t("jump.gone");
   if (field === "device_kind") return kindTitle(String(value));
   if (typeof value === "boolean") return t(value !== NEGATED.has(field) ? "opt.on" : "opt.off");
   if (Array.isArray(value)) return value.join(", ");
@@ -70,6 +75,7 @@ export const fieldNames = (fields: FieldDiff[]) => fields.map((d) => fieldName(d
 /** One changed folder or host: what it is about and every field that differs. */
 export function ChangeView({ change, logins, before, after }: { change: TeamChange; logins: SharedLogin[]; before?: string; after?: string }) {
   const { old, new: next } = change;
+  const nameOf = useContext(HostNames);
   const what = !old ? "team.change_new" : !next ? "team.change_delete" : "team.change_edit";
   const diff = next ? nodeDiff(change) : [];
   return (
@@ -97,8 +103,8 @@ export function ChangeView({ change, logins, before, after }: { change: TeamChan
             {diff.map((d) => (
               <tr key={d.field} data-field={d.field} className="align-top">
                 <td className="w-28 pr-2 text-slate-500">{fieldName(d.field)}</td>
-                {old && <td className={`select-text break-words pr-2 text-slate-400 ${before ? "" : "line-through"}`}>{valueText(d.field, d.old, logins)}</td>}
-                <td className="select-text break-words text-slate-100">{valueText(d.field, d.new, logins)}</td>
+                {old && <td className={`select-text break-words pr-2 text-slate-400 ${before ? "" : "line-through"}`}>{valueText(d.field, d.old, logins, nameOf)}</td>}
+                <td className="select-text break-words text-slate-100">{valueText(d.field, d.new, logins, nameOf)}</td>
               </tr>
             ))}
           </tbody>

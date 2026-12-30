@@ -23,6 +23,7 @@ mod error;
 mod file_copy;
 mod folder_export;
 mod hello;
+mod jump;
 mod launch;
 mod link;
 mod log_name;
@@ -106,6 +107,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .setup(|app| {
+            app.state::<AppState>()
+                .jumps()
+                .set_app(app.handle().clone());
             auto_backup::spawn(app.handle().clone());
             // A crash leaves them behind.
             std::thread::spawn(rustremote_proto_rdp::remove_left_logins);
@@ -172,6 +176,7 @@ pub fn run() {
             commands::bulk::bulk_edit,
             commands::bulk::bulk_undo,
             commands::new_keys::new_keys_answer,
+            jump::jump_answer,
             commands::bulk_run::bulk_run_plan,
             commands::bulk_run::bulk_run_start,
             commands::bulk_run::bulk_run_stop,

@@ -41,6 +41,7 @@ pub enum BulkField {
     WebAutoLogin,
     Management,
     DeviceKind,
+    Jump,
     SerialLine,
 }
 
@@ -51,7 +52,7 @@ impl BulkField {
         use Protocol::{Rdp, Serial, Sftp, Ssh, Vnc, Web};
         match self {
             Self::Protocol | Self::Panel | Self::Color => true,
-            Self::Username => protocol != Serial,
+            Self::Username | Self::Jump => protocol != Serial,
             Self::SerialLine => protocol == Serial,
             Self::Domain
             | Self::RdpMode
@@ -100,6 +101,7 @@ impl BulkField {
             Self::WebAutoLogin => set(&from.web_auto_login, &mut to.web_auto_login),
             Self::Management => set(&from.management, &mut to.management),
             Self::DeviceKind => set(&from.device_kind, &mut to.device_kind),
+            Self::Jump => set(&from.jump, &mut to.jump),
             Self::SerialLine => set(&from.serial_line, &mut to.serial_line),
         }
     }

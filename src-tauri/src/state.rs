@@ -26,8 +26,9 @@ use crate::commands::smb_files::OpenHosts;
 use crate::commands::tab_window::TabWindows;
 use crate::commands::terminal::TerminalPrompt;
 use crate::commands::virtualization::Kept;
-use crate::commands::web::WebTabs;
+use crate::commands::web::{Proxies, WebTabs};
 use crate::error::{AppError, AppResult};
+use crate::jump::Jumps;
 use crate::rdp_files::SharedFiles;
 use crate::session_log::TerminalLog;
 use crate::terminal_output::TerminalOutput;
@@ -170,6 +171,8 @@ pub struct AppState {
     trace: Mutex<Option<tokio::task::AbortHandle>>,
     tftp: Mutex<Option<watch::Sender<Stop>>>,
     tunnels: Mutex<HashMap<Uuid, watch::Sender<bool>>>,
+    jumps: Jumps,
+    web_proxies: AsyncMutex<Proxies>,
 }
 
 /// A transfer in the queue of the UI. It outlives the connections it needs and
@@ -285,6 +288,16 @@ impl AppState {
         if let Some(waiting) = waiting {
             let _ = waiting.send(trust);
         }
+    }
+
+    /// Connections to jump servers.
+    pub fn jumps(&self) -> &Jumps {
+        &self.jumps
+    }
+
+    /// Proxies of the web tabs behind jump servers.
+    pub fn web_proxies(&self) -> &AsyncMutex<Proxies> {
+        &self.web_proxies
     }
 
     /// Stop the command running on several hosts, if there is one.
@@ -640,6 +653,7 @@ impl AppState {
             closing.spawn(entry.shutdown());
         }
         while closing.join_next().await.is_some() {}
+        self.jumps.close_all().await;
     }
 
     /// Close the connections of the Docker windows and forget what their tabs

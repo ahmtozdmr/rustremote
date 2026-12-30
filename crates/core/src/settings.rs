@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::health::HealthCheckConfig;
+use crate::id::NodeId;
 use crate::inherit::Inheritable;
 use crate::protocol::{
     Protocol, RdpMode, RdpResolution, SftpAccess, SftpLayout, SshAuthMethod, WebEngine,
@@ -86,6 +87,9 @@ pub struct Settings {
     pub management: Inheritable<Option<String>>,
     /// What kind of device it is, see [`crate::device_kind`]; decides which tools are offered.
     pub device_kind: Inheritable<Option<String>>,
+    /// SSH host the connection goes through, see [`crate::jump`]; `None` = directly.
+    #[serde(skip_serializing_if = "Inheritable::is_inherit")]
+    pub jump: Inheritable<Option<NodeId>>,
     /// Speed and format of a serial port.
     pub serial_line: Inheritable<SerialLine>,
     /// Tab panel (group) name; `None` leaves the tab ungrouped.
@@ -141,6 +145,8 @@ pub struct ResolvedSettings {
     pub management: Option<String>,
     /// Effective kind of device; `None` = nobody said.
     pub device_kind: Option<String>,
+    /// Effective jump server; the host itself counts as none, see [`crate::jump`].
+    pub jump: Option<NodeId>,
     /// Effective speed and format of a serial port.
     pub serial_line: SerialLine,
     /// Effective tab panel name.
@@ -177,6 +183,7 @@ impl ResolvedSettings {
         layer.web_auto_login.apply_to(&mut self.web_auto_login);
         layer.management.apply_to(&mut self.management);
         layer.device_kind.apply_to(&mut self.device_kind);
+        layer.jump.apply_to(&mut self.jump);
         layer.serial_line.apply_to(&mut self.serial_line);
         layer.panel.apply_to(&mut self.panel);
         layer.color.apply_to(&mut self.color);
@@ -199,5 +206,8 @@ mod tests {
         assert!(settings.color.is_inherit());
         assert!(settings.management.is_inherit());
         assert!(settings.device_kind.is_inherit());
+        assert!(settings.jump.is_inherit());
+        // Files of hosts without one stay as older versions know them.
+        assert!(!serde_json::to_string(&settings).unwrap().contains("jump"));
     }
 }

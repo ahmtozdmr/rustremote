@@ -23,6 +23,7 @@ use super::docker::{DockerTab, TabPlan};
 use crate::auto_logs::{self, AutoIndex};
 use crate::dto::{LoginPromptDto, LoginQuestionDto, TerminalEventDto};
 use crate::error::{AppError, AppResult};
+use crate::jump::{Asking, Route, Via};
 use crate::password_prompt::PromptWatch;
 use crate::session_log::{AutoLog, LogDevice, LogLink, LogWords, TerminalLog};
 use crate::state::{parse_session, with_vault, AppState, SessionEntry, TabTerminal};
@@ -31,6 +32,8 @@ use crate::terminal_output::TerminalOutput;
 use crate::trust::{accept_host_key, Identity};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a job looks for a host behind a jump server.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE: Duration = Duration::from_secs(30);
 const SFTP_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -54,10 +57,44 @@ impl TerminalPrompt {
     }
 }
 
+/// How to connect to an SSH host: the way there and the login.
+pub(super) struct SshPlan {
+    pub config: SshConnectConfig,
+    pub route: Route,
+}
+
+/// An SSH host whose jump servers, if it has any, are connected.
+pub(super) struct Reached {
+    config: SshConnectConfig,
+    via: Option<Via>,
+}
+
+impl Reached {
+    /// Whether the jump server gets a connection to the host; always true without one.
+    pub(super) async fn is_there(&self) -> AppResult<()> {
+        let Some(via) = &self.via else { return Ok(()) };
+        let host = crate::jump::bare(&self.config.host);
+        let reached = via.session.reaches(host, self.config.port, PROBE_TIMEOUT);
+        reached.await.map_err(|err| via.explain(err))
+    }
+}
+
+impl SshPlan {
+    /// Connect to the jump servers. A login there has its own time limits, and a
+    /// person may be asked, so this does not belong into the time for the host.
+    pub(super) async fn reach(self, asking: Asking, state: &AppState) -> AppResult<Reached> {
+        let via = self.route.open(asking, state).await?;
+        Ok(Reached {
+            config: self.config,
+            via,
+        })
+    }
+}
+
 /// Everything needed to start a terminal, resolved from the vault.
 enum Plan {
     Ssh {
-        config: SshConnectConfig,
+        ssh: SshPlan,
         sftp: SftpAccess,
         /// Name of the saved connection.
         name: Option<String>,
@@ -100,14 +137,17 @@ fn plan_for(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<Plan> 
                 ep.sftp_access
             };
             Ok(Plan::Ssh {
-                config: SshConnectConfig {
-                    host: ep.host,
-                    port: ep.port,
-                    username,
-                    credentials,
-                    host_key_policy,
-                    connect_timeout: CONNECT_TIMEOUT,
-                    keepalive_interval: Some(KEEPALIVE),
+                ssh: SshPlan {
+                    config: SshConnectConfig {
+                        host: ep.host,
+                        port: ep.port,
+                        username,
+                        credentials,
+                        host_key_policy,
+                        connect_timeout: CONNECT_TIMEOUT,
+                        keepalive_interval: Some(KEEPALIVE),
+                    },
+                    route: ep.route?,
                 },
                 sftp,
                 name: ep.name,
@@ -134,12 +174,13 @@ fn has_password(ep: &Endpoint) -> bool {
 /// refused first attempt ends before authentication, so no credential is sent
 /// to a key that is not pinned.
 async fn connect_ssh(
-    config: SshConnectConfig,
+    host: Reached,
     questions: Option<LoginQuestions>,
     state: &AppState,
 ) -> AppResult<SshSession> {
+    let Reached { config, via } = host;
     let mut retry = config.clone();
-    match SshSession::connect_asking(config, questions.clone()).await {
+    match attempt(config, questions.clone(), via.as_ref(), state).await {
         Err(ProtoSshError::HostKeyRejected { fingerprint, .. }) => {
             let (host, port, key) = (retry.host.clone(), retry.port, fingerprint.clone());
             with_vault(state.vault_slot(), move |vault| {
@@ -147,71 +188,86 @@ async fn connect_ssh(
             })
             .await?;
             retry.host_key_policy = HostKeyPolicy::PinnedSha256(fingerprint);
-            Ok(SshSession::connect_asking(retry, questions).await?)
+            let again = attempt(retry, questions, via.as_ref(), state).await;
+            again.map_err(|err| explain(via.as_ref(), err))
         }
-        other => Ok(other?),
+        other => other.map_err(|err| explain(via.as_ref(), err)),
+    }
+}
+
+/// One connection, through the jump server if there is one.
+async fn attempt(
+    config: SshConnectConfig,
+    questions: Option<LoginQuestions>,
+    via: Option<&Via>,
+    state: &AppState,
+) -> Result<SshSession, ProtoSshError> {
+    let through = via.map(|via| Arc::clone(&via.session));
+    let result = SshSession::connect_through(config, questions, through).await;
+    if let (Err(ProtoSshError::Timeout), Some(via)) = (&result, via) {
+        state.jumps().doubt(&via.session).await;
+    }
+    result
+}
+
+fn explain(via: Option<&Via>, err: ProtoSshError) -> AppError {
+    match via {
+        Some(via) => via.explain(err),
+        None => err.into(),
     }
 }
 
 /// How to connect to an SSH host without anyone to ask: what a login needs
 /// beyond the stored one is an error.
-pub(super) fn unattended(
-    ep: Endpoint,
-    vault: &rustremote_storage::Vault,
-) -> AppResult<SshConnectConfig> {
+pub(super) fn unattended(ep: Endpoint, vault: &rustremote_storage::Vault) -> AppResult<SshPlan> {
     if ep.protocol != Protocol::Ssh {
         return Err(AppError::Invalid("not an SSH connection".into()));
     }
     match plan_for(ep, vault)? {
-        Plan::Ssh { config, .. } => Ok(config),
+        Plan::Ssh { ssh, .. } => Ok(ssh),
         Plan::Serial { .. } => Err(AppError::Invalid("not an SSH connection".into())),
     }
 }
 
 /// Connect with the plan of [`unattended`], under the same host key rules as a tab.
-pub(super) async fn connect_unattended(
-    config: SshConnectConfig,
-    state: &AppState,
-) -> AppResult<SshSession> {
-    connect_ssh(config, None, state).await
+pub(super) async fn connect_unattended(host: Reached, state: &AppState) -> AppResult<SshSession> {
+    connect_ssh(host, None, state).await
 }
 
 /// Connect for something that has no tab, with somebody there to answer.
 pub(super) async fn connect_attended(
-    config: SshConnectConfig,
+    host: Reached,
     ask: impl Fn(LoginQuestionDto) -> bool,
     state: &AppState,
 ) -> AppResult<SshSession> {
-    connect_and_ask(config, ask, state).await
+    connect_and_ask(host, ask, state).await
 }
 
 /// Connect while nobody is there: a host whose key is not known yet is refused
 /// like one whose key has changed, before a login is sent.
-pub(super) async fn connect_known(
-    config: SshConnectConfig,
-    state: &AppState,
-) -> AppResult<SshSession> {
+pub(super) async fn connect_known(host: Reached, state: &AppState) -> AppResult<SshSession> {
+    let Reached { config, via } = host;
     let (host, port) = (config.host.clone(), config.port);
-    match SshSession::connect(config).await {
+    match attempt(config, None, via.as_ref(), state).await {
         Err(ProtoSshError::HostKeyRejected { fingerprint, .. }) => {
             with_vault(state.vault_slot(), move |vault| {
                 Err(Identity::SshKey.question(vault, host, port, fingerprint)?)
             })
             .await
         }
-        other => Ok(other?),
+        other => other.map_err(|err| explain(via.as_ref(), err)),
     }
 }
 
 /// [`connect_ssh`], passing what the server asks during the login to `ask`, which
 /// tells whether somebody is there to answer.
 async fn connect_and_ask(
-    config: SshConnectConfig,
+    host: Reached,
     ask: impl Fn(LoginQuestionDto) -> bool,
     state: &AppState,
 ) -> AppResult<SshSession> {
     let (tx, mut questions) = mpsc::channel(1);
-    let connect = connect_ssh(config, Some(tx), state);
+    let connect = connect_ssh(host, Some(tx), state);
     tokio::pin!(connect);
     let mut waiting = None;
     let result = loop {
@@ -302,7 +358,8 @@ pub async fn terminal_open(
     let session_id = Uuid::new_v4();
 
     match plan {
-        Plan::Ssh { config, sftp, name } => {
+        Plan::Ssh { ssh, sftp, name } => {
+            let config = &ssh.config;
             let (host, port) = (config.host.clone(), config.port);
             let username = config.username.clone();
             // In a container nothing but `sudo` asks for the password of the host.
@@ -323,7 +380,8 @@ pub async fn terminal_open(
                     .send(TerminalEventDto::LoginQuestion(question))
                     .is_ok()
             };
-            let session = Arc::new(connect_and_ask(config, ask, &state).await?);
+            let ssh = ssh.reach(Asking::Person, &state).await?;
+            let session = Arc::new(connect_and_ask(ssh, ask, &state).await?);
             let (terminal, mut events) = match &docker {
                 Some(docker) => docker.open(&session, cols, rows).await?,
                 None => session.open_terminal("xterm-256color", cols, rows).await?,
@@ -873,11 +931,11 @@ mod tests {
         };
         let mut endpoint = resolve(&vault, target).unwrap();
         endpoint.ssh_auth = SshAuthMethod::Agent;
-        let Plan::Ssh { config, .. } = plan_for(endpoint, &vault).unwrap() else {
+        let Plan::Ssh { ssh, .. } = plan_for(endpoint, &vault).unwrap() else {
             panic!("an SSH host");
         };
         assert!(matches!(
-            config.credentials,
+            ssh.config.credentials,
             SshCredentials::Agent { socket: None }
         ));
     }

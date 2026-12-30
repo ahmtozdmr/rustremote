@@ -10,8 +10,8 @@ use russh::server::{
 };
 use russh::{Channel, ChannelOpenFailure};
 use rustremote_proto_ssh::{
-    ForwardEnd, ForwardPort, ForwardProblem, ForwardState, HostKeyPolicy, ProtoSshError,
-    SshConnectConfig, SshCredentials, SshSession,
+    ForwardEnd, ForwardPort, ForwardProblem, ForwardState, HostKeyPolicy, ProtoSshError, Relay,
+    SocksProxy, SshConnectConfig, SshCredentials, SshSession,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -301,4 +301,182 @@ async fn a_port_in_use_is_named() {
     let port = taken.local_addr().unwrap().port();
     let refused = ForwardPort::bind(port).await;
     assert!(matches!(refused, Err(ProtoSshError::PortInUse(p)) if p == port));
+}
+
+impl Bench {
+    /// Connections to the server that are open now.
+    fn connections(&self) -> usize {
+        // One is held by the bench, one by the server itself.
+        Arc::strong_count(&self.allowed) - 2
+    }
+
+    async fn until_left(&self) {
+        timeout(SOON, async {
+            while self.connections() > 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("nobody is connected any more");
+    }
+}
+
+async fn jump(bench: &Bench) -> Arc<SshSession> {
+    Arc::new(SshSession::connect(bench.config.clone()).await.unwrap())
+}
+
+#[tokio::test]
+async fn a_session_goes_through_another_server() {
+    let (gate, target) = (bench().await, bench().await);
+    let via = jump(&gate).await;
+    assert!(via.answers(SOON).await);
+    let through = |config| SshSession::connect_through(config, None, Some(Arc::clone(&via)));
+    let session = through(target.config.clone()).await.unwrap();
+    assert_eq!(session.peer(), None);
+    assert_eq!((gate.connections(), target.connections()), (1, 1));
+
+    // The key that counts is that of the target.
+    let mut pinned = target.config.clone();
+    pinned.host_key_policy = HostKeyPolicy::PinnedSha256("SHA256:other".into());
+    assert!(matches!(
+        through(pinned).await,
+        Err(ProtoSshError::HostKeyRejected { .. })
+    ));
+    let mut gone = target.config.clone();
+    gone.port = free_port().await;
+    assert!(matches!(
+        through(gone).await,
+        Err(ProtoSshError::ForwardUnreachable)
+    ));
+    let mut silent = target.config.clone();
+    silent.host = "silent".into();
+    silent.connect_timeout = Duration::from_millis(300);
+    assert!(matches!(through(silent).await, Err(ProtoSshError::Timeout)));
+    gate.allowed.store(false, Ordering::Relaxed);
+    assert!(matches!(
+        through(target.config.clone()).await,
+        Err(ProtoSshError::ForwardDenied)
+    ));
+
+    // The jump server is left with the last session that needs it.
+    drop(via);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(gate.connections(), 1);
+    drop(session);
+    target.until_left().await;
+    gate.until_left().await;
+}
+
+#[tokio::test]
+async fn a_relay_for_one_connection_ends_with_it() {
+    let gate = bench().await;
+    let address = Relay::once(jump(&gate).await, "127.0.0.1", echo(0).await)
+        .await
+        .unwrap();
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    say(&mut stream, b"hello").await;
+    assert!(TcpStream::connect(address).await.is_err());
+    drop(stream);
+    gate.until_left().await;
+
+    let refused = Relay::once(jump(&gate).await, "127.0.0.1", free_port().await).await;
+    assert!(matches!(refused, Err(ProtoSshError::ForwardUnreachable)));
+    gate.until_left().await;
+}
+
+#[tokio::test]
+async fn a_relay_that_stays_closes_when_it_is_dropped() {
+    let gate = bench().await;
+    let (at, target) = ([127, 0, 0, 1].into(), echo(0).await);
+    let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let wanted = taken.local_addr().unwrap().port();
+    let relay = Relay::open(jump(&gate).await, "127.0.0.1", target, at, wanted)
+        .await
+        .unwrap();
+    assert_ne!(relay.address().port(), wanted);
+    let mut one = TcpStream::connect(relay.address()).await.unwrap();
+    let mut two = TcpStream::connect(relay.address()).await.unwrap();
+    say(&mut one, b"hello").await;
+    say(&mut two, b"again").await;
+    let address = relay.address();
+    drop((relay, taken));
+    // Free again at once for the next one.
+    let next = Relay::open(jump(&gate).await, "127.0.0.1", target, at, address.port());
+    assert_eq!(next.await.unwrap().address(), address);
+    is_cut(&mut one).await;
+    is_cut(&mut two).await;
+    assert!(TcpStream::connect(address).await.is_err());
+    gate.until_left().await;
+    let at = [127, 0, 0, 1].into();
+    let gone = Relay::open(jump(&gate).await, "127.0.0.1", free_port().await, at, 0).await;
+    assert!(matches!(gone, Err(ProtoSshError::ForwardUnreachable)));
+    let everyone = Relay::open(jump(&gate).await, "x", 1, [0, 0, 0, 0].into(), 0).await;
+    assert!(matches!(everyone, Err(ProtoSshError::InvalidConfig(_))));
+}
+
+/// Ask the proxy for `address` (kind and bytes); returns its answer.
+async fn socks(proxy: &SocksProxy, command: u8, address: &[u8], port: u16) -> (TcpStream, u8) {
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy.port()))
+        .await
+        .unwrap();
+    stream.write_all(&[5, 1, 0]).await.unwrap();
+    let mut hello = [0; 2];
+    stream.read_exact(&mut hello).await.unwrap();
+    assert_eq!(hello, [5, 0]);
+    let mut ask = vec![5, command, 0];
+    ask.extend_from_slice(address);
+    ask.extend_from_slice(&port.to_be_bytes());
+    stream.write_all(&ask).await.unwrap();
+    let mut answer = [0; 10];
+    timeout(SOON, stream.read_exact(&mut answer))
+        .await
+        .expect("an answer")
+        .unwrap();
+    (stream, answer[1])
+}
+
+#[tokio::test]
+async fn a_browser_goes_through_the_proxy() {
+    let gate = bench().await;
+    let target = echo(0).await;
+    let proxy = SocksProxy::open(jump(&gate).await, 0).await.unwrap();
+    let (address, name) = ([1, 127, 0, 0, 1], b"\x03\x09127.0.0.1");
+    for host in [&address[..], &name[..]] {
+        let (mut stream, answer) = socks(&proxy, 1, host, target).await;
+        assert_eq!(answer, 0);
+        say(&mut stream, b"hello").await;
+    }
+    assert_eq!(socks(&proxy, 1, &address, free_port().await).await.1, 4);
+    assert_eq!(socks(&proxy, 2, &address, target).await.1, 7);
+    gate.allowed.store(false, Ordering::Relaxed);
+    assert_eq!(socks(&proxy, 1, &address, target).await.1, 2);
+    gate.allowed.store(true, Ordering::Relaxed);
+
+    // Whoever wants to log in is not let in.
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy.port()))
+        .await
+        .unwrap();
+    stream.write_all(&[5, 1, 2]).await.unwrap();
+    let mut hello = [0; 2];
+    stream.read_exact(&mut hello).await.unwrap();
+    assert_eq!(hello, [5, 0xff]);
+
+    // The connection to the server is lost: a new one takes its place.
+    gate.server.shutdown("bye".into());
+    timeout(SOON, async {
+        while !proxy.is_lost() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("lost");
+    let other = bench().await;
+    proxy.renew(jump(&other).await);
+    assert!(!proxy.is_lost());
+    assert_eq!(socks(&proxy, 1, &address, target).await.1, 0);
+    let port = proxy.port();
+    let second = SocksProxy::open(jump(&other).await, port).await.unwrap();
+    assert_ne!(second.port(), port);
+    drop((proxy, second));
+    other.until_left().await;
 }

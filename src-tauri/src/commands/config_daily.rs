@@ -26,8 +26,9 @@ use zeroize::Zeroizing;
 use super::bulk_run::{in_time, run_on, timed, ConfirmedHost, HostResult, ModeDto};
 use super::config_backup::{report, ConfigBackupEvent, DeviceReport, LIMITS};
 use super::new_keys::{each_asking, NewKey};
-use super::terminal::{connect_known, connect_unattended, unattended};
+use super::terminal::{connect_known, connect_unattended, unattended, SshPlan};
 use crate::error::{AppError, AppResult};
+use crate::jump::Asking;
 use crate::state::{with_vault, AppState};
 use crate::target::resolve_node;
 use crate::team::{full_tree, FullTree};
@@ -339,11 +340,7 @@ pub struct DailyDevice {
     kind: ConfigKind,
 }
 
-async fn config_of(
-    id: String,
-    tree: Arc<FullTree>,
-    state: &AppState,
-) -> AppResult<SshConnectConfig> {
+async fn plan_of(id: String, tree: Arc<FullTree>, state: &AppState) -> AppResult<SshPlan> {
     with_vault(state.vault_slot(), move |vault| {
         if !vault.is_unlocked() {
             return Err(AppError::VaultClosed);
@@ -355,13 +352,14 @@ async fn config_of(
 
 /// Read one device. Only a run that a person has started may trust a new key.
 async fn read(
-    config: SshConnectConfig,
+    plan: SshPlan,
     kind: ConfigKind,
     logins: &Logins,
     by_hand: bool,
     stop: watch::Receiver<bool>,
     state: &AppState,
 ) -> AppResult<HostResult> {
+    let config = &plan.config;
     let host = ConfirmedHost {
         id: String::new(),
         host: config.host.clone(),
@@ -370,24 +368,33 @@ async fn read(
         command: kind.command().to_owned(),
         mode: ModeDto::Shell,
     };
-    let login = logins.find(&config);
+    let login = logins.find(config);
     let connect = async {
         let waits = login
             .as_ref()
             .is_some_and(|login| !login.proven.load(Ordering::SeqCst));
-        if waits {
+        if waits && plan.route.is_direct() {
             // Devices that are off must not take their turn one after the other.
-            match check_host(&config.host, config.port).await {
+            match check_host(&plan.config.host, plan.config.port).await {
                 Reach::Online { .. } => {}
-                Reach::NameNotFound => return Err(AppError::HostNotFound(config.host)),
+                Reach::NameNotFound => return Err(AppError::HostNotFound(plan.config.host)),
                 _ => return Err(ProtoSshError::Timeout.into()),
             }
         }
+        let asking = if by_hand {
+            Asking::Later
+        } else {
+            Asking::Nobody
+        };
+        let device = plan.reach(asking, state).await?;
+        if waits {
+            device.is_there().await?;
+        }
         let connect = async {
             if by_hand {
-                connect_unattended(config, state).await
+                connect_unattended(device, state).await
             } else {
-                connect_known(config, state).await
+                connect_known(device, state).await
             }
         };
         Logins::log_in(login, in_time(connect)).await
@@ -444,9 +451,10 @@ pub async fn config_daily_start(
                 // Nobody sees the results any more.
                 state.stop_daily_run();
             }
-            let config = config_of(id, tree, &state).await;
-            let host = config.as_ref().map(|c| c.host.clone()).unwrap_or_default();
-            let run = async { read(config?, kind, &logins, by_hand, stop, &state).await };
+            let plan = plan_of(id, tree, &state).await;
+            let host = plan.as_ref().map(|p| p.config.host.clone());
+            let host = host.unwrap_or_default();
+            let run = async { read(plan?, kind, &logins, by_hand, stop, &state).await };
             (host, timed(run).await)
         }
     };

@@ -1,14 +1,16 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { api, errorText, type BulkChange, type BulkField, type BulkSummary, type Inh, type Protocol, type Settings, type Tree } from "../api";
+import { api, errorText, type BulkChange, type BulkField, type BulkSummary, type Inh, type Protocol, type Settings, type Tree, type TreeNode } from "../api";
 import { canRun } from "../bulkRun";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { NodeIcon } from "../icons";
 import { t, useLang } from "../i18n";
+import { jumpChoices } from "../jump";
 import { useNativeRdp } from "../platform";
 import { folderChoices, hostsOf, tally } from "../selection";
 import { DEFAULT_LINE, onNetwork, protocolTag } from "../serial";
 import { draftTags, knownTags, type TagDraft } from "../tags";
+import JumpInput from "./JumpInput";
 import Movable from "./Movable";
 import TagInput from "./TagInput";
 import { DeviceKindInput } from "./DeviceKindInput";
@@ -57,12 +59,14 @@ interface Props {
   ids: string[];
   /** Known panel names, offered as suggestions. */
   panels: string[];
+  /** Every host, to choose a jump server from. */
+  nodes: TreeNode[];
   onSaved: (tree: Tree, summary: BulkSummary) => void;
   onClose: () => void;
 }
 
 /** Change several hosts at once: only what is ticked, with the number of hosts shown before saving. */
-export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props) {
+export default function BulkEdit({ tree, nodes, ids, panels, onSaved, onClose }: Props) {
   useLang();
   useLayer(ESC.dialog, onClose);
   const nativeRdp = useNativeRdp();
@@ -110,6 +114,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     management: has("ssh", "sftp"),
     device_kind: has("ssh", "sftp"),
     serial_line: has("serial"),
+    jump: [...protocols].some(onNetwork),
   };
   const fields = [...ticked].filter((f) => shown[f]);
 
@@ -118,7 +123,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     fields.some((f) => {
       const v = values[f];
       if (!v || v === "inherit") return !v;
-      if (f === "username" || f === "domain" || f === "panel" || f === "management") return !String(v.value ?? "").trim();
+      if (f === "username" || f === "domain" || f === "panel" || f === "management" || f === "jump") return !String(v.value ?? "").trim();
       return f === "ssh_auth" && typeof v.value === "object" && !(v.value as { private_key: { path: string } }).private_key.path.trim();
     }) ||
     (port !== null && port !== "default" && !/^[1-9]\d{0,4}$/.test(port)) ||
@@ -223,6 +228,7 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
     color: describe(hosts.map((h) => h.color && t(`color.${h.color}`))),
     port: describe(hosts.filter((h) => h.protocol !== "web" && onNetwork(h.protocol)).map((h) => String(h.port ?? ""))),
     tags: describe(hosts.flatMap((h) => (h.tags.length > 0 ? h.tags : [null]))),
+    jump: describe(hosts.map((h) => h.jump ? (nodes.find((n) => n.id === h.jump)?.name ?? t("jump.gone")) : null)),
     icon: describe(hosts.map((h) => h.icon ?? t("editor.default"))),
   };
 
@@ -280,6 +286,12 @@ export default function BulkEdit({ tree, ids, panels, onSaved, onClose }: Props)
               </div>
             </Line>
           )}
+          {field("jump", t("jump.label"), shared(hosts.map((h) => h.jump ?? null)), (v, set) => (
+            <>
+              <JumpInput value={v} nodes={nodes} choices={jumpChoices(nodes, null)} onChange={set} />
+              <p className="text-xs text-slate-500">{t("jump.hint_bulk")}</p>
+            </>
+          ), now.jump)}
           {field("domain", t("editor.domain"), null, text())}
           {field("ssh_auth", t("editor.ssh_auth"), "password", (v, set) => <SshAuthInput value={v} onChange={set} />)}
           {field("sftp_access", "SFTP", "auto", (v, set) => <Select value={v} options={["auto", "on", "off"]} onChange={set} />)}

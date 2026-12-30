@@ -22,6 +22,7 @@ use zeroize::Zeroizing;
 use super::bulk_run::in_time;
 use super::terminal::{connect_unattended, unattended};
 use crate::error::{AppError, AppResult};
+use crate::jump::Asking;
 use crate::state::{with_vault, AppState};
 use crate::target::{TargetDto, TypedLogin};
 
@@ -221,7 +222,7 @@ pub async fn docker_open(
     login: Option<TypedLogin>,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
-    let config = with_vault(state.vault_slot(), move |vault| {
+    let plan = with_vault(state.vault_slot(), move |vault| {
         let mut endpoint = crate::target::resolve_with(vault, target, login)?;
         // The same server and login; only the terminal belongs to SSH alone.
         if endpoint.protocol == Protocol::Sftp {
@@ -230,7 +231,8 @@ pub async fn docker_open(
         unattended(endpoint, vault)
     })
     .await?;
-    let ssh = Arc::new(in_time(connect_unattended(config, &state)).await?);
+    let host = plan.reach(Asking::Person, &state).await?;
+    let ssh = Arc::new(in_time(connect_unattended(host, &state)).await?);
     let access = DockerAccess::Direct;
     if let Some(old) = state
         .add_docker_host(id, DockerHost { ssh, access })

@@ -155,10 +155,11 @@ impl std::fmt::Debug for MstscConfig {
 impl From<&RdpConnectConfig> for MstscConfig {
     fn from(config: &RdpConnectConfig) -> Self {
         let (username, domain) = config.login();
+        let (server, port) = config.endpoint();
         let fit = |v: u16| u32::from(v).clamp(MIN_DESKTOP, MAX_DESKTOP);
         Self {
-            server: config.host.trim().to_owned(),
-            port: config.port,
+            server,
+            port,
             username,
             domain,
             password: config.password.clone(),
@@ -413,6 +414,7 @@ mod tests {
         let config = RdpConnectConfig {
             host: " server.example ".into(),
             port: 3390,
+            dial: None,
             username: "CORP\\alice".into(),
             password: Zeroizing::new("secret".into()),
             domain: None,

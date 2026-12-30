@@ -8,6 +8,8 @@ interface Props {
   missing: MissingLogin;
   /** Take the keyboard (default); not while the user types into another terminal in view. */
   focus?: boolean;
+  /** Hand the login over also when it was saved. */
+  always?: boolean;
   /** The login is in the vault now (`null`), or was typed for this one connection only. */
   onDone: (oneTime: TypedLogin | null) => void;
   /** Tree after the login was saved to the vault. */
@@ -15,14 +17,14 @@ interface Props {
 }
 
 const field = "w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 outline-none focus:border-sky-500";
-const box = "absolute w-80 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4 text-sm shadow-xl";
+const box = "w-80 space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4 text-sm shadow-xl";
 
 /**
  * Asks for the user name and password a host has not stored, or which login of
  * the device list to use. The typed password stays in the input element, never
  * in React state, and is cleared once handed on.
  */
-export default function PasswordPrompt({ target, missing, focus = true, onDone, onTree }: Props) {
+export default function PasswordPrompt({ target, missing, focus = true, always = false, onDone, onTree }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [username, setUsername] = useState("");
   const [save, setSave] = useState(true);
@@ -47,7 +49,7 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
       return;
     }
     if (input.current) input.current.value = "";
-    onDone(keep ? null : login);
+    onDone(keep && !always ? null : login);
   }
 
   /** The choice is remembered as the user name of the host. */
@@ -64,7 +66,7 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
 
   if (!typing && missing.choices) {
     return (
-      <div className={box}>
+      <div className={`${box} ${always ? "" : "absolute"}`}>
         <p className="text-slate-300">{t(missing.username ? "devices.choose" : "devices.choose_other")}</p>
         <div className="max-h-60 space-y-1 overflow-y-auto">
           {missing.choices.map((entry, i) => (
@@ -95,7 +97,7 @@ export default function PasswordPrompt({ target, missing, focus = true, onDone, 
   }
 
   return (
-    <form onSubmit={submit} className={box}>
+    <form onSubmit={submit} className={`${box} ${always ? "" : "absolute"}`}>
       <p className="text-slate-300">{t(!missing.username ? "display.password_required" : missing.password ? "display.login_required" : "display.username_required")}</p>
       {missing.username && (
         <input

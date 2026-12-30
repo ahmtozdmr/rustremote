@@ -36,7 +36,7 @@ impl Login {
         let mut password = Zeroizing::new(Vec::with_capacity(config.password.len()));
         password.extend(config.password.encode_utf16());
         Some(Self {
-            target: format!("TERMSRV/{}", config.host),
+            target: format!("TERMSRV/{}", config.endpoint().0),
             user,
             password,
         })

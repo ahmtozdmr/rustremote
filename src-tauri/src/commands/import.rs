@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use rustremote_core::jump::remap_jump;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{
     ConnectionTree, DeviceLogin, DomainCredential, ExternalTool, Inheritable, NodeId, NodeKind,
@@ -210,6 +211,24 @@ fn graft(
                 report.connections += 1;
                 report.connection_ids.insert(child, id);
             }
+        }
+    }
+    Ok(())
+}
+
+/// Hosts below `root` that came with their jump server go through the copy here.
+/// A jump server that was not in the file stays named: a host must not connect
+/// directly because it is missing.
+fn lead_to_copies(tree: &mut ConnectionTree, root: NodeId, report: &ImportReport) -> AppResult<()> {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if let Ok(children) = tree.children(Some(id)) {
+            stack.extend(children);
+        }
+        if let Some(node) = tree.get_mut(id) {
+            remap_jump(node.settings_mut(), |old| {
+                report.connection_ids.get(&old).copied()
+            });
         }
     }
     Ok(())
@@ -610,6 +629,7 @@ pub(crate) fn restore_backup(
         &mut report,
         false,
     )?;
+    lead_to_copies(&mut tree, root, &report)?;
     vault.save_tree(&tree)?;
     if vault.is_passwordless()? && !payload.device_configs.is_empty() {
         report
@@ -715,6 +735,34 @@ mod tests {
             Inheritable::Value(Some(CredentialRef("conn:x".into())))
         )));
         assert!(creds.contains(&("orphan".into(), Inheritable::Inherit)));
+    }
+
+    #[test]
+    fn imported_hosts_go_through_the_imported_jump_server() {
+        let mut src = ConnectionTree::new();
+        let site = src.add_folder(None, "Site").unwrap();
+        let gate = src
+            .add_connection(Some(site), "gate", Connection::default())
+            .unwrap();
+        let elsewhere = NodeId::new();
+        let mut far = Connection::default();
+        far.settings.jump = Inheritable::Value(Some(elsewhere));
+        src.add_connection(Some(site), "far", far).unwrap();
+        src.get_mut(site).unwrap().settings_mut().jump = Inheritable::Value(Some(gate));
+
+        let mut dst = ConnectionTree::new();
+        let root = dst.add_folder(None, "Import").unwrap();
+        let mut report = ImportReport::default();
+        let none = HashMap::new();
+        graft(&src, None, &mut dst, Some(root), &none, &mut report, false).unwrap();
+        lead_to_copies(&mut dst, root, &report).unwrap();
+
+        let copy = |name: &str| dst.nodes().find(|n| n.name == name).unwrap();
+        assert_ne!(copy("gate").id, gate);
+        let via = |name: &str| copy(name).settings().jump.clone();
+        assert_eq!(via("Site"), Inheritable::Value(Some(copy("gate").id)));
+        // Not in the file: named, so connecting says so and never goes directly.
+        assert_eq!(via("far"), Inheritable::Value(Some(elsewhere)));
     }
 
     #[test]

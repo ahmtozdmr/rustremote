@@ -4,6 +4,8 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { api, isAppError, confirmDelete, displayApi, DEFAULT_SETTINGS, errorText, type AppSettings, type BetaNotice, type BulkSummary, type Inh, type KeyExchange, type RecentEntry, type Restored, type RemoteText, type RevealedPassword, type Protocol, type RdpMode, type SmartFolder, type SmbCredentials, type CommandLibrary, type ExternalTool, type Layout, type LineEnding, type Target, type Tree, type TreeNode, type SelfOutcome, type StoreOutcome, type UpdateInfo, type VaultStatus, type VirtualSource, type Workspace } from "./api";
 import UnlockScreen from "./components/UnlockScreen";
 import TreeView, { sumLines } from "./components/TreeView";
+import { HostNames } from "./components/TeamChange";
+import JumpQuestion, { useJumpQuestions } from "./components/JumpQuestion";
 import NewKeys, { useNewKeys } from "./components/NewKeys";
 import NodeEditor, { type EditorTarget, type FolderOption } from "./components/NodeEditor";
 import BulkEdit, { SelectionPanel } from "./components/BulkEdit";
@@ -394,6 +396,7 @@ export default function App() {
   /** Window for a command on several hosts. */
   const [bulkCommand, setBulkCommand] = useState<BulkCommandStart | null>(null);
   const [newKeys, answerNewKeys] = useNewKeys();
+  const [jumpQuestion, answerJump] = useJumpQuestions();
   const [configBackup, setConfigBackup] = useState<ConfigBackupStart | null>(null);
   const [deviceRead, setDeviceRead] = useState<{ show: "check" | "inventory"; ids: string[]; results?: boolean } | null>(null);
   const [netWhere, setNetWhere] = useState<NetWhereStart | null>(null);
@@ -1522,6 +1525,7 @@ export default function App() {
       host: (active.target.kind === "adhoc" ? active.target.host : active.target.management ? node?.managementUrl : node?.host) ?? "",
       port: protocol === "web" ? null : active.target.kind === "adhoc" ? active.target.port : (node?.port ?? null),
       line: serialLineOf(active, node),
+      via: node?.jump ? (nodesById.get(node.jump)?.name ?? t("jump.gone")) : null,
       connectedAt,
       resolution,
       sftp: active.target.docker ? null : sftpSupported,
@@ -2987,7 +2991,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(locked || newKeys || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(locked || newKeys || jumpQuestion || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -3398,6 +3402,7 @@ export default function App() {
                 key={`${selectedNode.id}:${selectedNode.name}:${selectedNode.host}:${selectedNode.port}:${selectedNode.protocol}:${selectedNode.parent}`}
                 variant="panel"
                 target={panelTarget}
+                nodes={tree.nodes}
                 folders={folderOptions}
                 panels={panelNames}
                 knownTags={tagNames}
@@ -3836,6 +3841,7 @@ export default function App() {
       {editor && (
         <NodeEditor
           target={editor}
+          nodes={tree.nodes}
           panels={panelNames}
           knownTags={tagNames}
           onClose={() => setEditor(null)}
@@ -3849,6 +3855,7 @@ export default function App() {
       {bulkOpen && (
         <BulkEdit
           tree={ownTree}
+          nodes={tree.nodes}
           ids={pickedIds}
           panels={panelNames}
           onSaved={(next, summary) => bulkSaved(next, summary, pickedIds)}
@@ -3901,6 +3908,7 @@ export default function App() {
       {firewallQuery && tree && <FirewallQuery start={firewallQuery} tree={tree} onClose={() => setFirewallQuery(null)} />}
       {packetCapture && tree && <PacketCapture start={packetCapture} tree={tree} onClose={() => setPacketCapture(null)} />}
       {sessionLogs && <SessionLogs owner={sessionLogs.owner} tree={tree} recording={tabs.flatMap((tb) => tb.logPath ?? [])} onClose={() => setSessionLogs(null)} />}
+      {jumpQuestion && <JumpQuestion key={jumpQuestion.id} question={jumpQuestion} onAnswer={(given) => answerJump(jumpQuestion.id, given)} onTree={setTree} />}
       {newKeys && <NewKeys key={newKeys.id} question={newKeys} onAnswer={(trust) => answerNewKeys(newKeys.id, trust)} />}
       {overlay === "quick" && (
         <QuickConnect onClose={() => setOverlay(null)} onConnect={(target, title) => void openTarget(target, title, target.protocol)} />
@@ -3983,22 +3991,25 @@ export default function App() {
         />
       )}
       {teamOpen && team && (
-        <TeamDialog
-          state={team}
-          own={ownTree}
-          start={teamOpen.start}
-          manage={teamOpen.manage ?? null}
-          refreshing={teamBusy}
-          onRefresh={() => {
-            if (hasTeam && !teamBusy) void refreshTeam();
-          }}
-          onState={setTeam}
-          onClose={() => setTeamOpen(null)}
-        />
+        <HostNames value={(id) => nodesById.get(id)?.name}>
+          <TeamDialog
+            state={team}
+            own={ownTree}
+            start={teamOpen.start}
+            manage={teamOpen.manage ?? null}
+            refreshing={teamBusy}
+            onRefresh={() => {
+              if (hasTeam && !teamBusy) void refreshTeam();
+            }}
+            onState={setTeam}
+            onClose={() => setTeamOpen(null)}
+          />
+        </HostNames>
       )}
       {teamEditor && team && (
         <NodeEditor
           target={teamEditor.target}
+          nodes={tree.nodes}
           team={{
             list: teamEditor.list,
             propose: teamEditor.propose,
