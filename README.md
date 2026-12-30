@@ -342,6 +342,8 @@ Found a weakness? Please [report it privately](https://github.com/ahmtozdmr/rust
 
 ## Download and installation
 
+> **Disclaimer:** RustRemote is free and provided as is, without any warranty. Use it only on systems you are authorized to access. The commands you send to devices and the backup of your vault are your own responsibility. RustRemote is not affiliated with Microsoft, VMware, Fortinet or the other companies named here.
+
 Windows 10 or 11 and the WebView2 Runtime are required; WebView2 is already installed on most systems.
 
 ### Microsoft Store (recommended)

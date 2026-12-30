@@ -156,7 +156,7 @@ Yeni kurulumlar **Basit** modda açılır. Bu mod çoğu kişinin ihtiyaç duyma
 
 - Klasörlü bağlantı ağacı: sürükle-bırak, favoriler, son bağlananlar.
 - Durum noktaları: çevrimiçi host yeşil; cihaz açık ama servis portu kapalı veya sessizse turuncu; yanıt yoksa veya ad bulunamıyorsa kırmızı; henüz denetlenmediyse gri. Host tıklayınca, klasör sağ tık menüsündeki **Durumu kontrol et** ile denetlenir; otomatik denetim Ayarlar > Genel bölümünden açılana kadar kapalıdır. Kapalı bir klasör, kaç hostunun çevrimiçi olduğunu gösterir.
-- Host veya klasör için jump sunucusu: SSH, SFTP, RDP, VNC ve web sayfaları, Docker, birden çok hosta komut ve yapılandırma yedeği onun üzerinden gider. Aynı sunucunun arkasındaki bütün hostlara tek giriş yeter, son sekmeden kısa süre sonra kapanır. Jump sunucusunun da kendi jump sunucusu olabilir, art arda en çok beş. Sunucu listede yoksa veya reddederse hata görürsünüz; uygulama onun yerine hiçbir zaman doğrudan bağlanmaz. Ayar Gelişmiş modda, Temel modda ise diğer alanların arasında görünür.
+- Host veya klasör için jump sunucusu: SSH, SFTP, RDP, VNC ve web sayfaları, Docker, birden çok hosta komut ve yapılandırma yedeği onun üzerinden gider. Aynı sunucunun arkasındaki bütün hostlara tek giriş yeter, son sekmeden kısa süre sonra kapanır. Jump sunucusunun da kendi jump sunucusu olabilir, art arda en çok beş. Sunucu listede yoksa veya reddederse hata görürsünüz; uygulama onun yerine hiçbir zaman doğrudan bağlanmaz. Ayar Gelişmiş modda, Basit modda ise diğer alanların arasında görünür.
 - Host ve klasör etiketleri; klasörün etiketi içindeki bütün hostlarda geçerlidir. Arama kutusunda `#etiket` ile bulunur.
 - Akıllı klasörler `ssh + #proxmox + 10.20.*` gibi bir kurala uyan hostları gösterir; `|` veya, `-` değil demektir.
 - Renkler: bir klasöre veya hosta sağ tıklayıp **Ad, renk, etiket, tür > Renk**'i seçin. Hostlar klasörünün rengini alır, sekmelerinde de görünür.
@@ -341,6 +341,8 @@ Kütüphaneler, kod ve geçmiş GitHub'da [otomatik olarak denetlenir](docs/secu
 Bir açık mı buldunuz? Herkese açık bir issue yerine [özel olarak bildirin](https://github.com/ahmtozdmr/rustremote/security/advisories/new); gerçek şifre veya adres göndermeyin. Ayrıntılar: [güvenlik politikası](SECURITY.md#türkçe).
 
 ## İndirme ve kurulum
+
+> **Sorumluluk:** RustRemote ücretsizdir ve hiçbir garanti verilmeden, olduğu gibi sunulur. Yalnızca yetkiniz olan sistemlerde kullanın. Cihazlara gönderdiğiniz komutlar ve kasanızın yedeği sizin sorumluluğunuzdadır. RustRemote; Microsoft, VMware, Fortinet ve adı geçen diğer firmalarla bağlantılı değildir.
 
 Windows 10 veya 11 ve WebView2 Runtime gerekir; WebView2 çoğu sistemde yüklüdür.
 
