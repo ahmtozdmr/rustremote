@@ -73,13 +73,29 @@ Import addresses, users and passwords from Excel or CSV once, and every host wit
 
 ### Files next to the terminal
 
-The SFTP panel opens over the same SSH session, so there is no second login. Open it with the **SFTP** button at the bottom right or `Ctrl+Shift+S`. Drag files or folders in, create, rename and delete, and follow every transfer with speed and remaining time. On Linux servers it opens in the folder the terminal is in.
+The SFTP panel opens over the same SSH session, so there is no second login. Open it with the **SFTP** button at the bottom right or `Ctrl+Shift+S`. Drag files or folders in, create, rename and delete, and follow every transfer with speed and remaining time. On Linux servers it opens in the folder the terminal is in. Transfers wait in a queue and can be paused or limited in speed; after a lost connection they continue once the tab is connected again.
 
-[![SFTP panel next to the SSH terminal of the same server](docs/readme/sftp.png)](docs/readme/sftp.png)
+[![SFTP panel next to the SSH terminal of the same server, with three downloads in the queue](docs/readme/sftp.png)](docs/readme/sftp.png)
 
 Text and configuration files can be edited without downloading them: right-click a file and choose **Edit**. If the file changed on the server in the meantime, you are asked before anything is overwritten.
 
 [![Configuration file of the server open in the editor](docs/readme/editor.png)](docs/readme/editor.png)
+
+### Hosts behind another server
+
+Some hosts can be reached only from an SSH server. Choose that server once as the **Jump server** in the properties of the host, or of a folder for every host inside. A double click then opens SSH, SFTP, RDP, VNC and web pages through it by itself, and the status bar names the server.
+
+[![Properties of a folder with the jump server for every host inside](docs/readme/jump.png)](docs/readme/jump.png)
+
+For a database or a page that is not in your list, forward a port: right-click an SSH host, choose **Tools > Forward a port**, and use the copied address in your own program.
+
+[![SSH port forwarding with two open tunnels and one closed](docs/readme/forward.png)](docs/readme/forward.png)
+
+### Docker containers of a server
+
+Right-click an SSH host and choose **Tools > Docker**. The containers with a problem stand at the top. A log or a shell opens in a tab, and the window stays open beside it.
+
+[![Containers of a server, with the log of one of them in the tab behind](docs/readme/docker.png)](docs/readme/docker.png)
 
 ### Windows shares in File Explorer
 
@@ -102,6 +118,16 @@ VNC and RDP sessions open in the same window as your terminals. On Windows, RDP 
 `Ctrl+K` searches connections and commands. Once a host was checked, its dot shows whether it is reachable: green is online, amber means the device is on but its service does not answer, red means no reply.
 
 [![Command palette listing hosts with their protocol, address and status](docs/readme/search.png)](docs/readme/search.png)
+
+The box below the list finds hosts by name, address, tag or description. What you typed is marked in the results, and the host you pick stays amber in the list.
+
+[![Search box below the host list with two results, the typed letters marked](docs/readme/find.png)](docs/readme/find.png)
+
+### Bring back what was deleted
+
+Press **Undo** right after deleting, or open **Recently deleted** in the main menu within 30 days. Hosts and folders go back to their place with their password and settings.
+
+[![List of deleted hosts and folders with the days that are left](docs/readme/deleted.png)](docs/readme/deleted.png)
 
 ### Fill the list without typing
 
@@ -130,6 +156,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 
 - Connection tree with folders: drag and drop, favorites, recent connections.
 - Online dots: green for online, amber when the device is on but the port of its service is closed or silent, red for no reply or an unknown name, grey for not checked yet. A host is checked when you click it, a folder with **Check status** in its right-click menu; the automatic check is off until you switch it on under Settings > General. A closed folder shows how many of its hosts are online.
+- Jump server for a host or a folder: SSH, SFTP, RDP, VNC and web pages, Docker, commands on several hosts and the configuration backup go through it. One login serves all hosts behind the same server and ends shortly after the last tab. A jump server can have one of its own, up to five in a row. If it is missing or refuses, you get an error; the app never connects directly instead. The setting is shown in Advanced mode, and in Basic mode among the other fields.
 - Tags for hosts and folders; the tag of a folder counts for every host in it. `#tag` in the search box finds them.
 - Smart folders show the hosts that match a rule such as `ssh + #proxmox + 10.20.*`; `|` means or, `-` means not.
 - Colours: right-click a folder or host and choose **Name, colour, tags, type > Colour**. Hosts take the colour of their folder, and their tabs show it.
@@ -164,6 +191,7 @@ New installations start in **Basic** mode, which hides what most people do not n
 - IP scanner: **+** above the list, or type a subnet into the port test. Scans one subnet such as `192.168.1.x`, at most 256 addresses at a time, and lists the hosts that answer with their name and open ports (SSH, RDP, VNC, web, Proxmox VE, Prism or your own ports). You pick what is added to a folder; hosts already in the list are marked. The scan is paced and can be stopped. Scan only networks you are allowed to scan.
 - Ping and live monitoring: right-click a host, a folder or a selection and choose Ping. RustRemote pings the hosts in the list every few seconds and shows loss, response time and when each one went and came back. Saved hosts and addresses that are not saved can be added to the open window, and hosts taken out of it or paused. It can tell you when a host is back, and copies a short text for your maintenance record. Hosts that never answer a ping are asked on their connection port. Up to 250 hosts; it stops when RustRemote quits. The ping size can be changed and splitting forbidden (DF), to find the MTU of a path.
 - Configuration from a template: a template with variables such as `{{ip}}` and an Excel or CSV table give one text per device to copy or save. A device with a missing value gets no text. Nothing is sent to a device. Templates are kept encrypted in the vault, the table is not kept.
+- SSH port forwarding: a port that only an SSH server can reach opens on `127.0.0.1` of this computer, for a browser, a database program or Remote Desktop. Nobody else in the network can use it. Tunnels are saved, show their connections and data, and stay open when you close the window; the status bar counts them.
 - Temporary file server (TFTP) for the software of a switch or firewall. It gives the files of one folder to one address, read-only, and closes after the time you chose (two hours at most). TFTP itself has no password and no encryption.
 - Device types: give a host or a folder a type such as a switch, firewall or server; the hosts in the folder inherit it. Without one, RustRemote tries to tell the type from the SSH identification, the name or the folder's name. Network tools appear only on network devices, and the ready-made commands follow the type.
 - Management pages: right-click an SSH host to open its Proxmox, Proxmox Backup, Proxmox Datacenter Manager, iDRAC/iLO, ESXi, Nutanix Prism, FortiGate or Palo Alto page, or an address of your own, in a tab. The choice is remembered and can be set for a whole folder. The login is the web entry of the device passwords; an `https` page on the host's own address can also use the SSH login.
@@ -248,8 +276,9 @@ RustRemote holds the keys to your servers, so this section says what it protects
 |---|---|---|
 | **SSH, SFTP** | The server's key is checked before any password is sent. If a known key changes, the connection stops with a warning. | The key of a new host is shown with its fingerprint and accepted only by you; a job on many hosts asks about all new ones at once. Settings > Security can turn the question off, then the first key is accepted without asking. Outdated algorithms are used only when the server offers nothing newer, and the tab says so. |
 | **RDP** | TLS, with NLA (CredSSP) on by default. | The server's certificate is checked before the password is sent, unless you turn that off under Settings > Security. **IronRDP viewer:** a certificate from an authority your computer trusts is accepted, any other one is shown with its fingerprint and accepted only by you, and a changed one gives a warning. If NLA fails, it does not go on without NLA by itself; you can choose that in the tab. It learns of what you copy only while its tab is in front, and of copied passwords only when you press `Ctrl+V`. **`mstscax`:** Windows asks when it cannot verify the certificate. One you have accepted in the app for a server on port 3389 is entered in Windows as an exception, for `mstscax` and `mstsc.exe`; another certificate is asked about again. With the check off, both accept every certificate. With `mstscax`, every open session sees the clipboard as long as it is shared. **`mstsc.exe`:** Windows always checks it itself. |
-| **VNC** | The login of the server. | The session itself is not encrypted, and the status bar says so. Use it on trusted networks, through a VPN or through a port forwarded over SSH. |
+| **VNC** | The login of the server. | The session itself is not encrypted, and the status bar says so. Use it on trusted networks, through a VPN or through a jump server; then only the way from that server to the host is unencrypted. |
 | **Web** | Certificates are verified. Each site has its own browser profile, and pages cannot call the app. | Accepting self-signed certificates is off at first and your choice, per connection or for every web host without one of its own (Settings > General). Automatic login is switched on the same way and fills in only pages of the connection's own address; the default login and domain logins need it turned on for the host or its folder. On an `http:` page, or while any certificate is accepted, the tab says so; there the password is filled in by itself only if you turned that on for the host or its folder, otherwise you are asked once per address. SmartScreen is off in embedded tabs. |
+| **Through a jump server** | An SSH connection to the jump server, with its own key check. The key or certificate of the host behind it is checked as well, under its real address. | The jump server sees where you connect. While a web page or Windows' own Remote Desktop runs through it, other programs on this computer can use the same way; nobody in the network can. 0.3.5 and older do not know the setting and connect directly. |
 | **SMB** | Windows makes the connection. No password appears on a command line or is saved in Windows. | Encryption depends on your Windows and server settings, unless you require it in Settings > Shares (SMB). |
 | **Import from Proxmox, VMware, Nutanix** | The certificate is checked before the login is sent. One that Windows does not trust is shown with its fingerprint and accepted only by you; a changed one gives a warning. The login of a Datacenter Manager is never sent to its clusters. | Compare the fingerprint the first time. Use a login that may only read; for Proxmox prefer an API token to a password. |
 
@@ -411,6 +440,7 @@ Shortcuts and short tips are also in the app under Settings > Help.
 - In embedded RDP (IronRDP), files copied on a server stay there. Pasted in another IronRDP tab, they go straight to that server: through the memory of this computer, not over its disk, and without a size limit. Keep the first tab open until then. To paste them on this computer or in a tab with the Windows RDP control, press Download to this PC in the status bar first; the limit there is 4 GB per copy.
 - Embedded RDP does not support old TLS versions. When the app detects this on older systems such as Windows 7 and Server 2012, it offers on Windows to open the connection with "Embedded Windows RDP (mstscax)" or `mstsc.exe`. Once the embedded one connects, the app keeps using it for that host.
 - Windows renews the certificate it makes for RDP itself about every six months, so RustRemote then asks about that server again. Behind one address with several servers (a remote desktop farm) every change of server gives the warning about a changed certificate; use a certificate from an authority your computers trust there.
+- Shares in File Explorer, ping, the port test and Tracert do not go through a jump server, and hosts behind one have no online dot. Windows' own Remote Desktop cannot use Kerberos through it, only NTLM. Two hosts with the same address behind different jump servers count as one when keys are checked.
 - When encryption is required for shares, old servers such as Windows Server 2008 R2 cannot be opened, and All shares is not available.
 - The IP scanner works with IPv4. It cannot see a host that blocks pings and has none of the chosen ports open, and names appear only if your name server knows them.
 - On Ubuntu 24.04 a normal user may not be allowed to send pings. The IP scanner then finds only hosts that answer on one of the chosen ports. This allows pings for all users of the computer: `echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/60-ping.conf && sudo sysctl --system`
