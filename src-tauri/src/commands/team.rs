@@ -138,7 +138,7 @@ pub struct TeamStateDto {
 }
 
 pub(crate) fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
 
 pub(crate) fn parse_list(raw: &str) -> AppResult<Uuid> {

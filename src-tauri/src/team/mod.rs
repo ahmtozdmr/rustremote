@@ -606,7 +606,7 @@ fn shared_login(
         return Err(AppError::TeamMasterPassword);
     }
     let me = identity(vault)?.ok_or_else(denied)?;
-    if list.shut_out(me.public(), chrono::Utc::now().timestamp()) {
+    if list.shut_out(me.public(), jiff::Timestamp::now().as_second()) {
         return Err(AppError::TeamOffline(doc.policy.offline_days));
     }
     let password = doc
@@ -1037,7 +1037,7 @@ mod tests {
                 .insert(host, node("10.0.0.1", TeamLogin::Shared { login }));
             Ok(())
         };
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         f.list = f.list.edit(&f.signer, now, change).unwrap().2;
         f.list.synced_at = Some(now);
         save_list(&f.vault, &f.list).unwrap();
@@ -1092,7 +1092,7 @@ mod tests {
             Ok(())
         };
         f.list = f.list.edit(&f.signer, 10, change).unwrap().2;
-        f.list.synced_at = Some(chrono::Utc::now().timestamp());
+        f.list.synced_at = Some(jiff::Timestamp::now().as_second());
         save_list(&f.vault, &f.list).unwrap();
         let device = DeviceLogin::checked(Uuid::new_v4(), "10.0.0.1", "", None, "me").unwrap();
         let entry = (device, Some(SecretString::new("mine")));
@@ -1132,7 +1132,7 @@ mod tests {
         let member = Keys::generate();
         let mut f = with_shared(true, &member);
         assert!(found(&f).is_ok());
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         f.list.synced_at = Some(now - 29 * 24 * 60 * 60);
         save_list(&f.vault, &f.list).unwrap();
         assert!(found(&f).is_ok());

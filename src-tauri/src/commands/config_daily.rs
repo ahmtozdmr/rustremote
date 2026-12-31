@@ -228,7 +228,7 @@ pub async fn config_daily_stop(rest: bool, state: State<'_, AppState>) -> AppRes
         state.stop_daily_run();
         return Ok(());
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     // Before the run ends: the UI looks at this then.
     let noted = with_vault(state.vault_slot(), move |vault| {
         let mut daily = load(vault)?;
@@ -426,7 +426,7 @@ pub async fn config_daily_start(
         if !daily.enabled && !by_hand {
             return Err(AppError::Invalid("the daily backup is off".into()));
         }
-        daily.forget_old(chrono::Utc::now().timestamp());
+        daily.forget_old(jiff::Timestamp::now().as_second());
         save(vault, &daily)?;
         full_tree(vault)
     })
@@ -465,7 +465,7 @@ pub async fn config_daily_start(
             let DailyDevice { id, kind } = device;
             let mut report = report(id.clone(), host, kind, result, &state).await;
             report.problem = problem(&report).map(|(problem, _)| problem);
-            let (node, now) = (id.clone(), chrono::Utc::now().timestamp());
+            let (node, now) = (id.clone(), jiff::Timestamp::now().as_second());
             let noted = with_vault(state.vault_slot(), move |vault| {
                 let mut daily = load(vault)?;
                 daily.note(&node, &report, by_hand, now);

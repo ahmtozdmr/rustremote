@@ -442,9 +442,9 @@ pub async fn recent_record(id: String, state: State<'_, AppState>) -> AppResult<
     with_vault(state.vault_slot(), move |vault| {
         let tree = full_tree(vault)?;
         if tree.team_host(id).is_some() {
-            let now = chrono::Utc::now();
-            Prefs::connected(vault, id, now.timestamp_millis())?;
-            crate::team::usage::note(vault, &tree, id, now.timestamp())?;
+            let now = jiff::Timestamp::now();
+            Prefs::connected(vault, id, now.as_millisecond())?;
+            crate::team::usage::note(vault, &tree, id, now.as_second())?;
         } else {
             vault.record_recent(id)?;
         }

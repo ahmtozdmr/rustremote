@@ -26,6 +26,7 @@ mod hello;
 mod jump;
 mod launch;
 mod link;
+mod local_time;
 mod log_name;
 mod log_search;
 mod login;

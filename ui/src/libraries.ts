@@ -25,7 +25,7 @@ export const LIBRARIES: { titleKey: string; lock: "cargo" | "npm"; items: Librar
       { name: "tracing", version: "0.1.45", license: "MIT" },
       { name: "tracing-subscriber", version: "0.3.24", license: "MIT" },
       { name: "uuid", version: "1.29.3", license: DUAL },
-      { name: "chrono", version: "0.4.46", license: DUAL },
+      { name: "jiff", version: "1.1.1", license: "Unlicense OR MIT" },
       { name: "arboard", version: "3.7.0", license: DUAL },
       { name: "reqwest", version: "0.13.5", license: DUAL },
       { name: "rustls", version: "0.23.49", license: "Apache-2.0 OR ISC OR MIT" },

@@ -75,7 +75,7 @@ async fn ask(
     };
     let tree = Arc::new(tree);
     once_asking(app, &stop, || {
-        let now = chrono::Utc::now().timestamp_micros().unsigned_abs();
+        let now = jiff::Timestamp::now().as_microsecond().unsigned_abs();
         sent.store(now, Ordering::SeqCst);
         run_one(&host, &tree, limits, stop.clone(), follow.clone(), &state)
     })

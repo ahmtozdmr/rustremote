@@ -9,12 +9,13 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 use rustremote_core::app_settings::LoggingSettings;
 use rustremote_core::serial::SerialLine;
 use rustremote_proto_ssh::AnsiStripper;
 
 use crate::auto_logs::AutoIndex;
+use crate::local_time;
 use crate::log_name;
 
 /// A new file begins at a line start, but after this many bytes too many
@@ -259,19 +260,19 @@ impl Part {
         dir: &Path,
         device: &LogDevice,
         auto: Option<&AutoLog>,
-        started: DateTime<Local>,
+        started: &ZonedDateTime,
         previous: Option<&Self>,
     ) -> io::Result<Self> {
         let label = log_name::label(device.name.as_deref(), &device.host);
         let folder = log_name::folder(&label);
         let number = previous.map_or(1, |part| part.number + 1);
         let since = match previous {
-            Some(_) => Local::now(),
-            None => started,
+            Some(_) => local_time::now(),
+            None => started.clone(),
         };
         let (mut copy, mut again) = (1, 3);
         let (name, path, file) = loop {
-            let name = log_name::file(since, &label, number, copy);
+            let name = log_name::file(&since, &label, number, copy);
             let folder = dir.join(&folder);
             fs::create_dir_all(&folder)?;
             let path = folder.join(&name);
@@ -345,7 +346,7 @@ pub struct SessionLog {
     dir: PathBuf,
     device: LogDevice,
     auto: Option<AutoLog>,
-    started: DateTime<Local>,
+    started: ZonedDateTime,
     strip: Option<AnsiStripper>,
     timestamps: bool,
     part: Part,
@@ -359,9 +360,9 @@ impl SessionLog {
         format: LogFormat,
         auto: Option<AutoLog>,
     ) -> io::Result<Self> {
-        let started = Local::now();
+        let started = local_time::now();
         Ok(Self {
-            part: Part::create(dir, device, auto.as_ref(), started, None)?,
+            part: Part::create(dir, device, auto.as_ref(), &started, None)?,
             dir: dir.to_owned(),
             device: device.clone(),
             auto,
@@ -403,7 +404,9 @@ impl SessionLog {
     /// the moment it was sent, not the moment the prompt appeared.
     fn write_lines(&mut self, text: &[u8]) -> io::Result<()> {
         if self.timestamps {
-            let stamp = Local::now().format("[%Y-%m-%d %H:%M:%S] ").to_string();
+            let stamp = local_time::now()
+                .strftime("[%Y-%m-%d %H:%M:%S] ")
+                .to_string();
             self.append(&stamp_lines(text, &stamp))
         } else {
             self.append(text)
@@ -428,7 +431,7 @@ impl SessionLog {
             &self.dir,
             &self.device,
             self.auto.as_ref(),
-            self.started,
+            &self.started,
             Some(&self.part),
         )?;
         let mut full = std::mem::replace(&mut self.part, next);
@@ -443,7 +446,7 @@ impl SessionLog {
 struct Continued<'a> {
     /// Which one, from 2.
     number: u32,
-    since: DateTime<Local>,
+    since: ZonedDateTime,
     /// Name of the file before.
     previous: &'a str,
 }
@@ -451,12 +454,12 @@ struct Continued<'a> {
 /// The first lines of a log.
 fn header(
     device: &LogDevice,
-    started: DateTime<Local>,
+    started: &ZonedDateTime,
     auto: bool,
     part: Option<&Continued<'_>>,
 ) -> String {
     let words = device.words;
-    let time = |time: DateTime<Local>| time.format("%Y-%m-%d %H:%M:%S %:z").to_string();
+    let time = |time: &ZonedDateTime| time.strftime("%Y-%m-%d %H:%M:%S %:z").to_string();
     let mut lines = vec![words.title.to_owned()];
     let mut add = |name: &str, value: &str| lines.push(format!("{name}: {value}"));
     if let Some(name) = &device.name {
@@ -484,7 +487,7 @@ fn header(
     if let Some(part) = part {
         add(
             words.part,
-            &format!("{}, {}", part.number, time(part.since)),
+            &format!("{}, {}", part.number, time(&part.since)),
         );
         add(words.previous, part.previous);
     }
@@ -605,7 +608,6 @@ pub fn log_dir(configured: Option<&str>, app_data: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone as _;
     use rustremote_core::serial::SerialFlow;
     use std::collections::HashSet;
 
@@ -732,10 +734,14 @@ mod tests {
 
     #[test]
     fn a_log_begins_with_what_it_is_from() {
-        let at = |s| Local.with_ymd_and_hms(2026, 12, 24, 9, 5, s).unwrap();
-        let zone = at(0).format("%:z").to_string();
+        let at = |s| {
+            let zone = jiff::tz::TimeZone::fixed(jiff::tz::offset(3));
+            let at = jiff::civil::date(2026, 12, 24).at(9, 5, s, 0);
+            at.to_zoned_datetime(zone).unwrap()
+        };
+        let zone = "+03:00";
         assert_eq!(
-            header(&device(), at(0), false, None),
+            header(&device(), &at(0), false, None),
             format!(
                 "# RustRemote session log\n\
                  # Device: core sw\n\
@@ -755,7 +761,7 @@ mod tests {
             previous: "a.log",
         };
         assert_eq!(
-            header(&turkish, at(0), true, Some(&part)),
+            header(&turkish, &at(0), true, Some(&part)),
             format!(
                 "# RustRemote oturum kaydı\n\
                  # Cihaz: core sw\n\
@@ -776,7 +782,7 @@ mod tests {
             words: LogWords::of(None),
         };
         assert_eq!(
-            header(&serial, at(0), true, None),
+            header(&serial, &at(0), true, None),
             format!(
                 "# RustRemote session log\n\
                  # Device: line one\n\
@@ -788,7 +794,7 @@ mod tests {
             name: None,
             ..device()
         };
-        assert!(!header(&unnamed, at(0), false, None).contains("Device"));
+        assert!(!header(&unnamed, &at(0), false, None).contains("Device"));
     }
 
     #[test]
@@ -928,7 +934,7 @@ mod tests {
             .lines()
             .map(|line| {
                 let (stamp, rest) = line.split_at(22);
-                chrono::NaiveDateTime::parse_from_str(stamp, "[%Y-%m-%d %H:%M:%S] ").unwrap();
+                jiff::civil::DateTime::strptime("[%Y-%m-%d %H:%M:%S] ", stamp).unwrap();
                 rest
             })
             .collect();
