@@ -950,6 +950,11 @@ export type UpdateCheckResult =
   /** Automatic checks only: not done or failed. */
   | { status: "skipped" };
 
+/** Which adapter of this computer leads to a host. */
+export type NetworkWay =
+  | { kind: "wired" | "wifi" | "mobile" | "vpn" | "other"; /** Name in the settings of the system. */ name: string; description: string; /** Of this computer in that network. */ address: string }
+  | { kind: "this_computer" | "no_route" | "name_not_found" };
+
 export interface HostStatus {
   nodeId: string;
   /** `port_closed`: the device refused; `port_silent`: it answers ping only; `network_silent`: not asked, nothing in its network answers. */
@@ -1937,6 +1942,8 @@ export const api = {
   /** TCP connect time of any host and port (footer latency); `null` port = protocol default. */
   probeEndpoint: (protocol: Protocol, host: string, port: number | null) =>
     invoke<{ online: boolean; latencyMs: number | null }>("probe_endpoint", { protocol, host, port }),
+  /** Network adapter that leads to a host (footer); asks the routing table only. */
+  networkWay: (protocol: Protocol, host: string) => invoke<NetworkWay>("network_way", { protocol, host }),
   /** Test TCP ports of a host; `ports` as typed ("22, 80"). */
   portTest: (host: string, ports: string) => invoke<PortResult[]>("port_test", { host, ports }),
   /** Open a share ("" = all shares) of a host in File Explorer, with its stored login or `creds`. */

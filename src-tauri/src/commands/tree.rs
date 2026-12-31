@@ -9,6 +9,7 @@ use rustremote_core::colors::clean_color;
 use rustremote_core::protocol::RdpMode;
 use rustremote_core::settings::CredentialRef;
 use rustremote_core::{Inheritable, NodeId, NodeKind, Protocol};
+use rustremote_proto_ssh::adapter::{way_to, Adapter, AdapterKind, Way};
 use rustremote_proto_ssh::networks::{networks_of, Admission, Network, Networks};
 use rustremote_proto_ssh::{check_host, Reach};
 use rustremote_storage::deleted_nodes::KEEP_DAYS;
@@ -765,6 +766,74 @@ pub async fn probe_endpoint(
         online: state == ReachState::Online,
         latency_ms,
     })
+}
+
+/// Result of [`network_way`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NetworkWay {
+    /// A network card with a cable.
+    Wired(AdapterInfo),
+    /// Wi-Fi.
+    Wifi(AdapterInfo),
+    /// Mobile data.
+    Mobile(AdapterInfo),
+    /// The adapter of a VPN program.
+    Vpn(AdapterInfo),
+    /// A virtual or unknown adapter.
+    Other(AdapterInfo),
+    /// The host is this computer.
+    ThisComputer,
+    /// No adapter leads there.
+    NoRoute,
+    /// The host name has no address.
+    NameNotFound,
+}
+
+/// An adapter of this computer.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AdapterInfo {
+    /// Name in the settings of the system.
+    pub name: String,
+    /// The device behind it; may be empty.
+    pub description: String,
+    /// Address of this computer in that network.
+    pub address: String,
+}
+
+impl From<Way> for NetworkWay {
+    fn from(way: Way) -> Self {
+        let Adapter {
+            kind,
+            name,
+            description,
+            address,
+        } = match way {
+            Way::Adapter(adapter) => adapter,
+            Way::ThisComputer => return Self::ThisComputer,
+            Way::NoRoute => return Self::NoRoute,
+            Way::NameNotFound => return Self::NameNotFound,
+        };
+        let info = AdapterInfo {
+            name,
+            description,
+            address: address.to_string(),
+        };
+        match kind {
+            AdapterKind::Wired => Self::Wired(info),
+            AdapterKind::Wifi => Self::Wifi(info),
+            AdapterKind::Mobile => Self::Mobile(info),
+            AdapterKind::Vpn => Self::Vpn(info),
+            AdapterKind::Other => Self::Other(info),
+        }
+    }
+}
+
+/// Which network adapter leads to a host. Sends nothing to it.
+#[tauri::command]
+pub async fn network_way(protocol: Protocol, host: String) -> AppResult<NetworkWay> {
+    let (host, _) = probe_address(protocol, host.trim(), protocol.default_port())?;
+    Ok(way_to(crate::jump::bare(&host)).await.into())
 }
 
 #[cfg(test)]

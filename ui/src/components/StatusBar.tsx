@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type KeyExchange, type Protocol } from "../api";
+import { api, type KeyExchange, type NetworkWay, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { getLang, t, useLang } from "../i18n";
 import { useBulkRun } from "../bulkRunStore";
@@ -14,12 +14,15 @@ import { useTunnels } from "../tunnelStore";
 import { onNetwork, protocolTag } from "../serial";
 import { isThisComputer } from "../address";
 import { ageText } from "./TeamDialog";
+import { wayIcon, wayText } from "../networkWay";
 import { addToTrace, tracePath, type Traces } from "../latencyTrace";
 import { useLook } from "../useLook";
 import type { TabStatus } from "./TerminalView";
 
 /** Seconds between latency checks; each one is a TCP connect the server can log. */
 const LATENCY_INTERVAL_MS = 10_000;
+/** The way can change at any time, such as when a VPN connects. */
+const WAY_INTERVAL_MS = 10_000;
 
 export interface StatusBarTab {
   key: string;
@@ -33,6 +36,8 @@ export interface StatusBarTab {
   line: string | null;
   /** Name of the jump server it goes through. */
   via: string | null;
+  /** The jump server this computer itself connects to; null without any, or when it is gone. */
+  firstJump: { name: string; host: string } | null;
   /** When the running connection was established (ms since the epoch). */
   connectedAt: number | null;
   /** Remote desktop size of an embedded RDP session. */
@@ -168,6 +173,52 @@ function useLatency(protocol: Protocol | undefined, host: string | undefined, po
   return latency;
 }
 
+/** The network adapter that leads to a host; asked again while the window has focus and when `status` changes. */
+function useWay(protocol: Protocol | undefined, host: string | undefined, status: TabStatus | undefined): NetworkWay | null {
+  const [found, setFound] = useState<{ of: string; way: NetworkWay } | null>(null);
+  const of = protocol && host && onNetwork(protocol) ? `${protocol} ${host}` : null;
+  useEffect(() => {
+    if (!of || !protocol || !host) return;
+    let disposed = false;
+    let busy = false;
+    const ask = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const way = await api.networkWay(protocol, host);
+        if (!disposed) setFound({ of, way });
+      } catch {
+        if (!disposed) setFound(null);
+      } finally {
+        busy = false;
+      }
+    };
+    const onFocus = () => void ask();
+    void ask();
+    const timer = window.setInterval(() => document.hasFocus() && void ask(), WAY_INTERVAL_MS);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [of, protocol, host, status]);
+  // Never the way to the host of the tab before.
+  return found && found.of === of ? found.way : null;
+}
+
+/** Cable, Wi-Fi, VPN...: what leads to the host, or to its first jump server. */
+function WayIcon({ way, jump }: { way: NetworkWay | null; jump: string | null }) {
+  const icon = way && wayIcon(way);
+  if (!icon) return null;
+  const text = wayText(way, jump, t);
+  return (
+    <span data-way={way.kind} role="img" aria-label={text} title={text} className={icon === "noWay" ? "text-amber-400" : way.kind === "vpn" ? "text-sky-400" : "text-slate-400"}>
+      <ChromeIcon name={icon} size={13} />
+    </span>
+  );
+}
+
 function latencyLevel(l: Latency): "good" | "slow" | "bad" {
   if (!l.online || l.latencyMs === null) return "bad";
   if (l.latencyMs <= 80) return "good";
@@ -250,6 +301,8 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
   const { run: net } = useNet();
   const capture = useCapture();
   const latency = useLatency(tab?.via ? undefined : tab?.protocol, tab?.host, tab?.port);
+  // Behind a jump server the way of this computer ends there.
+  const way = useWay(tab?.firstJump ? "ssh" : tab?.via ? undefined : tab?.protocol, tab?.firstJump ? tab.firstJump.host : tab?.host, tab?.status);
   const address = tab && (tab.line ? `${tab.host} · ${tab.line}` : tab.port ? `${tab.host}:${tab.port}` : tab.host);
   const past = fresh && tab && !tab.via ? (traces.get(traceKey(tab.protocol, tab.host, tab.port)) ?? []) : [];
   const ssh = tab?.protocol === "ssh" || tab?.protocol === "sftp";
@@ -276,6 +329,7 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
               </span>
             )}
           </span>
+          <WayIcon way={way} jump={tab.firstJump?.name ?? null} />
           {tab.status === "connected" && tab.connectedAt !== null && <Duration since={tab.connectedAt} />}
           {tab.protocol === "rdp" && tab.resolution && (
             <span className="tabular-nums" title={t("status.resolution")}>
