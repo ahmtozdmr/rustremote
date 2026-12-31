@@ -1,7 +1,7 @@
 // Controls shared by the editor of one node and the one for several hosts.
 import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorText, type Protocol, type RdpMode, type RdpResolution, type SerialLine, type SerialPort, type SshAgent, type SshAuth } from "../api";
+import { api, errorText, type Protocol, type RdpMode, type RdpResolution, type SerialLine, type SerialPort, type SshAgent, type SshAlgorithms, type SshAuth } from "../api";
 import { COLOR_NAMES, tone } from "../colors";
 import { Icon, ICON_GROUPS } from "../icons";
 import { t } from "../i18n";
@@ -24,6 +24,7 @@ export const LABELS: Record<string, string> = {
   none: "opt.none", odd: "opt.odd", even: "opt.even", software: "XON/XOFF", hardware: "RTS/CTS",
   password: "opt.password", agent: "opt.agent", private_key: "opt.private_key",
   embedded: "opt.embedded", external_mstsc: "Windows mstsc.exe", embedded_native: "opt.embedded_native",
+  general: "opt.ssh_general", allow_old: "opt.ssh_allow_old", modern_only: "opt.ssh_modern_only",
   auto: "opt.auto", on: "opt.on", off: "opt.off",
   fit_to_window: "res.fit", fullscreen: "res.fullscreen", fixed: "opt.fixed",
   embedded_web_view: "opt.embedded_web_view", external_chrome: "opt.external_chrome",
@@ -60,6 +61,15 @@ export function Select<T extends string>({ value, options, onChange }: { value: 
         </option>
       ))}
     </select>
+  );
+}
+
+export function SshAlgorithmsInput({ value, onChange }: { value: SshAlgorithms; onChange: (v: SshAlgorithms) => void }) {
+  return (
+    <>
+      <Select<SshAlgorithms> value={value} options={["general", "allow_old", "modern_only"]} onChange={onChange} />
+      <p className="mt-1 text-xs text-slate-500">{t("editor.ssh_algorithms_hint")}</p>
+    </>
   );
 }
 

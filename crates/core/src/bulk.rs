@@ -42,6 +42,7 @@ pub enum BulkField {
     Management,
     DeviceKind,
     Jump,
+    SshAlgorithms,
     SerialLine,
 }
 
@@ -60,7 +61,11 @@ impl BulkField {
             | Self::RdpNoNla
             | Self::RdpNoSound
             | Self::RdpNoClipboard => protocol == Rdp,
-            Self::SshAuth | Self::AutoOpenSftp | Self::Management | Self::DeviceKind => {
+            Self::SshAuth
+            | Self::AutoOpenSftp
+            | Self::Management
+            | Self::DeviceKind
+            | Self::SshAlgorithms => {
                 matches!(protocol, Ssh | Sftp)
             }
             Self::SftpAccess => protocol == Ssh,
@@ -102,6 +107,7 @@ impl BulkField {
             Self::Management => set(&from.management, &mut to.management),
             Self::DeviceKind => set(&from.device_kind, &mut to.device_kind),
             Self::Jump => set(&from.jump, &mut to.jump),
+            Self::SshAlgorithms => set(&from.ssh_algorithms, &mut to.ssh_algorithms),
             Self::SerialLine => set(&from.serial_line, &mut to.serial_line),
         }
     }

@@ -2,7 +2,9 @@
 //! resolved into everything a protocol needs (secrets included).
 
 use rustremote_core::management::page_url;
-use rustremote_core::protocol::{RdpMode, RdpResolution, SftpAccess, SshAuthMethod, WebEngine};
+use rustremote_core::protocol::{
+    RdpMode, RdpResolution, SftpAccess, SshAlgorithms, SshAuthMethod, WebEngine,
+};
 use rustremote_core::{
     DeviceLogin, Node, NodeId, NodeKind, Protocol, ResolvedSettings, SerialLine,
 };
@@ -86,6 +88,8 @@ pub struct Endpoint {
     pub domain: Option<String>,
     /// SSH auth method.
     pub ssh_auth: SshAuthMethod,
+    /// Whether outdated SSH algorithms may be used, see [`Self::modern_only`].
+    pub ssh_algorithms: SshAlgorithms,
     /// Whether SFTP is offered on SSH tabs.
     pub sftp_access: SftpAccess,
     /// RDP mode.
@@ -133,6 +137,11 @@ impl Endpoint {
         self.password.as_deref().is_none_or(|p| p.is_empty())
     }
 
+    /// Whether an SSH connection has to do without outdated algorithms.
+    pub fn modern_only(&self, vault: &Vault) -> AppResult<bool> {
+        Ok(self.ssh_algorithms.modern_only(modern_ssh_only(vault)?))
+    }
+
     /// Whether the keys of the SSH agent log in; they need no password.
     fn uses_agent(&self) -> bool {
         self.protocol.supports_sftp() && self.ssh_auth == SshAuthMethod::Agent
@@ -178,6 +187,11 @@ impl Endpoint {
     }
 }
 
+/// The app setting, for servers that are no host of the list.
+pub fn modern_ssh_only(vault: &Vault) -> AppResult<bool> {
+    Ok(vault.load_app_settings()?.security.modern_ssh_only)
+}
+
 fn from_login(login: Login, host: String, port: u16) -> Endpoint {
     let Login {
         resolved,
@@ -194,6 +208,7 @@ fn from_login(login: Login, host: String, port: u16) -> Endpoint {
         password,
         domain: resolved.domain,
         ssh_auth: resolved.ssh_auth,
+        ssh_algorithms: resolved.ssh_algorithms,
         sftp_access: resolved.sftp_access,
         rdp_mode: resolved.rdp_mode,
         rdp_resolution: resolved.rdp_resolution,
@@ -415,6 +430,53 @@ mod tests {
         ep.complete(typed());
         assert_eq!(ep.username.as_deref(), Some("bob"));
     }
+
+    #[test]
+    fn old_ssh_devices_can_be_an_exception_from_the_setting() {
+        let mut vault = Vault::open_in_memory().unwrap();
+        let mut tree = ConnectionTree::new();
+        let folder = tree.add_folder(None, "old").unwrap();
+        let mut add = |parent, choice| {
+            let host = Connection {
+                host: "192.0.2.1".into(),
+                settings: Settings {
+                    ssh_algorithms: choice,
+                    ..Settings::default()
+                },
+                ..Connection::default()
+            };
+            tree.add_connection(parent, "switch", host).unwrap()
+        };
+        let plain = add(None, Inheritable::Inherit);
+        let inside = add(Some(folder), Inheritable::Inherit);
+        let general = add(Some(folder), Inheritable::Value(SshAlgorithms::General));
+        let strict = add(Some(folder), Inheritable::Value(SshAlgorithms::ModernOnly));
+        tree.get_mut(folder).unwrap().settings_mut().ssh_algorithms =
+            Inheritable::Value(SshAlgorithms::AllowOld);
+        vault.save_tree(&tree).unwrap();
+        let modern = |target| {
+            let ep = resolve(&vault, target).unwrap();
+            ep.modern_only(&vault).unwrap()
+        };
+        let quick = || TargetDto::Adhoc {
+            protocol: Protocol::Ssh,
+            host: "192.0.2.1".into(),
+            port: None,
+            username: None,
+            password: None,
+            serial_line: None,
+        };
+        for on in [false, true] {
+            let mut settings = vault.load_app_settings().unwrap();
+            settings.security.modern_ssh_only = on;
+            vault.save_app_settings(settings).unwrap();
+            assert_eq!(modern(quick()), on);
+            for (id, expected) in [(plain, on), (inside, false), (general, on), (strict, true)] {
+                assert_eq!(modern(TargetDto::node(id.to_string())), expected, "{on}");
+            }
+        }
+    }
+
     #[test]
     fn the_general_web_login_sends_no_general_password() {
         let mut vault = Vault::open_in_memory().unwrap();

@@ -238,6 +238,9 @@ pub struct SecuritySettings {
     /// trusted authority has issued has to be confirmed, and again if it changes.
     /// When off they connect without looking at it.
     pub check_rdp_certificates: bool,
+    /// Refuse SSH servers that offer nothing but outdated algorithms. A host or
+    /// folder can be an exception, see [`crate::protocol::SshAlgorithms`].
+    pub modern_ssh_only: bool,
     /// A lock ends every session, as up to 0.3.5. When off they go on behind
     /// the lock screen.
     pub lock_closes_sessions: bool,
@@ -251,6 +254,7 @@ impl Default for SecuritySettings {
             auto_lock_minutes: 0,
             ask_new_host_keys: true,
             check_rdp_certificates: true,
+            modern_ssh_only: false,
             lock_closes_sessions: false,
             lock_with_windows: false,
         }

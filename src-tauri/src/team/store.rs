@@ -37,6 +37,10 @@ pub struct SftpLogin {
     /// Key file instead of a password.
     #[serde(default)]
     pub key_path: Option<String>,
+    /// The app setting about outdated SSH algorithms, not a part of the login:
+    /// set where one comes from, see `sftp_login` and `place`.
+    #[serde(skip)]
+    pub modern_only: bool,
 }
 
 const REQUESTS: &str = "istekler";
@@ -307,6 +311,7 @@ impl SftpStore {
             host_key_policy,
             connect_timeout: CONNECT_TIMEOUT,
             keepalive_interval: Some(KEEPALIVE),
+            modern_only: login.modern_only,
         });
         // Shorter than a login may take elsewhere: everything else that is to be
         // done with team lists waits for this one.

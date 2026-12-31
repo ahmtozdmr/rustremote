@@ -582,6 +582,7 @@ fn flatten(layers: &[&Settings]) -> Settings {
         management,
         device_kind,
         jump,
+        ssh_algorithms,
         panel,
         health_check
     );

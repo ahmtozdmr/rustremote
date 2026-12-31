@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::{
-    decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
+    decode_secret_key, load_secret_key, Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg,
+    PublicKeyOrCertificate,
 };
 use russh::{
     cipher, kex, mac, AlgorithmKind, Channel, ChannelId, ChannelMsg, ChannelOpenFailure,
@@ -108,6 +109,9 @@ pub struct SshConnectConfig {
     pub connect_timeout: Duration,
     /// Optional SSH keepalive interval.
     pub keepalive_interval: Option<Duration>,
+    /// Refuse a server that needs CBC ciphers or SHA-1 anywhere, instead of
+    /// falling back to them.
+    pub modern_only: bool,
 }
 
 impl fmt::Debug for SshConnectConfig {
@@ -120,6 +124,7 @@ impl fmt::Debug for SshConnectConfig {
             .field("host_key_policy", &self.host_key_policy)
             .field("connect_timeout", &self.connect_timeout)
             .field("keepalive_interval", &self.keepalive_interval)
+            .field("modern_only", &self.modern_only)
             .finish()
     }
 }
@@ -280,6 +285,12 @@ const FALLBACK_KEX: &[kex::Name] = &[
 /// The [`FALLBACK_KEX`] entries that are considered weak today.
 const WEAK_KEX: &[kex::Name] = &[kex::DH_G14_SHA1, kex::DH_GEX_SHA1, kex::DH_G1_SHA1];
 
+/// The [`FALLBACK_KEX`] entries that are up to date.
+fn modern_kex() -> impl Iterator<Item = kex::Name> {
+    let entries = FALLBACK_KEX.iter().copied();
+    entries.filter(|name| !WEAK_KEX.contains(name))
+}
+
 /// Ciphers tried only with a server that offers no CTR, GCM or ChaCha20 mode.
 const FALLBACK_CIPHERS: &[cipher::Name] = &[
     cipher::AES_256_CBC,
@@ -307,9 +318,14 @@ fn hung_up(err: &russh::Error) -> bool {
     }
 }
 
+/// A signature with SHA-1. russh has it in its defaults, as the last choice.
+const RSA_SHA1: Algorithm = Algorithm::Rsa { hash: None };
+
 /// Algorithms outside russh's defaults that one server turned out to need.
 #[derive(Default)]
 struct Fallback {
+    /// Nothing outdated is used, however little the server offers.
+    modern_only: bool,
     kex: bool,
     cipher: bool,
     mac: bool,
@@ -318,12 +334,47 @@ struct Fallback {
 }
 
 impl Fallback {
+    fn new(modern_only: bool) -> Self {
+        Self {
+            modern_only,
+            ..Self::default()
+        }
+    }
+
+    /// The outdated algorithm that a failed negotiation was about, if it would
+    /// have succeeded with it.
+    fn refused(&self, err: &russh::Error) -> Option<String> {
+        let russh::Error::NoCommonAlgo { kind, theirs, .. } = err else {
+            return None;
+        };
+        if !self.modern_only {
+            return None;
+        }
+        let outdated: Vec<&str> = match kind {
+            AlgorithmKind::Kex => WEAK_KEX.iter().map(AsRef::as_ref).collect(),
+            AlgorithmKind::Cipher => FALLBACK_CIPHERS.iter().map(AsRef::as_ref).collect(),
+            AlgorithmKind::Mac => FALLBACK_MACS.iter().map(AsRef::as_ref).collect(),
+            AlgorithmKind::Key => vec![RSA_SHA1.as_str()],
+            _ => Vec::new(),
+        };
+        let name = outdated
+            .into_iter()
+            .find(|name| theirs.iter().any(|t| t == name));
+        name.map(str::to_owned)
+    }
+
     /// React to a failed negotiation. `true` if another attempt can succeed.
     fn widen(&mut self, err: &russh::Error) -> bool {
         let russh::Error::NoCommonAlgo { kind, theirs, .. } = err else {
             return false;
         };
         let offered = |name: &str| theirs.iter().any(|t| t == name);
+        if self.modern_only {
+            // Only the key exchanges have entries that are up to date.
+            let kex = matches!(kind, AlgorithmKind::Kex) && !self.kex;
+            self.kex |= kex && modern_kex().any(|name| offered(name.as_ref()));
+            return kex && self.kex;
+        }
         match kind {
             AlgorithmKind::Kex if !self.kex => {
                 let Some(name) = FALLBACK_KEX.iter().find(|n| offered(n.as_ref())) else {
@@ -362,6 +413,17 @@ impl Fallback {
             *name != kex::EXTENSION_SUPPORT_AS_SERVER
                 && *name != kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER
         });
+        if self.modern_only {
+            config
+                .preferred
+                .key
+                .to_mut()
+                .retain(|name| *name != RSA_SHA1);
+            if self.kex {
+                config.preferred.kex.to_mut().extend(modern_kex());
+            }
+            return Ok(config);
+        }
         if self.kex {
             config.preferred.kex.to_mut().extend(FALLBACK_KEX);
             // Old devices often have no group above 2048 bits, russh's default wants 3072.
@@ -376,6 +438,53 @@ impl Fallback {
         }
         Ok(config)
     }
+}
+
+/// What an RSA key may sign the login with.
+pub(crate) enum RsaSignature {
+    /// This hash, `None` = SHA-1.
+    With(Option<HashAlg>),
+    /// The server takes only SHA-1, which is not allowed.
+    OnlyOutdated,
+}
+
+impl RsaSignature {
+    pub(crate) async fn of<H: client::Handler>(
+        handle: &Handle<H>,
+        modern_only: bool,
+    ) -> Result<Self> {
+        let best = login::answered(handle.best_supported_rsa_hash())
+            .await?
+            .map_err(|err| ProtoSshError::Ssh(err.to_string()))?;
+        Ok(match best {
+            Some(None) if modern_only => Self::OnlyOutdated,
+            // It did not say; one that does not know SHA-2 refuses the key.
+            None if modern_only => Self::With(Some(HashAlg::Sha256)),
+            best => Self::With(best.flatten()),
+        })
+    }
+
+    pub(crate) fn refused() -> ProtoSshError {
+        ProtoSshError::OnlyOutdated(RSA_SHA1.as_str().to_owned())
+    }
+}
+
+async fn login_with_key(
+    handle: &mut Handle<ClientHandler>,
+    config: &SshConnectConfig,
+    key: PrivateKey,
+) -> Result<AuthResult> {
+    let hash = match RsaSignature::of(handle, config.modern_only).await? {
+        RsaSignature::With(hash) => hash,
+        RsaSignature::OnlyOutdated if key.algorithm().is_rsa() => {
+            return Err(RsaSignature::refused())
+        }
+        RsaSignature::OnlyOutdated => None,
+    };
+    let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
+    login::answered(handle.authenticate_publickey(&config.username, key))
+        .await?
+        .map_err(|err| ProtoSshError::Ssh(err.to_string()))
 }
 
 /// An authenticated SSH2 session that multiplexes terminal and SFTP channels.
@@ -434,7 +543,7 @@ impl SshSession {
         let rejected = Arc::new(Mutex::new(None));
         let server_id = Arc::new(OnceLock::new());
         let key_exchange = Arc::new(OnceLock::new());
-        let mut fallback = Fallback::default();
+        let mut fallback = Fallback::new(config.modern_only);
         let mut peer = None;
         let mut handle = loop {
             let handler = ClientHandler {
@@ -477,7 +586,9 @@ impl SshSession {
             }
             // Negotiation fails before any credential is sent, so trying again is safe.
             if !fallback.widen(&err) {
-                return Err(if hung_up(&err) {
+                return Err(if let Some(outdated) = fallback.refused(&err) {
+                    ProtoSshError::OnlyOutdated(outdated)
+                } else if hung_up(&err) {
                     ProtoSshError::ClosedBeforeLogin(err.to_string())
                 } else {
                     ProtoSshError::Ssh(err.to_string())
@@ -494,16 +605,7 @@ impl SshSession {
             SshCredentials::PrivateKeyFile { path, passphrase } => {
                 let key = load_secret_key(path, passphrase.as_deref().map(String::as_str))
                     .map_err(|_| ProtoSshError::AuthFailed("failed to load private key file"))?;
-                let hash_alg = login::answered(handle.best_supported_rsa_hash())
-                    .await?
-                    .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
-                    .flatten();
-                login::answered(handle.authenticate_publickey(
-                    &config.username,
-                    PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                ))
-                .await?
-                .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
+                login_with_key(&mut handle, &config, key).await?
             }
             SshCredentials::PrivateKeyPem { pem, passphrase } => {
                 let key =
@@ -511,19 +613,11 @@ impl SshSession {
                         .map_err(|_| {
                             ProtoSshError::AuthFailed("failed to decode private key PEM")
                         })?;
-                let hash_alg = login::answered(handle.best_supported_rsa_hash())
-                    .await?
-                    .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
-                    .flatten();
-                login::answered(handle.authenticate_publickey(
-                    &config.username,
-                    PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                ))
-                .await?
-                .map_err(|err| ProtoSshError::Ssh(err.to_string()))?
+                login_with_key(&mut handle, &config, key).await?
             }
             SshCredentials::Agent { .. } => {
-                agent::authenticate(&mut handle, &config.username, agents).await?
+                agent::authenticate(&mut handle, &config.username, agents, config.modern_only)
+                    .await?
             }
         };
 
@@ -844,8 +938,11 @@ async fn sftp_handshake(channel: &mut Channel<client::Msg>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, TerminalEvent};
-    use russh::keys::{Algorithm, PrivateKey};
+    use super::{
+        HostKeyPolicy, SshConnectConfig, SshCredentials, SshSession, TerminalEvent, RSA_SHA1,
+    };
+    use crate::error::ProtoSshError;
+    use russh::keys::{Algorithm, HashAlg, PrivateKey};
     use russh::server::{self, Auth, Msg, Server as _, Session};
     use russh::{cipher, kex, mac, Channel, ChannelId, ChannelOpenFailure, Preferred};
     use std::path::PathBuf;
@@ -863,6 +960,7 @@ mod tests {
             host_key_policy: HostKeyPolicy::AcceptAny,
             connect_timeout: Duration::from_secs(10),
             keepalive_interval: None,
+            modern_only: false,
         };
         assert!(!format!("{pw_cfg:?}").contains("top-secret-pw"));
 
@@ -975,7 +1073,23 @@ mod tests {
     }
 
     async fn connect_to(sftp: Sftp, preferred: Preferred) -> crate::error::Result<SshSession> {
-        let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).expect("host key");
+        let password = SshCredentials::Password(Zeroizing::new("pw".into()));
+        connect_as(sftp, preferred, Algorithm::Ed25519, password, false).await
+    }
+
+    async fn modern_only(preferred: Preferred) -> crate::error::Result<SshSession> {
+        let password = SshCredentials::Password(Zeroizing::new("pw".into()));
+        connect_as(Sftp::Works, preferred, Algorithm::Ed25519, password, true).await
+    }
+
+    async fn connect_as(
+        sftp: Sftp,
+        preferred: Preferred,
+        host_key: Algorithm,
+        credentials: SshCredentials,
+        modern_only: bool,
+    ) -> crate::error::Result<SshSession> {
+        let key = PrivateKey::random(&mut rand::rng(), host_key).expect("host key");
         let mut config = server::Config::default();
         config.keys = vec![key];
         config.auth_rejection_time = Duration::ZERO;
@@ -993,10 +1107,11 @@ mod tests {
             host: "127.0.0.1".into(),
             port,
             username: "tester".into(),
-            credentials: SshCredentials::Password(Zeroizing::new("pw".into())),
+            credentials,
             host_key_policy: HostKeyPolicy::AcceptAny,
             connect_timeout: Duration::from_secs(10),
             keepalive_interval: None,
+            modern_only,
         })
         .await
     }
@@ -1051,8 +1166,90 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn outdated_algorithms_can_be_refused() {
+        let kex = |name| Preferred {
+            kex: vec![name].into(),
+            ..Preferred::DEFAULT
+        };
+        let ctr_with = |name| Preferred {
+            cipher: vec![cipher::AES_128_CTR].into(),
+            mac: vec![name].into(),
+            ..Preferred::DEFAULT
+        };
+        let cbc = Preferred {
+            cipher: vec![cipher::AES_256_CBC].into(),
+            ..Preferred::DEFAULT
+        };
+        for (server, name) in [
+            (kex(kex::DH_G14_SHA1), "diffie-hellman-group14-sha1"),
+            (kex(kex::DH_GEX_SHA1), "diffie-hellman-group-exchange-sha1"),
+            (kex(kex::DH_G1_SHA1), "diffie-hellman-group1-sha1"),
+            (cbc, "aes256-cbc"),
+            (ctr_with(mac::HMAC_SHA1), "hmac-sha1"),
+            (ctr_with(mac::HMAC_SHA1_ETM), "hmac-sha1-etm@openssh.com"),
+        ] {
+            connect_to(Sftp::Works, server.clone()).await.expect(name);
+            let err = modern_only(server).await.expect_err(name);
+            assert!(
+                matches!(&err, ProtoSshError::OnlyOutdated(found) if found == name),
+                "{name}: {err:?}"
+            );
+        }
+        // Up to date, although russh does not offer them by itself.
+        for name in [kex::DH_G16_SHA512, kex::ECDH_SHA2_NISTP256] {
+            let session = modern_only(kex(name)).await;
+            assert!(session.is_ok(), "{}: {session:?}", name.as_ref());
+        }
+        modern_only(Preferred::DEFAULT).await.expect("modern");
+        let none = modern_only(kex(kex::NONE)).await.expect_err("nothing");
+        assert!(matches!(none, ProtoSshError::Ssh(_)), "{none:?}");
+    }
+
+    #[tokio::test]
+    async fn signatures_with_sha1_can_be_refused() {
+        let password = || SshCredentials::Password(Zeroizing::new("pw".into()));
+        let rsa = Algorithm::Rsa {
+            hash: Some(HashAlg::Sha256),
+        };
+        let host_key = |key: &Algorithm| Preferred {
+            key: vec![key.clone()].into(),
+            ..Preferred::DEFAULT
+        };
+        let connect = |key: &Algorithm, login, modern_only| {
+            connect_as(Sftp::Works, host_key(key), rsa.clone(), login, modern_only)
+        };
+        connect(&RSA_SHA1, password(), false).await.expect("old");
+        let err = connect(&RSA_SHA1, password(), true).await;
+        let err = err.expect_err("refused");
+        assert!(
+            matches!(&err, ProtoSshError::OnlyOutdated(found) if found == "ssh-rsa"),
+            "{err:?}"
+        );
+        connect(&rsa, password(), true).await.expect("same key");
+
+        // The key of the person, at a server that takes it with SHA-1 only.
+        let mine = PrivateKey::random(&mut rand::rng(), rsa.clone()).expect("key");
+        let pem = mine.to_openssh(Default::default()).expect("pem");
+        let login = || SshCredentials::PrivateKeyPem {
+            pem: pem.clone(),
+            passphrase: None,
+        };
+        let server = Preferred {
+            key: vec![Algorithm::Ed25519, RSA_SHA1].into(),
+            ..Preferred::DEFAULT
+        };
+        let connect = |modern_only| {
+            let ed25519 = Algorithm::Ed25519;
+            connect_as(Sftp::Works, server.clone(), ed25519, login(), modern_only)
+        };
+        let err = connect(false).await.expect_err("unknown key");
+        assert!(matches!(err, ProtoSshError::AuthFailed(_)), "{err:?}");
+        let err = connect(true).await.expect_err("refused");
+        assert!(matches!(err, ProtoSshError::OnlyOutdated(_)), "{err:?}");
+    }
+
+    #[tokio::test]
     async fn a_server_that_hangs_up_before_the_login_is_told_apart() {
-        use crate::error::ProtoSshError;
         use tokio::io::AsyncWriteExt as _;
 
         let connect = |port| {
@@ -1064,6 +1261,7 @@ mod tests {
                 host_key_policy: HostKeyPolicy::AcceptAny,
                 connect_timeout: Duration::from_secs(10),
                 keepalive_interval: None,
+                modern_only: false,
             })
         };
         // Full, and closed after the greeting.
@@ -1125,6 +1323,7 @@ mod tests {
             host_key_policy: HostKeyPolicy::AcceptAny,
             connect_timeout: Duration::from_secs(10),
             keepalive_interval: None,
+            modern_only: false,
         });
         let err = tokio::time::timeout(Duration::from_secs(20), login)
             .await

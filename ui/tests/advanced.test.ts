@@ -27,7 +27,7 @@ test("a setting that was changed stays visible, with those that belong to it", (
   assert.ok(all.has("general.host_status_interval_secs") && all.has("commands.packs") && all.has("logging.keep_days"));
   assert.ok(!all.has("terminal.font_size"));
   // Whether servers are checked is for everyone to see.
-  assert.ok(![...all].some((key) => key.startsWith("security.")));
+  assert.deepEqual([...all].filter((key) => key.startsWith("security.")), ["security.modern_ssh_only"]);
 
   const changed = { ...defaults, general: { ...defaults.general, host_check_auto: true }, commands: { packs: { cisco: false } } } as AppSettings;
   const hidden = hiddenSettings(changed, defaults);

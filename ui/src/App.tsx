@@ -3408,6 +3408,7 @@ export default function App() {
                 variant="panel"
                 target={panelTarget}
                 nodes={tree.nodes}
+                modernSshOnly={settings.security.modern_ssh_only}
                 folders={folderOptions}
                 panels={panelNames}
                 knownTags={tagNames}
@@ -3847,6 +3848,7 @@ export default function App() {
         <NodeEditor
           target={editor}
           nodes={tree.nodes}
+          modernSshOnly={settings.security.modern_ssh_only}
           panels={panelNames}
           knownTags={tagNames}
           onClose={() => setEditor(null)}
@@ -4015,6 +4017,7 @@ export default function App() {
         <NodeEditor
           target={teamEditor.target}
           nodes={tree.nodes}
+          modernSshOnly={settings.security.modern_ssh_only}
           team={{
             list: teamEditor.list,
             propose: teamEditor.propose,

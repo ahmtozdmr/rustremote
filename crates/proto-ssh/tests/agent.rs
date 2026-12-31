@@ -210,6 +210,7 @@ impl KeyServer {
             host_key_policy: HostKeyPolicy::AcceptAny,
             connect_timeout: Duration::from_secs(10),
             keepalive_interval: None,
+            modern_only: false,
         })
         .await
     }

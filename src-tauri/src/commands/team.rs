@@ -427,7 +427,7 @@ pub(crate) async fn place(
     known_key: Option<String>,
     state: &AppState,
 ) -> AppResult<(Location, Option<SftpLogin>)> {
-    let (host, port, path, login) = match typed {
+    let (host, port, path, mut login) = match typed {
         PlaceDto::Folder { path } => {
             let path = path.trim().to_owned();
             if !Path::new(&path).is_absolute() {
@@ -447,6 +447,10 @@ pub(crate) async fn place(
             "server, folder or user name is missing".into(),
         ));
     }
+    login.modern_only = with_vault(state.vault_slot(), |vault| {
+        crate::target::modern_ssh_only(vault)
+    })
+    .await?;
     let fingerprint = match known_key {
         Some(key) => key,
         None => {

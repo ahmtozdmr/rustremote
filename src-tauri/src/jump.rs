@@ -62,6 +62,7 @@ struct Hop {
     auth: SshAuthMethod,
     choices: Vec<DeviceLogin>,
     pinned: Option<String>,
+    modern_only: bool,
 }
 
 /// The jump servers on the way to a host, in the order they are connected to.
@@ -200,6 +201,8 @@ type Key = Vec<(NodeId, String, u16, Option<String>)>;
 #[derive(Default)]
 struct Place {
     session: Weak<SshSession>,
+    /// It was made without allowing outdated algorithms.
+    modern_only: bool,
     /// Why the last try failed, and with which login.
     failure: Option<Failure>,
 }
@@ -372,6 +375,7 @@ impl Hop {
         Ok(Self {
             id,
             name,
+            modern_only: ep.modern_only(vault)?,
             pinned: Identity::SshKey.pinned(vault, &ep.host, ep.port)?,
             host: ep.host,
             port: ep.port,
@@ -403,7 +407,11 @@ impl Hop {
         let place = jumps.place(key);
         // Whoever comes second waits for the first login and takes part in it.
         let mut place = place.lock().await;
-        let session = match place.session.upgrade().filter(|open| !open.is_closed()) {
+        let modern_only = self.modern_only;
+        // One from before the setting was turned on may use what is refused now.
+        let good = place.modern_only || !modern_only;
+        let open = place.session.upgrade();
+        let session = match open.filter(|open| good && !open.is_closed()) {
             Some(session) => session,
             None => {
                 if let Some(failure) = &place.failure {
@@ -421,6 +429,7 @@ impl Hop {
                         let session = Arc::new(session);
                         jumps.note(&session);
                         place.session = Arc::downgrade(&session);
+                        place.modern_only = modern_only;
                         place.failure = None;
                         // Locked meanwhile: `close_all` has not seen it.
                         let open = with_vault(state.vault_slot(), |v| Ok(v.is_unlocked())).await?;
@@ -526,6 +535,7 @@ impl Hop {
             host_key_policy: HostKeyPolicy::PinnedSha256(self.pinned.clone().unwrap_or_default()),
             connect_timeout: CONNECT_TIMEOUT,
             keepalive_interval: Some(KEEPALIVE),
+            modern_only: self.modern_only,
         };
         let result = match self
             .log_in(config.clone(), via.as_ref(), asking, state)

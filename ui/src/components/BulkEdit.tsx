@@ -14,7 +14,7 @@ import JumpInput from "./JumpInput";
 import Movable from "./Movable";
 import TagInput from "./TagInput";
 import { DeviceKindInput } from "./DeviceKindInput";
-import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SshAuthInput, Toggle } from "./nodeFields";
+import { ColorPicker, IconPicker, InheritSwitch, input, ManagementInput, PROTOCOLS, rdpModes, ResolutionInput, Select, SerialLineInput, SshAlgorithmsInput, SshAuthInput, Toggle } from "./nodeFields";
 
 /** Names listed under "affected hosts". */
 const LISTED = 300;
@@ -113,6 +113,7 @@ export default function BulkEdit({ tree, nodes, ids, panels, onSaved, onClose }:
     web_auto_login: has("web"),
     management: has("ssh", "sftp"),
     device_kind: has("ssh", "sftp"),
+    ssh_algorithms: has("ssh", "sftp"),
     serial_line: has("serial"),
     jump: [...protocols].some(onNetwork),
   };
@@ -295,6 +296,7 @@ export default function BulkEdit({ tree, nodes, ids, panels, onSaved, onClose }:
           {field("domain", t("editor.domain"), null, text())}
           {field("ssh_auth", t("editor.ssh_auth"), "password", (v, set) => <SshAuthInput value={v} onChange={set} />)}
           {field("sftp_access", "SFTP", "auto", (v, set) => <Select value={v} options={["auto", "on", "off"]} onChange={set} />)}
+          {field("ssh_algorithms", t("editor.ssh_algorithms"), "allow_old", (v, set) => <SshAlgorithmsInput value={v} onChange={set} />)}
           {field("auto_open_sftp", t("editor.auto_sftp"), true, toggle(t("editor.auto_sftp_toggle")))}
           {field("management", t("management.menu"), "proxmox", (v, set) => <ManagementInput value={v} onChange={set} />)}
           {field("device_kind", t("kind.label"), null, (v, set) => <DeviceKindInput value={{ value: v ?? null }} onChange={(next) => set(next === "inherit" ? null : next.value)} />)}

@@ -275,7 +275,7 @@ export interface BackupNotes {
   /** Programs that would be added to the menu of the hosts. */
   tools: ExternalTool[];
   /** Security settings that would be less safe than now. */
-  lessSafe: ("ask_new_host_keys" | "check_rdp_certificates" | "auto_lock_minutes" | "lock_closes_sessions" | "lock_with_windows")[];
+  lessSafe: ("ask_new_host_keys" | "check_rdp_certificates" | "modern_ssh_only" | "auto_lock_minutes" | "lock_closes_sessions" | "lock_with_windows")[];
 }
 
 /** What to change on every selected host; `null` leaves it as it is. */
@@ -820,6 +820,8 @@ export interface AppSettings {
     ask_new_host_keys: boolean;
     /** Off: embedded RDP connects without looking at the server's certificate. */
     check_rdp_certificates: boolean;
+    /** Off: outdated SSH algorithms are used when a device offers nothing newer. */
+    modern_ssh_only: boolean;
     /** Off: sessions go on behind the lock screen. */
     lock_closes_sessions: boolean;
     /** Lock when Windows locks its screen. */
@@ -865,7 +867,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sftp: { default_local_dir: null, show_hidden: false, overwrite: "ask", speed_limit_kb: 0, bookmarks: null },
   smb: { enabled: true, require_encryption: false },
   display: { auto_reconnect: true, reconnect_attempts: 3 },
-  security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true, lock_closes_sessions: false, lock_with_windows: false },
+  security: { auto_lock_minutes: 0, ask_new_host_keys: true, check_rdp_certificates: true, modern_ssh_only: false, lock_closes_sessions: false, lock_with_windows: false },
   logging: { ssh_auto_log: false, dir: null, strip_ansi: true, timestamps: false, max_file_mb: 10, max_file_lines: 100_000, max_total_mb: 1000, keep_days: 0 },
   backup: { enabled: false, frequency: "daily", keep: 10, dir: null },
   commands: { packs: {} },
@@ -1190,6 +1192,8 @@ export interface SavedText {
   version: string;
 }
 
+/** `general`: as the setting `modern_ssh_only` says. */
+export type SshAlgorithms = "general" | "allow_old" | "modern_only";
 export type SftpAccess = "auto" | "on" | "off";
 /** `embedded_native` (the Windows RDP control) exists only on Windows. */
 export type RdpMode = "embedded" | "external_mstsc" | "embedded_native";
@@ -1224,6 +1228,8 @@ export interface Settings {
   serial_line?: Inh<SerialLine>;
   /** Id of the jump server; null = connect directly. */
   jump?: Inh<string | null>;
+  /** Whether outdated SSH algorithms may be used. */
+  ssh_algorithms?: Inh<SshAlgorithms>;
   panel: Inh<string | null>;
   /** Missing in data from older versions. */
   color?: Inh<string | null>;
@@ -1252,6 +1258,7 @@ export interface ResolvedSettings {
   device_kind?: string | null;
   serial_line?: SerialLine;
   jump?: string | null;
+  ssh_algorithms?: SshAlgorithms;
   panel: string | null;
   color?: string | null;
 }
@@ -2389,6 +2396,7 @@ export function errorText(err: unknown): string {
     if (err.code === "team_first_use") return t("error.team_first_use", { addr: err.newAddress ?? "" });
     if (err.code === "team_address") return t("error.team_address", { old: err.oldAddress ?? "", new: err.newAddress ?? "" });
     if (err.code === "team_no_access") return t("error.team_no_access", { name: err.name ?? "" });
+    if (err.code === "ssh_outdated") return t("error.ssh_outdated", { name: err.name ?? "" });
     if (err.code === "team_offline") return t("error.team_offline", { days: err.days ?? 0 });
     if (err.code === "jump_failed") return `${t("error.jump_failed", { name: err.jump ?? "" })}\n${err.cause?.code === "cancelled" ? t("error.login_cancelled") : err.cause ? errorText(err.cause) : err.message}`;
     if (err.code === "jump_denied" || err.code === "jump_unreachable" || err.code === "jump_not_ssh" || err.code === "jump_loop") return t(`error.${err.code}`, { name: err.jump ?? "" });
