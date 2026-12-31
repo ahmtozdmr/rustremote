@@ -518,6 +518,16 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 
 A `/` in the `folder` field separates folder levels; several tags are separated by `|`. For a serial port, `protocol` is `serial`, `host` the name of the port (`COM3`) and `port` its speed. If `protocol` is empty or `raw`, the port decides (22 is SSH, 3389 is RDP, 443 is a web page); for other ports you choose in the import window. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
 
+## Code signing policy
+
+**Status: applied for, not active yet.** The packages on GitHub are not signed until SignPath Foundation accepts the project. From then on: Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Windows will then show SignPath Foundation as the publisher.
+
+- Committer and reviewer: [ahmtozdmr](https://github.com/ahmtozdmr). Changes proposed by others are reviewed before they are merged.
+- Approver: [ahmtozdmr](https://github.com/ahmtozdmr). Every release is approved by hand before it is signed.
+- Only files built from this repository by [GitHub Actions](.github/workflows/release.yml) are signed.
+- Privacy: see the [privacy policy](PRIVACY.md) and [what the app does on the network by itself](#what-the-app-does-on-the-network-by-itself).
+- The version from the Microsoft Store is signed by Microsoft.
+
 ## License
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The libraries used and their licenses are listed under Settings > About.

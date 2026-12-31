@@ -9,7 +9,8 @@ A signature shows who built a file and that it was not changed. SmartScreen can 
 - [ ] The [conditions](https://signpath.org/terms) are read and accepted. Among them: an OSI license without proprietary parts, a maintained and already released project, and the right of SignPath to refuse a project or revoke its certificate.
 - [ ] Two-factor authentication is on for GitHub and will be on for SignPath, for everybody in the project.
 - [ ] The workflow [release.yml](../.github/workflows/release.yml) is on `main` and has built a release. SignPath signs only files that were built from this repository on GitHub's own runners.
-- [ ] The code signing policy below is in both READMEs. SignPath asks for it on the front page of the project.
+- [ ] The code signing policy is in both READMEs on `main`. SignPath asks for it on the front page and the download page of the project.
+- [ ] There are links that show the project is used and known: downloads, stars, catalogs, articles, discussions.
 
 ## Setting it up after approval
 
@@ -34,11 +35,10 @@ After the first signed release, change the parts of both READMEs that say the pa
 
 The setup file and `rustremote.exe` in the portable zip; in versions before 0.3.0 also both MSI files and the program inside them. SignPath cannot open NSIS installers, so the program that the setup file installs stays unsigned. The MSIX is signed by the Microsoft Store.
 
-## Text for the READMEs
+## Code signing policy
 
-> ### Code signing policy
->
-> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
->
-> - Committer, reviewer and approver: [ahmtozdmr](https://github.com/ahmtozdmr)
-> - Privacy: see the [privacy policy](PRIVACY.md).
+It is in both READMEs and linked from every release text. After the approval, change its status line, and the other parts of the READMEs that say the packages are not signed.
+
+## Network tools
+
+SignPath Foundation does not sign tools that scan for exploitable weaknesses, such as unprotected ports or missing passwords. The IP scanner and the port test of RustRemote only show which hosts and ports answer, so that hosts can be added to the list; they rate nothing and try no passwords. The application names them. Ask SignPath before a release adds a tool that judges the security of other systems.

@@ -69,6 +69,8 @@ ${warning}${text}
 - Portable, no installation: RustRemote-Portable-${version}-x64.zip
 - Ubuntu 22.04 and 24.04 (beta): RustRemote_${version}_amd64.deb
 
+[Code signing policy](https://github.com/ahmtozdmr/rustremote#code-signing-policy)
+
 # Türkçe
 
 ${turkishWarning}${turkish}

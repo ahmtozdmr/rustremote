@@ -518,6 +518,16 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 
 `folder` alanındaki `/` klasör düzeyidir; birden çok etiket `|` ile ayrılır. Seri portta `protocol` `serial`, `host` portun adı (`COM3`), `port` ise hızdır. `protocol` boş ya da `raw` ise port belirler (22 SSH, 3389 RDP, 443 web sayfası); diğer portlar için protokolü içe aktarma penceresinde seçersiniz. Örnek dosyayı içe aktarma ekranından kaydedebilirsiniz. Şifreli dışa aktarma için `.rustbackup` kullanın; CSV'ye yazılan şifreler düz metindir.
 
+## Kod imzalama politikası
+
+**Durum: başvuruldu, henüz etkin değil.** SignPath Foundation projeyi kabul edene kadar GitHub'daki paketler imzasızdır. Kabulden sonra: Ücretsiz kod imzalama [SignPath.io](https://about.signpath.io/) tarafından, sertifika [SignPath Foundation](https://signpath.org/) tarafından sağlanır. Windows o zaman yayıncı olarak SignPath Foundation adını gösterir.
+
+- Kodu değiştiren ve inceleyen: [ahmtozdmr](https://github.com/ahmtozdmr). Başkalarının önerdiği değişiklikler alınmadan önce incelenir.
+- Onaylayan: [ahmtozdmr](https://github.com/ahmtozdmr). Her sürüm imzalanmadan önce elle onaylanır.
+- Yalnızca bu depodan [GitHub Actions](.github/workflows/release.yml) ile derlenen dosyalar imzalanır.
+- Gizlilik: [gizlilik politikası](PRIVACY.tr.md) ve [uygulamanın kendiliğinden yaptığı ağ bağlantıları](#uygulamanın-kendiliğinden-yaptığı-ağ-bağlantıları).
+- Microsoft Store sürümünü Microsoft imzalar.
+
 ## Lisans
 
 [MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE) (tercihinize göre). Kullanılan kütüphaneler ve lisansları Ayarlar > Hakkında ekranında listelenir.
