@@ -67,7 +67,7 @@ ${warning}${text}
 ## Which file should I download?
 - Installer: ${installer}
 - Portable, no installation: RustRemote-Portable-${version}-x64.zip
-- Ubuntu 22.04 and 24.04 (beta): RustRemote_${version}_amd64.deb
+- Ubuntu 22.04 and 24.04: RustRemote_${version}_amd64.deb
 
 # Türkçe
 
@@ -76,7 +76,7 @@ ${turkishWarning}${turkish}
 ## Hangi dosyayı indirmeliyim?
 - Kurulum: ${turkishInstaller}
 - Taşınabilir, kurulumsuz: RustRemote-Portable-${version}-x64.zip
-- Ubuntu 22.04 ve 24.04 (beta): RustRemote_${version}_amd64.deb
+- Ubuntu 22.04 ve 24.04: RustRemote_${version}_amd64.deb
 `;
 if (output) writeFileSync(output, notes);
 else process.stdout.write(notes);

@@ -15,10 +15,10 @@ SSH, SFTP, RDP, VNC, serial consoles and web pages in tabs, Windows shares one c
 </a>
 
 **Free on the Microsoft Store.** Checked for malware and signed by Microsoft, with updates through the Store.<br>
-<sub>Also on [GitHub](https://github.com/ahmtozdmr/rustremote/releases) as an installer and a portable version, and as a [beta for Ubuntu](#linux-beta).</sub>
+<sub>Also on [GitHub](https://github.com/ahmtozdmr/rustremote/releases) as an installer and a portable version, and as a [package for Ubuntu](#linux).</sub>
 
 [![Windows 10 and 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://apps.microsoft.com/detail/9PJ9T9NL17GG)
-[![Beta for Ubuntu 22.04 and 24.04](https://img.shields.io/badge/beta-Ubuntu_22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux-beta)
+[![Ubuntu 22.04 and 24.04](https://img.shields.io/badge/Ubuntu-22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux)
 [![Total downloads](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#building-from-source)
 [![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#license)
@@ -34,7 +34,7 @@ English | [Türkçe](README.tr.md)
 
 <sub>Sample servers with documentation addresses and sample output. The screenshots were captured on Linux, so fonts look slightly different on Windows.</sub>
 
-RustRemote is an open source remote connection manager for Windows, with a [beta for Ubuntu](#linux-beta). It keeps connections and passwords in an encrypted vault and is written in Rust and Tauri 2 as a replacement for mRemoteNG.
+RustRemote is an open source remote connection manager for Windows and [Ubuntu](#linux). It keeps connections and passwords in an encrypted vault and is written in Rust and Tauri 2 as a replacement for mRemoteNG.
 
 | Everything in tabs | Your passwords stay yours | Easy to move in |
 |---|---|---|
@@ -358,17 +358,19 @@ This check is not a security audit: nobody at Microsoft reviews how the app encr
 
 ### GitHub Releases
 
-The [Releases](https://github.com/ahmtozdmr/rustremote/releases) page has the installer and a portable version for Windows and the beta for Ubuntu. These packages are not signed yet, so [Windows may show a warning](#if-windows-shows-a-warning). Download the one that suits you:
+The [Releases](https://github.com/ahmtozdmr/rustremote/releases) page has the installer and a portable version for Windows and the package for Ubuntu. These packages are not signed yet, so [Windows may show a warning](#if-windows-shows-a-warning). Download the one that suits you:
 
 | Package | File |
 |---|---|
 | Installer, asks for the language | `RustRemote_<version>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<version>-x64.zip` |
-| Ubuntu 22.04 and 24.04, beta | `RustRemote_<version>_amd64.deb` |
+| Ubuntu 22.04 and 24.04 | `RustRemote_<version>_amd64.deb` |
 
 From 0.3.0 on, the app updates itself on Windows: click the new version in the status bar. By hand, run the installer of the new version. It installs over the old one, the vault and the settings stay. If the old version came from an MSI, the installer removes it on the way; Windows asks for the permission of an administrator once.
 
-### Linux (beta)
+<a id="linux-beta"></a>
+
+### Linux
 
 For Ubuntu 22.04 and 24.04 on 64-bit Intel or AMD. Download the `.deb` file and run this in its folder:
 
@@ -376,7 +378,7 @@ For Ubuntu 22.04 and 24.04 on 64-bit Intel or AMD. Download the `.deb` file and 
 sudo apt install ./RustRemote_<version>_amd64.deb
 ```
 
-It is a beta because it was only tried on a virtual screen so far. On both Ubuntu versions, SSH, SFTP, VNC and RDP connected to Linux test servers. RDP to Windows, serial ports and real desktops still need tests. Please report what does not work in an [issue](https://github.com/ahmtozdmr/rustremote/issues), with the file `~/.local/share/org.rustremote.app/logs/app.log`.
+Not tested yet: RDP to Windows computers and serial ports. Please report what does not work in an [issue](https://github.com/ahmtozdmr/rustremote/issues), with the file `~/.local/share/org.rustremote.app/logs/app.log`.
 
 What is different from Windows:
 

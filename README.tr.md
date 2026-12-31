@@ -15,10 +15,10 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 </a>
 
 **Microsoft Store'da ücretsiz.** Microsoft zararlı yazılıma karşı denetler ve imzalar, güncellemeler Store'dan gelir.<br>
-<sub>[GitHub](https://github.com/ahmtozdmr/rustremote/releases)'da kurulum dosyası ve portable sürüm, ayrıca [Ubuntu için beta](#linux-beta) da var.</sub>
+<sub>[GitHub](https://github.com/ahmtozdmr/rustremote/releases)'da kurulum dosyası ve portable sürüm, ayrıca [Ubuntu paketi](#linux) de var.</sub>
 
 [![Windows 10 ve 11](https://img.shields.io/badge/platform-Windows_10_%7C_11-0078D4)](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR)
-[![Ubuntu 22.04 ve 24.04 için beta](https://img.shields.io/badge/beta-Ubuntu_22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux-beta)
+[![Ubuntu 22.04 ve 24.04](https://img.shields.io/badge/Ubuntu-22.04_%7C_24.04-E95420?logo=ubuntu&logoColor=white)](#linux)
 [![Toplam indirme](https://img.shields.io/github/downloads/ahmtozdmr/rustremote/total?label=downloads&color=2EA44F)](https://github.com/ahmtozdmr/rustremote/releases)
 [![Rust](https://img.shields.io/badge/built_with-Rust_and_Tauri_2-B7410E?logo=rust&logoColor=white)](#kaynaktan-derleme)
 [![MIT veya Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-2EA44F)](#lisans)
@@ -34,7 +34,7 @@ SSH, SFTP, RDP, VNC, seri konsol ve web sayfaları sekmelerde, Windows paylaşı
 
 <sub>Belgeleme adresleri ve örnek çıktılar kullanan örnek sunucular. Ekran görüntüleri Linux'ta, İngilizce arayüzle alındı; Windows'ta yazı tipleri biraz farklı görünür.</sub>
 
-RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir; [Ubuntu için beta sürümü](#linux-beta) de vardır. Bağlantıları ve şifreleri şifreli bir kasada saklar; mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
+RustRemote, Windows ve [Ubuntu](#linux) için açık kaynaklı bir uzak bağlantı yöneticisidir. Bağlantıları ve şifreleri şifreli bir kasada saklar; mRemoteNG yerine kullanılmak üzere Rust ve Tauri 2 ile yazılmıştır.
 
 | Hepsi sekmelerde | Şifreleriniz sizde kalır | Geçişi kolay |
 |---|---|---|
@@ -358,17 +358,19 @@ Bu denetim bir güvenlik incelemesi değildir: Microsoft, uygulamanın kasanız�
 
 ### GitHub Releases
 
-[Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasında Windows için kurulum dosyası ve portable sürüm, Ubuntu için beta bulunur. Bu paketler henüz imzalı değil, bu yüzden [Windows uyarı gösterebilir](#windows-uyarı-gösterirse). Size uyan tek bir paketi indirin:
+[Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasında Windows için kurulum dosyası ve portable sürüm, Ubuntu için `.deb` paketi bulunur. Bu paketler henüz imzalı değil, bu yüzden [Windows uyarı gösterebilir](#windows-uyarı-gösterirse). Size uyan tek bir paketi indirin:
 
 | Paket | Dosya |
 |---|---|
 | Kurulum, dili sorar | `RustRemote_<sürüm>_x64-setup.exe` |
 | Portable | `RustRemote-Portable-<sürüm>-x64.zip` |
-| Ubuntu 22.04 ve 24.04, beta | `RustRemote_<sürüm>_amd64.deb` |
+| Ubuntu 22.04 ve 24.04 | `RustRemote_<sürüm>_amd64.deb` |
 
 0.3.0'dan itibaren uygulama Windows'ta kendini günceller: durum çubuğundaki yeni sürüme tıklayın. Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Eskisinin üzerine kurulur, kasa ve ayarlar kalır. Eski sürüm MSI ile kurulduysa kurulum onu kendisi kaldırır; Windows bunun için bir kez yönetici izni ister.
 
-### Linux (beta)
+<a id="linux-beta"></a>
+
+### Linux
 
 64 bit Intel veya AMD işlemcili Ubuntu 22.04 ve 24.04 içindir. `.deb` dosyasını indirin ve bulunduğu klasörde şunu çalıştırın:
 
@@ -376,7 +378,7 @@ Bu denetim bir güvenlik incelemesi değildir: Microsoft, uygulamanın kasanız�
 sudo apt install ./RustRemote_<sürüm>_amd64.deb
 ```
 
-Beta olmasının nedeni, şimdiye kadar yalnızca sanal ekranda denenmiş olması. İki Ubuntu sürümünde de SSH, SFTP, VNC ve RDP ile Linux deneme sunucularına bağlanıldı. Windows'a RDP, seri port ve gerçek masaüstü henüz denenmedi. Çalışmayan bir şey olursa `~/.local/share/org.rustremote.app/logs/app.log` dosyasıyla birlikte bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın.
+Henüz denenmeyenler: Windows bilgisayarlara RDP ve seri port. Çalışmayan bir şey olursa `~/.local/share/org.rustremote.app/logs/app.log` dosyasıyla birlikte bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın.
 
 Windows'takinden farkları:
 

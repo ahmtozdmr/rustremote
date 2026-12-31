@@ -6,7 +6,7 @@
     "license": "MIT OR Apache-2.0",
     "homepage": "https://github.com/ahmtozdmr/rustremote",
     "shortDescription": "SSH, SFTP, RDP, VNC, serial and web connection manager",
-    "longDescription": "RustRemote keeps SSH, SFTP, RDP, VNC, serial and web connections in an encrypted vault and opens them in tabs. The Linux version is a beta. It can import mRemoteNG connection files.",
+    "longDescription": "RustRemote keeps SSH, SFTP, RDP, VNC, serial and web connections in an encrypted vault and opens them in tabs. It can import mRemoteNG connection files.",
     "linux": {
       "deb": {
         "section": "net",

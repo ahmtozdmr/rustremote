@@ -17,7 +17,7 @@
 
    When a library version has changed, or a part came or went that handles connections, passwords or the vault, read ["What it is built on"](../README.md#what-it-is-built-on) once more in both README files: is every sentence still true?
 
-3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package-beta) and creates a **draft** release. Only people with write access see a draft.
+3. The workflow [release.yml](../.github/workflows/release.yml) tests, builds the installer, the portable package and [the Ubuntu package](#the-ubuntu-package) and creates a **draft** release. Only people with write access see a draft.
 4. Look at the [security checks](security-checks.md) of the commit on the **Actions** page. Download and try the packages from the draft, [sign them](#signature-for-the-update-inside-the-app), then press **Publish release**. The app reports a new version only after that.
 
 The app installs updates by itself, so these things must stay as they are:
@@ -101,7 +101,7 @@ A new language needs:
 - the words of the session log (`LogWords` in `src-tauri/src/session_log.rs`),
 - the installer: `nsis > languages` in `tauri.conf.json`, two texts in `src-tauri/nsis/upgrade.nsh` and its Windows language id in `setup_language.rs`.
 
-## The Ubuntu package (beta)
+## The Ubuntu package
 
 The workflow builds the `.deb` in a container with Ubuntu 22.04 (a package built on 24.04 does not start on 22.04), installs it there and starts it once on a virtual screen (`scripts/check-deb.sh`). That shows that it starts, not that connections work: install and open it on Ubuntu 22.04 and 24.04 before you publish.
 

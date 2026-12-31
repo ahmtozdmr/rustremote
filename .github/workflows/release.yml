@@ -148,7 +148,7 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
-  # The Ubuntu package (beta). It is built with the libraries of Ubuntu 22.04:
+  # The Ubuntu package. It is built with the libraries of Ubuntu 22.04:
   # one built on a newer Ubuntu does not start there.
   deb:
     needs: gate
