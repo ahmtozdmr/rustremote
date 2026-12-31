@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;
 
-use crate::commands::node::{check_management, parent_resolved, CredentialState, NodeDetail};
+use crate::commands::node::{
+    check_ip, check_management, parent_resolved, CredentialState, NodeDetail,
+};
 use crate::commands::team::{keep, now, parse_list, state_of, TeamStateDto};
 use crate::commands::team_shared::{group_dtos, group_ids, shared_dtos, GroupDto, SharedDto};
 use crate::commands::tree::parse_id;
@@ -322,6 +324,13 @@ pub async fn team_node_save(
     let id = id.as_deref().map(uuid).transpose()?;
     let parent = folder(parent.as_deref(), list)?;
     let is_folder = before.as_ref().map_or(is_folder, TeamNode::is_folder);
+    let known = before.as_ref().and_then(|node| match &node.kind {
+        TeamNodeKind::Host { host, .. } => Some(host.as_str()),
+        TeamNodeKind::Folder => None,
+    });
+    if !is_folder {
+        check_ip(&form.host, known)?;
+    }
     let after = form.into_node(is_folder, parent)?;
     let id = id.unwrap_or_else(Uuid::new_v4);
     let wanted = Edit {

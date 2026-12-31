@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Protocol, SerialLine, Target } from "../api";
+import { brokenIp } from "../address";
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
@@ -55,6 +56,10 @@ export function QuickConnectForm({ stacked, onConnect, onCancel }: FormProps) {
     const parsed = readQuick(address, username);
     if (!parsed) {
       setError(t("quick.bad_address"));
+      return;
+    }
+    if (brokenIp(parsed.host)) {
+      setError(t("error.bad_ip"));
       return;
     }
     setError(null);

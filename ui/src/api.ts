@@ -2202,6 +2202,7 @@ const ERROR_TEXT: Record<string, string> = {
   host_key_unknown: "error.host_key_unknown",
   host_key_changed: "error.host_key_changed",
   host_not_found: "error.host_not_found",
+  bad_ip: "error.bad_ip",
   backup_unreadable: "backup.unreadable",
   domain_no_name: "error.domain_no_name",
   domain_bad_name: "error.domain_bad_name",

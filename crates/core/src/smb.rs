@@ -3,6 +3,8 @@
 
 use std::net::Ipv6Addr;
 
+use crate::address::broken_ip;
+
 /// `NO_ERROR`
 pub const NO_ERROR: u32 = 0;
 /// `ERROR_ALREADY_ASSIGNED`: the connection is there already.
@@ -159,6 +161,7 @@ impl SmbHost {
             || text.starts_with(['.', '-'])
             || text.contains("..")
             || !text.chars().all(allowed)
+            || broken_ip(text)
         {
             return Err(SmbError::BadHost);
         }

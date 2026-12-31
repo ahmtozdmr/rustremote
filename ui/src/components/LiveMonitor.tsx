@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
+import { brokenIp } from "../address";
 import type { MonitorPacket, TreeNode } from "../api";
 import { getLang, t, useLang } from "../i18n";
 import { allGone, average, downTime, durationText, eventLog, EVERY_SECS, isUsual, lossText, PING_HEADERS, PING_SIZES, pingSize, MAX_PING_SIZE, reportText, rowState, STRIP_LENGTH, sumUp, type MonitorRow, type MonitorTarget, type RowState } from "../monitor";
@@ -62,7 +63,7 @@ const Row = memo(function Row({ row, now, running }: { row: MonitorRow; now: num
   const mean = average(row);
   let answer = "";
   if (state === "paused") answer = t("monitor.paused");
-  else if (last?.noName) answer = t("monitor.no_name");
+  else if (last?.noName) answer = t(brokenIp(target.host) ? "monitor.bad_ip" : "monitor.no_name");
   else if (last?.tooBig) answer = t("monitor.too_big");
   else if (state === "down" || state === "shaky") answer = t("monitor.no_answer");
   else if (last?.ok) answer = last.ms === null ? t("monitor.refused") : ms(last.ms);

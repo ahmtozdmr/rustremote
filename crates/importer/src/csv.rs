@@ -218,12 +218,14 @@ pub fn import_csv(text: &str, choices: &PortChoices) -> Result<ImportResult, Imp
         }
     }
 
-    Ok(ImportResult {
+    let mut result = ImportResult {
         tree,
         credentials,
         warnings,
         by_port: by_port.finish(),
-    })
+    };
+    result.name_broken_ips();
+    Ok(result)
 }
 
 /// Export every connection of `tree` in the import format (header + one row
@@ -714,6 +716,17 @@ mod tests {
         assert_eq!(rows(&first.tree), rows(&second.tree));
         let folders = |t: &ConnectionTree| t.nodes().filter(|n| n.is_folder()).count();
         assert_eq!(folders(&first.tree), folders(&second.tree));
+    }
+
+    #[test]
+    fn a_mistyped_ip_is_named_and_kept() {
+        let csv = "name,host\nweb,10.8.0.298\ndb,10.8.0.29\nsrv,srv.example\n";
+        let result = import_csv(csv, &PortChoices::new()).unwrap();
+        assert_eq!(result.tree.nodes().count(), 3);
+        assert_eq!(
+            result.warnings,
+            [ImportWarning::new("bad_ip").name("web").value("10.8.0.298")]
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 // Live monitoring: what the answers of a host add up to.
 // Plain logic, also run by `npm --prefix ui test`.
+import { brokenIp } from "./address.ts";
 import type { MonitorPacket, MonitorSample, Protocol } from "./api";
 
 export interface MonitorTarget {
@@ -249,3 +250,11 @@ export function parseAddresses(text: string): MonitorTarget[] {
 
 /** The typed text is an address and not the beginning of a name. */
 export const looksLikeAddress = (text: string): boolean => /[.:]/.test(text) && parseAddresses(text).length > 0;
+
+/** Why a typed IP address cannot be added: `10.8.0.298` is wrong, `10.8.` not finished yet. */
+export function addressProblem(text: string): "broken" | "unfinished" | null {
+  if (parseAddresses(text).length > 0) return null;
+  const bad = text.split(/[\s;]+/).flatMap((part) => (/^\d+(,\d*)+$/.test(part) ? [part] : part.split(","))).filter((part) => brokenIp(part));
+  if (bad.length === 0) return null;
+  return bad.every((part) => /^\d{1,3}(\.\d{0,3}){1,3}$/.test(part) && part.split(".").every((n) => Number(n) < 256) && !/^\d+(\.\d+){3}$/.test(part)) ? "unfinished" : "broken";
+}

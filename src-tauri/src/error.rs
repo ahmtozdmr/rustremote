@@ -229,6 +229,9 @@ pub enum AppError {
     /// A host name could not be resolved.
     #[error("host not found: {0}")]
     HostNotFound(String),
+    /// Meant as an IP address, but none, such as `10.8.0.298`.
+    #[error("not a valid IP address")]
+    BadIp,
     /// A backup was written, but it cannot be opened again.
     #[error("the written backup cannot be opened: {0}")]
     BackupUnreadable(String),
@@ -536,6 +539,7 @@ impl AppError {
                 SmbFailure::Other => "smb_other",
             },
             Self::HostNotFound(_) => "host_not_found",
+            Self::BadIp => "bad_ip",
             Self::BackupUnreadable(_) => "backup_unreadable",
             Self::Team(err) => match err {
                 TeamError::NotAFile => "team_not_a_file",

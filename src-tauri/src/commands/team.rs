@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rustremote_core::address::broken_ip;
 use rustremote_core::NodeId;
 use rustremote_crypto::SecretString;
 use rustremote_proto_ssh::{HostKeyPolicy, ProtoSshError};
@@ -446,6 +447,9 @@ pub(crate) async fn place(
         return Err(AppError::Invalid(
             "server, folder or user name is missing".into(),
         ));
+    }
+    if broken_ip(&host) {
+        return Err(AppError::BadIp);
     }
     login.modern_only = with_vault(state.vault_slot(), |vault| {
         crate::target::modern_ssh_only(vault)

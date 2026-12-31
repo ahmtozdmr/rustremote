@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::address::broken_ip;
 use crate::NodeId;
 
 /// Longest accepted name, in characters.
@@ -69,6 +70,7 @@ impl Tunnel {
         if host.is_empty()
             || host.len() > MAX_HOST
             || !host.chars().all(usable)
+            || broken_ip(host)
             // `host:port` in the field for the host.
             || (ipv6 && host.split('%').next().is_none_or(|ip| ip.parse::<std::net::Ipv6Addr>().is_err()))
         {
@@ -117,6 +119,7 @@ mod tests {
             "  ",
             "http://10.0.0.5",
             "10.0.0.5:5432",
+            "10.8.0.298",
             "db 01",
             "db\n01",
             &long,

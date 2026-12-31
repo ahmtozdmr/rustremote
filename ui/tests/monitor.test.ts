@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, pauseRow, pingSize, reportText, resumeRow, rowState, STRIP_LENGTH, sumUp, USUAL_PACKET, type MonitorRow } from "../src/monitor.ts";
+import { addressProblem, addSample, allGone, average, downTime, durationText, eventLog, looksLikeAddress, lossText, newRow, parseAddresses, pauseRow, pingSize, reportText, resumeRow, rowState, STRIP_LENGTH, sumUp, USUAL_PACKET, type MonitorRow } from "../src/monitor.ts";
 
 const target = (name: string, host = "10.0.0.1") => ({ id: name, name, protocol: "ssh" as const, host, port: null });
 type Answer = number | null | "refused";
@@ -134,4 +134,10 @@ test("hosts in pause do not decide whether everything is gone", () => {
   const paused = pauseRow(play(newRow(target("d")), [5]).row, 0);
   assert.equal(allGone([...gone, paused]), true);
   assert.equal(allGone(gone.map((row) => pauseRow(row, 0))), false);
+});
+
+test("a wrong IP address and one that is not finished are told apart", () => {
+  for (const text of ["10.8.0.298", "10.8.0.5, 10.8.0.298", "10,8,0,5", "300.1", "10.8.0.5.1"]) assert.equal(addressProblem(text), "broken", text);
+  for (const text of ["10.", "10.8", "10.8.0."]) assert.equal(addressProblem(text), "unfinished", text);
+  for (const text of ["", "10", "10.8.0.29", "10.1.1.5,10.1.1.6", "core switch", "srv.corp.local"]) assert.equal(addressProblem(text), null, text);
 });

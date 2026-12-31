@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rustremote_core::address::broken_ip;
 use rustremote_proto_tftp::{files_in, Config, Event, Failure, FileInfo, Server, Stop, TFTP_PORT};
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -164,6 +165,9 @@ async fn address_of(device: &str) -> AppResult<IpAddr> {
         return Err(AppError::Invalid(
             "the address of the device is required".into(),
         ));
+    }
+    if broken_ip(device) {
+        return Err(AppError::BadIp);
     }
     let not_found = || AppError::HostNotFound(device.to_owned());
     let found = tokio::net::lookup_host((device, TFTP_PORT))

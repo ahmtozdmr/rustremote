@@ -1,6 +1,7 @@
 //! Connection targets: saved tree nodes or ad-hoc Quick Connect endpoints,
 //! resolved into everything a protocol needs (secrets included).
 
+use rustremote_core::address::broken_ip;
 use rustremote_core::management::page_url;
 use rustremote_core::protocol::{
     RdpMode, RdpResolution, SftpAccess, SshAlgorithms, SshAuthMethod, WebEngine,
@@ -373,6 +374,9 @@ fn resolve_host(
             let host = host.trim().to_owned();
             if host.is_empty() {
                 return Err(AppError::Invalid("host is required".into()));
+            }
+            if broken_ip(&host) {
+                return Err(AppError::BadIp);
             }
             let mut resolved = ResolvedSettings::default();
             resolved.apply(tree.defaults());

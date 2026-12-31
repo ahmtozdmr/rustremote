@@ -1,5 +1,6 @@
 //! The way to a host, router by router, shown in the app itself.
 
+use rustremote_core::address::broken_ip;
 use rustremote_core::Protocol;
 use rustremote_proto_ssh::trace::{trace, End, Event, Failure};
 use serde::Serialize;
@@ -83,6 +84,9 @@ pub fn trace_start(
     on_news: Channel<TraceNews>,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
+    if broken_ip(&host) {
+        return Err(AppError::BadIp);
+    }
     let (host, _) = probe_address(protocol, host.trim(), protocol.default_port())?;
     if host.is_empty() {
         return Err(AppError::Invalid("host is required".into()));

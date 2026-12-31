@@ -19,6 +19,7 @@ import {
   type WebEngine,
   type TreeNode,
 } from "../api";
+import { brokenIp } from "../address";
 import { loginName } from "../domains";
 import { useAdvanced } from "../useAdvanced";
 import { NodeIcon } from "../icons";
@@ -265,6 +266,8 @@ export default function NodeEditor({ target, nodes, onClose, onSaved, team, vari
   );
 
   /** Save a node of a team list, or propose it. */
+  const badIp = !isFolder && protocol !== "serial" && brokenIp(host);
+
   async function saveShared(at: TeamEditing, form: { name: string; port: number | null }) {
     const id = target.mode === "edit" ? target.id : null;
     try {
@@ -300,6 +303,8 @@ export default function NodeEditor({ target, nodes, onClose, onSaved, team, vari
       if (parsedPort !== null && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
         throw new Error(t("editor.port_range"));
       }
+      // An address from before this check does not keep the rest from being saved.
+      if (badIp && (target.mode === "create" || host.trim() !== detail?.host)) throw new Error(t("error.bad_ip"));
       if (team) return await saveShared(team, { name: name.trim() || host.trim(), port: parsedPort });
       if (!pwInherit && detail?.settings.credential === "inherit" && password.action === "keep") {
         throw new Error(t("editor.pw_missing"));
@@ -427,12 +432,14 @@ export default function NodeEditor({ target, nodes, onClose, onSaved, team, vari
                 <label className="block flex-1 space-y-1">
                   <span className="text-slate-400">{t(protocol === "web" ? "editor.url" : protocol === "serial" ? "editor.serial_port" : "editor.host")}</span>
                   <input
-                    className={input}
+                    className={`peer ${input}`}
                     value={host}
                     onChange={(e) => markDirty(setHost)(e.target.value)}
                     placeholder={protocol === "web" ? "https://10.0.0.1:8443" : protocol === "serial" ? "COM3" : "10.0.0.5"}
                     autoFocus={!panel}
+                    aria-invalid={badIp}
                   />
+                  {badIp && <span className="block text-xs text-red-400 peer-focus:hidden" data-bad-ip>{t("error.bad_ip")}</span>}
                 </label>
                 {protocol !== "web" && protocol !== "serial" && (
                   <label className="block w-28 space-y-1">

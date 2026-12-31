@@ -1,5 +1,6 @@
 //! Full node editing: names, endpoints, inheritable settings and stored passwords.
 
+use rustremote_core::address::broken_ip;
 use rustremote_core::colors::clean_color;
 use rustremote_core::device_kind::clean_device_kind;
 use rustremote_core::icons::normalize_icon;
@@ -226,6 +227,16 @@ fn apply_password(
     Ok(())
 }
 
+/// Refuse a mistyped IP address. One that was stored `before` stays, so that the
+/// rest of the host can still be changed.
+pub(crate) fn check_ip(host: &str, before: Option<&str>) -> AppResult<()> {
+    let host = host.trim();
+    if broken_ip(host) && before != Some(host) {
+        return Err(AppError::BadIp);
+    }
+    Ok(())
+}
+
 /// Trim the management page and refuse an address no page can have.
 pub(crate) fn check_management(settings: &mut Settings) -> AppResult<()> {
     if clean_management(&mut settings.management) {
@@ -377,6 +388,9 @@ pub async fn node_create(
     if !is_folder && input.host.trim().is_empty() {
         return Err(AppError::Invalid("host is required".into()));
     }
+    if !is_folder {
+        check_ip(&input.host, None)?;
+    }
     with_vault(state.vault_slot(), move |vault| {
         let mut tree = vault.load_tree()?;
         let mut settings = input.settings.clone();
@@ -440,6 +454,9 @@ fn update_node(vault: &mut Vault, id: NodeId, input: NodeInput) -> AppResult<Con
     // Checked before the password change below touches the vault.
     if !current.is_folder() && input.host.trim().is_empty() {
         return Err(AppError::Invalid("host is required".into()));
+    }
+    if let NodeKind::Connection(conn) = &current.kind {
+        check_ip(&input.host, Some(&conn.host))?;
     }
     let previous = current.settings().clone();
     let mut settings = input.settings.clone();
@@ -633,6 +650,17 @@ mod tests {
             credential: Inheritable::Value(Some(CredentialRef(name.into()))),
             ..Settings::default()
         }
+    }
+
+    #[test]
+    fn a_mistyped_ip_is_refused_but_a_stored_one_stays() {
+        let refused = |host, before| matches!(check_ip(host, before), Err(AppError::BadIp));
+        assert!(refused("10.8.0.298", None));
+        assert!(refused(" 10.8.0.298 ", Some("10.8.0.29")));
+        assert!(refused("10.8.0.299", Some("10.8.0.298")));
+        assert!(!refused(" 10.8.0.298 ", Some("10.8.0.298")));
+        assert!(!refused("10.8.0.29", Some("10.8.0.298")));
+        assert!(!refused("srv.example", None));
     }
 
     #[test]

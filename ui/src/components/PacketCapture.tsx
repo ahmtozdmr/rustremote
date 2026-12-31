@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
+import { brokenIp } from "../address";
 import { api, errorText, type CaptureRequest, type Tree } from "../api";
 import { captureSaved, clearCapture, startCapture, stopCapture, useCapture, type CaptureRun } from "../captureStore";
 import { captureFileName, captureFilter, wantsSsh, type CaptureProtocol, type FilterForm } from "../firewall";
@@ -45,6 +46,7 @@ function CaptureForm({ start, tree, onClose }: { start: { id: string | null }; t
   const { command, problem } = useCommand(() => api.captureCommand(request), JSON.stringify(request));
   const setFilter = (patch: Partial<FilterForm>) => setForm((f) => ({ ...f, filter: { ...f.filter, ...patch } }));
   const manual = filter.own !== null;
+  const badIp = !manual && (brokenIp(filter.a) || brokenIp(filter.b));
 
   return (
     <Frame
@@ -54,7 +56,7 @@ function CaptureForm({ start, tree, onClose }: { start: { id: string | null }; t
         <>
           <p className="mr-auto max-w-[36rem] text-xs text-slate-500">{t("cap.limits")}</p>
           <button type="button" className={quiet} onClick={onClose}>{t("common.cancel_btn")}</button>
-          <button type="submit" form="packet-capture" className={primary} disabled={!command || !firewall.target}>{t("cap.start")}</button>
+          <button type="submit" form="packet-capture" className={primary} disabled={!command || badIp || !firewall.target}>{t("cap.start")}</button>
         </>
       }
     >
@@ -126,7 +128,7 @@ function CaptureForm({ start, tree, onClose }: { start: { id: string | null }; t
         </Field>
       </form>
       {(own || !(filter.withoutSsh || filter.a.trim() || filter.own?.trim())) && <p className="shrink-0 text-xs text-amber-400">{t("cap.ssh_warning")}</p>}
-      <CommandLine command={command} target={firewall.target} problem={problem} />
+      <CommandLine command={badIp ? null : command} target={firewall.target} problem={badIp ? t("error.bad_ip") : problem} />
       <p className="shrink-0 rounded-md border border-amber-800 bg-amber-900/30 px-3 py-2 text-xs leading-relaxed text-amber-200">{t("cap.real_traffic")}</p>
       <p className="shrink-0 text-xs leading-relaxed text-slate-500">{t("cap.offload")}</p>
       <div className="flex-1" />

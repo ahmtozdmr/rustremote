@@ -3,6 +3,7 @@
 use std::fmt;
 
 use roxmltree::{Document, Node as XmlNode};
+use rustremote_core::address::broken_ip;
 use rustremote_core::inherit::Inheritable;
 use rustremote_core::protocol::{Protocol, RdpResolution};
 use rustremote_core::settings::{CredentialRef, Settings};
@@ -50,6 +51,21 @@ pub struct ImportResult {
     pub warnings: Vec<ImportWarning>,
     /// Hosts that got their protocol from their port, or from the person's choice.
     pub by_port: Vec<PortGroup>,
+}
+
+impl ImportResult {
+    /// Name the hosts whose IP address is mistyped. They are taken over as they are.
+    pub(crate) fn name_broken_ips(&mut self) {
+        for node in self.tree.nodes() {
+            if let NodeKind::Connection(conn) = &node.kind {
+                if broken_ip(&conn.host) {
+                    let warning = ImportWarning::new("bad_ip");
+                    self.warnings
+                        .push(warning.name(&node.name).value(&conn.host));
+                }
+            }
+        }
+    }
 }
 
 /// Parse and decrypt an mRemoteNG `confCons.xml` string.
@@ -110,6 +126,7 @@ pub fn import_confcons(
         )?;
     }
     result.by_port = by_port.finish();
+    result.name_broken_ips();
 
     Ok(result)
 }

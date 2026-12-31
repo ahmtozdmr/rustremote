@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use rustremote_core::address::broken_ip;
 use rustremote_core::health::HealthStatus;
 use rustremote_core::ports::parse_ports;
 use rustremote_core::NodeId;
@@ -62,6 +63,9 @@ pub async fn port_test(host: String, ports: String) -> AppResult<Vec<PortResult>
     let host = host.trim().trim_matches(['[', ']']).to_owned();
     if host.is_empty() {
         return Err(AppError::Invalid("host is required".into()));
+    }
+    if broken_ip(&host) {
+        return Err(AppError::BadIp);
     }
     // One clear error for a wrong name instead of "closed" on every port.
     let resolved = tokio::net::lookup_host((host.as_str(), ports[0]))

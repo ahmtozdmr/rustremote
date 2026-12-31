@@ -1,6 +1,6 @@
 import type { TreeNode } from "../api";
 import { t } from "../i18n";
-import { looksLikeAddress, parseAddresses, type MonitorTarget } from "../monitor";
+import { addressProblem, looksLikeAddress, parseAddresses, type MonitorTarget } from "../monitor";
 import { searchNodes } from "../search";
 import AddHost, { type Choice } from "./AddHost";
 
@@ -38,5 +38,9 @@ export default function HostPicker({ nodes, targetsOf, onPick, known, label: tit
     const own = saved.some((choice) => choice.detail.toLowerCase() === typed.toLowerCase());
     return looksLikeAddress(typed) && !own ? [other, ...saved] : [...saved, other];
   }
-  return <AddHost name={one ? "trace-host" : "monitor-add"} label={title} autoFocus={autoFocus} none={t("monitor.add_none")} choicesFor={choicesFor} onAdd={onPick} />;
+  function noteFor(typed: string): string | null {
+    const problem = addressProblem(typed);
+    return problem && t(problem === "broken" ? "error.bad_ip" : "monitor.unfinished");
+  }
+  return <AddHost name={one ? "trace-host" : "monitor-add"} label={title} autoFocus={autoFocus} none={t("monitor.add_none")} button={t(one ? "trace.start" : "monitor.add_button")} noteFor={noteFor} choicesFor={choicesFor} onAdd={onPick} />;
 }

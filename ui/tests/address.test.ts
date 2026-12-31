@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { findMaker, hostsAt, isThisComputer, macForms, macNote, readAddress } from "../src/address.ts";
+import { brokenIp, findMaker, hostsAt, isThisComputer, macForms, macNote, readAddress } from "../src/address.ts";
 
 test("a MAC address is read in every way of writing", () => {
   for (const text of ["aa:bb:cc:dd:ee:ff", "AA-BB-CC-DD-EE-FF", "aabb.ccdd.eeff", "aabb-ccdd-eeff", "aabb:ccdd:eeff", "aabbccddeeff", "aabbcc-ddeeff", " aabb-ccdd-eeff, ", "a:b:c:d:e:f"]) {
@@ -63,4 +63,10 @@ test("hosts of the list with this address", () => {
 test("this computer and the network are told apart", () => {
   for (const here of ["127.0.0.1", "127.8.0.1", "localhost", "LOCALHOST", "::1", "[::1]", " 127.0.0.1 "]) assert.ok(isThisComputer(here), here);
   for (const away of ["192.0.2.5", "10.0.0.1", "0.0.0.0", "fe80::1", "srv", "localhost.example.org", "127.0.0.1.example.org", ""]) assert.ok(!isThisComputer(away), away);
+});
+
+test("a mistyped IP address is told from a host name", () => {
+  // The same examples as in address.rs.
+  for (const bad of ["10.8.0.298", " 256.1.1.1 ", "10.8.0", "10.8.0.5.1", "10.8.0.", "10..0.5", "10,8,0,5", "10.8.0. 5", "10.8.0.298:22", "https://10.8.0.298:8443/x", "https://admin@10.8.0.298", "2001:db8::g", "2001:db8::1::2", "[2001:db8::g]:22"]) assert.equal(brokenIp(bad), true, bad);
+  for (const good of ["", "10.8.0.29", " 10.8.0.29 ", "0.0.0.0", "10.8.0.29:22", "https://10.8.0.29:8443/a.b?x=1.2", "2001:db8::1", "::1", "[2001:db8::1]:22", "fe80::1%eth0", "::ffff:10.0.0.1", "srv", "srv-01.example.com", "10.8.0.298.example.com", "3com.example", "1e100.net", "https://fw.example.com:4443/login", "COM3", "/dev/ttyUSB0"]) assert.equal(brokenIp(good), false, good);
 });

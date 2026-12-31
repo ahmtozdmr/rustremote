@@ -68,6 +68,16 @@ export function bareHost(stored: string): string {
   return /^\[(.*)\]/.exec(host)?.[1] ?? (host.split(":").length === 2 ? host.split(":")[0]! : host);
 }
 
+/**
+ * Meant as an IP address, but none: `10.8.0.298`, `10,8,0,5`, `2001:db8::g`. Host
+ * names stay free, no name consists of numbers and dots. Like `broken_ip` in address.rs.
+ */
+export function brokenIp(stored: string): boolean {
+  const bare = bareHost(stored.trim().replace(/^([a-z]+:\/\/)?[^/?#]*@/i, "$1").replace(/[?#].*$/, ""));
+  if (bare.includes(":")) return parseIpv6(bare.replace(/%.+$/, "")) === null;
+  return /^[\d.,\s]+$/.test(bare) && /\d/.test(bare) && /[.,]/.test(bare) && parseIpv4(bare) === null;
+}
+
 /** Connections to this address, also those that store it in a web address. */
 export function hostsAt(nodes: TreeNode[], ip: string): TreeNode[] {
   const wanted = parseIpv4(ip) ?? parseIpv6(ip);

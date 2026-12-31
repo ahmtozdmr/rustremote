@@ -13,6 +13,10 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 - Before you continue without a master password, the first screen now says that anyone who gets the vault file can read the saved passwords.
 - There is a contact address now: info@rustremote.app, also under Settings > About. Security reports are welcome there from people without a GitHub account.
 
+### Better
+- **Mistyped IP addresses are refused.** `10.8.0.298` can no longer be saved as a host or used in Quick connect, Tracert, the port test, port forwarding, Windows shares or TFTP. Hosts that are stored with such an address stay, and an import names them.
+- **Ping and Tracert have a button for the typed address** and say when an IP address is wrong or not complete. Before, it was easy to miss that any address can be typed there.
+
 ### Linux
 - **The Ubuntu version is no longer a beta.** The `.deb` runs on 22.04 and 24.04. RDP to Windows computers and serial ports are not tested there yet. [What is different from Windows](https://github.com/ahmtozdmr/rustremote#linux).
 
