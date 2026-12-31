@@ -4,6 +4,28 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
+## 0.3.7-beta.1
+
+### en-us
+
+To go back to 0.3.6 later, use the vault copy that the app makes at the first start. If you keep the current vault, first turn off the new SSH setting.
+
+- Only up-to-date SSH algorithms: a setting under Settings > Security (advanced mode) refuses devices that offer only outdated algorithms. Hosts and folders can be exceptions. Off by default.
+- The status bar shows which network adapter leads to the host: cable, Wi-Fi, mobile data or VPN.
+- The first screen says what a vault without a master password means.
+- Contact address: info@rustremote.app, also under Settings > About.
+- The Ubuntu version is no longer a beta.
+
+### tr-tr
+
+Sonradan 0.3.6'ya dönmek için uygulamanın ilk açılışta aldığı kasa kopyasını kullanın. Şimdiki kasayla dönecekseniz önce yeni SSH ayarını kapatın.
+
+- SSH'de yalnızca güncel algoritmalar: Ayarlar > Güvenlik altındaki bu ayar (Gelişmiş görünüm), yalnızca eski algoritma sunan cihazları reddeder. Host ve klasörlere istisna tanınabilir. Varsayılanı kapalıdır.
+- Durum çubuğu hosta hangi ağ adaptöründen gidildiğini gösterir: kablo, Wi-Fi, mobil veri veya VPN.
+- İlk açılış ekranı, ana şifresiz kasanın ne anlama geldiğini söyler.
+- İletişim adresi: info@rustremote.app, Ayarlar > Hakkında bölümünde de var.
+- Ubuntu sürümü artık beta değil.
+
 ## 0.3.6
 
 ### en-us
