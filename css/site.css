@@ -181,6 +181,11 @@ footer .wrap{display:grid;gap:12px}
 footer .brand{color:#fff}
 footer nav{display:flex;flex-wrap:wrap;gap:0 24px}
 footer nav a{min-height:44px;display:flex;align-items:center;color:#E9EEF0}
+.askai{border-top:1px solid #38424F;margin-top:10px;padding-top:22px}
+.askai .q{color:#fff;font-weight:700;font-size:18px;margin-bottom:4px}
+.askai div{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 12px}
+.askai a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #5B6875;border-radius:7px;color:#fff;font-weight:600;text-decoration:none}
+.askai a:hover{background:#fff;color:var(--ink);border-color:#fff}
 footer :focus-visible{outline-color:var(--glow)}
 
 /* geniş ve yeterince yüksek ekran: solda metin ve görev listesi, sağda pencere. Alçak ekranda liste sığmaz; görevler pencerenin çubuğunda tek tek gelir. */
