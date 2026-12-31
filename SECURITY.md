@@ -8,7 +8,9 @@ Please report it privately, not in a public issue or pull request:
 
 **[Report a vulnerability](https://github.com/ahmtozdmr/rustremote/security/advisories/new)** (a GitHub account is needed; the same form is under **Security and quality > Report a vulnerability**)
 
-Only the maintainer and you can read the report. The conversation about it, and a fix if you want to propose one, stay there until a fixed version is out. If the form does not open for you, open an [issue](https://github.com/ahmtozdmr/rustremote/issues) that only asks for a private contact, without the details.
+**No GitHub account, or the form does not open?** Write to [info@rustremote.app](mailto:info@rustremote.app). Email is not end-to-end encrypted, so the form is the better way if you can use it.
+
+Only the maintainer and you can read the report in the form. The conversation about it, and a fix if you want to propose one, stay there until a fixed version is out.
 
 What helps:
 
@@ -38,6 +40,8 @@ Libraries, code and history are checked on GitHub, see [docs/security-checks.md]
 
 ## Türkçe
 
-Bulduğunuz güvenlik açığını herkese açık bir issue veya pull request olarak değil, **[özel bildirim formuyla](https://github.com/ahmtozdmr/rustremote/security/advisories/new)** iletin (GitHub hesabı gerekir). Bildirimi yalnızca siz ve projenin sahibi görür. Form açılmazsa, ayrıntı yazmadan yalnızca özel iletişim isteyen bir [issue](https://github.com/ahmtozdmr/rustremote/issues) açın.
+Bulduğunuz güvenlik açığını herkese açık bir issue veya pull request olarak değil, **[özel bildirim formuyla](https://github.com/ahmtozdmr/rustremote/security/advisories/new)** iletin (GitHub hesabı gerekir). Formdaki bildirimi yalnızca siz ve projenin sahibi görür.
+
+**GitHub hesabınız yoksa veya form açılmazsa** [info@rustremote.app](mailto:info@rustremote.app) adresine yazın. E-posta uçtan uca şifreli değildir; kullanabiliyorsanız formu tercih edin.
 
 Sürümü (**Ayarlar > Hakkında**), açığın neye yol açtığını ve adımlarını yazın. Gerçek şifre, adres, kasa dosyası veya yedek göndermeyin. Ayrıntıları düzeltilmiş sürüm çıkana kadar yayımlamayın. Düzeltmeler yalnızca en yeni sürüme yapılır. Bilinen sınırlar [README'nin Güvenlik bölümündedir](README.tr.md#güvenlik).

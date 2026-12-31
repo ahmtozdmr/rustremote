@@ -2,7 +2,7 @@
 
 [English](PRIVACY.md) | Türkçe
 
-Son güncelleme: 24 Aralık 2026
+Son güncelleme: 31 Aralık 2026
 
 RustRemote, Windows için açık kaynaklı bir uzak bağlantı yöneticisidir. Hesap, reklam, kullanım analizi ve kendine ait bir sunucusu yoktur. **Geliştiriciye uygulamadan hiçbir veri gelmez.**
 
@@ -39,4 +39,4 @@ Tek tek bağlantıları ve parolaları uygulamada silebilirsiniz. Microsoft Stor
 
 ## Değişiklikler ve iletişim
 
-Bu politikadaki değişiklikler bu sayfada yayımlanır, geçmişi herkese açıktır. Sorularınızı parola veya gerçek adres yazmadan bir [issue](https://github.com/ahmtozdmr/rustremote/issues) ile iletebilirsiniz.
+Bu politikadaki değişiklikler bu sayfada yayımlanır, geçmişi herkese açıktır. Sorularınızı parola veya gerçek adres yazmadan bir [issue](https://github.com/ahmtozdmr/rustremote/issues) ile veya [info@rustremote.app](mailto:info@rustremote.app) adresine e-postayla iletebilirsiniz.

@@ -1786,6 +1786,7 @@ const dict: Dict = {
   "color.pink": "Rose",
   "about.website": "Site web",
   "about.publisher": "Éditeur",
+  "about.email": "E-mail",
   "about.feedback": "Erreurs et idées",
   "about.changelog_link": "Toutes les versions et leurs notes sur GitHub",
   "update.on_github": "Voir sur GitHub",

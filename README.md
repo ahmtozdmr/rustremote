@@ -338,7 +338,7 @@ See also the [privacy policy](PRIVACY.md).
 
 Libraries, code and history are [checked automatically](docs/security-checks.md) on GitHub.
 
-Found a weakness? Please [report it privately](https://github.com/ahmtozdmr/rustremote/security/advisories/new), not in a public issue, and never send real passwords or addresses. See the [security policy](SECURITY.md).
+Found a weakness? Please [report it privately](https://github.com/ahmtozdmr/rustremote/security/advisories/new), not in a public issue; without a GitHub account, write to [info@rustremote.app](mailto:info@rustremote.app). Never send real passwords or addresses. See the [security policy](SECURITY.md).
 
 ## Download and installation
 
@@ -517,6 +517,10 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 ```
 
 A `/` in the `folder` field separates folder levels; several tags are separated by `|`. For a serial port, `protocol` is `serial`, `host` the name of the port (`COM3`) and `port` its speed. If `protocol` is empty or `raw`, the port decides (22 is SSH, 3389 is RDP, 443 is a web page); for other ports you choose in the import window. You can save the sample file from the import screen. Use `.rustbackup` for an encrypted export; passwords written to CSV are plain text.
+
+## Contact
+
+Bugs and ideas: [issues](https://github.com/ahmtozdmr/rustremote/issues), so that others can find them too. Anything else, or if you have no GitHub account: [info@rustremote.app](mailto:info@rustremote.app). Please send no real passwords, vault files or backups.
 
 ## License
 
