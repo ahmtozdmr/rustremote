@@ -357,6 +357,7 @@ const dict: Dict = {
   "deflogin.update": "{n} kaydı da güncelle",
   "deflogin.done": "Varsayılan giriş kaydedildi, {n} host veya klasör de güncellendi.",
   "unlock.no_password": "Ana şifre olmadan devam et",
+  "unlock.no_password_warning": "Dikkat: kasa dosyasını ele geçiren herkes kayıtlı şifrelerinizi okuyabilir.",
   "unlock.no_password_hint": "Uygulama açılışta şifre sormaz. İstediğiniz zaman Ayarlar > Güvenlik'ten ana şifre belirleyebilirsiniz.",
   "app.menu": "Ana menü",
   "app.sidebar_hide": "Yan paneli gizle",

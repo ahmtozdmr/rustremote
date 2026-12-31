@@ -357,6 +357,7 @@ const dict: Dict = {
   "deflogin.update": "Actualizar también {n}",
   "deflogin.done": "Credenciales predeterminadas guardadas; también se {n|actualizó|actualizaron} {n} {n|host o carpeta|hosts o carpetas}.",
   "unlock.no_password": "Continuar sin contraseña maestra",
+  "unlock.no_password_warning": "Advertencia: cualquiera que obtenga el archivo de la bóveda puede leer sus contraseñas guardadas.",
   "unlock.no_password_hint": "La aplicación se abrirá sin preguntar. Puede establecer una contraseña maestra más adelante en Ajustes > Seguridad.",
   "app.menu": "Menú principal",
   "app.sidebar_hide": "Ocultar barra lateral",

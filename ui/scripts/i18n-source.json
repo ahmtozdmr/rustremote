@@ -354,6 +354,7 @@
   "deflogin.update": "bcd2b82e",
   "deflogin.done": "86157a5a",
   "unlock.no_password": "a8adb180",
+  "unlock.no_password_warning": "3d83d1e4",
   "unlock.no_password_hint": "1aae7289",
   "app.menu": "45c892de",
   "app.sidebar_hide": "d1db29eb",

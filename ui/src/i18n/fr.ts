@@ -357,6 +357,7 @@ const dict: Dict = {
   "deflogin.update": "Mettre aussi à jour {n}",
   "deflogin.done": "Identifiants par défaut enregistrés ; {n} {n|hôte ou dossier mis à jour|hôtes ou dossiers mis à jour} également.",
   "unlock.no_password": "Continuer sans mot de passe maître",
+  "unlock.no_password_warning": "Attention : toute personne qui obtient le fichier du coffre peut lire vos mots de passe enregistrés.",
   "unlock.no_password_hint": "L'application s'ouvrira sans rien demander. Vous pourrez définir un mot de passe maître plus tard dans Paramètres > Sécurité.",
   "app.menu": "Menu principal",
   "app.sidebar_hide": "Masquer la barre latérale",

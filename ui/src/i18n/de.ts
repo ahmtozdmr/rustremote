@@ -357,6 +357,7 @@ const dict: Dict = {
   "deflogin.update": "Auch {n} davon aktualisieren",
   "deflogin.done": "Standardanmeldung gespeichert; {n} {n|Host oder Ordner|Hosts oder Ordner} ebenfalls aktualisiert.",
   "unlock.no_password": "Ohne Masterpasswort fortfahren",
+  "unlock.no_password_warning": "Warnung: Wer an die Tresordatei gelangt, kann Ihre gespeicherten Passwörter lesen.",
   "unlock.no_password_hint": "Die App öffnet sich ohne Abfrage. Ein Masterpasswort können Sie später unter Einstellungen > Sicherheit festlegen.",
   "app.menu": "Hauptmenü",
   "app.sidebar_hide": "Seitenleiste ausblenden",
