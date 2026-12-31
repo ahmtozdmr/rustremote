@@ -524,6 +524,16 @@ App-01,Staging/Web,ssh,198.51.100.21,22,deploy,,linux,true,,Test application ser
 
 Hata ve öneriler: [issue](https://github.com/ahmtozdmr/rustremote/issues) açın ki başkaları da bulabilsin. Diğer konular için veya GitHub hesabınız yoksa: [info@rustremote.app](mailto:info@rustremote.app). Gerçek şifre, kasa dosyası veya yedek göndermeyin.
 
+## Kod imzalama politikası
+
+**Durum: başvuruldu, henüz etkin değil.** SignPath Foundation projeyi kabul edene kadar GitHub'daki paketler imzasızdır. Kabulden sonra: Ücretsiz kod imzalama [SignPath.io](https://about.signpath.io/) tarafından, sertifika [SignPath Foundation](https://signpath.org/) tarafından sağlanır. Windows o zaman yayıncı olarak SignPath Foundation adını gösterir.
+
+- Kodu değiştiren ve inceleyen: [ahmtozdmr](https://github.com/ahmtozdmr). Başkalarının önerdiği değişiklikler alınmadan önce incelenir.
+- Onaylayan: [ahmtozdmr](https://github.com/ahmtozdmr). Her sürüm imzalanmadan önce elle onaylanır.
+- Yalnızca bu depodan [GitHub Actions](.github/workflows/release.yml) ile derlenen dosyalar imzalanır.
+- Gizlilik: [gizlilik politikası](PRIVACY.tr.md) ve [uygulamanın kendiliğinden yaptığı ağ bağlantıları](#uygulamanın-kendiliğinden-yaptığı-ağ-bağlantıları).
+- Microsoft Store sürümünü Microsoft imzalar.
+
 ## Lisans
 
 [MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE) (tercihinize göre). Kullanılan kütüphaneler ve lisansları Ayarlar > Hakkında ekranında listelenir.
