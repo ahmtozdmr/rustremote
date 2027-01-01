@@ -4,6 +4,30 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
+## 0.3.7-beta.4
+
+### en-us
+
+To go back to 0.3.6 later, use the vault copy that the app makes at the first start. If you keep the current vault, first turn off the new SSH setting.
+
+Team lists: use the new SSH setting in a list only when the whole team has this version. 0.3.6 cannot read such a list and goes on with the last one it could read.
+
+- Dropping a single file onto the SFTP panel works again.
+- Services and logs of a Linux server in a window, over SSH. Right-click an SSH host > Tools (advanced mode). Needs systemd on the server.
+- The Windows services window shows only installed services; system services on request.
+- Started and stopped services are recorded in services.log.
+
+### tr-tr
+
+Sonradan 0.3.6'ya dönmek için uygulamanın ilk açılışta aldığı kasa kopyasını kullanın. Şimdiki kasayla dönecekseniz önce yeni SSH ayarını kapatın.
+
+Ekip listeleri: Yeni SSH ayarını bir listede ancak tüm ekip bu sürüme geçtiyse kullanın. 0.3.6 böyle bir listeyi okuyamaz, okuyabildiği son listeyle çalışmaya devam eder.
+
+- SFTP paneline tek dosya sürükleyip bırakmak yeniden çalışıyor.
+- Linux sunucusunun servisleri ve logları tek pencerede, SSH üzerinden. SSH hostuna sağ tık > Araçlar (Gelişmiş görünüm). Sunucuda systemd gerekir.
+- Windows servisleri penceresi yalnızca sonradan kurulan servisleri gösterir, sistem servisleri istenince görünür.
+- Başlatılan ve durdurulan servisler services.log dosyasına yazılır.
+
 ## 0.3.7-beta.3
 
 ### en-us

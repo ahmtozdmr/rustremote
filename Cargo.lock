@@ -5166,7 +5166,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-app"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -5206,7 +5206,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-core"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "roxmltree",
  "serde",
@@ -5218,7 +5218,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-crypto"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -5232,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-importer"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -5252,7 +5252,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-rdp"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "ironrdp",
  "ironrdp-acceptor",
@@ -5277,7 +5277,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-serial"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "rustremote-core",
  "serialport",
@@ -5288,7 +5288,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-ssh"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "libc",
  "rand 0.10.5",
@@ -5308,7 +5308,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-tftp"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
@@ -5317,7 +5317,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-proto-vnc"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "des",
  "flate2",
@@ -5331,7 +5331,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-storage"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -5351,7 +5351,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-team"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -5370,7 +5370,7 @@ dependencies = [
 
 [[package]]
 name = "rustremote-virtualization"
-version = "0.3.7-beta.3"
+version = "0.3.7-beta.4"
 dependencies = [
  "reqwest",
  "roxmltree",
