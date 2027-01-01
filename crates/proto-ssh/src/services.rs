@@ -226,12 +226,12 @@ const SYSTEM: &str =
     lightdm lm_sensors loadmodules logrotate low-memory-monitor lsmd lvmetad lvmlockd lvmpolld \
     mcelog mdadm mdmonitor messagebus microcode mlocate ModemManager multipath-tools \
     multipathd netconsole network networking nftables nis-domainname nscd ntp ntp-wait ntpd \
-    ntpdate ntpsec oddjobd open-iscsi open-vm-tools pcscd polkit polkitd pollinate power- \
-    profiles-daemon procps purge-kernels qemu-guest-agent quotaon rc-local rdisc realmd rescue \
+    ntpdate ntpsec oddjobd open-iscsi open-vm-tools pcscd polkit polkitd pollinate \
+    power-profiles-daemon procps purge-kernels qemu-guest-agent quotaon rc-local rdisc realmd rescue \
     rng-tools rng-tools-debian rngd rpcbind rsyslog rtkit rtkit-daemon secureboot-db \
     setroubleshootd setvtrgb smartd smartmontools ssh sshd sudo switcheroo-control syslog \
-    sysstat sysstat-collect sysstat-summary tcsd thermald tuned udisks2 ufw unattended- \
-    upgrades unbound-anchor updatedb upower uuidd vgauth vgauthd vmtoolsd waagent walinuxagent \
+    sysstat sysstat-collect sysstat-summary tcsd thermald tuned udisks2 ufw \
+    unattended-upgrades unbound-anchor updatedb upower uuidd vgauth vgauthd vmtoolsd waagent walinuxagent \
     whoopsie wpa_supplicant x11-common";
 
 /// Beginnings of such names, for families of services.
@@ -762,6 +762,8 @@ Id=gone.service\nLoadState=not-found\nActiveState=inactive\nSubState=dead\n";
             "ssh",
             "getty@tty1",
             "NetworkManager-wait-online",
+            "power-profiles-daemon",
+            "unattended-upgrades",
         ] {
             assert!(is_system(name, lib, true), "{name}");
         }
