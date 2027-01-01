@@ -2,7 +2,7 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
-## 0.3.7-beta.2
+## 0.3.7-beta.3
 
 ### Before you try it
 - To go back to 0.3.6 later, use the vault copy that the app makes at the first start; it says where the copy is. If you keep the current vault instead, first turn off **Only up-to-date SSH algorithms**: 0.3.6 does not know this setting and would report a changed vault.
@@ -10,6 +10,7 @@ The English text of every GitHub release comes from this file, see [docs/releasi
 
 ### New
 - **Only up-to-date SSH algorithms.** With this setting under Settings > Security (advanced mode), the app refuses SSH devices that offer nothing but outdated algorithms (SHA-1, CBC ciphers) and names the algorithm. An old switch can be allowed under **SSH algorithms** in the properties of the host, or of a folder for every host inside. It counts for everything that connects over SSH: terminal, SFTP, jump servers, port forwarding, Docker, commands on many hosts, configuration backup and team lists on a server. The setting is off by default. Then nothing changes: outdated algorithms are used only when a device offers nothing newer.
+- **Services and event log of a Windows server.** Right-click a Windows host and choose Tools > Services and event log (advanced mode): a window lists its services, starts, stops and restarts them after a question, and reads the System and Application logs, without a remote desktop. It needs an administrator of the server and port 445 or 135, and says so when neither answers. Nothing is installed on the server. Windows only. It is new and little tested: please tell us what does not work.
 - **The status bar shows which network adapter leads to the host:** cable, Wi-Fi, mobile data or VPN, next to the latency. Point at it for the name of the adapter and this computer's address in that network. It is also there when the connection fails, and behind a jump server it shows the way to the jump server.
 - Before you continue without a master password, the first screen now says that anyone who gets the vault file can read the saved passwords.
 - There is a contact address now: info@rustremote.app, also under Settings > About. Security reports are welcome there from people without a GitHub account.
