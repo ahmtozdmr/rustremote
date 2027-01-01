@@ -4,11 +4,13 @@ Newest version first. Each language is a heading with the language code of the
 Store listing; the text of one language is at most 1500 characters. It is shown
 as plain text, so no links or bold.
 
-## 0.3.7-beta.1
+## 0.3.7-beta.2
 
 ### en-us
 
 To go back to 0.3.6 later, use the vault copy that the app makes at the first start. If you keep the current vault, first turn off the new SSH setting.
+
+Team lists: use the new SSH setting in a list only when the whole team has this version. 0.3.6 cannot read such a list and goes on with the last one it could read.
 
 - Only up-to-date SSH algorithms: a setting under Settings > Security (advanced mode) refuses devices that offer only outdated algorithms. Hosts and folders can be exceptions. Off by default.
 - The status bar shows which network adapter leads to the host: cable, Wi-Fi, mobile data or VPN.
@@ -19,6 +21,8 @@ To go back to 0.3.6 later, use the vault copy that the app makes at the first st
 ### tr-tr
 
 Sonradan 0.3.6'ya dönmek için uygulamanın ilk açılışta aldığı kasa kopyasını kullanın. Şimdiki kasayla dönecekseniz önce yeni SSH ayarını kapatın.
+
+Ekip listeleri: Yeni SSH ayarını bir listede ancak tüm ekip bu sürüme geçtiyse kullanın. 0.3.6 böyle bir listeyi okuyamaz, okuyabildiği son listeyle çalışmaya devam eder.
 
 - SSH'de yalnızca güncel algoritmalar: Ayarlar > Güvenlik altındaki bu ayar (Gelişmiş görünüm), yalnızca eski algoritma sunan cihazları reddeder. Host ve klasörlere istisna tanınabilir. Varsayılanı kapalıdır.
 - Durum çubuğu hosta hangi ağ adaptöründen gidildiğini gösterir: kablo, Wi-Fi, mobil veri veya VPN.

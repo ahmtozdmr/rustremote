@@ -2,10 +2,11 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
-## 0.3.7-beta.1
+## 0.3.7-beta.2
 
 ### Before you try it
 - To go back to 0.3.6 later, use the vault copy that the app makes at the first start; it says where the copy is. If you keep the current vault instead, first turn off **Only up-to-date SSH algorithms**: 0.3.6 does not know this setting and would report a changed vault.
+- **Team lists:** set **SSH algorithms** for a host or folder of a team list only when everybody who uses the list has this version, administrators included. 0.3.6 cannot read such a list. It says so and goes on with the last list it could read, without later changes. Lists that do not use this setting work with 0.3.6 as before.
 
 ### New
 - **Only up-to-date SSH algorithms.** With this setting under Settings > Security (advanced mode), the app refuses SSH devices that offer nothing but outdated algorithms (SHA-1, CBC ciphers) and names the algorithm. An old switch can be allowed under **SSH algorithms** in the properties of the host, or of a folder for every host inside. It counts for everything that connects over SSH: terminal, SFTP, jump servers, port forwarding, Docker, commands on many hosts, configuration backup and team lists on a server. The setting is off by default. Then nothing changes: outdated algorithms are used only when a device offers nothing newer.
