@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["dmg"],
+    "icon": ["icons/icon.icns"],
+    "license": "MIT OR Apache-2.0",
+    "homepage": "https://github.com/ahmtozdmr/rustremote",
+    "shortDescription": "SSH, SFTP, RDP, VNC, serial and web connection manager",
+    "longDescription": "RustRemote keeps SSH, SFTP, RDP, VNC, serial and web connections in an encrypted vault and opens them in tabs. It can import mRemoteNG connection files.",
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-"
+    }
+  }
+}

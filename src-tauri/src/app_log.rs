@@ -157,6 +157,8 @@ pub fn default_data_dir(identifier: &str) -> Option<PathBuf> {
     };
     let base = if cfg!(windows) {
         var("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| home.join("Library/Application Support"))
     } else {
         var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local/share")))
     };

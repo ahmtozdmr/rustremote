@@ -123,7 +123,9 @@ import { sftpQueue } from "./sftpQueue";
 import { transfers } from "./transfers";
 import { bareHandover, type Handover } from "./handover";
 import { answered, BACK_EVENT, listenHere, onReport, order, sendToWindow, windowTitle, type FromTab, type TerminalCallbacks, type WindowTab } from "./tabWindows";
+import { appKey, isMac, QUICK_KEY, withKeys } from "./mac";
 import { useNativeRdp, useSmbShares } from "./platform";
+import { terminalAppKey } from "./terminalKeys";
 import { useTabDrag } from "./tabDrag";
 import { barBox, changeSplit, joinTabs, paneBox, partnerOf, ratioAt, splitOf, swapped, turned, withoutTabs, type Split, type SplitDirection } from "./split";
 import { moveInGroup, stableOrder } from "./tabOrder";
@@ -2072,7 +2074,7 @@ export default function App() {
       return [
         { label: t(split.direction === "row" ? "split.to_column" : "split.to_row"), run: () => setSplits((prev) => changeSplit(prev, tab.key, turned)) },
         { label: t("split.swap"), run: () => setSplits((prev) => changeSplit(prev, tab.key, swapped)) },
-        { label: t("split.other_pane"), hint: "Ctrl+Shift+E", disabled: tab.key !== activeTab, run: () => setActiveTab(other) },
+        { label: t("split.other_pane"), hint: withKeys("Ctrl+Shift+E"), disabled: tab.key !== activeTab, run: () => setActiveTab(other) },
         { label: t("split.end"), run: () => endSplit(tab.key) },
       ];
     }
@@ -2625,7 +2627,7 @@ export default function App() {
     if (SSH_PROTOCOLS.includes(tab.protocol) && !tab.target.docker) {
       items.push({
         label: t(sftpShown(tab) ? "tabmenu.sftp_close" : "tabmenu.sftp_open"),
-        hint: tab.key === activeTab ? "Ctrl+Shift+S" : undefined,
+        hint: tab.key === activeTab ? withKeys("Ctrl+Shift+S") : undefined,
         disabled: !hasSftp(tab),
         run: () => {
           setActiveTab(tab.key);
@@ -2663,7 +2665,7 @@ export default function App() {
     if (node) items.push(colorItem(node));
     items.push(
       "separator",
-      { label: t("tabmenu.close"), hint: tab.key === activeTab ? "Ctrl+Shift+W" : undefined, run: () => closeTab(tab.key) },
+      { label: t("tabmenu.close"), hint: tab.key === activeTab ? withKeys("Ctrl+Shift+W") : undefined, run: () => closeTab(tab.key) },
       submenu(t("tabmenu.close_more"), [
         { label: t("tabmenu.close_others"), disabled: keys.length < 2, run: () => void closeTabs(keys.filter((k) => k !== tab.key), tab.key) },
         { label: t("tabmenu.close_right"), disabled: at === keys.length - 1, run: () => void closeTabs(keys.slice(at + 1), tab.key) },
@@ -2856,7 +2858,7 @@ export default function App() {
     ]);
   }
 
-  const cloneItem = (node: TreeNode): MenuItem => ({ label: t("menu.clone"), hint: "Ctrl+D", run: () => void duplicateNode(node.id) });
+  const cloneItem = (node: TreeNode): MenuItem => ({ label: t("menu.clone"), hint: withKeys("Ctrl+D"), run: () => void duplicateNode(node.id) });
 
   function hostItems(node: TreeNode): (MenuItem | "separator")[] {
     const { protocol, host } = node;
@@ -3024,7 +3026,7 @@ export default function App() {
       if (edited) return;
       // The file lists of the SFTP panel have keys of their own (F2).
       if ((e.key === "F2" || e.key.toLowerCase() === "d") && document.activeElement?.closest("[data-files]")) return;
-      const mod = e.ctrlKey || e.metaKey;
+      const mod = appKey(e);
       if (mod && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (activeTerminal) toggleAside("commands");
@@ -3032,7 +3034,7 @@ export default function App() {
       } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOverlay((o) => (o === "palette" ? null : "palette"));
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === "q") {
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === QUICK_KEY) {
         e.preventDefault();
         setOverlay("quick");
       } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d" && selected && picked.size === 0 && !bulkOpen && !bulkCommand && !configBackup && !firewallQuery && !packetCapture && !netTool && !deviceRead && !netWhere && !portsOf && !sessionLogs && !editor && !overlay && !teamOpen && !teamEditor && !teamDelete && !renaming && !isTyping()) {
@@ -3048,15 +3050,15 @@ export default function App() {
         else if (picked.size === 0 && node?.team) editTeamNode(node);
         else if (picked.size > 0) setBulkOpen(true);
         else setEditor({ mode: "edit", id: selected });
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === "w" && activeTab) {
+      } else if (mod && (e.shiftKey || isMac) && e.key.toLowerCase() === "w" && activeTab) {
         e.preventDefault();
         closeTab(activeTab);
-      } else if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "s" && active && TERMINAL_PROTOCOLS.includes(active.protocol)) {
+      } else if (terminalAppKey(e) && e.shiftKey && e.key.toLowerCase() === "s" && active && TERMINAL_PROTOCOLS.includes(active.protocol)) {
         // Kept from the terminal in every case: as Ctrl+S it would freeze the remote screen (XOFF).
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat && !covered && hasSftp(active)) toggleSftp(active);
-      } else if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "e" && activeSplit) {
+      } else if (terminalAppKey(e) && e.shiftKey && e.key.toLowerCase() === "e" && activeSplit) {
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat && !covered) setActiveTab(partnerOf(splits, activeTab));
@@ -3185,7 +3187,7 @@ export default function App() {
           ...(offerTeam ? [{ label: t("team.menu"), run: () => setTeamOpen({ start: null }) }] : []),
           "separator",
           { label: t("mode.menu"), checked: advanced, run: () => void saveGeneral({ advanced: !advanced }) },
-          { label: t("shortcut.settings"), hint: "Ctrl+,", run: () => setOverlay("settings") },
+          { label: t("shortcut.settings"), hint: withKeys("Ctrl+,"), run: () => setOverlay("settings") },
           { label: t("palette.lock"), run: lock },
         ];
       case "workspaces":
@@ -3291,7 +3293,7 @@ export default function App() {
           <IconButton icon="menu" label={t("app.menu")} open={popover?.kind === "main"} onClick={(e) => togglePopover("main", e.currentTarget)} />
           <IconButton icon="sidebar" label={t("app.sidebar_hide")} onClick={() => setSidebarOpen(false)} />
           <IconButton icon="plus" label={t("app.new_more")} open={popover?.kind === "new"} onClick={(e) => togglePopover("new", e.currentTarget)} />
-          <IconButton icon="search" label={`${t("app.find")} (Ctrl+K)`} onClick={() => setOverlay("palette")} />
+          <IconButton icon="search" label={withKeys(`${t("app.find")} (Ctrl+K)`)} onClick={() => setOverlay("palette")} />
           {!narrowSidebar && historyButtons}
           {!cabin && (
             <div role="group" aria-label={t("app.sidebar_view")} className="ml-auto flex shrink-0 items-center rounded-full bg-slate-800 p-0.5">
@@ -3568,7 +3570,7 @@ export default function App() {
             )}
             {portsFit && (advanced || portsShown) && <IconButton icon="ports" label={t("ports.title")} open={portsShown} onClick={() => toggleAside("ports")} />}
             {active && TERMINAL_PROTOCOLS.includes(active.protocol) && (
-              <IconButton icon="commands" label={`${t("command.title")} (Ctrl+Shift+K)`} open={commandsOpen} onClick={() => toggleAside("commands")} />
+              <IconButton icon="commands" label={withKeys(`${t("command.title")} (Ctrl+Shift+K)`)} open={commandsOpen} onClick={() => toggleAside("commands")} />
             )}
             {active?.protocol === "rdp" && <IconButton icon="commands" label={t("command.title")} open={vaultShown} onClick={toggleVaultInTools} />}
             <IconButton icon="palette" label={t("settings.section.look")} open={popover?.kind === "theme"} onClick={(e) => togglePopover("theme", e.currentTarget)} />

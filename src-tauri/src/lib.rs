@@ -30,6 +30,8 @@ mod local_time;
 mod log_name;
 mod log_search;
 mod login;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 mod password_prompt;
 mod portable;
 mod private_files;
@@ -104,7 +106,12 @@ pub fn run() {
         context.config_mut().app.app_directories_override =
             Some(tauri::utils::config::AppDirectoriesOverride::Root(dir));
     }
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(mac_menu::build)
+        .on_menu_event(mac_menu::chosen);
+    let result = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .setup(|app| {

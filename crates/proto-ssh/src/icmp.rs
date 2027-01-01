@@ -1,5 +1,6 @@
 //! Ping (ICMP echo) without administrator rights: through the helper library of
-//! Windows, on Linux through ping sockets, which most distributions allow.
+//! Windows, on Linux through ping sockets, which most distributions allow, and on
+//! macOS through the same kind of socket, which every user may open.
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
@@ -67,7 +68,9 @@ pub(crate) async fn ping(ip: IpAddr, packet: Packet, limit: Duration) -> Result<
         Ok(Err(err)) if err.raw_os_error() == Some(libc::EMSGSIZE) => Err(Silence::TooBig),
         _ => Err(Silence::NoAnswer),
     };
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    return macos::ping(ip, packet, limit).await;
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (ip, packet, limit);
         Err(Silence::NoAnswer)
@@ -167,14 +170,14 @@ fn windows_echo(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 const ECHO_REQUEST: u8 = 8;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 const ECHO_REPLY: u8 = 0;
 
-/// A socket for echo requests. The kernel fills in identifier and checksum, and
-/// hands over only answers to this socket.
-#[cfg(target_os = "linux")]
+/// A socket for echo requests. Linux fills in identifier and checksum, and hands
+/// over only answers to this socket.
+#[cfg(unix)]
 fn ping_socket() -> std::io::Result<socket2::Socket> {
     use socket2::{Domain, Protocol, Socket, Type};
 
@@ -183,7 +186,7 @@ fn ping_socket() -> std::io::Result<socket2::Socket> {
     Ok(socket)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn echo_request(packet: Packet) -> Vec<u8> {
     const HEADER: usize = 8;
     let mut data = vec![0u8; HEADER + usize::from(packet.size.min(MAX_SIZE))];
@@ -192,7 +195,7 @@ fn echo_request(packet: Packet) -> Vec<u8> {
 }
 
 /// Set an option of the IP layer to a number.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn set_ip_option(
     socket: &socket2::Socket,
     option: libc::c_int,
@@ -263,7 +266,9 @@ pub(crate) async fn probe(ip: Ipv4Addr, hops: u8, limit: Duration) -> std::io::R
     return tokio::task::spawn_blocking(move || windows_probe(ip, hops, limit)).await?;
     #[cfg(target_os = "linux")]
     return linux_probe(ip, hops, limit).await;
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    return macos::probe(ip, hops, limit).await;
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (ip, hops, limit);
         Err(std::io::ErrorKind::Unsupported.into())
@@ -363,7 +368,246 @@ fn router_message(socket: &tokio::net::UdpSocket, time: Duration) -> Hop {
     Hop::Silent
 }
 
-#[cfg(all(test, windows))]
+/// macOS hands a ping socket every ICMP message that arrives, with its IP header:
+/// the answer to a request is found by the numbers in it.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod macos {
+    #[cfg(target_os = "macos")]
+    use std::time::Duration;
+    use std::{net::Ipv4Addr, ops::Range};
+
+    #[cfg(target_os = "macos")]
+    use super::{echo_request, ping_socket, set_ip_option, Hop, Packet, Silence};
+    use super::{ECHO_REPLY, ECHO_REQUEST};
+
+    const UNREACHABLE: u8 = 3;
+    const TIME_EXCEEDED: u8 = 11;
+    /// Code of [`UNREACHABLE`]: too big for the next line and not to be split.
+    const TOO_BIG: u8 = 4;
+
+    /// Identifier and sequence number of a request.
+    const NUMBERS: Range<usize> = 4..8;
+
+    /// What came back for a request.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Answer {
+        Echo,
+        Expired,
+        TooBig,
+        Unreachable,
+    }
+
+    /// Where the data of an IPv4 packet begins.
+    fn header_len(packet: &[u8]) -> Option<usize> {
+        let first = *packet.first()?;
+        let len = usize::from(first & 15) * 4;
+        (first >> 4 == 4 && len >= 20).then_some(len)
+    }
+
+    /// The answer in `packet` to the request with `numbers` for `target`, and who
+    /// sent it. `None` for everything that belongs to others.
+    pub(super) fn read(
+        packet: &[u8],
+        target: Ipv4Addr,
+        numbers: [u8; 4],
+    ) -> Option<(Answer, Ipv4Addr)> {
+        let message = packet.get(header_len(packet)?..)?;
+        let from = address(packet, 12)?;
+        let answer = match *message.first()? {
+            ECHO_REPLY if message.get(NUMBERS)? == numbers => return Some((Answer::Echo, from)),
+            TIME_EXCEEDED => Answer::Expired,
+            UNREACHABLE if *message.get(1)? == TOO_BIG => Answer::TooBig,
+            UNREACHABLE => Answer::Unreachable,
+            _ => return None,
+        };
+        // A router sends back the beginning of what it got.
+        let sent = message.get(8..)?;
+        let request = sent.get(header_len(sent)?..)?;
+        let ours = address(sent, 16)? == target
+            && *request.first()? == ECHO_REQUEST
+            && request.get(NUMBERS)? == numbers;
+        ours.then_some((answer, from))
+    }
+
+    fn address(packet: &[u8], at: usize) -> Option<Ipv4Addr> {
+        let bytes: [u8; 4] = packet.get(at..at + 4)?.try_into().ok()?;
+        Some(bytes.into())
+    }
+
+    /// Fill in the numbers and the checksum, which macOS leaves to the program.
+    pub(super) fn finish(request: &mut [u8], numbers: [u8; 4]) {
+        request[NUMBERS].copy_from_slice(&numbers);
+        request[2..4].fill(0);
+        let sum = checksum(request);
+        request[2..4].copy_from_slice(&sum.to_be_bytes());
+    }
+
+    /// The checksum of RFC 1071; 0 over a message that holds its right one.
+    pub(super) fn checksum(data: &[u8]) -> u16 {
+        let mut sum: u32 = data
+            .chunks(2)
+            .map(|pair| u32::from(pair[0]) << 8 | u32::from(*pair.get(1).unwrap_or(&0)))
+            .sum();
+        while sum > 0xffff {
+            sum = (sum & 0xffff) + (sum >> 16);
+        }
+        !(sum as u16)
+    }
+
+    /// Send one request that at most `hops` routers pass on. `None`: silence.
+    #[cfg(target_os = "macos")]
+    async fn ask(
+        ip: Ipv4Addr,
+        packet: Packet,
+        hops: Option<u8>,
+        limit: Duration,
+    ) -> std::io::Result<Option<(Answer, Ipv4Addr, Duration)>> {
+        use std::sync::atomic::{AtomicU16, Ordering};
+
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        let [a, b] = (std::process::id() as u16).to_be_bytes();
+        let [c, d] = NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes();
+        let numbers = [a, b, c, d];
+        let mut request = echo_request(packet);
+        finish(&mut request, numbers);
+
+        let socket = ping_socket()?;
+        // The system takes only 8 KB at a time otherwise.
+        let room = request.len() + 1024;
+        if room > 8192 {
+            socket.set_send_buffer_size(room)?;
+            socket.set_recv_buffer_size(room * 2)?;
+        }
+        if packet.dont_fragment {
+            set_ip_option(&socket, libc::IP_DONTFRAG, 1)?;
+        }
+        if let Some(hops) = hops {
+            set_ip_option(&socket, libc::IP_TTL, hops.into())?;
+        }
+        // Not connected: then only the host itself would be heard.
+        let socket = tokio::net::UdpSocket::from_std(socket.into())?;
+        let start = tokio::time::Instant::now();
+        socket.send_to(&request, (ip, 0)).await?;
+        let wait = async {
+            // The rest of a longer answer is dropped.
+            let mut answer = [0u8; 256];
+            loop {
+                let len = socket.recv(&mut answer).await?;
+                if let Some((answer, from)) = read(&answer[..len], ip, numbers) {
+                    return Ok(Some((answer, from, start.elapsed())));
+                }
+            }
+        };
+        tokio::time::timeout(limit, wait).await.unwrap_or(Ok(None))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn ping(
+        ip: Ipv4Addr,
+        packet: Packet,
+        limit: Duration,
+    ) -> Result<Duration, Silence> {
+        match ask(ip, packet, None, limit).await {
+            Ok(Some((Answer::Echo, _, time))) => Ok(time),
+            Ok(Some((Answer::TooBig, ..))) => Err(Silence::TooBig),
+            Err(err) if err.raw_os_error() == Some(libc::EMSGSIZE) => Err(Silence::TooBig),
+            _ => Err(Silence::NoAnswer),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn probe(ip: Ipv4Addr, hops: u8, limit: Duration) -> std::io::Result<Hop> {
+        let start = tokio::time::Instant::now();
+        Ok(match ask(ip, Packet::default(), Some(hops), limit).await {
+            Ok(Some((Answer::Echo, _, time))) => Hop::Target(time),
+            Ok(Some((Answer::Expired, from, time))) => Hop::Router(from, time),
+            Ok(Some((_, from, time))) => Hop::Blocked(Some(from), time),
+            Ok(None) => Hop::Silent,
+            Err(err)
+                if matches!(
+                    err.raw_os_error(),
+                    Some(libc::ENETUNREACH | libc::EHOSTUNREACH | libc::EHOSTDOWN)
+                ) =>
+            {
+                Hop::Blocked(None, start.elapsed())
+            }
+            Err(err) => return Err(err),
+        })
+    }
+}
+
+#[cfg(all(test, unix))]
+mod message_tests {
+    use super::macos::{checksum, finish, read, Answer};
+    use super::*;
+
+    const TARGET: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 9);
+    const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
+    const NUMBERS: [u8; 4] = [1, 2, 3, 4];
+
+    fn packet(from: Ipv4Addr, to: Ipv4Addr, data: &[u8]) -> Vec<u8> {
+        let mut packet = vec![0u8; 20];
+        packet[0] = 0x45;
+        packet[12..16].copy_from_slice(&from.octets());
+        packet[16..20].copy_from_slice(&to.octets());
+        packet.extend(data);
+        packet
+    }
+
+    fn request() -> Vec<u8> {
+        let mut request = echo_request(Packet::default());
+        finish(&mut request, NUMBERS);
+        request
+    }
+
+    #[test]
+    fn a_request_has_the_right_checksum() {
+        assert_eq!(checksum(&request()), 0);
+        // The example of RFC 1071.
+        let example = [0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7];
+        assert_eq!(checksum(&example), !0xddf2);
+        assert_eq!(checksum(&[0xff]), 0x00ff);
+    }
+
+    #[test]
+    fn only_the_answer_to_the_own_request_counts() {
+        let mut reply = request();
+        reply[0] = ECHO_REPLY;
+        let reply = packet(TARGET, ROUTER, &reply);
+        assert_eq!(read(&reply, TARGET, NUMBERS), Some((Answer::Echo, TARGET)));
+        assert_eq!(read(&reply, TARGET, [1, 2, 3, 5]), None);
+        // The request itself, seen on the way to this computer.
+        assert_eq!(
+            read(&packet(ROUTER, TARGET, &request()), TARGET, NUMBERS),
+            None
+        );
+    }
+
+    #[test]
+    fn routers_answer_with_the_beginning_of_the_request() {
+        let message = |kind, code, to| {
+            let mut data = vec![kind, code, 0, 0, 0, 0, 0, 0];
+            data.extend(&packet(Ipv4Addr::LOCALHOST, to, &request())[..28]);
+            packet(ROUTER, Ipv4Addr::LOCALHOST, &data)
+        };
+        for (kind, code, answer) in [
+            (11, 0, Answer::Expired),
+            (3, 4, Answer::TooBig),
+            (3, 1, Answer::Unreachable),
+        ] {
+            let found = read(&message(kind, code, TARGET), TARGET, NUMBERS);
+            assert_eq!(found, Some((answer, ROUTER)));
+            assert_eq!(read(&message(kind, code, ROUTER), TARGET, NUMBERS), None);
+        }
+        // Cut off anywhere, it is not an answer and no panic.
+        let whole = message(11, 0, TARGET);
+        for len in 0..whole.len() {
+            assert_eq!(read(&whole[..len], TARGET, NUMBERS), None, "{len}");
+        }
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
 

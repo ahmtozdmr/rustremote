@@ -264,10 +264,14 @@ fn system_name(ip: Ipv4Addr) -> Option<String> {
     (failed == 0).then(|| String::from_utf16_lossy(&name[..end]))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn system_name(ip: Ipv4Addr) -> Option<String> {
     // SAFETY: all fields are numbers, for which zeros are valid.
     let mut address: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    #[cfg(target_os = "macos")]
+    {
+        address.sin_len = size_of::<libc::sockaddr_in>() as u8;
+    }
     address.sin_family = libc::AF_INET as libc::sa_family_t;
     address.sin_addr.s_addr = u32::from_ne_bytes(ip.octets());
     let mut name = [0u8; libc::NI_MAXHOST as usize];
@@ -288,7 +292,7 @@ fn system_name(ip: Ipv4Addr) -> Option<String> {
     (failed == 0).then(|| name.to_string_lossy().into_owned())
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, unix)))]
 fn system_name(_: Ipv4Addr) -> Option<String> {
     None
 }

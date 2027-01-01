@@ -228,7 +228,7 @@ fn evaluate(
         packages: release
             .assets
             .iter()
-            .filter(|a| is_matching_package(&a.name, portable, cfg!(windows)))
+            .filter(|a| is_matching_package(&a.name, portable, std::env::consts::OS))
             .filter(|a| is_repository_url(&a.browser_download_url))
             .map(|a| Package {
                 name: a.name.clone(),
@@ -516,6 +516,7 @@ mod tests {
                 file("RustRemote_0.2.1_x64_en-US.msi"),
                 file("RustRemote_0.2.1_x64-setup.exe"),
                 file("RustRemote_0.2.1_amd64.deb"),
+                file("RustRemote_0.2.1_aarch64.dmg"),
             ],
         })
     }

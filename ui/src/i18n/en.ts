@@ -896,6 +896,8 @@ const dict: Dict = {
   "terminal.copy_failed": "The selection could not be copied to the clipboard.",
   "shortcut.terminal_copy": "Copy the selected text in the terminal; without a selection it interrupts the running command. Ctrl+Shift+C only copies.",
   "shortcut.terminal_paste": "Paste into the terminal (Ctrl+Shift+V too). In vim, use Ctrl+Q for block selection.",
+  "shortcut.terminal_copy_mac": "Copy the selected text in the terminal. Ctrl+C interrupts the running command.",
+  "shortcut.terminal_paste_mac": "Paste into the terminal.",
   "shortcut.key.shift_drag": "Shift+drag",
   "shortcut.terminal_select": "Select text in terminal programs that use the mouse (htop, vim, tmux)",
   "rdpcopy.wait": "You can paste it once the download is done.",

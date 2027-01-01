@@ -5296,6 +5296,7 @@ dependencies = [
  "rustremote-core",
  "serde",
  "socket2",
+ "system-configuration",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

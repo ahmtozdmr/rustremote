@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { fill } from "../fillText.ts";
+import { withKeys } from "../mac.ts";
 import en from "./en.ts";
 import tr from "./tr.ts";
 
@@ -97,7 +98,7 @@ export async function setLang(lang: string | null | undefined): Promise<void> {
 /** Translate `key`; `{name}` placeholders are filled from `vars`. */
 export function t(key: string, vars?: Record<string, string | number>): string {
   const own = texts.dict[key];
-  const text = own ?? en[key] ?? key;
+  const text = withKeys(own ?? en[key] ?? key, key);
   return vars ? fill(text, vars, own === undefined ? FALLBACK_LANG : current) : text;
 }
 

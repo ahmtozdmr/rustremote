@@ -7,6 +7,7 @@ import PasswordPrompt from "./PasswordPrompt";
 import RdpFailure from "./RdpFailure";
 import { mayRetry, otherModeHelps, withoutNlaHelps } from "../rdpProblem";
 import { whenUnlocked } from "../lockState";
+import { isMac } from "../mac";
 import { useNativeRdp } from "../platform";
 import ServerIdentityPrompt, { asksForTrust } from "./ServerIdentityPrompt";
 import RdpTransferBar, { useRdpTransfers } from "./RdpTransfers";
@@ -320,6 +321,8 @@ export default function DisplayView({ tabKey, target, visible, exposed, menuOpen
     // Ctrl+V / Ctrl+Insert-style paste: make sure the remote has our latest text.
     if (pressed && (e.ctrlKey || e.metaKey) && native.code === "KeyV") send({ type: "clipboardSync", paste: true });
     send({ type: "key", scancode, extended, keysym: keysymFor(native), pressed });
+    // macOS does not tell when a key is released while Command is held.
+    if (isMac && pressed && e.metaKey && !/^(Meta|Shift|Control|Alt)/.test(native.code)) send({ type: "key", scancode, extended, keysym: keysymFor(native), pressed: false });
   }
 
   if (native) {

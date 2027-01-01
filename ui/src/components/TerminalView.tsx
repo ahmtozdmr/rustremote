@@ -9,7 +9,8 @@ import { waitsForKey } from "../commands";
 import { drawHandover, RecentOutput, trackModes, unfinished, type Handover } from "../handover";
 import { waitingPrompt } from "../cli";
 import { continueBelow, leaveOldSession } from "../terminalReconnect";
-import { clipboardKey } from "../terminalKeys";
+import { appKey, isMac } from "../mac";
+import { clipboardKey, terminalAppKey } from "../terminalKeys";
 import { TerminalHighlighter } from "../terminalHighlight";
 import { cursorLine, lineReader, markAnswer } from "../terminalScreen";
 import { isDevice, LinePaste, pasteLines, pastePlan, type PasteConfirm, type PasteState } from "../safePaste";
@@ -282,7 +283,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
     };
     let travel = 0;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+      if (!appKey(e)) return;
       // Stops the WebView's page zoom and xterm's own scrolling.
       e.preventDefault();
       e.stopPropagation();
@@ -320,7 +321,7 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
           return false;
         }
       }
-      if (!e.ctrlKey || e.altKey || e.metaKey || !["+", "=", "-", "0"].includes(e.key)) return true;
+      if (!terminalAppKey(e) || !["+", "=", "-", "0"].includes(e.key)) return true;
       e.preventDefault();
       if (e.type === "keydown") {
         if (e.key === "0") setFontSize(prefsRef.current.fontSize);
@@ -741,7 +742,8 @@ export default function TerminalView({ target, name = "", mirrored = 0, attempt,
     if (!exposed) return;
     const onKey = (e: KeyboardEvent) => {
       const term = termRef.current;
-      if (!term || !e.ctrlKey || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      // On a Mac Cmd+F, as everywhere there; Shift is fine too.
+      if (!term || !terminalAppKey(e) || !(e.shiftKey || isMac) || e.key.toLowerCase() !== "f") return;
       e.preventDefault();
       e.stopPropagation();
       const selected = term.getSelection();

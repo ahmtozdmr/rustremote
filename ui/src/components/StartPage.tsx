@@ -4,6 +4,7 @@ import { ChromeIcon } from "../chromeIcons";
 import { tone } from "../colors";
 import { allChecked, canCheck, hostSum, reachLevel, type HostState } from "../hostCheck";
 import { getLang, t, useLang } from "../i18n";
+import { withKeys } from "../mac";
 import { NodeIcon } from "../icons";
 import { boardRows, timeAgo } from "../startPage";
 import WorkspaceButtons from "./WorkspaceButtons";
@@ -117,7 +118,7 @@ export default function StartPage({ version, tree, recent, workspaces, hostStatu
             >
               <ChromeIcon name="search" size={18} />
               <span className="truncate">{t("start.search")}</span>
-              <kbd className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 font-sans text-[11px] leading-5">Ctrl+K</kbd>
+              <kbd className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 font-sans text-[11px] leading-5">{withKeys("Ctrl+K")}</kbd>
             </button>
             <button type="button" className="mt-2 px-1 text-[13px] text-sky-400 hover:underline" onClick={onQuick}>{t("start.quick")}</button>
           </div>

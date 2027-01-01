@@ -36,7 +36,9 @@ pub fn link_open(url: String) -> AppResult<()> {
         command.arg("url.dll,FileProtocolHandler");
         command
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    #[cfg(not(any(windows, target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
     command
         .arg(url.as_str())

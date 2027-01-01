@@ -112,14 +112,15 @@ pub fn check_due(last: Option<i64>, now: i64) -> bool {
 }
 
 /// Whether a release file fits this copy: on Windows the zip for the portable
-/// app and an installer (`.msi`, `-setup.exe`) for the installed one, on Linux
-/// (`windows` false) the `.deb`.
-pub fn is_matching_package(file_name: &str, portable: bool, windows: bool) -> bool {
+/// app and an installer (`.msi`, `-setup.exe`) for the installed one, on macOS
+/// the `.dmg`, on Linux the `.deb`. `os` as in [`std::env::consts::OS`].
+pub fn is_matching_package(file_name: &str, portable: bool, os: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
-    match (windows, portable) {
-        (true, true) => name.ends_with(".zip"),
-        (true, false) => name.ends_with(".msi") || name.ends_with("-setup.exe"),
-        (false, _) => name.ends_with(".deb"),
+    match (os, portable) {
+        ("windows", true) => name.ends_with(".zip"),
+        ("windows", false) => name.ends_with(".msi") || name.ends_with("-setup.exe"),
+        ("macos", _) => name.ends_with(".dmg"),
+        _ => name.ends_with(".deb"),
     }
 }
 
@@ -293,17 +294,27 @@ mod tests {
         let zip = "RustRemote-Portable-0.2.1-x64.zip";
         let msi = "RustRemote_0.2.1_x64_tr-TR.msi";
         let setup = "RustRemote_0.2.1_x64-setup.exe";
-        assert!(is_matching_package(zip, true, true) && !is_matching_package(zip, false, true));
+        assert!(
+            is_matching_package(zip, true, "windows")
+                && !is_matching_package(zip, false, "windows")
+        );
         for installer in [msi, setup] {
-            assert!(is_matching_package(installer, false, true));
-            assert!(!is_matching_package(installer, true, true));
-            assert!(!is_matching_package(installer, false, false));
+            assert!(is_matching_package(installer, false, "windows"));
+            assert!(!is_matching_package(installer, true, "windows"));
+            assert!(!is_matching_package(installer, false, "linux"));
         }
         let deb = "RustRemote_0.2.1_amd64.deb";
-        assert!(is_matching_package(deb, false, false) && !is_matching_package(deb, false, true));
-        assert!(!is_matching_package(zip, false, false));
-        assert!(!is_matching_package("SHA256SUMS.txt", false, true));
-        assert!(!is_matching_package("SHA256SUMS.txt", false, false));
+        assert!(
+            is_matching_package(deb, false, "linux") && !is_matching_package(deb, false, "windows")
+        );
+        assert!(!is_matching_package(zip, false, "linux"));
+        let dmg = "RustRemote_0.2.1_aarch64.dmg";
+        assert!(
+            is_matching_package(dmg, false, "macos") && !is_matching_package(deb, false, "macos")
+        );
+        assert!(!is_matching_package(dmg, false, "linux"));
+        assert!(!is_matching_package("SHA256SUMS.txt", false, "windows"));
+        assert!(!is_matching_package("SHA256SUMS.txt", false, "linux"));
     }
 
     #[test]
@@ -337,7 +348,10 @@ mod tests {
         let setup = self_update_file(version, false);
         assert_eq!(zip, "RustRemote-Portable-0.3.1-x64.zip");
         assert_eq!(setup, "RustRemote_0.3.1_x64-setup.exe");
-        assert!(is_matching_package(&zip, true, true) && is_matching_package(&setup, false, true));
+        assert!(
+            is_matching_package(&zip, true, "windows")
+                && is_matching_package(&setup, false, "windows")
+        );
         let beta = self_update_file(Version::parse("0.3.7-beta.1").unwrap(), false);
         assert_eq!(beta, "RustRemote_0.3.7-beta.1_x64-setup.exe");
         assert!(is_repository_url(&format!(

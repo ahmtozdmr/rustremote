@@ -896,6 +896,8 @@ const dict: Dict = {
   "terminal.copy_failed": "Die Auswahl konnte nicht in die Zwischenablage kopiert werden.",
   "shortcut.terminal_copy": "Markierten Text im Terminal kopieren; ohne Markierung wird der laufende Befehl unterbrochen. Strg+Umschalt+C kopiert nur.",
   "shortcut.terminal_paste": "In das Terminal einfügen (auch Strg+Umschalt+V). In vim dient Strg+Q zur Blockauswahl.",
+  "shortcut.terminal_copy_mac": "Markierten Text im Terminal kopieren. Ctrl+C unterbricht den laufenden Befehl.",
+  "shortcut.terminal_paste_mac": "In das Terminal einfügen.",
   "shortcut.key.shift_drag": "Umschalt+Ziehen",
   "shortcut.terminal_select": "Text in Terminalprogrammen markieren, die die Maus verwenden (htop, vim, tmux)",
   "rdpcopy.wait": "Einfügen können Sie, sobald der Download fertig ist.",

@@ -74,6 +74,8 @@ pub fn ports() -> Result<Vec<PortInfo>> {
     let list = serialport::available_ports().map_err(|e| SerialError::Port(e.description))?;
     let mut ports: Vec<PortInfo> = list
         .into_iter()
+        // macOS lists every port twice; opening the `tty` one waits for a carrier.
+        .filter(|port| !(cfg!(target_os = "macos") && port.port_name.starts_with("/dev/tty.")))
         .map(|port| PortInfo {
             description: match port.port_type {
                 SerialPortType::UsbPort(usb) => usb.product.or(usb.manufacturer),

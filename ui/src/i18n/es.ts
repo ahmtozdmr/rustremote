@@ -896,6 +896,8 @@ const dict: Dict = {
   "terminal.copy_failed": "No se pudo copiar la selección al portapapeles.",
   "shortcut.terminal_copy": "Copiar el texto seleccionado en el terminal; sin selección interrumpe el comando en curso. Ctrl+Mayús+C solo copia.",
   "shortcut.terminal_paste": "Pegar en el terminal (también Ctrl+Mayús+V). En vim use Ctrl+Q para la selección en bloque.",
+  "shortcut.terminal_copy_mac": "Copiar el texto seleccionado en el terminal. Ctrl+C interrumpe el comando en curso.",
+  "shortcut.terminal_paste_mac": "Pegar en el terminal.",
   "shortcut.key.shift_drag": "Mayús+arrastrar",
   "shortcut.terminal_select": "Seleccionar texto en programas de terminal que usan el ratón (htop, vim, tmux)",
   "rdpcopy.wait": "Podrá pegarlo cuando termine la descarga.",

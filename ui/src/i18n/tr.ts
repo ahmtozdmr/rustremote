@@ -896,6 +896,8 @@ const dict: Dict = {
   "terminal.copy_failed": "Seçili metin panoya kopyalanamadı.",
   "shortcut.terminal_copy": "Terminalde seçili metni kopyala; seçim yoksa çalışan komutu durdurur. Ctrl+Shift+C yalnızca kopyalar.",
   "shortcut.terminal_paste": "Terminale yapıştır (Ctrl+Shift+V de olur). vim'de blok seçimi için Ctrl+Q kullanın.",
+  "shortcut.terminal_copy_mac": "Terminalde seçili metni kopyala. Ctrl+C çalışan komutu durdurur.",
+  "shortcut.terminal_paste_mac": "Terminale yapıştır.",
   "shortcut.key.shift_drag": "Shift+sürükle",
   "shortcut.terminal_select": "Fareyi kullanan terminal programlarında (htop, vim, tmux) metin seç",
   "rdpcopy.wait": "İndirme bitince yapıştırabilirsiniz.",

@@ -57,6 +57,11 @@ fn set(clipboard: &mut arboard::Clipboard, password: &str) -> Result<(), arboard
         use arboard::SetExtLinux;
         set.exclude_from_history()
     };
+    #[cfg(target_os = "macos")]
+    let set = {
+        use arboard::SetExtApple;
+        set.exclude_from_history()
+    };
     set.text(password)
 }
 

@@ -279,11 +279,13 @@ mod windows_gate {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+use file_gate::Gate;
+#[cfg(not(any(windows, target_os = "macos")))]
 use socket_gate::Gate;
 
 /// Abstract Unix socket: the kernel removes it together with the process.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod socket_gate {
     use std::io::{self, Read as _, Write as _};
     use std::os::linux::net::SocketAddrExt as _;
@@ -339,12 +341,98 @@ mod socket_gate {
     }
 }
 
+/// macOS has no abstract sockets: a locked file tells that a copy is open, the
+/// system unlocks it when the process ends. A socket beside it takes requests.
+#[cfg(target_os = "macos")]
+mod file_gate {
+    use std::fs::{File, TryLockError};
+    use std::io::{self, Read as _, Write as _};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    pub struct Gate {
+        socket: PathBuf,
+        /// `None` when another copy already listens.
+        own: Option<(File, UnixListener)>,
+    }
+
+    pub struct Reply(UnixStream);
+
+    impl Reply {
+        pub fn send(mut self) {
+            let _ = self.0.write_all(&[1]);
+        }
+    }
+
+    /// Only the user can write there. Not the temporary folder: files that are
+    /// not used for some days disappear from it. The path of a socket may have
+    /// about 100 characters, so not the data folder either.
+    fn folder() -> PathBuf {
+        std::env::var_os("HOME")
+            .map(|home| Path::new(&home).join("Library/Caches"))
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(std::env::temp_dir)
+    }
+
+    impl Gate {
+        /// Announce this copy. The flag tells whether it is the only one.
+        pub fn open(name: &str) -> io::Result<(Self, bool)> {
+            let socket = folder().join(name);
+            let lock = File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(folder().join(format!("{name}.lock")))?;
+            let own = match lock.try_lock() {
+                Ok(()) => {
+                    // Left by a copy that has ended.
+                    match std::fs::remove_file(&socket) {
+                        Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+                        _ => {}
+                    }
+                    Some((lock, UnixListener::bind(&socket)?))
+                }
+                Err(TryLockError::WouldBlock) => None,
+                Err(TryLockError::Error(err)) => return Err(err),
+            };
+            let alone = own.is_some();
+            Ok((Self { socket, own }, alone))
+        }
+
+        /// Ask the open copy to come to the front; `true` once it did.
+        pub fn ask(&self, wait: Duration) -> bool {
+            let answer = || -> io::Result<()> {
+                let mut stream = UnixStream::connect(&self.socket)?;
+                stream.set_read_timeout(Some(wait))?;
+                stream.read_exact(&mut [0])
+            };
+            if answer().is_ok() {
+                return true;
+            }
+            // A refused connection fails at once: do not ask without a pause.
+            std::thread::sleep(Duration::from_millis(20));
+            false
+        }
+
+        /// Report every request of another start. Returns only on failure.
+        pub fn listen(&self, on_show: impl Fn(Reply)) -> io::Result<()> {
+            let Some((_, listener)) = &self.own else {
+                return Ok(());
+            };
+            loop {
+                on_show(Reply(listener.accept()?.0));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn unique_name() -> String {
-        format!("RustRemote-test-{}", uuid::Uuid::new_v4())
+        format!("RustRemote-test-{}", uuid::Uuid::new_v4().simple())
     }
 
     const SHORT: Duration = Duration::from_millis(600);

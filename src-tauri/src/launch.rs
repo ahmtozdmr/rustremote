@@ -96,6 +96,14 @@ fn directly(command: &ToolCommand) -> AppResult<()> {
 
 #[cfg(not(windows))]
 fn directly(command: &ToolCommand) -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    if command.program.ends_with(".app") && std::path::Path::new(&command.program).is_dir() {
+        // A program of macOS is a folder, which only the system can start.
+        let mut process = std::process::Command::new("/usr/bin/open");
+        process.args(["-n", "-a", &command.program, "--args"]);
+        process.args(&command.args);
+        return spawn(process, &command.program);
+    }
     let mut process = std::process::Command::new(&command.program);
     process.args(&command.args);
     if let Some(folder) = command.folder() {
@@ -105,7 +113,7 @@ fn directly(command: &ToolCommand) -> AppResult<()> {
 }
 
 /// Terminal windows and what comes before the command to run in them.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 const TERMINALS: [(&str, &str); 5] = [
     ("x-terminal-emulator", "-e"),
     ("gnome-terminal", "--"),
@@ -114,7 +122,45 @@ const TERMINALS: [(&str, &str); 5] = [
     ("xterm", "-e"),
 ];
 
-#[cfg(not(windows))]
+/// Terminal runs a file, not a command: one that removes itself first, because
+/// the arguments in it are nobody else's business.
+#[cfg(target_os = "macos")]
+fn in_console(command: &ToolCommand) -> AppResult<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let name = format!("rustremote-{}.command", uuid::Uuid::new_v4());
+    let path = std::env::temp_dir().join(name);
+    let failed = |err: std::io::Error| AppError::Io(err.to_string());
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o700)
+        .open(&path)
+        .and_then(|mut file| file.write_all(terminal_script(command).as_bytes()))
+        .map_err(failed)?;
+    let mut process = std::process::Command::new("/usr/bin/open");
+    process.args(["-a", "Terminal"]).arg(&path);
+    spawn(process, "Terminal")
+}
+
+/// What the Terminal window runs; it stays open with a shell afterwards.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn terminal_script(command: &ToolCommand) -> String {
+    let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+    let mut script = String::from("#!/bin/sh\nrm -f -- \"$0\"\n");
+    if let Some(folder) = command.folder() {
+        script += &format!("cd -- {} || exit\n", quoted(&folder.to_string_lossy()));
+    }
+    script += &quoted(&command.program);
+    for arg in &command.args {
+        script.push(' ');
+        script += &quoted(arg);
+    }
+    script + "\nexec \"${SHELL:-/bin/zsh}\"\n"
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn in_console(command: &ToolCommand) -> AppResult<()> {
     for (terminal, run) in TERMINALS {
         let mut process = std::process::Command::new(terminal);
@@ -152,6 +198,31 @@ mod tests {
             launch(&command, false),
             Err(AppError::ProgramNotFound(program)) if program == "/nowhere/winbox"
         ));
+    }
+
+    #[test]
+    fn a_terminal_script_keeps_the_arguments_and_removes_itself() {
+        let dir = std::env::temp_dir().join(format!("rr-script-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let script = dir.join("it's.command");
+        let command = ToolCommand {
+            program: "printf".into(),
+            args: ["%s\n", "a b", "$(id)", "it's", "`id`", "\\"]
+                .map(String::from)
+                .into(),
+        };
+        std::fs::write(&script, terminal_script(&command)).unwrap();
+        let done = std::process::Command::new("sh")
+            .arg(&script)
+            .env("SHELL", "true")
+            .output()
+            .unwrap();
+        assert!(!script.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&done.stdout),
+            "a b\n$(id)\nit's\n`id`\n\\\n"
+        );
     }
 
     #[test]

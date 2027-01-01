@@ -181,7 +181,7 @@ fn system_way(to: SocketAddr) -> Way {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn system_way(to: SocketAddr) -> Way {
     let Some(address) = own_address(to) else {
         return Way::NoRoute;
@@ -192,17 +192,24 @@ fn system_way(to: SocketAddr) -> Way {
     let Some(name) = interface_with(address) else {
         return Way::NoRoute;
     };
+    #[cfg(target_os = "macos")]
+    let (kind, name, description) = macos_adapter(name);
+    #[cfg(not(target_os = "macos"))]
+    let (kind, description) = (
+        linux_kind(&std::path::Path::new("/sys/class/net").join(&name)),
+        String::new(),
+    );
     Way::Adapter(Adapter {
-        kind: linux_kind(&std::path::Path::new("/sys/class/net").join(&name)),
+        kind,
         name,
-        description: String::new(),
+        description,
         address,
     })
 }
 
 /// The own address the system would use. Connecting a UDP socket only picks the
 /// route, it sends nothing.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn own_address(to: SocketAddr) -> Option<IpAddr> {
     let any: IpAddr = match to {
         SocketAddr::V4(_) => std::net::Ipv4Addr::UNSPECIFIED.into(),
@@ -216,7 +223,7 @@ fn own_address(to: SocketAddr) -> Option<IpAddr> {
 }
 
 /// Name of the interface that has the address.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn interface_with(address: IpAddr) -> Option<String> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: `list` receives the head of a list, which is freed below.
@@ -244,7 +251,7 @@ fn interface_with(address: IpAddr) -> Option<String> {
 
 /// # Safety
 /// `addr` is null or points to a socket address of the type its family says.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 unsafe fn socket_ip(addr: *const libc::sockaddr) -> Option<IpAddr> {
     if addr.is_null() {
         return None;
@@ -266,7 +273,7 @@ unsafe fn socket_ip(addr: *const libc::sockaddr) -> Option<IpAddr> {
 }
 
 /// Kind of an interface by its folder below `/sys/class/net`.
-#[cfg(target_os = "linux")]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn linux_kind(dir: &std::path::Path) -> AdapterKind {
     // Link types without a hardware address (tun, WireGuard) and PPP.
     const PPP: &str = "512";
@@ -290,7 +297,45 @@ fn linux_kind(dir: &std::path::Path) -> AdapterKind {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Kind, name and device of an interface, such as "Wi-Fi" and `en0`. The adapters
+/// of VPN programs are not in the settings of the system, only their device is known.
+#[cfg(target_os = "macos")]
+fn macos_adapter(device: String) -> (AdapterKind, String, String) {
+    use system_configuration::network_configuration::{get_interfaces, SCNetworkInterfaceType};
+
+    for interface in get_interfaces().iter() {
+        if interface
+            .bsd_name()
+            .is_none_or(|name| name != device.as_str())
+        {
+            continue;
+        }
+        let kind = match interface.interface_type() {
+            Some(SCNetworkInterfaceType::IEEE80211) => AdapterKind::Wifi,
+            Some(SCNetworkInterfaceType::Ethernet) => AdapterKind::Wired,
+            Some(SCNetworkInterfaceType::WWAN | SCNetworkInterfaceType::Modem) => {
+                AdapterKind::Mobile
+            }
+            _ => macos_kind(&device),
+        };
+        let name = interface.display_name().map(|name| name.to_string());
+        return (kind, name.unwrap_or_else(|| device.clone()), device);
+    }
+    (macos_kind(&device), device, String::new())
+}
+
+/// Kind of an interface that macOS does not describe, by its device.
+#[cfg(any(target_os = "macos", test))]
+fn macos_kind(device: &str) -> AdapterKind {
+    let vpn = ["utun", "ipsec", "ppp", "tun", "tap"];
+    if vpn.iter().any(|start| device.starts_with(start)) {
+        AdapterKind::Vpn
+    } else {
+        AdapterKind::Other
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 fn system_way(_to: SocketAddr) -> Way {
     Way::NoRoute
 }
@@ -320,6 +365,16 @@ mod tests {
                 kind,
                 "{description}"
             );
+        }
+    }
+
+    #[test]
+    fn devices_of_macos_are_told_apart() {
+        for device in ["utun4", "ipsec0", "ppp0"] {
+            assert_eq!(macos_kind(device), AdapterKind::Vpn);
+        }
+        for device in ["bridge100", "awdl0"] {
+            assert_eq!(macos_kind(device), AdapterKind::Other);
         }
     }
 

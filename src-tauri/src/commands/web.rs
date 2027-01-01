@@ -75,6 +75,16 @@ fn profile_dir(app_data: &Path, url: &Url, ignore_cert: bool, via: Option<NodeId
         .join(profile_name(url, ignore_cert, via))
 }
 
+/// The same for macOS, where a web tab has no folder but a store with a number.
+#[cfg(any(target_os = "macos", test))]
+fn store_identifier(profile: &Path) -> [u8; 16] {
+    use sha2::{Digest as _, Sha256};
+
+    let name = profile.file_name().unwrap_or_default().to_string_lossy();
+    let digest: [u8; 32] = Sha256::digest(name.as_bytes()).into();
+    std::array::from_fn(|i| digest[i])
+}
+
 fn chrome_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if cfg!(windows) {
@@ -86,6 +96,16 @@ fn chrome_candidates() -> Vec<PathBuf> {
         for var in ["ProgramFiles(x86)", "ProgramFiles"] {
             if let Some(base) = std::env::var_os(var) {
                 out.push(Path::new(&base).join(r"Microsoft\Edge\Application\msedge.exe"));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(|home| Path::new(&home).join("Applications"));
+        for folder in [Some(PathBuf::from("/Applications")), home]
+            .into_iter()
+            .flatten()
+        {
+            for name in ["Google Chrome", "Microsoft Edge", "Chromium"] {
+                out.push(folder.join(format!("{name}.app/Contents/MacOS/{name}")));
             }
         }
     } else {
@@ -558,6 +578,8 @@ fn add_webview(
         ep.web_ignore_cert_errors,
         through.map(|(jump, _)| jump),
     );
+    #[cfg(target_os = "macos")]
+    let store = store_identifier(&profile);
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(url.clone()))
         .data_directory(profile)
         .on_navigation(|url| !crate::web_popup::is_own(url))
@@ -578,6 +600,12 @@ fn add_webview(
             args.push_str(&switch);
         }
         builder = builder.additional_browser_args(&args);
+    }
+    // macOS takes no folder. Without a store of its own, the tab would share its
+    // logins and its proxy with every other page of the app.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.profile_identifier(store);
     }
     #[cfg(not(windows))]
     if let Some((_, port)) = through {
@@ -784,12 +812,33 @@ const AUTO_LOGIN_JS: &str = include_str!("web_login.js");
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_login_script, profile_dir, profile_name, web_url, Exposed, PageLogin, WebTabs,
-        EMBED_PREFIX,
+        auto_login_script, profile_dir, profile_name, store_identifier, web_url, Exposed,
+        PageLogin, WebTabs, EMBED_PREFIX,
     };
     use rustremote_core::NodeId;
     use rustremote_storage::Vault;
     use std::path::Path;
+
+    #[test]
+    fn stores_of_macos_differ_as_the_folders_do() {
+        let store = |address: &str, via| {
+            let url = tauri::Url::parse(address).unwrap();
+            store_identifier(&profile_dir(Path::new("/data"), &url, false, via))
+        };
+        let jump = Some(NodeId::new());
+        assert_eq!(
+            store("https://a.example/x", None),
+            store("https://a.example/", None)
+        );
+        assert_ne!(
+            store("https://a.example", None),
+            store("https://b.example", None)
+        );
+        assert_ne!(
+            store("https://a.example", None),
+            store("https://a.example", jump)
+        );
+    }
 
     #[test]
     fn auto_login_script_escapes_values_and_needs_user_and_password() {

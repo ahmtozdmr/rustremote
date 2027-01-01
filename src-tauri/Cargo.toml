@@ -53,6 +53,10 @@ jiff = { version = "1.1", default-features = false, features = ["std"] }
 [target.'cfg(not(windows))'.dependencies]
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
+# Web tabs through a jump server; needs macOS 14, see tauri.macos.conf.json.
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["macos-proxy"] }
+
 [target.'cfg(windows)'.dependencies]
 clipboard-win = { workspace = true }
 windows = { workspace = true }

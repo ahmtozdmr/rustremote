@@ -9,7 +9,9 @@ use crate::error::{AppError, AppResult};
 pub fn open(target: impl AsRef<OsStr>) -> AppResult<()> {
     #[cfg(windows)]
     let program = &rustremote_proto_rdp::explorer();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let program = std::path::Path::new("/usr/bin/open");
+    #[cfg(not(any(windows, target_os = "macos")))]
     let program = std::path::Path::new("xdg-open");
     std::process::Command::new(program)
         .arg(target)

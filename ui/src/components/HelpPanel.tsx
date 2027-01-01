@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorText, type AppInfo } from "../api";
 import { t } from "../i18n";
+import { isMac } from "../mac";
 import { runMode } from "../runMode";
 
 /** Keys that are words, not symbols, are dictionary entries. */
@@ -17,8 +18,8 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+Shift+F", "shortcut.terminal_search"],
   ["Ctrl+Shift+S", "shortcut.sftp"],
   ["Ctrl+Shift+E", "shortcut.other_pane"],
-  ["Ctrl+C", "shortcut.terminal_copy"],
-  ["Ctrl+V", "shortcut.terminal_paste"],
+  ["Ctrl+C", isMac ? "shortcut.terminal_copy_mac" : "shortcut.terminal_copy"],
+  ["Ctrl+V", isMac ? "shortcut.terminal_paste_mac" : "shortcut.terminal_paste"],
   ["shortcut.key.shift_drag", "shortcut.terminal_select"],
   ["shortcut.key.ctrl_click", "shortcut.terminal_link"],
   ["shortcut.key.ctrl_wheel", "shortcut.font_size"],

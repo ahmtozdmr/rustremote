@@ -8,6 +8,7 @@ import { errorText, formatBytes, isAppError, type LineEnding, type RemoteText, t
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { t } from "../i18n";
+import { withKeys } from "../mac";
 import Movable from "./Movable";
 import CopyButton from "./CopyButton";
 
@@ -365,13 +366,13 @@ export default function FileEditor({ title, path, file, draft, fontFamily, fontS
               </button>
             ))}
           </div>
-          <button type="button" className={button} title="Ctrl+F" onClick={() => view.current && openSearchPanel(view.current)}>
+          <button type="button" className={button} title={withKeys("Ctrl+F")} onClick={() => view.current && openSearchPanel(view.current)}>
             {t("fileedit.search")}
           </button>
           <button
             type="button"
             className="rounded bg-sky-600 px-3 py-1 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40"
-            title="Ctrl+S"
+            title={withKeys("Ctrl+S")}
             disabled={state === "saving" || !(dirty || mixed)}
             onClick={() => {
               void save();

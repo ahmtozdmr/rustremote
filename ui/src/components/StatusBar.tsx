@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type KeyExchange, type NetworkWay, type Protocol } from "../api";
 import { ChromeIcon } from "../chromeIcons";
 import { getLang, t, useLang } from "../i18n";
+import { withKeys } from "../mac";
 import { useBulkRun } from "../bulkRunStore";
 import { useCapture } from "../captureStore";
 import { useConfigDone, useConfigList, useConfigRun } from "../configListStore";
@@ -471,7 +472,7 @@ export default function StatusBar({ tab, copies, terminal, tabCount, broadcast, 
             className={`rounded border px-2 text-[10px] font-bold leading-4 ${
               tab.sftpOpen ? "border-teal-800 bg-teal-800 text-teal-200" : "border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-teal-300"
             }`}
-            title={`${t(tab.sftpOpen ? "tabmenu.sftp_close" : "tabmenu.sftp_open")} (Ctrl+Shift+S)`}
+            title={withKeys(`${t(tab.sftpOpen ? "tabmenu.sftp_close" : "tabmenu.sftp_open")} (Ctrl+Shift+S)`)}
             onClick={onSftp}
           >
             SFTP

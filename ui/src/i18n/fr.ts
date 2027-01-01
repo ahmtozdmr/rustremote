@@ -896,6 +896,8 @@ const dict: Dict = {
   "terminal.copy_failed": "La sélection n'a pas pu être copiée dans le presse-papiers.",
   "shortcut.terminal_copy": "Copier le texte sélectionné dans le terminal ; sans sélection, interrompt la commande en cours. Ctrl+Maj+C ne fait que copier.",
   "shortcut.terminal_paste": "Coller dans le terminal (aussi Ctrl+Maj+V). Dans vim, utilisez Ctrl+Q pour la sélection par bloc.",
+  "shortcut.terminal_copy_mac": "Copier le texte sélectionné dans le terminal. Ctrl+C interrompt la commande en cours.",
+  "shortcut.terminal_paste_mac": "Coller dans le terminal.",
   "shortcut.key.shift_drag": "Maj+glisser",
   "shortcut.terminal_select": "Sélectionner du texte dans les programmes de terminal qui utilisent la souris (htop, vim, tmux)",
   "rdpcopy.wait": "Vous pourrez coller une fois le téléchargement terminé.",
