@@ -358,6 +358,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "no speed can be set on a pseudo terminal"
+    )]
     async fn bytes_go_both_ways_unchanged() {
         let (mut device, name) = cable();
         let (terminal, mut events) = SerialTerminal::open(&name, SerialLine::default())
@@ -379,6 +383,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "no speed can be set on a pseudo terminal"
+    )]
     async fn a_device_that_does_not_read_stops_only_the_sending() {
         let (mut device, name) = cable();
         let line = SerialLine {
@@ -397,6 +405,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "no speed can be set on a pseudo terminal"
+    )]
     async fn an_unplugged_adapter_ends_the_terminal_with_a_reason() {
         let (device, name) = cable();
         let (_terminal, mut events) = SerialTerminal::open(&name, SerialLine::default())
@@ -408,6 +420,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "no speed can be set on a pseudo terminal"
+    )]
     async fn a_port_is_free_again_after_closing() {
         let (_device, name) = cable();
         let open = || SerialTerminal::open(&name, SerialLine::default());

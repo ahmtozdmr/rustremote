@@ -1077,7 +1077,12 @@ pub(crate) mod tests {
         assert_eq!(err.problem(), Some(DisconnectKind::ConnectFailed), "{err}");
 
         // Not a valid name, so no name server is asked.
-        let err = connect_to("no such host", port, false, CertificateCheck::Off).await;
+        let mut config = config_for("no such host", port, false, CertificateCheck::Off);
+        // macOS looks for it in the local network first, for five seconds.
+        config.connect_timeout = Duration::from_secs(20);
+        let err = super::EmbeddedRdpSession::connect(config, 800, 600)
+            .await
+            .unwrap_err();
         assert_eq!(err.problem(), Some(DisconnectKind::HostNotFound), "{err}");
     }
 

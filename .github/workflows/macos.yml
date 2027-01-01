@@ -36,6 +36,9 @@ jobs:
           npm --prefix ui ci
           npm --prefix ui run build
           npm --prefix ui test
+      # A second address of this computer, which other systems have by themselves.
+      - name: Address for the TFTP test
+        run: sudo ifconfig lo0 alias 127.0.0.2
       - name: Rust
         run: cargo test --workspace --locked --no-fail-fast
 
