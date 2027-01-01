@@ -1,5 +1,5 @@
 # Builds a trial package for macOS (Apple silicon). Nothing is released: the package
-# is attached to the run for two weeks. It is not signed by Apple, so macOS
+# is attached to the run for 30 days. It is not signed by Apple, so macOS
 # asks for a permission in System Settings before it opens.
 name: macOS trial
 
@@ -65,7 +65,7 @@ jobs:
           name: macos-package
           path: target/release/bundle/dmg/*.dmg
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
       - name: Start it
         run: bash scripts/check-macos.sh
       - if: always()
@@ -73,4 +73,4 @@ jobs:
         with:
           name: macos-check
           path: macos-check
-          retention-days: 14
+          retention-days: 30
