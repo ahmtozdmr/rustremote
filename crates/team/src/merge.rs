@@ -202,6 +202,13 @@ pub fn merge(base: Option<&TeamDoc>, low: Side<'_>, high: Side<'_>) -> TeamDoc {
                     conflicts.insert(id, conflict(high.by, low.by, Some(a)));
                     b
                 };
+                // This choice is joined on its own: changing something else of the
+                // host is no decision about it.
+                let mut settings = content.settings.clone();
+                let choice = |node: &TeamNode| node.settings.ssh_algorithms.clone();
+                if let (only, false) = pick(old.map(choice), choice(a), choice(b)) {
+                    settings.ssh_algorithms = only;
+                }
                 let place = |node: &TeamNode| (node.parent, node.order);
                 let ((parent, order), _) = pick(old.map(place), place(a), place(b));
                 nodes.insert(
@@ -209,6 +216,7 @@ pub fn merge(base: Option<&TeamDoc>, low: Side<'_>, high: Side<'_>) -> TeamDoc {
                     TeamNode {
                         parent,
                         order,
+                        settings,
                         ..content.clone()
                     },
                 );
@@ -316,6 +324,41 @@ mod tests {
         );
         doc.check().unwrap();
         doc
+    }
+
+    #[test]
+    fn the_choice_of_ssh_algorithms_is_joined_on_its_own() {
+        use rustremote_core::protocol::SshAlgorithms::{AllowOld, ModernOnly};
+        use rustremote_core::Inheritable::{Inherit, Value};
+        let mut base = TeamDoc::default();
+        let id = base.host("a", None);
+        let (mut new, mut old) = (base.clone(), base.clone());
+        let choice = |doc: &mut TeamDoc, to| {
+            doc.nodes.get_mut(&id).unwrap().settings.ssh_algorithms = to;
+        };
+        choice(&mut new, Value(ModernOnly));
+        old.rename(id, "a2");
+        for doc in [joined(&base, &new, &old), joined(&base, &old, &new)] {
+            assert_eq!(doc.nodes[&id].settings.ssh_algorithms, Value(ModernOnly));
+            assert_eq!(doc.conflicts.len(), 1);
+        }
+        // Taken away on purpose, or chosen differently.
+        let (mut off, mut named) = (new.clone(), new.clone());
+        choice(&mut off, Inherit);
+        named.rename(id, "a3");
+        let doc = joined(&new, &off, &named);
+        assert_eq!(doc.nodes[&id].settings.ssh_algorithms, Inherit);
+        choice(&mut named, Value(AllowOld));
+        let doc = joined(&new, &off, &named);
+        assert_eq!(doc.nodes[&id].settings.ssh_algorithms, Value(AllowOld));
+
+        // The same for a proposal.
+        let before = Some(base.nodes[&id].clone());
+        let after = Some(old.nodes[&id].clone());
+        let edit = crate::Edit { id, before, after };
+        new.apply(edit, "Ali", 5, false).unwrap();
+        assert_eq!(new.nodes[&id].name, "a2");
+        assert_eq!(new.nodes[&id].settings.ssh_algorithms, Value(ModernOnly));
     }
 
     #[test]

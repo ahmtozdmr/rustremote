@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::doc::{short, Member, TeamDoc, FORMAT};
+use crate::doc::{short, Member, TeamDoc, TeamNode, BASE_FORMAT, FORMAT};
 use crate::edit::{Edit, KEEP_REQUEST};
 use crate::error::{Result, TeamError};
 use crate::keys::PublicKey;
@@ -50,6 +50,22 @@ pub enum Wish {
         /// The changes.
         edits: Vec<Edit>,
     },
+}
+
+impl Wish {
+    /// The format an administrator's program needs to understand it.
+    fn format(&self) -> u32 {
+        match self {
+            Self::Join { .. } => BASE_FORMAT,
+            Self::Propose { edits, .. } => edits
+                .iter()
+                .flat_map(|edit| [&edit.before, &edit.after])
+                .flatten()
+                .map(TeamNode::format)
+                .max()
+                .unwrap_or(BASE_FORMAT),
+        }
+    }
 }
 
 /// A request.
@@ -121,7 +137,7 @@ impl TeamList {
     /// the list that remembers it as sent.
     pub fn ask(&self, me: &Keys, wish: Wish, now: i64) -> Result<(String, Vec<u8>, Self)> {
         let request = Request {
-            needs: FORMAT,
+            needs: wish.format(),
             at: now,
             wish,
         };

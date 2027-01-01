@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::doc::{Member, TeamDoc, FORMAT};
+use crate::doc::{Member, TeamDoc};
 use crate::error::{Result, TeamError};
 use crate::keys::{PublicKey, SecretKey};
 use crate::merge::{merge, Side};
@@ -301,7 +301,7 @@ impl TeamList {
             .rev()
             .checked_add(1)
             .ok_or_else(|| TeamError::BadContent("revision".into()))?;
-        doc.needs = FORMAT;
+        doc.needs = doc.format();
         doc.saved_at = now;
         doc.merged = self
             .heads
@@ -633,6 +633,7 @@ pub struct Past {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::doc::FORMAT;
     use crate::store::MemoryStore;
     use crate::{Edit, Invite, Received, TeamNode, TeamNodeKind, Wish};
     use rustremote_core::Settings;
@@ -1151,6 +1152,59 @@ mod tests {
         }
         assert!(list.doc().unwrap().members.is_empty());
         assert!(list.remove_person(&admin, admin.public(), 14).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_list_asks_for_the_lowest_format_that_is_enough() {
+        use rustremote_core::{protocol::SshAlgorithms, Inheritable};
+        let (team, _, _, member) = two_admins().await;
+        let (admin, list) = (team.admin.clone(), team.list.clone());
+        let needs = |list: &TeamList| list.doc().unwrap().needs;
+        assert_eq!(needs(&list), 2);
+        let id = *list.doc().unwrap().nodes.keys().next().unwrap();
+        let choose = |choice: Inheritable<SshAlgorithms>| {
+            move |doc: &mut TeamDoc| {
+                doc.nodes.get_mut(&id).unwrap().settings.ssh_algorithms = choice;
+                Ok(())
+            }
+        };
+        let strict = Inheritable::Value(SshAlgorithms::ModernOnly);
+        let list = list.edit(&admin, 5, choose(strict.clone())).unwrap().2;
+        assert_eq!(needs(&list), 3);
+        // It could come back from the trash.
+        let gone = list.edit(&admin, 6, |doc| {
+            doc.delete(id, "A", 6);
+            Ok(())
+        });
+        assert_eq!(needs(&gone.unwrap().2), 3);
+        let list = list
+            .edit(&admin, 7, choose(Inheritable::Inherit))
+            .unwrap()
+            .2;
+        assert_eq!(needs(&list), 2);
+
+        // An administrator with an older version can read every other request.
+        let me = Keys::generate();
+        let asked = |wish| {
+            let (_, _, list) = member.ask(&me, wish, 5).unwrap();
+            list.requests.sent.values().next().unwrap().needs
+        };
+        let name = "Mehmet".to_owned();
+        assert_eq!(asked(Wish::Join { name, card: None }), 2);
+        let before = member.doc().unwrap().nodes[&id].clone();
+        let mut after = before.clone();
+        after.name = "b".into();
+        let propose = |after: &TeamNode| Wish::Propose {
+            note: String::new(),
+            edits: vec![Edit {
+                id,
+                before: Some(before.clone()),
+                after: Some(after.clone()),
+            }],
+        };
+        assert_eq!(asked(propose(&after)), 2);
+        after.settings.ssh_algorithms = strict;
+        assert_eq!(asked(propose(&after)), 3);
     }
 
     #[tokio::test]

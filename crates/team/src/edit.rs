@@ -36,6 +36,18 @@ impl Edit {
         let nodes = [&mut self.before, &mut self.after];
         nodes.into_iter().flatten().for_each(TeamNode::clean);
     }
+
+    /// What `current` shall become. A choice about SSH algorithms that the person
+    /// did not change stays as it is now.
+    pub fn result(&self, current: Option<&TeamNode>) -> Option<TeamNode> {
+        let mut after = self.after.clone()?;
+        if let (Some(now), Some(before)) = (current, &self.before) {
+            if before.settings.ssh_algorithms == after.settings.ssh_algorithms {
+                after.settings.ssh_algorithms = now.settings.ssh_algorithms.clone();
+            }
+        }
+        Some(after)
+    }
 }
 
 /// What has happened to a folder or host between two revisions.
@@ -111,8 +123,9 @@ impl TeamDoc {
     /// changed the same thing since; otherwise an administrator has looked at
     /// the difference and it is made in any case.
     pub fn apply(&mut self, edit: Edit, by: &str, now: i64, strict: bool) -> Result<()> {
-        let Edit { id, before, after } = edit;
-        let current = self.nodes.get(&id);
+        let current = self.nodes.get(&edit.id);
+        let after = edit.result(current);
+        let Edit { id, before, .. } = edit;
         if strict {
             let same = match (current, &before) {
                 (None, None) => true,

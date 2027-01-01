@@ -38,6 +38,8 @@ A file is a signed envelope around encrypted content:
 | Shared passwords | encrypted once more for the people who may use them, see [Shared passwords](#shared-passwords) |
 | Content of a request | the same way of packing: a name and the public key for shared passwords (asking to join), or the changes with a note (a proposal) |
 
+**Versions.** The content says in `needs` which version of the format a program must know to read it: 3 if a folder or host, also a deleted one, has a choice about SSH algorithms (from 0.3.7 on), otherwise 2. A program that knows only older formats does not take the revision over. It says that the list was saved by a newer version and goes on with the last one it could read. The same number is in a proposal. So a team can update one by one until somebody uses a setting that needs the newer version; from then on everybody should have it. What an administrator with an older version saves meanwhile is merged like [two saves at the same time](#two-people-save-at-the-same-time).
+
 The names of the files show how many revisions there are, their size and when they were written. Everything else, also names and addresses of hosts, is encrypted.
 
 ## Administrators

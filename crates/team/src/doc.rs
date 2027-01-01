@@ -22,7 +22,15 @@ use crate::spare::person;
 
 /// Newest content this version understands. A list that uses something newer
 /// says so in `needs`, and older versions keep the last list they understood.
-pub const FORMAT: u32 = 2;
+///
+/// A file says the lowest number that is enough for what is in it, see
+/// [`TeamDoc::format`], so that a team can update one by one as long as nobody
+/// uses anything newer.
+pub const FORMAT: u32 = 3;
+/// Understood by every version that has shared passwords.
+pub(crate) const BASE_FORMAT: u32 = 2;
+/// The first format with a choice about SSH algorithms.
+const SSH_ALGORITHMS: u32 = 3;
 
 const MAX_NODES: usize = 50_000;
 const MAX_MEMBERS: usize = 10_000;
@@ -113,6 +121,16 @@ impl TeamNode {
     /// Whether it is a folder.
     pub fn is_folder(&self) -> bool {
         matches!(self.kind, TeamNodeKind::Folder)
+    }
+
+    /// The format needed to understand it. A new setting that every program of
+    /// the team has to know gets a new format here.
+    pub(crate) fn format(&self) -> u32 {
+        if self.settings.ssh_algorithms.is_inherit() {
+            BASE_FORMAT
+        } else {
+            SSH_ALGORITHMS
+        }
     }
 }
 
@@ -300,6 +318,19 @@ impl TeamDoc {
         doc.clean();
         doc.check()?;
         Ok(doc)
+    }
+
+    /// The format needed to understand this content, also what can come back
+    /// from the trash or a conflict.
+    pub(crate) fn format(&self) -> u32 {
+        let others = self.conflicts.values().filter_map(|c| c.other.as_ref());
+        self.nodes
+            .values()
+            .chain(self.trash.values().map(|old| &old.node))
+            .chain(others)
+            .map(TeamNode::format)
+            .max()
+            .unwrap_or(BASE_FORMAT)
     }
 
     /// Rules an administrator's program already kept; not taken on trust.

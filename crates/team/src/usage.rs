@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::doc::{short, FORMAT, MAX_NAME};
+use crate::doc::{short, BASE_FORMAT, FORMAT, MAX_NAME};
 use crate::error::{Result, TeamError};
 use crate::keys::PublicKey;
 use crate::record::{open, seal, Kind, RevId};
@@ -39,7 +39,7 @@ impl TeamList {
     /// Sign and encrypt a report. Returns the name of the file and the file.
     pub fn report(&self, me: &Keys, mut uses: Vec<Use>, now: i64) -> Result<(String, Vec<u8>)> {
         uses.truncate(MAX_USES);
-        let needs = FORMAT;
+        let needs = BASE_FORMAT;
         let json = Zeroizing::new(serde_json::to_vec(&Report { needs, uses })?);
         let time = u64::try_from(now).map_err(|_| TeamError::BadContent("time".into()))?;
         let file = seal(Kind::Usage, self.id, time, &self.key, &me.sign, &json)?;

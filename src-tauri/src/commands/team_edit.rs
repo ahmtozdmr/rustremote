@@ -567,7 +567,7 @@ fn request_dto(doc: &TeamDoc, id: RevId, received: &Received) -> RequestDto {
         Wish::Propose { note, edits } => {
             let change = |edit: &Edit| {
                 let current = doc.nodes.get(&edit.id);
-                let mut dto = change_dto(doc, edit.id, current, edit.after.as_ref());
+                let mut dto = change_dto(doc, edit.id, current, edit.result(current).as_ref());
                 dto.stale = match (current, &edit.before) {
                     (None, None) => false,
                     (Some(now), Some(before)) => !now.same(before),
