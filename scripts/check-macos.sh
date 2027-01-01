@@ -37,5 +37,5 @@ if kill -0 "$second" 2>/dev/null; then
 fi
 wait "$second"
 [ "$(pgrep -x rustremote | wc -l)" -eq 1 ]
-cp "$log" macos-check/app.log
+tee macos-check/app.log < "$log"
 echo "check-macos: the app starts, and only once"
