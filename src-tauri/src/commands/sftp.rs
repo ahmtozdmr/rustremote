@@ -537,6 +537,19 @@ fn uri_decode(raw: &str) -> AppResult<String> {
     String::from_utf8(out).map_err(|_| AppError::Invalid("path is not UTF-8".into()))
 }
 
+/// The part of a dropped file within its transfer, empty for a single file.
+/// On Windows a header without a value was reported to get lost on the way here, so
+/// a missing one means the same.
+fn chunk_part(headers: &tauri::http::HeaderMap) -> AppResult<String> {
+    let Some(value) = headers.get("x-part") else {
+        return Ok(String::new());
+    };
+    let value = value
+        .to_str()
+        .map_err(|_| AppError::Invalid("bad header x-part".into()))?;
+    uri_decode(value)
+}
+
 /// Upload one chunk of a file dropped from the OS (HTML5 `File`).
 ///
 /// The raw request body is the chunk; headers carry `x-session`, `x-dir`,
@@ -566,7 +579,7 @@ pub async fn sftp_write_chunk(
         .map_err(|_| AppError::Invalid("bad offset".into()))?;
     let file = QueuedFile {
         job: header("x-job")?,
-        part: header("x-part")?,
+        part: chunk_part(request.headers())?,
     };
     let sftp = client(&state, &session_id).await?;
     let path = join_remote_path(&dir, &name);
@@ -587,7 +600,8 @@ pub async fn sftp_write_chunk(
 
 #[cfg(test)]
 mod chunk_tests {
-    use super::{check_entry_name, uri_decode};
+    use super::{check_entry_name, chunk_part, uri_decode};
+    use tauri::http::{HeaderMap, HeaderValue};
 
     #[test]
     fn names_stay_in_their_folder() {
@@ -597,6 +611,20 @@ mod chunk_tests {
         for bad in ["", ".", "..", "../x", "a/b", "a\0"] {
             assert!(check_entry_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn missing_part_is_a_single_file() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(chunk_part(&headers).unwrap(), "");
+        headers.insert("x-part", HeaderValue::from_static(""));
+        assert_eq!(chunk_part(&headers).unwrap(), "");
+        headers.insert("x-part", HeaderValue::from_static("folder%2Fa%20b.txt"));
+        assert_eq!(chunk_part(&headers).unwrap(), "folder/a b.txt");
+        headers.insert("x-part", HeaderValue::from_static("%zz"));
+        assert!(chunk_part(&headers).is_err());
+        headers.insert("x-part", HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert!(chunk_part(&headers).is_err());
     }
 
     #[test]
