@@ -78,7 +78,7 @@ import { readRunning } from "./deviceReadStore";
 import { forgetNet, netRunning } from "./netRunStore";
 import { isIp } from "./netTables";
 import { captureRunning, dropCapture } from "./captureStore";
-import { configKind, deviceKinds, kindsVersion, mayHaveDocker, mayBeWindows, nameKind, netKind, onKinds, pageKind, rememberKinds, serverKind, type FoundKind } from "./deviceKind";
+import { configKind, deviceKinds, kindsVersion, mayHaveDocker, mayBeLinux, mayBeWindows, nameKind, netKind, onKinds, pageKind, rememberKinds, serverKind, type FoundKind } from "./deviceKind";
 import { FIREWALL_KINDS } from "./firewall";
 import { canCheck, checkEnded, checkFailed, checkStarted, checkTarget, dueHosts, folderHealth, forgetOld, hostSum, type CheckRecords, type HostState } from "./hostCheck";
 import { isPicked, pickAll, pickNone, togglePick, withoutClosed, type Picked } from "./broadcast";
@@ -98,6 +98,7 @@ import { subnetOf } from "./ipScan";
 import DeletedHosts from "./components/DeletedHosts";
 import DockerWindow, { type DockerStart } from "./components/DockerWindow";
 import { dockerHosts, titleInGroup } from "./docker";
+import LinuxServices, { type LinuxServicesStart } from "./components/LinuxServices";
 import WindowsServer, { type WindowsServerStart } from "./components/WindowsServer";
 import DuplicateHosts from "./components/DuplicateHosts";
 import BetaStart from "./components/BetaStart";
@@ -336,7 +337,7 @@ function sftpShown(tab: Tab): boolean {
 
 /** Focus is in a text field or a terminal, where Ctrl+D belongs to the input. */
 /** Commands of the palette that basic mode shows only when they are searched for. */
-const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "net-tunnel", "docker", "winsrv"]);
+const ADVANCED_ACTIONS = new Set(["new-smart", "calc", "run", "config", "config-search", "config-audit", "config-daily", "check", "inventory", "where", "firewall-query", "packet-capture", "tools", "net-trace", "net-template", "net-tftp", "net-tunnel", "docker", "linsrv", "winsrv"]);
 /** How often the app looks which hosts are due for a check. */
 const CHECK_TICK_MS = 2000;
 
@@ -436,6 +437,7 @@ export default function App() {
   /** SSH host whose Docker containers are shown. */
   const [docker, setDocker] = useState<DockerStart | null>(null);
   /** Windows server whose services and events are shown. */
+  const [linuxServices, setLinuxServices] = useState<LinuxServicesStart | null>(null);
   const [windowsServer, setWindowsServer] = useState<WindowsServerStart | null>(null);
   /** Read again when the window closes: it may have found Docker on a new host. */
   const withDocker = useMemo(() => dockerHosts(), [docker]);
@@ -2436,6 +2438,7 @@ export default function App() {
       ...(TERMINAL_PROTOCOLS.includes(protocol) || protocol === "sftp" ? [logsItem(host, node?.name)] : []),
       ...(page && !page.likely ? [{ ...page.item, advanced: true }] : []),
       ...(node && withDocker.has(node.id) ? [] : dockerItem(target, title, node).map((item) => ({ ...item, advanced: true }))),
+      ...linuxItem(target, title, node),
       ...windowsItem(target, title, node),
       "separator",
       ...tools.map((tool) => entry(tool.name, () => api.toolRun(tool.id, target))),
@@ -2455,6 +2458,17 @@ export default function App() {
     if (!host || !SSH_PROTOCOLS.includes(protocol) || !mayHaveDocker(node ? kindOfNode(node) : nameKind(title))) return [];
     const { docker: _, ...own } = target;
     return [{ label: t("docker.menu"), run: () => void openDocker({ target: own, title: node?.name ?? title, address: host }) }];
+  }
+
+  /** "Services and logs…" of an SSH host; switches, firewalls and the like have none. */
+  function linuxItem(target: Target, title: string, node?: TreeNode): MenuItem[] {
+    const { host, protocol } = target.kind === "adhoc" ? target : (node ?? { host: null, protocol: "web" as Protocol });
+    if (!host || !SSH_PROTOCOLS.includes(protocol) || !mayBeLinux(node ? kindOfNode(node) : nameKind(title))) return [];
+    const { docker: _, ...own } = target;
+    const open = async () => {
+      if (!node || (await sameAddress(node))) setLinuxServices({ target: own, title: node?.name ?? title, address: host });
+    };
+    return [{ label: t("linsrv.menu"), advanced: true, run: () => void open() }];
   }
 
   /** "Services and events…" of a host that is, or may be, a Windows server. Only on Windows. */
@@ -2985,6 +2999,7 @@ export default function App() {
     setDuplicates(false);
     setDeletedOpen(false);
     setDocker(null);
+    setLinuxServices(null);
     setWindowsServer(null);
     void api.probeStop();
     api.vaultLock(!closing).then(setStatus).catch((err) => {
@@ -3009,7 +3024,7 @@ export default function App() {
   // On Windows (`nativeRdp`) both stay visible under a menu or the command palette: they leave its area free.
   const menuOpen = !!(menu || tabMenu || smartMenu || popover || overlay === "palette");
   const kindNode = kindFor ? nodesById.get(kindFor) : undefined;
-  const dialogOpen = !!(locked || newKeys || jumpQuestion || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || windowsServer || portTest || shareName || shareLogin || reveal || dragging);
+  const dialogOpen = !!(locked || newKeys || jumpQuestion || betaNotice || kindNode || edited || (overlay && overlay !== "palette") || teamOpen || teamEditor || teamDelete || updateOpen || editor || bulkOpen || bulkCommand || configBackup || firewallQuery || packetCapture || deviceRead || netWhere || portsOf || sessionLogs || smartEdit || workspaceEdit || tagsOf || toolsOpen || netTool || pageOf || importAt !== null || ipScan !== null || duplicates || deletedOpen || linuxServices || windowsServer || portTest || shareName || shareLogin || reveal || dragging);
   // The result list of the host search stays inside the sidebar, so it hides no tab; it only keeps the keyboard.
   const covered = menuOpen || dialogOpen || searchOpen;
 
@@ -3123,6 +3138,8 @@ export default function App() {
     const openHost = active?.target.kind === "node" ? nodesById.get(active.target.id) : undefined;
     const dockerNode = openHost ?? (active ? undefined : selectedNode);
     const dockerRow = active && !openHost ? dockerItem(active.target, active.title) : dockerNode ? dockerItem({ kind: "node", id: dockerNode.id }, dockerNode.name, dockerNode) : [];
+    const linuxRow = active && !openHost ? linuxItem(active.target, active.title) : dockerNode ? linuxItem({ kind: "node", id: dockerNode.id }, dockerNode.name, dockerNode) : [];
+    const linuxTitle = t("linsrv.action", { host: dockerNode?.name ?? active?.title ?? "" });
     const windowsRow = active && !openHost ? windowsItem(active.target, active.title) : dockerNode ? windowsItem({ kind: "node", id: dockerNode.id }, dockerNode.name, dockerNode) : [];
     const windowsTitle = t("winsrv.action", { host: dockerNode?.name ?? active?.title ?? "" });
     const dockerTitle = t("docker.title", { host: dockerNode?.name ?? active?.title ?? "" });
@@ -3146,6 +3163,7 @@ export default function App() {
       ["firewall-query", t("fw.title"), () => setFirewallQuery({ id: chosenFirewall })],
       ["packet-capture", t("cap.title"), () => setPacketCapture({ id: chosenFirewall })],
       ...dockerRow.map(({ run }): [string, string, () => void] => ["docker", dockerTitle, run]),
+      ...linuxRow.map(({ run }): [string, string, () => void] => ["linsrv", linuxTitle, run]),
       ...windowsRow.map(({ run }): [string, string, () => void] => ["winsrv", windowsTitle, run]),
       ["logs", t("logs.title"), () => setSessionLogs({ owner: null })],
       ["tools", t("tools.title"), () => setToolsOpen(true)],
@@ -4100,6 +4118,7 @@ export default function App() {
           onClose={() => setDocker(null)}
         />
       )}
+      {linuxServices && <LinuxServices start={linuxServices} onTree={loginStored} onClose={() => setLinuxServices(null)} />}
       {windowsServer && <WindowsServer start={windowsServer} onClose={() => setWindowsServer(null)} />}
       {importAt && <VirtualImport {...importAt} tree={ownTree} onImported={setTree} onClose={() => setImportAt(null)} />}
       {menuTab && tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(menuTab)} onClose={closeTabMenu} />}

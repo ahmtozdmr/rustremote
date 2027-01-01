@@ -18,6 +18,7 @@ pub mod firewall;
 pub mod hello;
 pub mod import;
 pub mod ip_scan;
+pub mod linux_services;
 pub mod local;
 pub mod logs;
 pub mod monitor;

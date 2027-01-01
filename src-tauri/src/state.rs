@@ -10,6 +10,7 @@ use rustremote_core::bulk::BulkUndo;
 use rustremote_core::windows_services::ServerError;
 use rustremote_proto_rdp::EmbeddedRdpSession;
 use rustremote_proto_serial::SerialTerminal;
+use rustremote_proto_ssh::services::Access;
 use rustremote_proto_ssh::transfer::Gate;
 use rustremote_proto_ssh::{
     CancelFlag, DockerAccess, Partial, SftpClient, SpeedLimit, SshSession, SshTerminal,
@@ -23,6 +24,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::commands::docker::{DockerHost, DockerShell};
+use crate::commands::linux_services::LinuxServer;
 use crate::commands::native_rdp::NativeTabs;
 use crate::commands::smb_files::OpenHosts;
 use crate::commands::tab_window::TabWindows;
@@ -153,6 +155,7 @@ pub struct AppState {
     sessions: AsyncMutex<HashMap<Uuid, SessionEntry>>,
     docker_hosts: Mutex<HashMap<Uuid, DockerHost>>,
     docker_tickets: Mutex<HashMap<Uuid, Zeroizing<String>>>,
+    linux_servers: Mutex<HashMap<Uuid, LinuxServer>>,
     backup: AsyncMutex<()>,
     web_tabs: AsyncMutex<WebTabs>,
     native_tabs: AsyncMutex<NativeTabs>,
@@ -650,12 +653,13 @@ impl AppState {
     }
 
     /// Close and drop every session, port forwardings and the connections of the
-    /// Docker and Windows server windows included.
+    /// Docker and server windows included.
     pub async fn close_all(&self) {
         for stop in self.lock_tunnels().values() {
             stop.send_replace(true);
         }
         self.close_docker_hosts().await;
+        self.close_linux_servers().await;
         self.forget_windows_servers();
         // Together: ending a shell in a container can take seconds.
         let mut closing = tokio::task::JoinSet::new();
@@ -742,6 +746,56 @@ impl AppState {
     pub fn set_docker_access(&self, id: Uuid, access: DockerAccess) {
         if let Some(host) = self.docker_hosts().get_mut(&id) {
             host.access = access;
+        }
+    }
+
+    fn linux_servers(&self) -> MutexGuard<'_, HashMap<Uuid, LinuxServer>> {
+        self.linux_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The Linux server behind the window `id`.
+    pub fn linux_server(&self, id: Uuid) -> AppResult<LinuxServer> {
+        let server = self.linux_servers().get(&id).cloned();
+        server.ok_or(AppError::SessionNotFound)
+    }
+
+    /// Note a connection that has just come up; returns the one it replaces. If
+    /// the vault was locked meanwhile it is closed, see [`Self::add_session`].
+    pub async fn add_linux_server(
+        &self,
+        id: Uuid,
+        server: LinuxServer,
+    ) -> AppResult<Option<LinuxServer>> {
+        let ssh = Arc::clone(&server.ssh);
+        let old = self.linux_servers().insert(id, server);
+        // Noted first: whoever locks after this question finds it.
+        if with_vault(self.vault_slot(), |vault| Ok(vault.is_unlocked())).await? {
+            return Ok(old);
+        }
+        self.take_linux_server(id);
+        let _ = ssh.disconnect().await;
+        Err(AppError::VaultClosed)
+    }
+
+    /// Forget the Linux server of a window.
+    pub fn take_linux_server(&self, id: Uuid) -> Option<LinuxServer> {
+        self.linux_servers().remove(&id)
+    }
+
+    /// Start and stop its services differently from now on.
+    pub fn set_linux_access(&self, id: Uuid, access: Access) {
+        if let Some(server) = self.linux_servers().get_mut(&id) {
+            server.access = access;
+        }
+    }
+
+    /// Close the connections of the windows with Linux services.
+    pub async fn close_linux_servers(&self) {
+        let servers: Vec<_> = self.linux_servers().drain().map(|(_, s)| s).collect();
+        for server in servers {
+            let _ = server.ssh.disconnect().await;
         }
     }
 

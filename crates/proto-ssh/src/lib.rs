@@ -14,6 +14,7 @@ pub mod log;
 pub mod login;
 pub mod monitor;
 pub mod networks;
+mod privileged;
 pub mod reach;
 pub mod reconnect;
 pub mod relay;
@@ -21,6 +22,7 @@ mod remote_copy;
 pub mod run;
 pub mod scan;
 mod screen;
+pub mod services;
 pub mod sftp;
 mod shell_dir;
 pub mod ssh;
@@ -43,6 +45,7 @@ pub use reach::{check_host, Reach};
 pub use reconnect::ReconnectState;
 pub use relay::{Relay, SocksProxy};
 pub use run::{Follow, RunEnd, RunLimits, RunMode, RunOutput};
+pub use services::{LogEntry, LogQuery, Service, ServiceAction, ServiceError};
 pub use sftp::{CancelFlag, RemoteEntry, RemoteStat, SftpClient, TransferProgress};
 pub use ssh::{
     HostKeyPolicy, KeyExchange, SshConnectConfig, SshCredentials, SshSession, SshTerminal,

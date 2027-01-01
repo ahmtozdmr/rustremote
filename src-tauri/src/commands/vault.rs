@@ -255,6 +255,7 @@ pub async fn vault_lock(
     state.capture().take();
     if keep_sessions {
         state.close_docker_hosts().await;
+        state.close_linux_servers().await;
         state.forget_windows_servers();
     } else {
         state.close_all().await;

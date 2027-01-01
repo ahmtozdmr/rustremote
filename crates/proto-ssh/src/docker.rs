@@ -6,14 +6,14 @@
 
 use std::time::Duration;
 
-use russh::ChannelMsg;
 use thiserror::Error;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::error::{ProtoSshError, Result};
+pub use crate::privileged::Access as DockerAccess;
+use crate::privileged::{new_ask, sudo_refused, Ended};
 use crate::ssh::{SshSession, SshTerminal, TerminalEvent};
 use crate::sudo::quote;
 
@@ -25,8 +25,6 @@ const RESTART_LIMIT: Duration = Duration::from_secs(150);
 const END_LIMIT: Duration = Duration::from_secs(4);
 /// Longest list that is read.
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
-/// Longest error text that is kept.
-const MAX_MESSAGE: usize = 4 * 1024;
 /// Lines of the log shown at first, unless the person wants another number.
 pub const LOG_LINES: u32 = 200;
 /// Most lines that can be asked for.
@@ -70,15 +68,6 @@ pub enum DockerError {
     /// Anything else, in the words of the server.
     #[error("{0}")]
     Other(String),
-}
-
-/// With what right Docker is asked.
-#[derive(Clone)]
-pub enum DockerAccess {
-    /// As the login user.
-    Direct,
-    /// As root. Without a password only where `sudo` asks for none.
-    Sudo(Option<Zeroizing<String>>),
 }
 
 /// What a container does.
@@ -286,15 +275,7 @@ fn reason(message: &str, code: Option<u32>, sudo: bool) -> DockerError {
     let text = message.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
     let not_found = has(&["not found", "no such file"]) || code == Some(127);
-    if sudo
-        && (has(&[
-            "not in the sudoers",
-            "may not run sudo",
-            "is not allowed to",
-            "not allowed to run sudo",
-            "no new privileges",
-        ]) || not_found && !text.contains("docker"))
-    {
+    if sudo && (sudo_refused(&text) || not_found && !text.contains("docker")) {
         DockerError::SudoDenied
     } else if text.contains("no such container") {
         DockerError::Gone
@@ -318,36 +299,14 @@ fn reason(message: &str, code: Option<u32>, sudo: bool) -> DockerError {
     }
 }
 
-/// How a command ended.
-struct Ended {
-    code: Option<u32>,
-    out: Vec<u8>,
-    err: String,
+/// The output of `docker`, or why it failed.
+fn finished(ended: Ended, access: &DockerAccess) -> Result<String> {
+    ended.finished(|message, code| {
+        reason(message, code, matches!(access, DockerAccess::Sudo(_))).into()
+    })
 }
 
-impl Ended {
-    fn ok(self, access: &DockerAccess) -> Result<String> {
-        if self.code == Some(0) {
-            return Ok(String::from_utf8_lossy(&self.out).into_owned());
-        }
-        if self.code.is_none() && self.err.trim().is_empty() {
-            return Err(ProtoSshError::Disconnected);
-        }
-        let sudo = matches!(access, DockerAccess::Sudo(_));
-        Err(reason(&self.err, self.code, sudo).into())
-    }
-}
-
-/// `docker` with `args`, which are quoted already, for the login shell of the
-/// server. `ask` is what `sudo` asks with.
-fn command(access: &DockerAccess, args: &str, ask: &str) -> String {
-    match access {
-        DockerAccess::Direct => format!("env LC_ALL=C docker {args}"),
-        DockerAccess::Sudo(_) => format!("env LC_ALL=C sudo -S -p {ask} -- docker {args}"),
-    }
-}
-
-/// The same in a terminal. With a password `sudo` is told to ask in any case
+/// `docker` with `args` in a terminal. With a password `sudo` is told to ask in any case
 /// (`-k`): then nothing of the container can come before the question.
 fn terminal_command(access: &DockerAccess, args: &str, ask: &str) -> String {
     match access {
@@ -355,11 +314,6 @@ fn terminal_command(access: &DockerAccess, args: &str, ask: &str) -> String {
         DockerAccess::Sudo(None) => format!("sudo -- docker {args}"),
         DockerAccess::Sudo(Some(_)) => format!("sudo -k -p {ask} -- docker {args}"),
     }
-}
-
-/// Unknown to the server's own messages, so they cannot be mistaken for it.
-fn new_ask() -> String {
-    format!("RR-ASK-{}", Uuid::new_v4().simple())
 }
 
 fn view_args(id: &str, view: &DockerView) -> String {
@@ -374,11 +328,6 @@ fn view_args(id: &str, view: &DockerView) -> String {
             format!("exec -it -e RR_TAB={mark} {id} {}", shell.name())
         }
     }
-}
-
-fn keep(buffer: &mut Vec<u8>, data: &[u8], limit: usize) {
-    let room = limit.saturating_sub(buffer.len());
-    buffer.extend_from_slice(&data[..data.len().min(room)]);
 }
 
 /// Answers the question of `sudo` in a terminal and keeps both out of sight.
@@ -449,69 +398,17 @@ impl SudoAnswer {
     }
 }
 
-fn lost(err: russh::Error) -> ProtoSshError {
-    tracing::debug!("docker: {err}");
-    ProtoSshError::Disconnected
-}
-
 impl SshSession {
     /// Run `docker` once, without a terminal.
     async fn docker(&self, access: &DockerAccess, args: &str, limit: Duration) -> Result<Ended> {
-        let password = match access {
-            DockerAccess::Sudo(password) => password.as_ref(),
-            DockerAccess::Direct => None,
-        };
-        if password.is_some_and(|p| p.contains(['\n', '\r'])) {
-            return Err(ProtoSshError::SudoWrongPassword);
-        }
-        let mut channel = self.open_channel().await?;
-        let work = async {
-            let ask = new_ask();
-            let (mut code, mut asked) = (None, 0);
-            let (mut out, mut err) = (Vec::new(), Vec::new());
-            channel
-                .exec(true, command(access, args, &ask))
-                .await
-                .map_err(lost)?;
-            loop {
-                match channel.wait().await {
-                    Some(ChannelMsg::Data { data }) => keep(&mut out, &data, MAX_OUTPUT),
-                    Some(ChannelMsg::ExtendedData { data, .. }) => {
-                        keep(&mut err, &data, MAX_MESSAGE);
-                        let now = String::from_utf8_lossy(&err).matches(&ask).count();
-                        if now <= asked {
-                            continue;
-                        }
-                        asked = now;
-                        let Some(password) = password else {
-                            return Err(ProtoSshError::SudoPasswordNeeded);
-                        };
-                        if asked > 1 {
-                            return Err(ProtoSshError::SudoWrongPassword);
-                        }
-                        let line = Zeroizing::new([password.as_bytes(), b"\n"].concat());
-                        channel.data(line.as_slice()).await.map_err(lost)?;
-                    }
-                    Some(ChannelMsg::Failure) => {
-                        return Err(DockerError::Missing.into());
-                    }
-                    Some(ChannelMsg::ExitStatus { exit_status }) => code = Some(exit_status),
-                    Some(ChannelMsg::Close) | None => break,
-                    Some(_) => {}
-                }
-            }
-            let err = String::from_utf8_lossy(&err).replace(&ask, "");
-            Ok(Ended { code, out, err })
-        };
-        let result = tokio::time::timeout_at(Instant::now() + limit, work).await;
-        let _ = tokio::time::timeout(Duration::from_secs(1), channel.close()).await;
-        result.map_err(|_| ProtoSshError::Timeout)?
+        let command = format!("docker {args}");
+        self.run_as(access, &command, limit, MAX_OUTPUT).await
     }
 
     /// All containers, also those that do not run.
     pub async fn docker_list(&self, access: &DockerAccess) -> Result<Vec<Container>> {
         let args = r"ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}'";
-        let text = self.docker(access, args, ANSWER_LIMIT).await?.ok(access)?;
+        let text = finished(self.docker(access, args, ANSWER_LIMIT).await?, access)?;
         Ok(list(&text))
     }
 
@@ -521,7 +418,7 @@ impl SshSession {
         let id = checked(id)?;
         let args =
             format!("inspect --type container --format '{{{{.HostConfig.LogConfig.Type}}}}' {id}");
-        let driver = self.docker(access, &args, ANSWER_LIMIT).await?.ok(access)?;
+        let driver = finished(self.docker(access, &args, ANSWER_LIMIT).await?, access)?;
         if driver.trim() == "none" {
             return Err(DockerError::NoLog.into());
         }
@@ -540,7 +437,7 @@ impl SshSession {
                 || text.contains("executable file not found")
                 || text.contains("no such file or directory");
             if !missing || text.contains(&format!("sudo: {}", "docker")) {
-                ended.ok(access)?;
+                finished(ended, access)?;
                 return Ok(shell);
             }
         }
@@ -551,10 +448,7 @@ impl SshSession {
     pub async fn docker_restart(&self, access: &DockerAccess, id: &str, start: bool) -> Result<()> {
         let verb = if start { "start" } else { "restart" };
         let args = format!("{verb} {}", checked(id)?);
-        self.docker(access, &args, RESTART_LIMIT)
-            .await?
-            .ok(access)
-            .map(drop)
+        finished(self.docker(access, &args, RESTART_LIMIT).await?, access).map(drop)
     }
 
     /// Open a terminal with the log or a shell of the container.
@@ -720,7 +614,6 @@ mod tests {
     #[test]
     fn the_password_is_not_part_of_a_command() {
         let access = DockerAccess::Sudo(Some(Zeroizing::new("geheim".into())));
-        assert!(!command(&access, "ps", "ASK").contains("geheim"));
         let shown = terminal_command(&access, "ps", "ASK");
         assert_eq!(shown, "sudo -k -p ASK -- docker ps");
         assert!(!END_SCRIPT.contains('\''));

@@ -28,7 +28,7 @@ const SHORTCUTS: [string, string][] = [
   ["shortcut.key.right_click", "shortcut.right_click"],
 ];
 
-const TIPS = ["search", "mode", "bulk", "run", "kinds", "config", "net", "where", "firewall", "tags", "colors", "single_tab", "split", "window", "workspaces", "ssh_agent", "sftp", "file_editor", "port_test", "generator", "ip_calc", "paste", "rollback", "monitor", "trace", "template", "tftp", "docker", "tunnel", "jump", "smb", "winsrv", "tools", "devices", "management", "virtual", "ip_scan", "duplicates", "deleted", "team", "commands", "logs", "serial", "rdp_errors", "old_windows", "web_cert", "backup"];
+const TIPS = ["search", "mode", "bulk", "run", "kinds", "config", "net", "where", "firewall", "tags", "colors", "single_tab", "split", "window", "workspaces", "ssh_agent", "sftp", "file_editor", "port_test", "generator", "ip_calc", "paste", "rollback", "monitor", "trace", "template", "tftp", "docker", "linsrv", "tunnel", "jump", "smb", "winsrv", "tools", "devices", "management", "virtual", "ip_scan", "duplicates", "deleted", "team", "commands", "logs", "serial", "rdp_errors", "old_windows", "web_cert", "backup"];
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (

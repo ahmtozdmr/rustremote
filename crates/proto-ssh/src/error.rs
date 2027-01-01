@@ -122,6 +122,9 @@ pub enum ProtoSshError {
     /// Docker did not do what it was asked.
     #[error(transparent)]
     Docker(#[from] crate::docker::DockerError),
+    /// A service or the journal could not be used as asked.
+    #[error(transparent)]
+    Service(#[from] crate::services::ServiceError),
 
     /// Not usable as the name of a single remote file.
     #[error("invalid file name")]

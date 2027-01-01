@@ -1,5 +1,6 @@
 import type { LogFile, LogLine, LogSearch, LogUsage } from "./sessionLogs";
 import type { Container, DockerTab } from "./docker";
+import type { JournalEntry, JournalQuery, LinuxService } from "./linuxServices";
 import type { EventPage, EventQuery, ServerPorts, ServiceAction, ServiceDetail, ServiceStart, WindowsService } from "./windowsServer";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -1993,6 +1994,16 @@ export const api = {
     channel.onmessage = onEvent;
     return invoke<string>("terminal_open", { target, cols, rows, log, login, docker: target.docker ?? null, onEvent: channel });
   },
+  /** Connect the window `id` with the services of a Linux server. */
+  linuxServicesOpen: (id: string, target: Target, login: TypedLogin | null) => invoke<void>("linux_services_open", { id, target, login }),
+  linuxServicesClose: (id: string) => invoke<void>("linux_services_close", { id }),
+  linuxServices: (id: string) => invoke<LinuxService[]>("linux_services", { id }),
+  /** Use sudo from now on where the login user has no right. Not tried here. */
+  linuxServicesSudo: (id: string, password: string | null) => invoke<void>("linux_services_sudo", { id, password }),
+  /** `agreed`: services that the person knows are stopped with it. */
+  linuxServiceAct: (id: string, name: string, action: ServiceAction, agreed: string[]) => invoke<void>("linux_service_act", { id, name, action, agreed }),
+  /** The newest entries, oldest first. */
+  linuxJournal: (id: string, query: JournalQuery) => invoke<JournalEntry[]>("linux_journal", { id, query }),
   /** Connect the Docker window `id`. */
   dockerOpen: (id: string, target: Target, login: TypedLogin | null) => invoke<void>("docker_open", { id, target, login }),
   dockerClose: (id: string) => invoke<void>("docker_close", { id }),
@@ -2287,6 +2298,14 @@ const ERROR_TEXT: Record<string, string> = {
   sudo_password_needed: "error.sudo_password_needed",
   sudo_wrong_password: "error.sudo_wrong_password",
   sudo_failed: "error.sudo_failed",
+  svc_no_systemd: "error.svc_no_systemd",
+  svc_denied: "error.svc_denied",
+  svc_sudo_denied: "error.svc_sudo_denied",
+  svc_protected: "error.svc_protected",
+  svc_changed: "error.svc_changed",
+  svc_start_failed: "error.svc_start_failed",
+  svc_no_journal: "error.svc_no_journal",
+  svc_failed: "error.svc_failed",
   docker_missing: "error.docker_missing",
   docker_denied: "error.docker_denied",
   docker_sudo_denied: "error.docker_sudo_denied",
@@ -2401,7 +2420,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 /** Errors whose message has details worth showing: path, variable, Windows error code, the server's reason. */
-const DETAILED = /^win_(?!no_port|jump|closed|disabled)|^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|serial_failed|copy_read|copy_write|unknown_(user|group)|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
+const DETAILED = /^win_(?!no_port|jump|closed|disabled)|^smb_(?!bad_|off$|one_share$|same_file$)|^(closed_before_login|hello_failed|file_incomplete|sudo_failed|docker_failed|svc_failed|serial_failed|copy_read|copy_write|unknown_(user|group)|tool_(password|unknown|no_value|unsafe)|program_not_found)$|^virtual_(wrong_server|unreachable)$|^team_(store_(missing|denied|unreachable)|unusable|account)$/;
 
 /** What the connect prompt has to ask for; null for every other error. */
 export function missingLogin(err: unknown): MissingLogin | null {

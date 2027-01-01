@@ -296,6 +296,20 @@ pub enum AppError {
     Io(String),
 }
 
+fn service_code(err: &rustremote_proto_ssh::ServiceError) -> &'static str {
+    use rustremote_proto_ssh::ServiceError as E;
+    match err {
+        E::NoSystemd => "svc_no_systemd",
+        E::Denied => "svc_denied",
+        E::SudoDenied => "svc_sudo_denied",
+        E::Protected => "svc_protected",
+        E::Changed => "svc_changed",
+        E::StartFailed => "svc_start_failed",
+        E::NoJournal => "svc_no_journal",
+        E::Other(_) => "svc_failed",
+    }
+}
+
 fn docker_code(err: &rustremote_proto_ssh::DockerError) -> &'static str {
     use rustremote_proto_ssh::DockerError as E;
     match err {
@@ -411,6 +425,7 @@ impl AppError {
             }
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Sudo(_)) => "sudo_failed",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::Docker(err)) => docker_code(err),
+            Self::Ssh(rustremote_proto_ssh::ProtoSshError::Service(err)) => service_code(err),
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentUnavailable) => "agent_unavailable",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentNoKeys) => "agent_no_keys",
             Self::Ssh(rustremote_proto_ssh::ProtoSshError::AgentRefused) => "agent_refused",
