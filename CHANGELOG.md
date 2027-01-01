@@ -2,31 +2,20 @@
 
 The English text of every GitHub release comes from this file, see [docs/releasing.md](docs/releasing.md). Newest version first. Texts of versions before 0.2.4 are on the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page.
 
-## 0.3.7-beta.4
+## 0.3.7
 
-### Before you try it
-- To go back to 0.3.6 later, use the vault copy that the app makes at the first start; it says where the copy is. If you keep the current vault instead, first turn off **Only up-to-date SSH algorithms**: 0.3.6 does not know this setting and would report a changed vault.
-- **Team lists:** set **SSH algorithms** for a host or folder of a team list only when everybody who uses the list has this version, administrators included. 0.3.6 cannot read such a list. It says so and goes on with the last list it could read, without later changes. Lists that do not use this setting work with 0.3.6 as before.
+### Before you update
+- **Team lists:** set the new **SSH algorithms** choice for a host or folder of a team list only when everybody who uses the list has this version, administrators included. 0.3.6 cannot read such a list. It says so and goes on with the last list it could read, without later changes. Lists that do not use this setting work with 0.3.6 as before.
+- Should you want to go back to 0.3.6 later, first turn off **Only up-to-date SSH algorithms**: 0.3.6 does not know this setting and would report a changed vault.
 
 ### Fixed
 - **Dropping a single file onto the SFTP panel works again on Windows.** Since 0.3.6 it failed with "missing header x-part".
 
 ### New
 - **Services and logs of a Linux server.** Right-click an SSH host and choose Tools > Services and logs (advanced mode): a window lists its systemd services, those that failed first with one click, starts, stops and restarts them after a question, and reads their logs. Services of the operating system are hidden until you ask for them, and the SSH service cannot be stopped there. It uses `systemctl` and `journalctl` of the server, with `sudo` where your user needs it. Nothing is installed and no port is opened.
+- **Services and event log of a Windows server.** Right-click a Windows host and choose Tools > Services and event log (advanced mode): a window lists the services that were installed on the server, starts, stops and restarts them after a question, and reads the System and Application logs, without a remote desktop. The events that are shown can be copied with one click. "Show system services too" brings in those that came with Windows, such as Print Spooler, IIS and DNS. It needs an administrator of the server and port 445 or 135, and says so when neither answers. Nothing is installed on the server. Windows only. It is new and little tested: please tell us what does not work.
 - Services that you start, stop or restart, on Windows or Linux servers, are recorded in `logs\services.log` with time, server, account and result, never a password. The file is not encrypted and limited to 1 MB, with two older ones kept.
-
-### Better
-- **Services of a Windows server:** the list shows only services that were installed on the server. "Show system services too" brings back those that came with Windows, such as Print Spooler, IIS and DNS.
-
-## 0.3.7-beta.3
-
-### Before you try it
-- To go back to 0.3.6 later, use the vault copy that the app makes at the first start; it says where the copy is. If you keep the current vault instead, first turn off **Only up-to-date SSH algorithms**: 0.3.6 does not know this setting and would report a changed vault.
-- **Team lists:** set **SSH algorithms** for a host or folder of a team list only when everybody who uses the list has this version, administrators included. 0.3.6 cannot read such a list. It says so and goes on with the last list it could read, without later changes. Lists that do not use this setting work with 0.3.6 as before.
-
-### New
 - **Only up-to-date SSH algorithms.** With this setting under Settings > Security (advanced mode), the app refuses SSH devices that offer nothing but outdated algorithms (SHA-1, CBC ciphers) and names the algorithm. An old switch can be allowed under **SSH algorithms** in the properties of the host, or of a folder for every host inside. It counts for everything that connects over SSH: terminal, SFTP, jump servers, port forwarding, Docker, commands on many hosts, configuration backup and team lists on a server. The setting is off by default. Then nothing changes: outdated algorithms are used only when a device offers nothing newer.
-- **Services and event log of a Windows server.** Right-click a Windows host and choose Tools > Services and event log (advanced mode): a window lists its services, starts, stops and restarts them after a question, and reads the System and Application logs, without a remote desktop. It needs an administrator of the server and port 445 or 135, and says so when neither answers. Nothing is installed on the server. Windows only. It is new and little tested: please tell us what does not work.
 - **The status bar shows which network adapter leads to the host:** cable, Wi-Fi, mobile data or VPN, next to the latency. Point at it for the name of the adapter and this computer's address in that network. It is also there when the connection fails, and behind a jump server it shows the way to the jump server.
 - Before you continue without a master password, the first screen now says that anyone who gets the vault file can read the saved passwords.
 - There is a contact address now: info@rustremote.app, also under Settings > About. Security reports are welcome there from people without a GitHub account.
