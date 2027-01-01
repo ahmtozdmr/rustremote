@@ -1,15 +1,15 @@
 # RustRemote
 
-> RustRemote is a free, open source remote connection manager for Windows. RDP, SSH, SFTP and VNC in tabs, passwords in an encrypted vault. Try it in your browser.
+> RustRemote is a free, open source remote connection manager for Windows and Ubuntu. RDP, SSH, SFTP and VNC in tabs, passwords in an encrypted vault. Try it in your browser.
 
-Not affiliated with the Rust Foundation. License: MIT OR Apache-2.0. Windows 10 and 11, beta for Ubuntu 22.04 and 24.04.
+Not affiliated with the Rust Foundation. License: MIT OR Apache-2.0. Windows 10 and 11, Ubuntu 22.04 and 24.04.
 
 ## Common questions
 
-- What is RustRemote? A free, open source remote connection manager for Windows, written in Rust. It opens RDP, SSH, SFTP, VNC, serial and web sessions in tabs of one window.
+- What is RustRemote? A free, open source remote connection manager for Windows and Ubuntu, written in Rust. It opens RDP, SSH, SFTP, VNC, serial and web sessions in tabs of one window.
 - Is it really free? Yes, at work too. The license is MIT or Apache-2.0, there is no paid edition and no account.
 - Can I bring my connections from mRemoteNG? Yes. RustRemote reads its confCons.xml with folders, passwords and inheritance. CSV files work as well.
-- Does it run on Linux? There is a beta for Ubuntu 22.04 and 24.04. It still needs testing on real desktops, and some Windows features are missing.
+- Does it run on Linux? Yes, on Ubuntu 22.04 and 24.04. Some Windows features are missing there, and RDP to Windows computers and serial ports are not tested yet.
 - Do I have to install something on my servers? No. RustRemote uses the services your servers already offer, such as Remote Desktop, SSH or VNC.
 - Where are my passwords kept? In an encrypted vault on your own computer. Details: https://rustremote.app/security/
 
