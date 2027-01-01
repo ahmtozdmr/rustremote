@@ -29,16 +29,16 @@ HTMLElement.prototype.focus = function (o) { focus0.call(this, { ...o, preventSc
 const G = s => `\x1b[1;32m${s}\x1b[0m`, B = s => `\x1b[1;34m${s}\x1b[0m`, D = s => `\x1b[2m${s}\x1b[0m`;
 const conf = window.__conf.trimEnd().split("\n");
 // The app's own words for what the page around the trial opens by name.
-const L = tr ? { pal: "Bağlantı veya komut ara", scan: "IP tarayıcı", config: "Cihaz yapılandırma yedekleri", diff: "Farkı göster", smb: "Sunucular arasında kopyala (SMB)", look: "Tema ve görünüm", hide: "Yan paneli gizle" }
-  : { pal: "Search connections or commands", scan: "IP scanner", config: "Device configuration backups", diff: "Show changes", smb: "Copy between servers (SMB)", look: "Theme and look", hide: "Hide sidebar" };
+const L = tr ? { pal: "Bağlantı veya komut ara", scan: "IP tarayıcı", config: "Cihaz yapılandırma yedekleri", diff: "Farkı göster", smb: "Sunucular arasında kopyala (SMB)", look: "Tema ve görünüm", services: "Servisler ve loglar: ", hide: "Yan paneli gizle" }
+  : { pal: "Search connections or commands", scan: "IP scanner", config: "Device configuration backups", diff: "Show changes", smb: "Copy between servers (SMB)", look: "Theme and look", services: "Services and logs: ", hide: "Hide sidebar" };
 
 // ---- sample Linux servers ----
 const LINUX = {
   "web-01": { user: "deploy", dir: "~/www", role: "nginx", files: { "index.html": ["<!doctype html>"], "robots.txt": ["User-agent: *"], "deploy.sh": ["#!/bin/sh", "rsync -a build/ releases/$(date +%F)/"], "config/nginx.conf": conf },
     ls: [B("assets") + "     " + G("deploy.sh") + "   " + B("releases") + "    " + B("config"), "bundle.js  index.html  robots.txt  " + B("logs"), "styles.css"] },
   "web-02": { user: "deploy", dir: "~/www", role: "nginx", files: { "config/nginx.conf": conf }, ls: [B("assets") + "  " + B("config") + "  index.html  " + B("logs")] },
-  "db-01": { user: "admin", dir: "~", role: "postgresql", files: { "backup.conf": ["target=/data/backup", "keep=14"] }, ls: ["backup.conf  " + B("scripts")] },
-  "app-01": { user: "admin", dir: "~", role: "app", boxes: true, files: {}, ls: [B("app") + "  " + B("logs")] },
+  "db-01": { user: "admin", dir: "~", role: "postgresql@17-main", files: { "backup.conf": ["target=/data/backup", "keep=14"] }, ls: ["backup.conf  " + B("scripts")] },
+  "app-01": { user: "admin", dir: "~", role: "docker", boxes: true, files: {}, ls: [B("app") + "  " + B("logs")] },
 };
 // The containers of app-01, for the Docker window and `docker ps`. One of them is ill on purpose: those stand at the top.
 const box = (k, name, image, state, health, code, span, text) => ({ id: (k + "4c1e7a90b2d8").repeat(6).slice(0, 64), name, image, text, state, health, code, span });
@@ -80,7 +80,8 @@ const linux = (id, h) => {
       case "uname": return ["Linux " + id + " 6.8.0-generic x86_64 GNU/Linux"];
       case "df": return ["Filesystem  Size  Used Avail Use% Mounted on", "/dev/sda1    78G   21G   54G  28% /", "/dev/sdb1   1.8T  1.1T  640G  64% /data"];
       case "free": return ["        total   used   free  shared  available", "Mem:     15Gi  7.2Gi  1.9Gi   212Mi      8.1Gi", "Swap:   4.0Gi   16Mi  4.0Gi"];
-      case "systemctl": return [/is-active|status/.test(arg) ? "active" : tr ? "örnek sunucuda servisler değiştirilemez" : "services cannot be changed on a sample server"];
+      case "systemctl": { const s = unitsOf(id).find(x => x.name === (a[1] ?? "").replace(/\.service$/, "")); if (/^(is-active|status)$/.test(a[0])) return [s ? { running: "active", stopped: "inactive", restarting: "activating" }[s.state] : "inactive"];
+        return [tr ? "burada yalnızca is-active var; servisler için listede sağ tık: Araçlar > Servisler ve loglar" : "only is-active works here; for services right-click the host: Tools > Services and logs"]; }
       case "echo": return [arg];
       case "cat": case "less": case "more": case "head": case "tail": {
         const f = a.filter(x => !x.startsWith("-") && isNaN(x))[0]; if (!f) return [];
@@ -229,6 +230,73 @@ const smbCopy = async a => {
   return total;
 };
 
+// ---- services and logs of the Linux servers, services and events of the two Windows servers ----
+// What is started or stopped here stays that way until the page is reloaded. One service of web-01 fails on purpose; a restart helps it.
+const MIN = 60000, t0 = Date.now(), HOUR = 60 * MIN;
+const stamp = ms => { const d = new Date(ms), p = x => String(x).padStart(2, "0"); return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+let pids = 900;
+const unit = (name, title, o = {}) => { const s = { name, title, state: "running", start: "automatic", system: false, protected: false, user: "", file: `/usr/lib/systemd/system/${name.replace(/@.*/, "@")}.service`, memory: 24 * MB, failure: null, dependents: [], triggers: [], up: t0 - 221 * 24 * HOUR, ...o }; s.pid = s.state === "running" ? pids += 37 : 0; return s; };
+const SYSTEM = [["cron", "Regular background program processing daemon"], ["dbus", "D-Bus System Message Bus"], ["polkit", "Authorization Manager"], ["rsyslog", "System Logging Service"], ["systemd-journald", "Journal Service"], ["systemd-logind", "User Login Management"], ["systemd-networkd", "Network Configuration"], ["systemd-resolved", "Network Name Resolution"], ["systemd-timesyncd", "Network Time Synchronization"], ["systemd-udevd", "Rule-based Manager for Device Events and Files"], ["unattended-upgrades", "Unattended Upgrades Shutdown"]];
+const own = (name, title, o) => unit(name, title, { user: "deploy", file: `/etc/systemd/system/${name}.service`, ...o });
+const exporter = () => unit("node-exporter", "Prometheus exporter for machine metrics", { user: "nobody", memory: 18 * MB });
+const backup = () => own("backup-nightly", N("Gece yedeği", "Nightly backup"), { state: "stopped", start: "needed", user: "backup", triggers: ["backup-nightly.timer"] });
+const UNITS = {
+  "web-01": () => [unit("nginx", "A high performance web server and a reverse proxy server", { memory: 46 * MB }), own("shop-api", "Shop API", { memory: 212 * MB, up: t0 - 74 * HOUR }), own("shop-mailer", "Shop mail sender", { state: "restarting", failure: ["exit-code", 1], memory: null }), own("shop-worker", "Shop jobs", { memory: 148 * MB, up: t0 - 74 * HOUR }), unit("redis-server", "Advanced key-value store", { user: "redis", memory: 31 * MB }), exporter(), backup()],
+  "web-02": () => [unit("nginx", "A high performance web server and a reverse proxy server", { memory: 41 * MB }), own("shop-api", "Shop API", { memory: 198 * MB, up: t0 - 74 * HOUR }), exporter()],
+  "db-01": () => [unit("postgresql@17-main", "PostgreSQL Cluster 17-main", { user: "postgres", memory: 1.9 * GB }), exporter(), backup()],
+  "app-01": () => [unit("containerd", "containerd container runtime", { memory: 64 * MB, dependents: ["docker"] }), unit("docker", "Docker Application Container Engine", { memory: 120 * MB, triggers: ["docker.socket"] }), exporter()],
+};
+const units = new Map(), unitsOf = id => { if (!units.has(id)) units.set(id, [...(UNITS[id] ?? (() => [exporter()]))(), ...SYSTEM.map(([n, t]) => unit(n, t, { system: true, memory: 9 * MB })), unit("ssh", "OpenBSD Secure Shell server", { system: true, protected: true, memory: 8 * MB })]); return units.get(id); };
+// The journal: what each service wrote, and what systemd says about it.
+const line = (ago, level, source, text, of) => ({ time: t0 - ago, level, source, text, of });
+const RELAY = "192.0.2.25:587", SAYS = {
+  nginx: ["information", "signal process started"], "shop-api": ["information", "listening on :8080"], "shop-worker": ["information", "job 1842 done in 198 ms"], "redis-server": ["information", "Ready to accept connections tcp"],
+  "node-exporter": ["information", "Listening on address=127.0.0.1:9100"], "postgresql@17-main": ["information", "database system is ready to accept connections"], docker: ["information", "API listen on /run/docker.sock"], containerd: ["information", "containerd successfully booted in 0.041s"], "backup-nightly": ["information", "database dump: 214 MB, finished"] };
+const journals = new Map(), journalOf = id => { if (!journals.has(id)) { const o = [line(52 * HOUR, "warning", "kernel", "TCP: request_sock_TCP: Possible SYN flooding on port 443. Sending cookies."), line(7 * HOUR, "information", "sshd", "Accepted publickey for " + (LINUX[id]?.user ?? "admin") + " from 192.0.2.50 port 50212 ssh2", "ssh")];
+  for (const s of unitsOf(id)) { const say = SAYS[s.name]; if (s.name === "shop-mailer") for (let k = 18; k > 0; k--) o.push(line(k * 31000, "information", "systemd", "Started shop-mailer.service - Shop mail sender.", s.name), line(k * 31000 - 1100, "error", "shop-mailer", `cannot reach mail relay ${RELAY}: connection refused`, s.name), line(k * 31000 - 1200, "warning", "systemd", "shop-mailer.service: Main process exited, code=exited, status=1/FAILURE", s.name));
+    else if (say) o.push(...[30, 20, 9, 3].map((h, i) => line(h * HOUR - i * 7 * MIN, say[0], s.name.replace(/@.*/, ""), say[1], s.name))); }
+  if (id === "web-01") o.push(line(26 * HOUR, "warning", "nginx", "upstream server temporarily disabled while connecting to upstream: 127.0.0.1:8080", "nginx"));
+  journals.set(id, o); } return journals.get(id); };
+const LEVELS = ["critical", "error", "warning", "information"], atLeast = (level, least) => LEVELS.indexOf(level) <= LEVELS.indexOf(least);
+const rooms = new Map();   // the window of the app and the server it looks at
+const linuxList = id => unitsOf(id).map(({ up, ...s }) => ({ ...structuredClone(s), since: s.state === "running" ? stamp(up) : "", dependents: s.dependents.filter(d => unitsOf(id).find(x => x.name === d)?.state === "running") }));
+const linuxAct = async a => { const id = rooms.get(a.id), all = unitsOf(id), s = all.find(x => x.name === a.name), log = journalOf(id); if (!s) throw gone;
+  if (s.protected && a.action !== "start") throw { code: "svc_protected", message: "protected" };
+  await sleep(900); let tick = 0; const now = Date.now(), say = (x, text, source = "systemd") => log.push({ time: now + tick++, level: "information", source, text, of: x.name });
+  for (const x of [s, ...all.filter(d => s.dependents.includes(d.name) && d.state === "running")]) {
+    if (a.action !== "start") say(x, `Stopped ${x.name}.service - ${x.title}.`);
+    if (a.action === "stop") { Object.assign(x, { state: "stopped", pid: 0, memory: null, failure: null }); continue; }
+    Object.assign(x, { state: "running", pid: pids += 37, memory: x.memory ?? 52 * MB, failure: null, up: now }); say(x, `Started ${x.name}.service - ${x.title}.`);
+    if (x.name === "shop-mailer") for (const m of [`connected to mail relay ${RELAY}`, "queue: 14 messages waiting", "queue: 14 sent, 0 failed"]) say(x, m, x.name);
+    else if (SAYS[x.name]) say(x, SAYS[x.name][1], x.name.replace(/@.*/, "")); }
+  tell({ ev: "service", name: s.name, action: a.action }); return null; };
+const journal = async a => { await sleep(220); const q = a.query, from = q.hours ? Date.now() - q.hours * HOUR : 0;
+  return journalOf(rooms.get(a.id)).filter(e => (!q.service || e.of === q.service) && atLeast(e.level, q.least) && e.time >= from).sort((x, y) => x.time - y.time).slice(-q.count).map(({ of, ...e }) => e); };
+
+// A Windows server names its own services; these two speak English.
+const win = (name, title, o = {}) => ({ name, title, state: "running", pid: pids += 41, exit_code: 0, start: "automatic", triggered: false, system: true, account: "LocalSystem", program: "C:\\Windows\\system32\\svchost.exe -k netsvcs", description: "", needs: [], ...o });
+const WINSYS = () => [win("Dnscache", "DNS Client", { account: "NetworkService" }), win("EventLog", "Windows Event Log", { account: "LocalService" }), win("LanmanServer", "Server", { description: "Supports file, print, and named-pipe sharing over the network." }), win("LanmanWorkstation", "Workstation", { account: "NetworkService", needs: ["Netlogon"] }), win("Spooler", "Print Spooler", { program: "C:\\Windows\\System32\\spoolsv.exe" }), win("TermService", "Remote Desktop Services", { start: "manual", account: "NetworkService" }), win("W32Time", "Windows Time", { start: "manual", triggered: true, account: "LocalService" }), win("WinDefend", "Microsoft Defender Antivirus Service"), win("wuauserv", "Windows Update", { state: "stopped", pid: 0, start: "manual", triggered: true })];
+const app = (name, title, exe, o) => win(name, title, { system: false, program: `"C:\\Program Files\\${title}\\${exe}"`, ...o });
+const WINS = { "files-01": () => [app("BackupAgent", "Backup Agent", "agent.exe", { state: "stopped", pid: 0, exit_code: 1053, start: "delayed", description: "Copies the shared folders to the backup server every night." }), app("InventoryAgent", "Inventory Agent", "inventory.exe"), app("ScanToFolder", "Scan to Folder", "scan.exe", { account: ".\\svc-scan" })],
+  "dc-01": () => [app("InventoryAgent", "Inventory Agent", "inventory.exe"), win("NTDS", "Active Directory Domain Services", { needs: ["DNS", "Kdc"], program: "C:\\Windows\\System32\\lsass.exe" }), win("DNS", "DNS Server", { program: "C:\\Windows\\system32\\dns.exe" }), win("Kdc", "Kerberos Key Distribution Center", { program: "C:\\Windows\\System32\\lsass.exe" }), win("Netlogon", "Netlogon", { program: "C:\\Windows\\system32\\lsass.exe" })] };
+const wins = new Map(), winOf = id => { if (!wins.has(id)) wins.set(id, [...(WINS[id] ?? (() => []))(), ...WINSYS()]); return wins.get(id); };
+const happened = (ago, log, level, source, id, text) => ({ at: t0 - ago, log, level, source, id, text });
+const events = new Map(), eventsOf = id => { if (!events.has(id)) events.set(id, [
+  ...(id === "files-01" ? [happened(6 * HOUR, "system", "error", "Service Control Manager", 7000, "The Backup Agent service failed to start due to the following error:\nThe service did not respond to the start or control request in a timely fashion."), happened(6 * HOUR + 30000, "system", "error", "Service Control Manager", 7009, "A timeout was reached (30000 milliseconds) while waiting for the Backup Agent service to connect."), happened(6.1 * HOUR, "application", "error", "Backup Agent", 100, "Backup Agent cannot open D:\\Backups\\catalog.db: the file is in use."), happened(31 * HOUR, "application", "information", "Backup Agent", 10, "Backup Agent finished: 2 folders, 2.3 GB.")]
+    : [happened(44 * HOUR, "system", "warning", "Microsoft-Windows-DNS-Client", 1014, "Name resolution for the name update.example.com timed out after none of the configured DNS servers responded.")]),
+  happened(20 * HOUR, "system", "warning", "Microsoft-Windows-Time-Service", 36, "The time service has not synchronized the system time for 86400 seconds because none of the time service providers provided a usable time stamp."), happened(9 * HOUR, "system", "information", "Microsoft-Windows-Kernel-General", 16, "The access history in hive was cleared updating 812 keys and creating 64 modified pages."), happened(12 * HOUR, "application", "information", "Inventory Agent", 1, "Inventory Agent: report sent.")]); return events.get(id); };
+const asked = new Map();   // the events of the last question of a window, for their texts
+const winEvents = async a => { await sleep(260); const q = a.query, from = q.hours ? Date.now() - q.hours * HOUR : 0, l = eventsOf(rooms.get(a.id)).filter(e => e.log === q.log && atLeast(e.level, q.least) && e.at >= from).sort((x, y) => y.at - x.at); asked.set(a.id, l);
+  return { events: l.map(e => ({ time: new Date(e.at).toISOString(), level: e.level, source: e.source, id: e.id })), more: false, oldWay: false }; };
+const runningBelow = (id, s) => winOf(id).filter(x => s.needs.includes(x.name) && x.state === "running");
+const winAct = async a => { const id = rooms.get(a.id), s = winOf(id).find(x => x.name === a.name); if (!s) throw { code: "win_gone", message: "" };
+  await sleep(1000); for (const x of [s, ...(a.action === "start" ? [] : runningBelow(id, s))]) { const on = a.action !== "stop"; Object.assign(x, { state: on ? "running" : "stopped", pid: on ? pids += 41 : 0, exit_code: 0 });
+    eventsOf(id).push({ at: Date.now(), log: "system", level: "information", source: "Service Control Manager", id: 7036, text: `The ${x.title} service entered the ${on ? "running" : "stopped"} state.` }); }
+  tell({ ev: "service", name: s.name, action: a.action }); return []; };
+// The app asks before it stops something, in a window of the operating system. In a browser that is the browser's own question.
+// Where a page may not ask, as inside some previews, the answer comes back at once; there the sample goes on without it.
+const question = a => { if (!document.querySelector("[data-services]")) return PASS; const [yes, no] = a.buttons?.OkCancelCustom ?? ["Ok", "Cancel"], at = performance.now(), ok = window.confirm(a.message); return ok || performance.now() - at < 25 ? yes : no; };
+
 let dock = null;   // the host the Docker window looks at
 const X = {
   terminal_open: openTerm,
@@ -243,6 +311,22 @@ const X = {
   docker_prepare: a => ({ ticket: null, container: a.container, shell: a.shell ? "bash" : null, sudo: false }),
   docker_close: () => null,
   app_in_use: () => null,
+  linux_services_open: async a => { const id = a.target?.id; if (DEAD.has(id)) { await sleep(1700); throw { code: "ssh", message: "connection timed out" }; } await sleep(500); rooms.set(a.id, id); tell({ ev: "tool", name: "services" }); return null; },
+  linux_services_close: a => { rooms.delete(a.id); return null; },
+  linux_services: async a => { await sleep(200); return linuxList(rooms.get(a.id)); },
+  linux_services_sudo: () => null,
+  linux_service_act: linuxAct,
+  linux_journal: journal,
+  windows_server_open: async a => { await sleep(500); rooms.set(a.id, a.nodeId ?? a.target?.id); return { smb: true, rpc: true }; },
+  windows_server_close: a => { rooms.delete(a.id); asked.delete(a.id); return null; },
+  windows_services: async a => { await sleep(260); return winOf(rooms.get(a.id)).map(({ name, title, state, pid, exit_code }) => ({ name, title, state, pid, exit_code })); },
+  windows_service_starts: a => a.names.map(n => winOf(rooms.get(a.id)).find(s => s.name === n)).filter(Boolean).map(({ name, start, triggered, system }) => ({ name, start, triggered, system })),
+  windows_service_detail: async a => { await sleep(150); const id = rooms.get(a.id), s = winOf(id).find(x => x.name === a.name); return { account: s.account, program: s.program, description: s.description, dependents: runningBelow(id, s).map(({ name, title }) => ({ name, title })) }; },
+  windows_service_act: winAct,
+  windows_events: winEvents,
+  windows_event_texts: a => (asked.get(a.id) ?? []).slice(a.from, a.from + a.count).map(e => e.text),
+  "plugin:dialog|message": question,
+  network_way: () => ({ kind: "wired", name: "Ethernet", description: "Gigabit Ethernet", address: "192.0.2.50" }),
   sftp_terminal_dir: a => { const h = LINUX[terms.get(a.sessionId)?.id]; return h ? "/home/" + h.user + h.dir.slice(1) : null; },
   sftp_speed_limit: () => null,
   sftp_cancel: a => { stopped.add(a.transferId); return PASS; },
@@ -265,7 +349,7 @@ T.invoke = async (c, a) => {
   const r = await old(c, a);
   // Web tabs need the desktop app; the trial leaves those two hosts out.
   if (c === "tree_load" && r) { const gone = new Set(r.nodes.filter(x => x.protocol === "web").map(x => x.id)); r.nodes = r.nodes.filter(x => !gone.has(x.id)); for (const x of r.nodes) x.children = x.children.filter(k => !gone.has(k)); r.roots = r.roots.filter(k => !gone.has(k)); }
-  if (c === "get_settings" && r) { r.general.look = window.__look || r.general.look; r.general.startup_animation = !matchMedia("(prefers-reduced-motion: reduce)").matches; r.terminal.font_family = FONT; if (r.security) r.security.auto_lock_minutes = 1440;   /* set, so the app does not offer it; long, so the trial does not lock */ base ??= { look: r.general.look, theme: r.general.theme }; }
+  if (c === "get_settings" && r) { r.general.look = window.__look || r.general.look; r.general.startup_animation = !matchMedia("(prefers-reduced-motion: reduce)").matches; r.terminal.font_family = FONT; if (r.security) { r.security.auto_lock_minutes = 1440; r.security.modern_ssh_only ??= false; }   /* set, so the app does not offer it; long, so the trial does not lock */ base ??= { look: r.general.look, theme: r.general.theme }; }
   // As a new vault is: host names encrypted too, so the app does not offer it.
   if (c === "vault_status" && r) r.hostsEncrypted = true;
   // A site carries no version number, so the trial shows none either.
@@ -304,6 +388,8 @@ const TOOLS = {
   scan: async () => { await palette(L.scan); const i = await until(() => document.querySelector('input[data-scan="range"]')); if (!i) return; setVal(i, "192.0.2.x"); (await until(() => { const b = i.form?.querySelector('button[type="submit"]'); return b && !b.disabled && b; }, 3000))?.click(); },
   // The containers of a server.
   docker: async () => { await host("app-01"); await palette("Docker: app-01"); await until(() => document.querySelector("[data-container]")); },
+  // The services of a Linux server, one of them failing.
+  services: async () => { await host("web-01"); await palette(L.services + "web-01"); await until(() => document.querySelector("[data-linux-services] [data-service]")); },
   // Two Windows servers side by side, each in a folder: a file can be picked and sent at once.
   smbcopy: async () => { await host("files-01"); await host("dc-01"); await palette(L.smb);
     for (const [side, name, path] of [["left", "files-01", ACC], ["right", "dc-01", KEEP]]) {

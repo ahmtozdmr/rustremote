@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./assets/logo-CI_mbf7f.svg" />
     <meta name="robots" content="noindex">
+    <style>/* The app is made for a desktop. In a frame as narrow as a phone its table of services would hide the names: there the column with the start type is left out and the rest can be scrolled. */
+      @media(max-width:640px){[data-services]{overflow-x:auto!important}[data-services] table{min-width:470px}[data-services] col:nth-child(2){width:104px}[data-services] col:nth-child(3){width:0}[data-services] col:nth-child(4){width:212px}[data-services] tr>:nth-child(3){font-size:0;padding:0}}</style>
     <script>
       // The trial keeps nothing in the visitor's browser: the app's small settings live in memory and start fresh each time.
       if(!crypto.randomUUID)crypto.randomUUID=()=>"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
@@ -19,9 +21,9 @@
     <script src="./splash-off.js"></script>
     <script src="./demo/data.js"></script><script src="./demo/mock8.js"></script><script src="./demo/ext.js"></script><script src="./demo/ext35.js"></script><script src="./demo/demo.js"></script>
     <title>RustRemote</title>
-    <script type="module" crossorigin src="./assets/index-CGw-ZEPX.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/src-DwqxMhjy.js">
-    <link rel="stylesheet" crossorigin href="./assets/src-Dy95wOWN.css">
+    <script type="module" crossorigin src="./assets/index-qDOqi2lS.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/src-C2XuVqOf.js">
+    <link rel="stylesheet" crossorigin href="./assets/src-BKHpCMVq.css">
     <link rel="stylesheet" crossorigin href="./assets/index-C7JLx0ep.css">
   </head>
   <body class="bg-slate-950 text-slate-200">
