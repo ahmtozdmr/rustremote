@@ -1,6 +1,6 @@
 # Code signing with SignPath
 
-Status: **prepared, not active.** The [SignPath Foundation](https://signpath.org/) signs open source projects free of charge. The certificate is issued to SignPath Foundation, so Windows shows that name as the publisher, not the name of the developer.
+Status: **not active.** The packages on GitHub are not signed with a Windows certificate. The workflow is prepared for SignPath, and this page says what is needed to switch it on. The [SignPath Foundation](https://signpath.org/) signs open source projects free of charge. The certificate is issued to SignPath Foundation, so Windows shows that name as the publisher, not the name of the developer.
 
 A signature shows who built a file and that it was not changed. SmartScreen can still warn about new files until they are known.
 
@@ -37,7 +37,9 @@ The setup file and `rustremote.exe` in the portable zip; in versions before 0.3.
 
 ## Code signing policy
 
-It is in both READMEs and linked from every release text. After the approval, change its status line, and the other parts of the READMEs that say the packages are not signed.
+Both READMEs have a section with this name, linked from every release text. It says that the packages are not signed with a Windows certificate. Keep the heading, because published releases link to it.
+
+Before applying, SignPath wants to see its own wording there: "Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)", who commits, reviews and approves, and a link to the privacy policy. After the approval, change the other parts of the READMEs that say the packages are not signed.
 
 ## Network tools
 

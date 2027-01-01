@@ -336,7 +336,7 @@ Bir kütüphanenin denetimi o günkü sürümü kapsar, RustRemote'un onu nasıl
 - Kasa açıkken Windows hesabınızı kullanan bir zararlı yazılıma veya kişiye ve bilgisayarın yöneticisine. Gizli veriler bellekten mümkün olduğunca silinir, ama tarayıcı motoru ve Windows kopya tutabilir.
 - Kasa dosyasının kopyasını ele geçiren birine karşı zayıf bir ana şifreye.
 - **Şifresiz mod:** kasa uygulamanın içindeki bir anahtarla açılır, yani dosyayı alan herkes şifreleri okuyabilir. Cihaz şifreleri bu modda kabul edilmez.
-- Değiştirilmiş bir kurulum dosyasına: GitHub'daki paketler henüz imzalı değil. Yalnızca bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirin veya uygulamayı, kendi kopyasını imzalayan [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)'dan kurun.
+- Değiştirilmiş bir kurulum dosyasına: GitHub'daki paketlerin Windows sertifikası yok. Yalnızca bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirin veya uygulamayı, kendi kopyasını imzalayan [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG)'dan kurun.
 
 Kütüphaneler, kod ve geçmiş GitHub'da [otomatik olarak denetlenir](docs/security-checks.md) (İngilizce).
 
@@ -360,7 +360,7 @@ Bu denetim bir güvenlik incelemesi değildir: Microsoft, uygulamanın kasanız�
 
 ### GitHub Releases
 
-[Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasında Windows için kurulum dosyası ve portable sürüm, Ubuntu için `.deb` paketi bulunur. Bu paketler henüz imzalı değil, bu yüzden [Windows uyarı gösterebilir](#windows-uyarı-gösterirse). Size uyan tek bir paketi indirin:
+[Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasında Windows için kurulum dosyası ve portable sürüm, Ubuntu için `.deb` paketi bulunur. Bu paketler bir Windows sertifikasıyla imzalı değildir, bu yüzden [Windows uyarı gösterebilir](#windows-uyarı-gösterirse). Size uyan tek bir paketi indirin:
 
 | Paket | Dosya |
 |---|---|
@@ -396,7 +396,7 @@ Ubuntu 20.04'te çalışmaz.
 
 ### Windows uyarı gösterirse
 
-Bu bölüm GitHub'dan indirilen paketler içindir. Henüz imzalı değiller, bu yüzden Windows onları tanımaz; [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR) sürümü imzalıdır. Ne yapılacağı ekrandaki yazıya bağlıdır:
+Bu bölüm GitHub'dan indirilen paketler içindir. Bir Windows sertifikasıyla imzalı değiller, bu yüzden Windows onları tanımaz; [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR) sürümü imzalıdır. Ne yapılacağı ekrandaki yazıya bağlıdır:
 
 - **"Windows kişisel bilgisayarınızı korudu"** veya tarayıcıda dosyanın "yaygın olarak indirilmediği" uyarısı: SmartScreen dosyayı değerlendirecek kadar sık görmemiştir, virüs bulmuş değildir. Dosyayı bu deponun [Releases](https://github.com/ahmtozdmr/rustremote/releases) sayfasından indirdiyseniz **Ek bilgi > Yine de çalıştır**, tarayıcıda **Sakla** seçin.
 - `Trojan:...` gibi bir adla **"Tehdit bulundu"**: Defender dosyayı engellemiştir. Defender'ı kapatmayın. Adı ve sürümü bir [issue](https://github.com/ahmtozdmr/rustremote/issues) ile bildirin.
@@ -528,13 +528,15 @@ Hata ve öneriler: [issue](https://github.com/ahmtozdmr/rustremote/issues) açı
 
 ## Kod imzalama politikası
 
-**Durum: başvuruldu, henüz etkin değil.** SignPath Foundation projeyi kabul edene kadar GitHub'daki paketler imzasızdır. Kabulden sonra: Ücretsiz kod imzalama [SignPath.io](https://about.signpath.io/) tarafından, sertifika [SignPath Foundation](https://signpath.org/) tarafından sağlanır. Windows o zaman yayıncı olarak SignPath Foundation adını gösterir.
+**GitHub'daki paketler bir Windows sertifikasıyla imzalı değildir.** Windows bu yüzden yayıncıyı tanımaz ve [uyarı gösterebilir](#windows-uyarı-gösterirse). [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG?hl=tr-tr&gl=TR) sürümünü Microsoft imzalar.
 
-- Kodu değiştiren ve inceleyen: [ahmtozdmr](https://github.com/ahmtozdmr). Başkalarının önerdiği değişiklikler alınmadan önce incelenir.
-- Onaylayan: [ahmtozdmr](https://github.com/ahmtozdmr). Her sürüm imzalanmadan önce elle onaylanır.
-- Yalnızca bu depodan [GitHub Actions](.github/workflows/release.yml) ile derlenen dosyalar imzalanır.
-- Gizlilik: [gizlilik politikası](PRIVACY.tr.md) ve [uygulamanın kendiliğinden yaptığı ağ bağlantıları](#uygulamanın-kendiliğinden-yaptığı-ağ-bağlantıları).
-- Microsoft Store sürümünü Microsoft imzalar.
+GitHub'daki paketleri koruyanlar:
+
+- **Geliştiricinin imzası.** 0.3.6 sürümünden itibaren uygulama bir güncellemeyi yalnızca bu imzayı taşıyorsa kurar. İmza anahtarı GitHub'da değildir ([nasıl çalışır](docs/releasing.md#signature-for-the-update-inside-the-app), İngilizce). Windows bu imzayı tanımaz.
+- **Kaynak kaydı.** 0.3.5'ten itibaren GitHub, paketlerin bu depodan [GitHub Actions](.github/workflows/release.yml) ile derlendiğini gösteren imzalı bir kayıt tutar. [Dosya nasıl denetlenir](#windows-uyarı-gösterirse).
+- **İnceleme.** Başkalarının önerdiği değişiklikleri alınmadan önce [ahmtozdmr](https://github.com/ahmtozdmr) inceler, her sürümü de elle yayımlar.
+
+Gizlilik: [gizlilik politikası](PRIVACY.tr.md) ve [uygulamanın kendiliğinden yaptığı ağ bağlantıları](#uygulamanın-kendiliğinden-yaptığı-ağ-bağlantıları).
 
 ## Lisans
 

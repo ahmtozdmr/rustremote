@@ -126,4 +126,4 @@ The workflow lets GitHub sign a record that the packages were built from this re
 
 ## Code signing
 
-The packages are not signed yet. The workflow signs them with [SignPath](https://signpath.org/) as soon as it is set up; until then it skips that step. What is left to do is in [code-signing.md](code-signing.md).
+The packages on GitHub are not signed with a Windows certificate. The workflow has a step for [SignPath](https://signpath.org/) and skips it as long as that is not set up. What it would need is in [code-signing.md](code-signing.md).

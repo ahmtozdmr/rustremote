@@ -336,7 +336,7 @@ See also the [privacy policy](PRIVACY.md).
 - Malware or another person using your Windows account while the vault is unlocked, or an administrator of the computer. Secrets are wiped from memory where possible, but the browser engine and Windows can keep copies.
 - A weak master password when someone has a copy of the vault file.
 - **Passwordless mode:** the vault is then opened with a key that is part of the app, so anyone with the file can read the passwords. Device passwords are refused in this mode.
-- A changed installer: the packages on GitHub are not signed yet. Download them only from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, or install the app from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG), which signs its copy.
+- A changed installer: the packages on GitHub have no Windows certificate. Download them only from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, or install the app from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG), which signs its copy.
 
 Libraries, code and history are [checked automatically](docs/security-checks.md) on GitHub.
 
@@ -360,7 +360,7 @@ This check is not a security audit: nobody at Microsoft reviews how the app encr
 
 ### GitHub Releases
 
-The [Releases](https://github.com/ahmtozdmr/rustremote/releases) page has the installer and a portable version for Windows and the package for Ubuntu. These packages are not signed yet, so [Windows may show a warning](#if-windows-shows-a-warning). Download the one that suits you:
+The [Releases](https://github.com/ahmtozdmr/rustremote/releases) page has the installer and a portable version for Windows and the package for Ubuntu. They are not signed with a Windows certificate, so [Windows may show a warning](#if-windows-shows-a-warning). Download the one that suits you:
 
 | Package | File |
 |---|---|
@@ -396,7 +396,7 @@ Ubuntu 20.04 cannot run it.
 
 ### If Windows shows a warning
 
-This is about the packages from GitHub. They are not signed yet, so Windows does not know them; the version from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG) is signed. What the message says makes the difference:
+This is about the packages from GitHub. They are not signed with a Windows certificate, so Windows does not know them; the version from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG) is signed. What the message says makes the difference:
 
 - **"Windows protected your PC"**, or the browser calls the file "not commonly downloaded": SmartScreen has seen the file too rarely to judge it. It has not found a virus. If you downloaded the file from the [Releases](https://github.com/ahmtozdmr/rustremote/releases) page of this repository, choose **More info > Run anyway**, or **Keep** in the browser.
 - **"Threat found"** with a name such as `Trojan:...`: Defender blocked the file. Do not turn Defender off. Please report the name and the version in an [issue](https://github.com/ahmtozdmr/rustremote/issues).
@@ -528,13 +528,15 @@ Bugs and ideas: [issues](https://github.com/ahmtozdmr/rustremote/issues), so tha
 
 ## Code signing policy
 
-**Status: applied for, not active yet.** The packages on GitHub are not signed until SignPath Foundation accepts the project. From then on: Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Windows will then show SignPath Foundation as the publisher.
+**The packages on GitHub are not signed with a Windows certificate**, so Windows does not know their publisher and [may show a warning](#if-windows-shows-a-warning). The version from the [Microsoft Store](https://apps.microsoft.com/detail/9PJ9T9NL17GG) is signed by Microsoft.
 
-- Committer and reviewer: [ahmtozdmr](https://github.com/ahmtozdmr). Changes proposed by others are reviewed before they are merged.
-- Approver: [ahmtozdmr](https://github.com/ahmtozdmr). Every release is approved by hand before it is signed.
-- Only files built from this repository by [GitHub Actions](.github/workflows/release.yml) are signed.
-- Privacy: see the [privacy policy](PRIVACY.md) and [what the app does on the network by itself](#what-the-app-does-on-the-network-by-itself).
-- The version from the Microsoft Store is signed by Microsoft.
+What protects the packages on GitHub:
+
+- **Signature of the developer.** From 0.3.6 on, the app installs an update only if it carries this signature. The key is not on GitHub ([how](docs/releasing.md#signature-for-the-update-inside-the-app)). Windows does not know this signature.
+- **Record of origin.** From 0.3.5 on, GitHub keeps a signed record that the packages were built from this repository by [GitHub Actions](.github/workflows/release.yml). [How to check a file](#if-windows-shows-a-warning).
+- **Review.** [ahmtozdmr](https://github.com/ahmtozdmr) reviews changes proposed by others before they are merged, and publishes every release by hand.
+
+Privacy: see the [privacy policy](PRIVACY.md) and [what the app does on the network by itself](#what-the-app-does-on-the-network-by-itself).
 
 ## License
 
