@@ -527,6 +527,9 @@ function Events({ id, shown: visible, filter, onFilter, onLogin }: { id: string;
     const text = texts.get(event.at);
     return text === undefined ? "…" : (text ?? t("winsrv.no_text"));
   };
+  const copied = (event: Row) => `${date.format(new Date(event.time))}  ${event.source}  ${event.id}\n${textOf(event)}`;
+  /** Not while texts are still read: the copy would lack them. */
+  const canCopy = found.length > 0 && !busy && (error !== null || found.every((event) => texts.has(event.at)));
 
   return (
     <>
@@ -551,6 +554,7 @@ function Events({ id, shown: visible, filter, onFilter, onLogin }: { id: string;
         <span role="status" className="mr-auto text-xs text-slate-400">
           {busy ? t("winsrv.reading_events") : list && t(filter.trim() ? "winsrv.event_found" : "winsrv.event_count", { n: list.length, found: found.length })}
         </span>
+        {canCopy && <CopyButton text={found.map(copied).join("\n\n")} />}
         <button type="button" className={button} disabled={busy} onClick={() => void read(null)}>
           {t("winsrv.refresh")}
         </button>
@@ -575,7 +579,7 @@ function Events({ id, shown: visible, filter, onFilter, onLogin }: { id: string;
               {expanded && (
                 <div className="flex items-start gap-2 bg-slate-950/40 py-2 pl-8 pr-3">
                   <p className="min-w-0 flex-1 select-text whitespace-pre-line break-words text-slate-300">{textOf(event)}</p>
-                  <CopyButton text={`${date.format(new Date(event.time))}  ${event.source}  ${event.id}\n${textOf(event)}`} />
+                  <CopyButton text={copied(event)} />
                 </div>
               )}
             </div>
