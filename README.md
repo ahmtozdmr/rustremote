@@ -99,6 +99,20 @@ Right-click an SSH host and choose **Tools > Docker**. The containers with a pro
 
 [![Containers of a server, with the log of one of them in the tab behind](docs/readme/docker.png)](docs/readme/docker.png)
 
+### Services of Linux and Windows servers
+
+See what runs on a server, what has failed, and start, stop or restart it, without typing commands or opening a remote desktop. The list shows the services you installed; those of the operating system stay hidden until you ask for them. Before anything stops, you are asked and see what stops with it. Nothing is installed on the server.
+
+**Linux:** right-click an SSH host and choose **Tools > Services and logs**. The **Log** button shows what a service wrote, and the logs of the whole server can be searched and filtered by level and time. For servers with systemd.
+
+[![Services of a Linux server, two of them failed](docs/readme/linux-services.png)](docs/readme/linux-services.png)
+
+**Windows:** right-click a Windows host and choose **Tools > Services and event log**. What should run but does not is marked in red. The second tab shows the errors of the System and Application logs with their text. Only in RustRemote for Windows, with a login that is an administrator of the server.
+
+[![Services of a Windows server, two automatic ones not running](docs/readme/windows-services.png)](docs/readme/windows-services.png)
+
+Both menu entries are shown in Advanced mode; `Ctrl+K` finds them in every mode.
+
 ### Windows shares in File Explorer
 
 Connect to a host with RDP or VNC, then right-click it or its tab and open `C$`, `D$`, `ADMIN$`, all shares or one of your choice. RustRemote signs in with the login stored for that host; no drive is mapped and no password is saved in Windows.

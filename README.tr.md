@@ -99,6 +99,20 @@ SSH hostuna sağ tıklayıp **Araçlar > Docker**'ı seçin. Sorunlu container'l
 
 [![Bir sunucunun container'ları, arkadaki sekmede birinin logu](docs/readme/docker.png)](docs/readme/docker.png)
 
+### Linux ve Windows sunucularının servisleri
+
+Sunucuda ne çalışıyor, ne hata vermiş görün; komut yazmadan, uzak masaüstü açmadan başlatın, durdurun veya yeniden başlatın. Listede sizin kurduğunuz servisler durur, işletim sistemininkiler siz isteyene kadar gizlidir. Bir şey durmadan önce size sorulur ve onunla birlikte duracaklar gösterilir. Sunucuya bir şey kurulmaz.
+
+**Linux:** SSH hostuna sağ tıklayıp **Araçlar > Servisler ve loglar**'ı seçin. **Log** düğmesi servisin yazdıklarını gösterir; bütün sunucunun loglarında da arama yapılır, düzeye ve zamana göre süzülür. systemd kullanan sunucular içindir.
+
+[![Bir Linux sunucusunun servisleri, ikisi hatalı](docs/readme/linux-services.png)](docs/readme/linux-services.png)
+
+**Windows:** Windows hostuna sağ tıklayıp **Araçlar > Servisler ve olay günlüğü**'nü seçin. Çalışması gerekirken duranlar kırmızıdır. İkinci sekmede Sistem ve Uygulama günlüklerindeki hatalar metinleriyle görünür. Yalnızca Windows'taki RustRemote'ta, sunucuda yönetici olan bir girişle çalışır.
+
+[![Bir Windows sunucusunun servisleri, otomatik olan ikisi çalışmıyor](docs/readme/windows-services.png)](docs/readme/windows-services.png)
+
+İki menü de Gelişmiş modda görünür; `Ctrl+K` ile her modda bulunur.
+
 ### Windows paylaşımları Dosya Gezgini'nde
 
 Bir hosta RDP veya VNC ile bağlanın, sonra hosta veya sekmesine sağ tıklayıp `C$`, `D$`, `ADMIN$`, tüm paylaşımlar veya seçtiğiniz bir paylaşımı açın. RustRemote o hostun kayıtlı bilgileriyle giriş yapar; sürücü eşlenmez, Windows'a şifre kaydedilmez.
