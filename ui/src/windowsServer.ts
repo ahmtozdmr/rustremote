@@ -18,6 +18,8 @@ export interface ServiceStart {
   start: "automatic" | "delayed" | "manual" | "disabled" | null;
   /** An event starts it, so it may rest until then. */
   triggered: boolean;
+  /** Came with Windows, as far as the place of its program tells. */
+  system: boolean;
 }
 
 export interface ServiceDetail {
@@ -87,6 +89,12 @@ export function filterServices(list: WindowsService[], view: ServiceView, query:
     const text = `${service.title} ${service.name}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
+}
+
+/** What was installed on the server, and what came with Windows. A service that was not asked yet is in neither. */
+export function splitServices(list: WindowsService[], starts: Starts): { installed: WindowsService[]; system: WindowsService[] } {
+  const known = list.filter(({ name }) => starts.has(name));
+  return { installed: known.filter(({ name }) => !starts.get(name)?.system), system: known.filter(({ name }) => starts.get(name)?.system) };
 }
 
 /** Names whose start type is still to be asked, those that do not run first: there it matters. */

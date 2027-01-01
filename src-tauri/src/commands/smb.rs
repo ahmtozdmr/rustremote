@@ -107,6 +107,24 @@ impl SmbLogin {
         })
     }
 
+    /// The account by name, for records. Never the password.
+    pub fn account(&self) -> String {
+        match self {
+            Self::WindowsSession => {
+                let of = |name| std::env::var(name).unwrap_or_default();
+                format!(r"{}\{}", of("USERDOMAIN"), of("USERNAME"))
+            }
+            Self::User {
+                username,
+                domain: Some(domain),
+                ..
+            } if !domain.is_empty() && !username.contains(['\\', '@']) => {
+                format!(r"{domain}\{username}")
+            }
+            Self::User { username, .. } => username.clone(),
+        }
+    }
+
     /// The login of the connection, or what is known of it.
     pub(super) fn stored(ep: Endpoint) -> Result<Self, SmbOpened> {
         // With a key file, the stored secret is the passphrase of the key: it
@@ -402,6 +420,23 @@ fn disconnect(_: &SmbHost) -> AppResult<SmbDisconnected> {
 mod tests {
     use super::*;
     use rustremote_storage::Vault;
+
+    #[test]
+    fn an_account_is_named_with_its_domain_once() {
+        let name = |username: &str, domain: Option<&str>| {
+            SmbLogin::User {
+                username: username.into(),
+                domain: domain.map(Into::into),
+                password: Zeroizing::new("x".into()),
+            }
+            .account()
+        };
+        assert_eq!(name("ops", Some("FIRMA")), r"FIRMA\ops");
+        assert_eq!(name(r"FIRMA\ops", Some("FIRMA")), r"FIRMA\ops");
+        assert_eq!(name("ops@firma.local", Some("FIRMA")), "ops@firma.local");
+        assert_eq!(name("ops", Some("")), "ops");
+        assert_eq!(name("ops", None), "ops");
+    }
 
     fn endpoint(username: Option<&str>, password: Option<&str>) -> Endpoint {
         let vault = Vault::open_in_memory().unwrap();

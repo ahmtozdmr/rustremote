@@ -175,6 +175,79 @@ pub struct ServiceStart {
     pub start: Option<StartKind>,
     /// An event starts it, so it may rest until then.
     pub triggered: bool,
+    /// Part of Windows, see [`is_part_of_windows`]. False if Windows does not say.
+    pub system: bool,
+}
+
+/// Programs in the Windows folder that only run what somebody else has set up.
+const WRAPPERS: [&str; 10] = [
+    "nssm",
+    "srvany",
+    "winsw",
+    "instsrv",
+    "cmd",
+    "powershell",
+    "wscript",
+    "cscript",
+    "java",
+    "javaw",
+];
+/// Folders in the Windows folder with programs that do not come with Windows:
+/// drivers of devices, the agent of Configuration Manager, leftovers of a setup.
+const NOT_WINDOWS: [&str; 5] = [
+    r"system32\driverstore\",
+    r"ccm\",
+    r"ccmsetup\",
+    r"temp\",
+    r"installer\",
+];
+/// Parts of Windows outside its folder, without the drive.
+const WINDOWS_ELSEWHERE: [&str; 7] = [
+    r"program files\windows defender\",
+    r"program files\windows defender advanced threat protection\",
+    r"programdata\microsoft\windows defender\",
+    r"program files\windows media player\",
+    r"program files\windows nt\",
+    r"program files (x86)\microsoft\edge\",
+    r"program files (x86)\microsoft\edgeupdate\",
+];
+
+/// Whether a service came with Windows or one of its roles, by the place of its
+/// program. Windows keeps no mark for it. Services of others that run inside
+/// `svchost.exe` are taken for a part of Windows.
+pub fn is_part_of_windows(program: &str) -> bool {
+    let program = program.trim().to_lowercase().replace('/', r"\");
+    let program = program.strip_prefix(r"\??\").unwrap_or(&program);
+    let path = match program.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+        // A path with spaces may come without quotes.
+        None => match program.find(".exe") {
+            Some(end) => &program[..end + 4],
+            None => program.split(' ').next().unwrap_or_default(),
+        },
+    };
+    let in_windows = [r"%systemroot%\", r"%windir%\", r"\systemroot\"]
+        .iter()
+        .find_map(|root| path.strip_prefix(root));
+    let on_drive = match path.split_once(r":\") {
+        Some((drive, rest)) if drive.len() == 1 => Some(rest),
+        _ => None,
+    };
+    let in_windows = in_windows.or_else(|| {
+        let rest = on_drive?;
+        rest.strip_prefix(r"windows\")
+            .or_else(|| rest.strip_prefix(r"winnt\"))
+    });
+    let Some(inside) = in_windows else {
+        return on_drive
+            .is_some_and(|rest| WINDOWS_ELSEWHERE.iter().any(|at| rest.starts_with(at)));
+    };
+    // Windows has its services in folders; what lies beside them was put there.
+    let Some((_, file)) = inside.rsplit_once('\\') else {
+        return false;
+    };
+    let file = file.strip_suffix(".exe").unwrap_or(file);
+    !WRAPPERS.contains(&file) && !NOT_WINDOWS.iter().any(|at| inside.starts_with(at))
 }
 
 /// What the person sees of one service before a decision.
@@ -475,6 +548,41 @@ mod tests {
         assert_eq!(act(&mut fake, "web", ServiceAction::Start, &[]), Ok(vec![]));
         fake.states.insert("web".into(), ServiceState::Stopped);
         assert_eq!(act(&mut fake, "web", ServiceAction::Stop, &[]), Ok(vec![]));
+    }
+
+    #[test]
+    fn services_of_windows_are_known_by_their_place() {
+        for program in [
+            r"C:\Windows\system32\svchost.exe -k netsvcs -p",
+            r"C:\WINDOWS\System32\spoolsv.exe",
+            r"%SystemRoot%\system32\dns.exe",
+            r"\SystemRoot\System32\lsass.exe",
+            r"D:\Windows\servicing\TrustedInstaller.exe",
+            r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\SMSvcHost.exe",
+            r#""C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.1-0\MsMpEng.exe""#,
+            r#""C:\Program Files\Windows Defender Advanced Threat Protection\MsSense.exe""#,
+            r#""C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe" /svc"#,
+        ] {
+            assert!(is_part_of_windows(program), "{program}");
+        }
+        for program in [
+            r#""C:\Program Files\Microsoft SQL Server\MSSQL16\MSSQL\Binn\sqlservr.exe" -sMSSQLSERVER"#,
+            r"C:\Program Files\Example\agent.exe -c C:\Windows\agent.ini",
+            r#""C:\Program Files\Windows Admin Center\sme.exe""#,
+            r"D:\App\bin\service.exe",
+            r"C:\WindowsApp\service.exe",
+            r"C:\Windows\nssm.exe",
+            r"C:\Windows\PSEXESVC.exe",
+            r"C:\Windows\System32\nssm.exe",
+            r"C:\Windows\System32\cmd.exe /c D:\start.bat",
+            r"C:\Windows\CCM\CcmExec.exe",
+            r"C:\Windows\System32\DriverStore\FileRepository\gpu.inf_amd64_1\gpu.exe",
+            r"\\server\share\service.exe",
+            "",
+            "\"",
+        ] {
+            assert!(!is_part_of_windows(program), "{program}");
+        }
     }
 
     #[test]

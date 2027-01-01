@@ -23,7 +23,7 @@ const DEFAULT_FILTER: &str = "warn,rustremote=info,ironrdp_rdpsnd=off";
 const FILE_NAME: &str = "app.log";
 /// Size at which `app.log` becomes `app.log.1`.
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
-/// Files kept in total: `app.log`, `app.log.1`, `app.log.2`.
+/// Files kept in total of each log: `app.log`, `app.log.1`, `app.log.2`.
 const MAX_FILES: usize = 3;
 /// How much of the file end is read for [`tail`].
 const TAIL_BYTES: u64 = 256 * 1024;
@@ -31,17 +31,19 @@ const TAIL_BYTES: u64 = 256 * 1024;
 static LOG: OnceLock<Mutex<RotatingFile>> = OnceLock::new();
 
 /// Append-only file that rotates before it would grow past its limit.
-struct RotatingFile {
+pub(crate) struct RotatingFile {
     dir: PathBuf,
+    name: &'static str,
     max_bytes: u64,
     file: Option<File>,
     size: u64,
 }
 
 impl RotatingFile {
-    fn new(dir: PathBuf, max_bytes: u64) -> Self {
+    pub(crate) fn new(dir: PathBuf, name: &'static str, max_bytes: u64) -> Self {
         Self {
             dir,
+            name,
             max_bytes,
             file: None,
             size: 0,
@@ -50,12 +52,12 @@ impl RotatingFile {
 
     fn path(&self, n: usize) -> PathBuf {
         match n {
-            0 => self.dir.join(FILE_NAME),
-            n => self.dir.join(format!("{FILE_NAME}.{n}")),
+            0 => self.dir.join(self.name),
+            n => self.dir.join(format!("{}.{n}", self.name)),
         }
     }
 
-    fn append(&mut self, text: &str) -> io::Result<()> {
+    pub(crate) fn append(&mut self, text: &str) -> io::Result<()> {
         if self.file.is_none() {
             fs::create_dir_all(&self.dir)?;
             let file = OpenOptions::new()
@@ -167,7 +169,11 @@ pub fn default_data_dir(identifier: &str) -> Option<PathBuf> {
 /// Log lines carry event names only, never credentials or clipboard text.
 pub fn init(data_dir: Option<PathBuf>, requested: Option<&str>) {
     if let Some(dir) = data_dir {
-        let _ = LOG.set(Mutex::new(RotatingFile::new(dir.join("logs"), MAX_BYTES)));
+        let _ = LOG.set(Mutex::new(RotatingFile::new(
+            dir.join("logs"),
+            FILE_NAME,
+            MAX_BYTES,
+        )));
     }
     let filter = |default: &str| {
         requested
@@ -371,7 +377,7 @@ mod tests {
     #[test]
     fn rotates_by_size_and_keeps_three_files() {
         let dir = temp_dir();
-        let mut log = RotatingFile::new(dir.clone(), 20);
+        let mut log = RotatingFile::new(dir.clone(), FILE_NAME, 20);
         for n in 0..10 {
             log.append(&format!("line number {n}\n")).unwrap();
         }
@@ -386,7 +392,7 @@ mod tests {
         assert_eq!(read("app.log"), "line number 9\n");
         assert_eq!(read("app.log.2"), "line number 7\n");
         // Reopening appends.
-        let mut again = RotatingFile::new(dir.clone(), 1000);
+        let mut again = RotatingFile::new(dir.clone(), FILE_NAME, 1000);
         again.append("more\n").unwrap();
         assert_eq!(read("app.log"), "line number 9\nmore\n");
         // Not every Windows deletes a folder with open files.

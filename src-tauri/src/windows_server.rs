@@ -15,9 +15,9 @@ use rustremote_core::windows_events::{
     fill_message, parse_event, parse_records, Event, EventQuery, Record,
 };
 use rustremote_core::windows_services::{
-    act, is_lost, ActError, Dependent, ServerError, ServerFailure, Service, ServiceAction,
-    ServiceControl, ServiceDetail, ServiceStart, ServiceState, StartKind, ERROR_ACCESS_DENIED,
-    RPC_S_SERVER_UNAVAILABLE,
+    act, is_lost, is_part_of_windows, ActError, Dependent, ServerError, ServerFailure, Service,
+    ServiceAction, ServiceControl, ServiceDetail, ServiceStart, ServiceState, StartKind,
+    ERROR_ACCESS_DENIED, RPC_S_SERVER_UNAVAILABLE,
 };
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{FreeLibrary, GetLastError, HANDLE, HMODULE};
@@ -344,18 +344,24 @@ impl Services {
             name,
             start: None,
             triggered: false,
+            system: false,
         };
         let service = match self.service(&found.name, SERVICE_QUERY_CONFIG) {
             Ok(service) => service,
             Err(code) if is_lost(code) => return Err(failure(code)),
             Err(_) => return Ok(found),
         };
-        let start = match config(&service) {
-            // SAFETY: Windows wrote the structure at the start of the buffer.
-            Ok(buffer) => unsafe { (*buffer.as_ptr().cast::<QUERY_SERVICE_CONFIGW>()).dwStartType },
+        let (start, program) = match config(&service) {
+            // SAFETY: Windows wrote the structure at the start of the buffer,
+            // and its strings behind it.
+            Ok(buffer) => unsafe {
+                let config = &*buffer.as_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+                (config.dwStartType, text(config.lpBinaryPathName))
+            },
             Err(code) if is_lost(code) => return Err(failure(code)),
             Err(_) => return Ok(found),
         };
+        found.system = is_part_of_windows(&program);
         let mut delayed = false;
         if start == SERVICE_AUTO_START {
             delayed = more(&service, SERVICE_CONFIG_DELAYED_AUTO_START_INFO).is_ok_and(|buffer| {

@@ -36,6 +36,7 @@ mod private_files;
 mod rdp_files;
 mod secret_clipboard;
 mod self_update;
+mod service_log;
 mod session_log;
 mod setup_language;
 mod shell;

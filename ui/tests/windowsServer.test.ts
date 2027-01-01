@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mayBeWindows } from "../src/deviceKind.ts";
-import { filterEvents, filterServices, needsLook, questionText, sortServices, startsToAsk, type ServerEvent, type ServiceStart, type WindowsService } from "../src/windowsServer.ts";
+import { filterEvents, filterServices, needsLook, questionText, sortServices, splitServices, startsToAsk, type ServerEvent, type ServiceStart, type WindowsService } from "../src/windowsServer.ts";
 
 const service = (name: string, state: WindowsService["state"] = "running", title = name): WindowsService => ({ name, title, state, pid: 0, exit_code: 0 });
-const starts = (...list: [string, ServiceStart["start"], boolean?][]) => new Map(list.map(([name, start, triggered = false]) => [name, { name, start, triggered }]));
+const starts = (...list: [string, ServiceStart["start"], boolean?][]) => new Map(list.map(([name, start, triggered = false]) => [name, { name, start, triggered, system: false }]));
 const say = (key: string, values?: Record<string, string | number>) => `${key.replace("winsrv.confirm.", "")}${values?.list ? `(${values.list})` : ""}`;
 
 test("only automatic services that should run need a look", () => {
@@ -20,6 +20,14 @@ test("the list is by name and can be searched by both names", () => {
   assert.deepEqual(filterServices(list, "all", "time w32", new Map()).map((s) => s.name), ["W32Time"]);
   assert.deepEqual(filterServices(list, "running", "", new Map()).map((s) => s.name), ["Spooler", "Dhcp"]);
   assert.deepEqual(filterServices(list, "stopped", "", new Map()).map((s) => s.name), ["W32Time"]);
+});
+
+test("services of Windows are told apart once they were asked", () => {
+  const list = [service("Spooler"), service("db"), service("new")];
+  const known = starts(["Spooler", "automatic"], ["db", "automatic"]);
+  known.set("Spooler", { ...known.get("Spooler")!, system: true });
+  const { installed, system } = splitServices(list, known);
+  assert.deepEqual([installed.map((s) => s.name), system.map((s) => s.name)], [["db"], ["Spooler"]]);
 });
 
 test("start types are asked first where they matter", () => {

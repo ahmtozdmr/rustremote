@@ -24,6 +24,7 @@ use uuid::Uuid;
 use super::smb::{target_of, QuickLogin, SmbCredentials, SmbLogin, SmbOpened};
 use crate::error::{AppError, AppResult};
 use crate::jump::Route;
+use crate::service_log::{self, ServiceRecord};
 use crate::state::{with_vault, AppState};
 use crate::target::resolve;
 use crate::windows_server::{needs_new_connection, EventReader, Events, Services};
@@ -286,12 +287,34 @@ pub async fn windows_service_act(
     let server = state.windows_server(id)?;
     let at_work = state.service_at_work();
     let host = server.host.address.clone();
+    let account = server.login.account();
     let job = move |services: &mut Services| {
         tracing::info!("services: {action:?} {name} on {host}");
         let result = services.act(&name, action, &agreed);
         if let Err(err) = &result {
             tracing::warn!("services: {action:?} {name} on {host}: {err}");
         }
+        let problem = match &result {
+            Ok(left) if left.is_empty() => None,
+            Ok(left) => Some(format!("not running again: {}", left.join(", "))),
+            Err(ServerError::Slow { service }) => Some(format!("no answer in time: {service}")),
+            Err(ServerError::Dependents(title)) => Some(format!("not agreed to stop: {title}")),
+            Err(ServerError::Failed { code, .. }) => Some(format!("Windows error {code}")),
+            Err(err) => Some(err.to_string()),
+        };
+        service_log::record(&ServiceRecord {
+            system: "windows",
+            action: match action {
+                ServiceAction::Start => "start",
+                ServiceAction::Stop => "stop",
+                ServiceAction::Restart => "restart",
+            },
+            service: &name,
+            with: &agreed,
+            host: &host,
+            account: &account,
+            problem: problem.as_deref(),
+        });
         drop(at_work);
         result
     };

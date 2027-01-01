@@ -4,7 +4,7 @@ import { api, errorCode, errorText, type SmbCredentials, type Target } from "../
 import { useLayer } from "../escape";
 import { ESC } from "../escapeStack";
 import { getLang, t } from "../i18n";
-import { filterEvents, filterServices, needsLook, questionText, sortServices, startsToAsk, type EventLevel, type EventQuery, type ServerEvent, type ServerPorts, type ServiceAction, type ServiceDetail, type ServiceStart, type ServiceView, type WindowsService } from "../windowsServer";
+import { filterEvents, filterServices, needsLook, questionText, sortServices, splitServices, startsToAsk, type EventLevel, type EventQuery, type ServerEvent, type ServerPorts, type ServiceAction, type ServiceDetail, type ServiceStart, type ServiceView, type WindowsService } from "../windowsServer";
 import CopyButton from "./CopyButton";
 import Movable from "./Movable";
 import { SmbLoginDialog } from "./SmbDialogs";
@@ -176,6 +176,8 @@ function Services({ id, ports, at, onLogin, onEvents }: { id: string; ports: Ser
   const [starts, setStarts] = useState<ReadonlyMap<string, ServiceStart>>(new Map());
   const [filter, setFilter] = useState("");
   const [view, setView] = useState<ServiceView>("all");
+  /** Also the services that came with Windows. */
+  const [withSystem, setWithSystem] = useState(false);
   /** `name` null: the list is read. */
   const [busy, setBusy] = useState<{ name: string | null } | null>(null);
   const [error, setError] = useState<Shown | null>(null);
@@ -269,9 +271,16 @@ function Services({ id, ports, at, onLogin, onEvents }: { id: string; ports: Ser
     if (problem && !gone.current) setError(problem);
   }
 
-  const shown = useMemo(() => filterServices(list ?? [], view, filter, starts), [list, view, filter, starts]);
-  const attention = useMemo(() => (list ?? []).filter((s) => needsLook(s, starts)).length, [list, starts]);
-  const asked = !!list && list.every((s) => starts.has(s.name) || s.state !== "stopped");
+  const { offered, hidden } = useMemo(() => {
+    if (withSystem) return { offered: list ?? [], hidden: [] };
+    const { installed, system } = splitServices(list ?? [], starts);
+    return { offered: installed, hidden: system };
+  }, [list, starts, withSystem]);
+  const shown = useMemo(() => filterServices(offered, view, filter, starts), [offered, view, filter, starts]);
+  /** What the search or the view would find among the hidden ones. */
+  const hiddenFound = useMemo(() => filterServices(hidden, view, filter, starts).length, [hidden, view, filter, starts]);
+  const attention = useMemo(() => offered.filter((s) => needsLook(s, starts)).length, [offered, starts]);
+  const asked = !!list && list.every((s) => starts.has(s.name) || (withSystem && s.state !== "stopped"));
 
   return (
     <>
@@ -284,12 +293,17 @@ function Services({ id, ports, at, onLogin, onEvents }: { id: string; ports: Ser
             </option>
           ))}
         </select>
+        <label className="flex items-center gap-1.5 text-xs text-slate-300">
+          <input type="checkbox" className="accent-sky-500" checked={withSystem} onChange={(e) => setWithSystem(e.target.checked)} />
+          {t("winsrv.with_system")}
+        </label>
         <span role="status" className="mr-auto text-xs text-slate-400">
           {busy && busy.name === null ? (
             t(list ? "winsrv.reading" : ports.rpc ? "winsrv.connecting" : "winsrv.connecting_slow")
           ) : list ? (
             <>
-              {t("winsrv.count", { n: list.length })}
+              {t("winsrv.count", { n: offered.length })}
+              {hidden.length > 0 && ` · ${t("winsrv.hidden", { n: hidden.length })}`}
               {!asked && ` · ${t("winsrv.reading_starts")}`}
               {attention > 0 && view !== "attention" && (
                 <>
@@ -313,7 +327,19 @@ function Services({ id, ports, at, onLogin, onEvents }: { id: string; ports: Ser
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-slate-800" data-services>
-        {list && shown.length === 0 && <p className="px-3 py-6 text-center text-xs text-slate-500">{t("winsrv.no_match")}</p>}
+        {list && asked && shown.length === 0 && (
+          <p className="px-3 py-6 text-center text-xs text-slate-500">
+            {t(offered.length > 0 || withSystem ? "winsrv.no_match" : "winsrv.none_installed")}
+            {hiddenFound > 0 && (
+              <>
+                {" "}
+                <button type="button" className="text-sky-400 underline-offset-2 hover:underline" onClick={() => setWithSystem(true)}>
+                  {t("winsrv.show_hidden", { n: hiddenFound })}
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {shown.length > 0 && (
           <table className="w-full table-fixed text-left text-xs">
             <colgroup>
